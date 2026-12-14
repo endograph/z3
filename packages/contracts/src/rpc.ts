@@ -13,6 +13,11 @@ import {
   AgentToolsListInput,
 } from "./agentTools.ts";
 import {
+  SaveThreadAvatarError,
+  SaveThreadAvatarInput,
+  SaveThreadAvatarResult,
+} from "./threadAvatarTag.ts";
+import {
   McpAppCallToolInput,
   McpAppCallToolResult,
   McpAppReadResourceInput,
@@ -570,6 +575,7 @@ export const WS_METHODS = {
   agentSessionsImport: "agentSessions.import",
   assetsCreateUrl: "assets.createUrl",
   assetsPersistChatAttachments: "assets.persistChatAttachments",
+  assetsSaveThreadAvatar: "assets.saveThreadAvatar",
   attachmentsCreateUploadUrl: "attachments.createUploadUrl",
   attachmentsDelete: "attachments.delete",
 
@@ -2002,6 +2008,12 @@ const WsAssetsPersistChatAttachmentsRpc = Rpc.make(WS_METHODS.assetsPersistChatA
   error: Schema.Union([PersistChatAttachmentsError, EnvironmentAuthorizationError]),
 });
 
+const WsAssetsSaveThreadAvatarRpc = Rpc.make(WS_METHODS.assetsSaveThreadAvatar, {
+  payload: SaveThreadAvatarInput,
+  success: SaveThreadAvatarResult,
+  error: Schema.Union([SaveThreadAvatarError, EnvironmentAuthorizationError]),
+});
+
 const WsAttachmentsCreateUploadUrlRpc = Rpc.make(WS_METHODS.attachmentsCreateUploadUrl, {
   payload: AttachmentCreateUploadUrlInput,
   success: AttachmentCreateUploadUrlResult,
@@ -2997,6 +3009,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsAgentSessionsImportRpc,
   WsAssetsCreateUrlRpc,
   WsAssetsPersistChatAttachmentsRpc,
+  WsAssetsSaveThreadAvatarRpc,
   WsAttachmentsCreateUploadUrlRpc,
   WsAttachmentsDeleteRpc,
   WsMcpAppsCallToolRpc,
