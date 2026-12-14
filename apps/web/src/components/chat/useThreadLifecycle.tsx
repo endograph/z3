@@ -31,14 +31,20 @@ import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
-import { effectiveSnoozed, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
+import {
+  canSnooze,
+  effectiveSnoozed,
+  threadWokeAt,
+} from "@t3tools/client-runtime/state/thread-settled";
 import {
   BACKGROUND_WORK_STOP_RETRY_AFTER_MS,
   type BackgroundWorkStopRequest,
   isBackgroundWorkStopPending,
 } from "@t3tools/client-runtime/state/thread-execution";
 import { useMarkThreadVisited, useThreadActions } from "../../hooks/useThreadActions";
-import { settleAndAdvance } from "../../settleAndAdvance";
+import { settleAndAdvance, snoozeAndAdvance } from "../../settleAndAdvance";
+import { pickRandomSnoozePreset } from "../Sidebar.snooze";
+import { useClientSettings } from "../../hooks/useSettings";
 import type { ChatShortcutCommands } from "./useChatShortcuts";
 import { TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR } from "./composerFocusRedirect";
 import { resolveThreadLastVisitedAt } from "../Sidebar.logic";
@@ -214,7 +220,9 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
   const navigate = useNavigate();
   const view = useOwnerWindow();
   const router = useRouter();
-  const { settleThread, pinThread, confirmAndUnpinThread, markThreadUnread } = useThreadActions();
+  const { settleThread, snoozeThread, pinThread, confirmAndUnpinThread, markThreadUnread } =
+    useThreadActions();
+  const timestampFormat = useClientSettings((s) => s.timestampFormat);
   const returnToMainWindow = useReturnToMainWindow();
   const canWriteSourceControl = useEnvironmentScope(environmentId, AuthSourceControlWriteScope);
   const canTriageThread = !useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
@@ -803,6 +811,17 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
       if (settleAndAdvance(activeThreadRef)) return;
       void settleThread(activeThreadRef).then(
         toastThreadActionFailure(messages(msg("Failed to settle thread"))),
+      );
+    },
+    "thread.snoozeRandom": () => {
+      if (!threadTriagePermitted(environmentId)) return false;
+      if (!activeThreadShell || !activeThreadRef || !serverConfigLoaded) return;
+      if (!canSnooze(activeThreadShell, { now: new Date().toISOString() })) return;
+      const preset = pickRandomSnoozePreset(timestampFormat, environmentId);
+      if (!preset) return;
+      if (snoozeAndAdvance(activeThreadRef, { snoozedUntil: preset.snoozedUntil })) return;
+      void snoozeThread(activeThreadRef, preset.snoozedUntil).then(
+        toastThreadActionFailure(messages(msg("Failed to snooze thread"))),
       );
     },
     "thread.pin": ({ event }) => {
