@@ -7,6 +7,7 @@ import {
   RunId,
   NonNegativeInt,
   PositiveInt,
+  ProjectIconOverride,
   ProjectId,
 } from "@t3tools/contracts/baseSchemas";
 import { ModelSelection } from "@t3tools/contracts/modelSelection";
@@ -44,9 +45,21 @@ import * as ScheduledTaskService from "../../../scheduledTasks/ScheduledTaskServ
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
+const ThreadOrganizeAvatarInput = Schema.Union([
+  ProjectIconOverride,
+  Schema.Struct({
+    kind: Schema.Literal("svg"),
+    svg: TrimmedNonEmptyString.check(Schema.isMaxLength(524_288)),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("file"),
+    path: TrimmedNonEmptyString.check(Schema.isMaxLength(1024)),
+  }),
+]);
+
 const ThreadOrganizeTool = Tool.make("t3_thread_organize", {
   description:
-    "Pin, snooze, settle, archive, or mark a thread unread. Omit `threadId` for this thread, `snoozedUntil` to never wake. This thread settles or archives at turn end; a failed turn or queued message cancels it.",
+    "Pin, snooze, settle, archive, mark a thread unread, or set/clear its avatar. Omit `threadId` for this thread, `snoozedUntil` to never wake. `set_avatar` needs `avatar` (emoji, lucide icon + color, monogram + color, inline `svg`, or image `file` path — .svg/.png/.webp/.ico/.jpg/.avif/.gif/.icns). This thread settles or archives at turn end; a failed turn or queued message cancels it.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
@@ -60,8 +73,11 @@ const ThreadOrganizeTool = Tool.make("t3_thread_organize", {
       "archive",
       "unarchive",
       "mark_unread",
+      "set_avatar",
+      "clear_avatar",
     ]),
     snoozedUntil: Schema.optional(IsoDateTime),
+    avatar: Schema.optional(ThreadOrganizeAvatarInput),
   }),
   success: Schema.Union([
     OrchestrationV2DispatchCommandResult,
