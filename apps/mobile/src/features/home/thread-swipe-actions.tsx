@@ -50,6 +50,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import type { MessageResolver } from "../../i18n/messages";
 import { setListScrolling } from "../../lib/list-scroll-activity";
 import { useScaledTextRole } from "../settings/appearance/useScaledTextRole";
+import { useEdgeDragGesture } from "../threads/edge/EdgeDragArea";
 import { SwipeRowActivationContext, type SwipeRowActivation } from "./swipe-row-activation";
 import { registerThreadDismissal } from "./thread-dismissal";
 
@@ -298,6 +299,7 @@ const COLLAPSED_ROW_STYLE = { height: 0, overflow: "hidden" } as const;
 
 export function ThreadSwipeable(props: ThreadSwipeableProps) {
   const m = useMessages();
+  const edgeDragGesture = useEdgeDragGesture();
   const swipeableRef = useRef<SwipeableMethods | null>(null);
   const hasSecondaryAction = props.secondaryAction !== null;
   const actionsWidth = swipeActionsWidth(hasSecondaryAction);
@@ -616,6 +618,7 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
             childrenContainerStyle={childrenContainerStyle}
             containerStyle={swipeableContainerStyle}
             dragOffsetFromRight={-8}
+            {...(edgeDragGesture ? { requireToFail: edgeDragGesture } : {})}
             enabled={gateEnabled && !isDismissing && props.enabled !== false}
             enableTrackpadTwoFingerGesture={props.enableTrackpadSwipe ?? true}
             // Reject vertical pans via patched RNGH failOffsetY; simultaneous trackpad scrolls otherwise open rows on horizontal drift.
