@@ -62,6 +62,7 @@ import {
   shouldRequestFoxnetReup,
   useFoxnetReupTask,
 } from "./foxnetReup";
+import { isQuietUpdateStatus, QUIET_UPDATE_HIDE, QUIET_UPDATE_SHOW } from "./foxnetQuietUpdate";
 import { UpdateEverythingDialog } from "./UpdateEverythingDialog";
 import type { UpdateEverythingRun, UpdateRunLocalState } from "./updateEverything.logic";
 import {
@@ -650,6 +651,9 @@ function SidebarUpdateControl() {
         </SidebarMenuItem>
       );
     } else {
+      // foxnet: a waiting update looks idle until hovered (see ./foxnetQuietUpdate).
+      const quiet = !showCheckIcon && isQuietUpdateStatus(iconStatus, isActionPending);
+      const showsUpdateIconState = showUpdateIconState && !quiet;
       const updateButton = (
         <button
           type="button"
@@ -658,9 +662,11 @@ function SidebarUpdateControl() {
           }
           aria-disabled={isInteractionDisabled || undefined}
           className={cn(
-            "inline-flex size-8 items-center justify-center rounded-full outline-hidden ring-ring transition-colors focus-visible:ring-2 focus-visible:ring-inset",
+            "group/update-button inline-flex size-8 items-center justify-center rounded-full outline-hidden ring-ring transition-colors focus-visible:ring-2 focus-visible:ring-inset",
             isInteractionDisabled ? "cursor-not-allowed" : "cursor-pointer",
-            showUpdateIconState
+            quiet &&
+              "data-[popup-open]:bg-sidebar-row-hover data-[popup-open]:text-sidebar-foreground",
+            showsUpdateIconState
               ? cn(
                   "bg-sidebar-control-surface text-sidebar-foreground",
                   !isInteractionDisabled && "hover:bg-sidebar-row-hover",
@@ -696,7 +702,16 @@ function SidebarUpdateControl() {
             );
           }}
         >
-          {statusIcon}
+          {quiet ? (
+            <>
+              <span className={QUIET_UPDATE_HIDE}>
+                <DesktopUpdateStatusIcon status="idle" />
+              </span>
+              <span className={QUIET_UPDATE_SHOW}>{statusIcon}</span>
+            </>
+          ) : (
+            statusIcon
+          )}
         </button>
       );
 
