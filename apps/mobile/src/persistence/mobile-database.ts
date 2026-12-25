@@ -19,6 +19,9 @@ export const ClientCacheKind = Schema.Literals([
   "vcs-refs",
   "project-favicon",
   "pull-request",
+  // foxnet thread avatars (lib/threadAvatarCache.ts) and status summaries (state/threadStatusSummary.ts).
+  "thread-avatar",
+  "thread-status-summary",
 ]);
 export type ClientCacheKind = typeof ClientCacheKind.Type;
 
