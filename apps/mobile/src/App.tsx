@@ -25,6 +25,8 @@ import { DEFAULT_HOSTED_APP_URL } from "@t3tools/shared/connectAuth";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { ProjectChipIconRasterizer } from "./native/ProjectChipIconImages";
 import { ThreadArrangementHost } from "./features/threads/ThreadArrangementSheet";
+import { EdgeDragArea } from "./features/threads/edge/EdgeDragArea";
+import { GlobalStatusOrbHost } from "./features/threads/ThreadStatusRailOverlay";
 import * as Dialog from "./components/ui/Dialog";
 import { useAuth } from "@clerk/expo";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
@@ -460,13 +462,17 @@ function AppContent() {
             {/* native-stack needs the theme's dark flag to select dark native headers. */}
             <GlobalVoiceInputControl>
               <NativeLayoutMetricsProvider>
-                <Navigation
-                  ref={attachRootNavigation}
-                  linking={appLinking}
-                  onReady={handleNavigationReady}
-                  theme={navigationTheme}
-                  onStateChange={handleNavigationStateChange}
-                />
+                <GlobalStatusOrbHost>
+                  <EdgeDragArea>
+                    <Navigation
+                      ref={attachRootNavigation}
+                      linking={appLinking}
+                      onReady={handleNavigationReady}
+                      theme={navigationTheme}
+                      onStateChange={handleNavigationStateChange}
+                    />
+                  </EdgeDragArea>
+                </GlobalStatusOrbHost>
                 <Dialog.Host />
                 <ThreadArrangementHost />
                 <AccountSheetHost />
