@@ -2,7 +2,8 @@ import { useAndroidFloatingTabs } from "../settings/appearance/AppearancePrefere
 import { type ReactNode, use, useRef, useState } from "react";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import { Platform, View } from "react-native";
-import { part, plural, useGT } from "gt-react-native";
+import { part, plural, useGT, useLocale } from "gt-react-native";
+import { isIndefiniteSnooze } from "@t3tools/client-runtime/state/thread-settled";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Toast } from "../../components/ui/Toast";
 import {
@@ -39,6 +40,7 @@ export function ThreadUndoNotice(props: {
   readonly selectionBar?: ReactNode;
 }) {
   const gt = useGT();
+  const locale = useLocale();
   const floatingTabsEnabled = useAndroidFloatingTabs();
   const notice = useThreadUndoNotice();
   const insets = useSafeAreaInsets();
@@ -137,7 +139,9 @@ export function ThreadUndoNotice(props: {
         : notice.action === "Settled"
           ? gt`Settled thread`
           : notice.action === "Snoozed"
-            ? gt`Snoozed thread`
+            ? notice.snoozedUntil !== undefined && !isIndefiniteSnooze(notice.snoozedUntil)
+              ? gt`Snoozed until ${{ when: snoozeWakeText(notice.snoozedUntil, locale) }}`
+              : gt`Snoozed thread`
             : gt`Unpinned thread`;
   return (
     <View
@@ -183,4 +187,14 @@ export function ThreadUndoNotice(props: {
       )}
     </View>
   );
+}
+
+function snoozeWakeText(snoozedUntil: string, locale: string) {
+  const wake = new Date(snoozedUntil);
+  const sameDay = wake.toDateString() === new Date().toDateString();
+  return wake.toLocaleString(locale, {
+    ...(sameDay ? {} : { weekday: "short" as const }),
+    hour: "numeric",
+    minute: "2-digit",
+  });
 }
