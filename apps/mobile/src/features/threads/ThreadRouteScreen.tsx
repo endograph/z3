@@ -16,6 +16,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-execution";
 import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
 import { threadHandoffClosesComposer } from "@t3tools/client-runtime/state/peerLinks";
+import { SheetHeader } from "../../components/ui/SheetHeader";
 import {
   StackActions,
   useIsFocused,
@@ -211,6 +212,7 @@ const UNREACHABLE_WAIT_SETTLE_MS = 1_000;
 
 // The inspector pane's bar belongs to ThreadInspectorHeader; the fallback must not draw its own.
 const InspectorHeaderShownContext = createContext(false);
+const BotModalCloseContext = createContext<(() => void) | null>(null);
 
 function ThreadRouteFallbackLayout(props: {
   readonly children: ReactNode;
@@ -219,10 +221,17 @@ function ThreadRouteFallbackLayout(props: {
   const gt = useGT();
   const goBack = useWorkspaceBackNavigation();
   const inspectorHeaderShown = use(InspectorHeaderShownContext);
+  const onCloseModal = use(BotModalCloseContext);
   return (
     <ThreadScreenFallback
       header={
-        inspectorHeaderShown ? undefined : (
+        inspectorHeaderShown ? undefined : onCloseModal !== null ? (
+          <SheetHeader
+            title={gt`Bot`}
+            {...(props.subtitle === undefined ? {} : { subtitle: props.subtitle })}
+            onClose={onCloseModal}
+          />
+        ) : (
           <AppBar
             title={gt`Thread`}
             {...(props.subtitle === undefined ? {} : { subtitle: props.subtitle })}
@@ -256,6 +265,9 @@ type ThreadRouteScreenRouteProps = StaticScreenProps<{
 
 interface ThreadRouteScreenProps extends ThreadRouteScreenRouteProps {
   readonly inspectorPresentation?: ThreadInspectorPresentation;
+  readonly botModalPresentation?: {
+    readonly onClose: () => void;
+  };
   readonly onReturnToThread?: () => void;
   readonly renderInspector?: () => ReactNode;
 }
@@ -485,22 +497,24 @@ function ReopenedThreadClose(props: {
 
 export function ThreadRouteScreen(props: ThreadRouteScreenProps) {
   return (
-    <ThreadScreenHost>
-      {props.route.params?.draft ? (
-        <NewTaskDraftRouteScreen
-          key={draftRouteIdentity(props.route.params.draft)}
-          route={{ ...props.route, params: props.route.params.draft }}
-        />
-      ) : (
-        <LiveThreadRouteController {...props} />
-      )}
-    </ThreadScreenHost>
+    <BotModalCloseContext value={props.botModalPresentation?.onClose ?? null}>
+      <ThreadScreenHost>
+        {props.route.params?.draft ? (
+          <NewTaskDraftRouteScreen
+            key={draftRouteIdentity(props.route.params.draft)}
+            route={{ ...props.route, params: props.route.params.draft }}
+          />
+        ) : (
+          <LiveThreadRouteController {...props} />
+        )}
+      </ThreadScreenHost>
+    </BotModalCloseContext>
   );
 }
 
 function LiveThreadRouteController(props: ThreadRouteScreenProps) {
   const gt = useGT();
-  useAndroidWorkspaceBack();
+  useAndroidWorkspaceBack(props.botModalPresentation === undefined);
   const connectionsReady = useConnectionsReady();
   const { selectedThread, selectedThreadListed } = useThreadSelection();
   const params = props.route.params ?? {};
@@ -1682,6 +1696,9 @@ function ThreadRouteContent(
               inspectorMode={inspectorMode}
               onOpenFilesInspector={handleOpenFilesInspector}
               onReturnToThread={props.onReturnToThread}
+              {...(props.botModalPresentation
+                ? { onCloseModal: props.botModalPresentation.onClose }
+                : {})}
             />
           )
         }
@@ -1783,6 +1800,23 @@ function ThreadRouteContent(
         onDismissUserInput={requests.onDismissUserInput}
       />
     </>
+  );
+}
+
+export function BotThreadRouteScreen(
+  props: StaticScreenProps<{
+    readonly environmentId: string;
+    readonly threadId: string;
+  }>,
+) {
+  const navigation = useNavigation();
+  return (
+    <ThreadRouteScreen
+      route={props.route}
+      botModalPresentation={{
+        onClose: () => navigation.goBack(),
+      }}
+    />
   );
 }
 

@@ -1,5 +1,6 @@
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
+import { shouldOpenThreadAsBotModal, useOpenBotModal } from "./botNavigation";
 import {
   createListedThreadGroupsCache,
   createThreadGroupDestinationsCache,
@@ -106,6 +107,11 @@ import {
   ThreadListSnoozedShelfHeader,
   ThreadListWorkingShelfHeader,
 } from "./thread-list-items";
+import {
+  computePinnedBotsBarHeight,
+  PinnedBotsBar,
+  usePinnedBotsBarFaceSize,
+} from "./PinnedBotsBar";
 import { useThreadRowProviderInstanceResolver } from "./thread-provider-instance";
 import type { ThreadPrPresentation } from "../../state/thread-pr-presentation";
 import { ThreadPrDemandProvider } from "../../state/thread-pr-demand";
@@ -392,6 +398,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const {
     layout: threadListLayout,
     items: threadListItems,
+    botThreads,
     contentOnlyThreadKeys,
     olderSettledShelf,
     olderSettledFailed,
@@ -465,11 +472,14 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
           insets.bottom + FLOATING_TABS.bottom + FLOATING_TABS.edge + fabSize) - insets.bottom
       : 16,
   );
+  const botFaceSize = usePinnedBotsBarFaceSize();
+  const showPinnedBotsBar = !searching && botThreads.length > 0;
+  const pinnedBotsBarHeight = showPinnedBotsBar ? computePinnedBotsBarHeight(botFaceSize) : 0;
   const shelfAnchor = useThreadListShelfAnchor({
     listRef,
     listMounted: Platform.OS === "ios" || listItems.length > 0,
     estimatedItemSize: 64,
-    nativeTopInset: Platform.OS === "ios" ? barInset : 0,
+    nativeTopInset: Platform.OS === "ios" ? barInset + pinnedBotsBarHeight : 0,
     paddingBottom: Platform.OS === "ios" ? iosListPaddingBottom : androidListPaddingBottom,
     hasShelves: listItems !== baseListItems,
   });
@@ -499,6 +509,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   };
   // Destructure callback props; capturing all props would invalidate these row-closing handlers on unrelated changes.
   const { onSelectThread, onOpenThreadPullRequests, onNewThreadInProject, searchQuery } = props;
+  const openBotModal = useOpenBotModal();
   // A row listed for a message match opens the thread at that message, by
   // tap or by shortcut.
   const handleSelectThread = (thread: EnvironmentThreadShell) => {
@@ -510,7 +521,11 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       requestThreadMessageJump(scopedThreadKey(thread.environmentId, thread.id), messageId);
     }
     rememberSearch(searchQuery);
-    onSelectThread(thread);
+    if (shouldOpenThreadAsBotModal(thread)) {
+      openBotModal(thread);
+    } else {
+      onSelectThread(thread);
+    }
     openSwipeableRef.current?.close();
   };
   const handleOpenThreadPullRequests = (
@@ -922,7 +937,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                   styles.threadListContent,
                   {
                     paddingBottom: iosListPaddingBottom,
-                    paddingTop: 6,
+                    paddingTop: 6 + pinnedBotsBarHeight,
                   },
                 ]}
                 keyboardDismissMode="on-drag"
@@ -937,6 +952,25 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             </GestureDetector>
           </SwipeableScrollGateProvider>
           {recentSearchesOverlay}
+          {showPinnedBotsBar ? (
+            <PinnedBotsBar
+              bots={botThreads}
+              topInset={barInset}
+              faceSize={botFaceSize}
+              pane="sidebar"
+              selectedThreadKey={selectedThreadKey}
+              projectByKey={projectByKey}
+              canOperateEnvironment={(environmentId) => {
+                const perms =
+                  rowPermissionsByEnvironmentId.get(environmentId) ??
+                  DEFAULT_THREAD_ROW_PERMISSIONS;
+                return perms.canOperateThread && !perms.triageOnly;
+              }}
+              autoSettleOptOutEnvironmentIds={autoSettleOptOutEnvironmentIds}
+              onSelectThread={handleSelectThread}
+              onSetThreadAutoSettle={setThreadAutoSettle}
+            />
+          ) : null}
           <ThreadUndoNotice
             visible={props.visible}
             onOpenThread={props.onOpenThread}

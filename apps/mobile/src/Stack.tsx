@@ -79,6 +79,7 @@ import { ThreadHandoffSheet } from "./features/threads/ThreadHandoffSheet";
 import { ThreadBackgroundWorkSheet } from "./features/threads/ThreadBackgroundWorkSheet";
 import { ThreadQueueSheet } from "./features/threads/ThreadQueueControl";
 import {
+  BotThreadRouteScreen,
   FullscreenThreadRouteScreen,
   ThreadRouteScreen,
 } from "./features/threads/ThreadRouteScreen";
@@ -769,6 +770,15 @@ const RootStackConfig = createWorkspaceStackNavigator({
       screen: ThreadRouteScreen,
       linking: { path: "threads/:environmentId?/:threadId?", alias: ["new/draft"] },
       options: pageRoute({ duoMinimize: "onScrollUp" }),
+    }),
+    BotThread: createNativeStackScreen({
+      screen: BotThreadRouteScreen,
+      options: sheetRoute({
+        detent: "full",
+        header: "glass",
+        android: "fullScreen",
+        duoMinimize: "onScrollUp",
+      }),
     }),
     NewTaskProject: createNativeStackScreen({
       screen: NewTaskRouteScreen,
