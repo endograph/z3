@@ -45,6 +45,7 @@ import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import { RecentThreadSwitcher } from "./recentThreads/RecentThreadSwitcher";
 import ThreadSidebar from "./Sidebar";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
+import { SidebarStatusDialogs, TideSlot } from "./sidebar/StatusRailPopover";
 import { isAppModalPage } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
 import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
@@ -453,6 +454,7 @@ export function AppSidebarLayout({
   // A clamped drag may not change width, so viewport changes need a separate subscription.
   const viewportWidth = useSyncExternalStore(subscribeToViewportWidth, readViewportWidth);
   const [brandWidth, setBrandWidth] = useState(0);
+  const [tideSlot, setTideSlot] = useState<HTMLElement | null>(null);
   const interfaceFontSize = useClientSettings((settings) => settings.fontSizeInterface);
   const sidebarMinimumWidth = resolveThreadSidebarMinimumWidth(brandWidth, interfaceFontSize);
   const sidebarMaximumWidth = resolveThreadSidebarMaximumWidth(viewportWidth, sidebarMinimumWidth);
@@ -492,7 +494,7 @@ export function AppSidebarLayout({
         style={sidebarProviderStyle}
       >
         {showSidebar ? (
-          <>
+          <SidebarStatusDialogs tideSlot={tideSlot}>
             <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />
             <Sidebar
               side="left"
@@ -516,13 +518,14 @@ export function AppSidebarLayout({
               {threadSidebar}
               <SidebarRail onDoubleClick={resetSidebarWidth} />
             </Sidebar>
-          </>
+          </SidebarStatusDialogs>
         ) : null}
         {children}
         <BackgroundThreadAnnouncer />
         <RecentThreadSwitcher />
         <SidebarControl showSidebar={showSidebar} />
         {isElectron ? <HistorySwipeNavigation /> : null}
+        {showSidebar ? <TideSlot slotRef={setTideSlot} /> : null}
       </SidebarProvider>
     </PanelAnimationSuppressionProvider>
   );

@@ -1,10 +1,24 @@
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type ReactNode, useState } from "react";
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import "~/index.css";
 
 import { act, render, stubGlobal } from "../../test/render";
-import { SidebarFooter, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "./ui/sidebar";
+import { makeThreadFixture } from "../test-fixtures";
+import {
+  Sidebar,
+  SidebarGroup,
+  SidebarProvider,
+  SidebarRail,
+  SidebarTrigger,
+  SidebarFooter,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+} from "./ui/sidebar";
+import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "../workspaceTitlebar";
 import { __setClientSettingsForTests } from "../hooks/useSettings";
 
 vi.mock(import("../state/server"), async (original) => {
@@ -20,6 +34,107 @@ vi.mock(import("../state/server"), async (original) => {
 vi.mock(import("./Sidebar"), () => ({ default: (() => null) as never }));
 
 import { AppSidebarLayout } from "./AppSidebarLayout";
+import { SidebarStatusDialogs, TideSlot } from "./sidebar/StatusRailPopover";
+import { SidebarBotsHeader } from "./sidebar/SidebarBotsHeader";
+
+function StatusShell({ children }: { children: ReactNode }) {
+  const [tideSlot, setTideSlot] = useState<HTMLElement | null>(null);
+  return (
+    <>
+      <SidebarStatusDialogs tideSlot={tideSlot}>{children}</SidebarStatusDialogs>
+      <header
+        className={`flex-1 pl-(--workspace-gutter-start) ${COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS}`}
+      >
+        <h2>Thread title</h2>
+      </header>
+      <TideSlot slotRef={setTideSlot} />
+    </>
+  );
+}
+
+it.each([true, false])("keeps Bots separate from Attention (collapsed: %s)", async (collapsed) => {
+  await page.viewport(1280, 800);
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+  const bots = Array.from({ length: 12 }, (_, index) =>
+    makeThreadFixture({
+      id: ThreadId.make(`bot-${index}`),
+      title: `Agent ${index}`,
+    }),
+  );
+  const onSelectThread = vi.fn();
+  await using screen = await render(
+    <SidebarProvider
+      style={{ "--sidebar-width": collapsed ? "224px" : "300px" } as React.CSSProperties}
+    >
+      <StatusShell>
+        <Sidebar resizable={{ collapseOnResize: true }}>
+          <SidebarGroup>
+            <input type="search" aria-label="Search threads" />
+          </SidebarGroup>
+          <ul className="flex flex-col">
+            <SidebarBotsHeader
+              collapsed={collapsed}
+              members={bots}
+              visibleMembers={[]}
+              projectByKey={new Map()}
+              onToggle={vi.fn()}
+              onSelectThread={onSelectThread}
+              onContextMenu={vi.fn()}
+            />
+          </ul>
+          <SidebarRail />
+        </Sidebar>
+      </StatusShell>
+      <SidebarTrigger />
+    </SidebarProvider>,
+  );
+  const dialog = () => document.querySelector('[role="dialog"]');
+  const faces = screen.getByTestId("sidebar-bots-facepile").element();
+  expect(screen.getByTestId("sidebar-bots-header").element().clientHeight).toBe(40);
+  await vi.waitFor(() => {
+    const shown = faces.querySelectorAll('button[aria-label^="Open Agent"]').length;
+    const overflow = screen.getByTestId("sidebar-bots-facepile-overflow").element();
+    expect(overflow.textContent).toBe(`+${bots.length - shown}`);
+    expect(faces.clientWidth - (shown + 1) * 36 + 4).toBeLessThan(36);
+  });
+  expect(faces.scrollWidth).toBe(faces.clientWidth);
+  await userEvent.click(screen.getByRole("button", { name: "Open Agent 0" }));
+  expect(onSelectThread).toHaveBeenCalledOnce();
+  const tide = page.getByTestId("tide");
+  const expectTideOverTitle = async () => {
+    const title = screen.getByRole("heading", { name: "Thread title" }).element();
+    await vi.waitFor(() => {
+      const ticks = tide.element().querySelector("span")!.getBoundingClientRect();
+      expect(ticks.left).toBeCloseTo(title.getBoundingClientRect().left);
+      expect(tide.element().getBoundingClientRect().top).toBe(0);
+    });
+    return title.getBoundingClientRect().left;
+  };
+  const besideSidebar = await expectTideOverTitle();
+  expect(besideSidebar).toBeGreaterThan(collapsed ? 224 : 300);
+  await userEvent.click(screen.getByTestId("sidebar-bots-toggle"));
+  expect(dialog()).toBeNull();
+  await userEvent.click(screen.getByTestId("sidebar-bots-facepile-overflow"));
+  await vi.waitFor(() => expect(dialog()?.textContent).toContain("No bots pinned"));
+  expect(dialog()?.querySelector('[role="tab"]')).toBeNull();
+  await userEvent.keyboard("{ArrowRight}{Tab}{Control>}/{/Control}");
+  expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+  expect(dialog()?.textContent).toContain("No bots pinned");
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(dialog()).toBeNull());
+  await userEvent.click(tide);
+  await vi.waitFor(() => expect(dialog()?.textContent).toContain("No active threads"));
+  expect(dialog()?.textContent).toContain("Attention");
+  expect(dialog()?.querySelector('[role="tab"]')).toBeNull();
+  await userEvent.keyboard("{Control>}/{/Control}");
+  await vi.waitFor(() => expect(dialog()).toBeNull());
+  await userEvent.click(screen.getByRole("button", { name: "Toggle Sidebar" }));
+  expect(await expectTideOverTitle()).toBeLessThan(besideSidebar);
+  await userEvent.click(tide);
+  await vi.waitFor(() => expect(dialog()?.textContent).toContain("Attention"));
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(dialog()).toBeNull());
+});
 
 describe("sidebar toggle shortcut", () => {
   it("leaves the key to a focused terminal when its rule excludes terminalFocus", async () => {
