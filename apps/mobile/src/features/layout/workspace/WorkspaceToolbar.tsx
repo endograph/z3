@@ -24,6 +24,9 @@ import { WorkspaceTabToolbarButtons } from "./WorkspaceSectionToolbar";
 import { useWorkspaceCompose } from "./useWorkspaceCompose";
 import { useRememberThreadSearch } from "../../home/useThreadSearchHistory";
 import { useOpenPullRequestReference } from "../../pull-requests/useOpenPullRequestReference";
+import { steadyNavigationThreadShellsAtom } from "../../../state/threads";
+import { useAtomValueWhileVisible } from "../../home/home-route-visibility";
+import { useHomeThreadFilters } from "../../home/useHomeThreadFilters";
 
 const SEARCH_LABELS = {
   threads: msg("Search threads"),
@@ -67,6 +70,66 @@ export function WorkspaceToolbar(props: {
   const isTabActive = (tab: typeof selectedTab) =>
     tab === "settings" ? tabActive : isListTabActive(tab);
   const foldedSearch = deviceType === "duo-folded";
+  const showThreadFilters =
+    !workspace.settingsOpen && selectedTab === "threads" && isListTabActive("threads");
+  const threadFilters = useHomeThreadFilters(
+    useAtomValueWhileVisible(steadyNavigationThreadShellsAtom, showThreadFilters),
+  );
+  // Trailing items run from the edge inward, so these sit left of search.
+  const threadFilterMenus = showThreadFilters
+    ? [
+        <Toolbar.Menu
+          key="thread-filter-environment"
+          identifier="thread-filter-environment"
+          title={gt`Filter threads by environment`}
+          accessibilityLabel={gt`Filter threads by environment`}
+          icon="server.rack"
+          variant={threadFilters.selectedEnvironmentId === null ? "plain" : "prominent"}
+          separateBackground
+        >
+          <Toolbar.MenuAction
+            isOn={threadFilters.selectedEnvironmentId === null}
+            onPress={() => threadFilters.setSelectedEnvironmentId(null)}
+          >
+            {gt`All environments`}
+          </Toolbar.MenuAction>
+          {threadFilters.environments.map((environment) => (
+            <Toolbar.MenuAction
+              key={environment.environmentId}
+              isOn={environment.environmentId === threadFilters.selectedEnvironmentId}
+              onPress={() => threadFilters.setSelectedEnvironmentId(environment.environmentId)}
+            >
+              {environment.label}
+            </Toolbar.MenuAction>
+          ))}
+        </Toolbar.Menu>,
+        <Toolbar.Menu
+          key="thread-filter-project"
+          identifier="thread-filter-project"
+          title={gt`Filter threads by project`}
+          accessibilityLabel={gt`Filter threads by project`}
+          icon="folder"
+          variant={threadFilters.selectedProjectKey === null ? "plain" : "prominent"}
+          separateBackground
+        >
+          <Toolbar.MenuAction
+            isOn={threadFilters.selectedProjectKey === null}
+            onPress={() => threadFilters.setSelectedProjectKey(null)}
+          >
+            {gt`All projects`}
+          </Toolbar.MenuAction>
+          {threadFilters.projectFilterOptions.map((project) => (
+            <Toolbar.MenuAction
+              key={project.key}
+              isOn={project.key === threadFilters.selectedProjectKey}
+              onPress={() => threadFilters.setSelectedProjectKey(project.key)}
+            >
+              {project.label}
+            </Toolbar.MenuAction>
+          ))}
+        </Toolbar.Menu>,
+      ]
+    : null;
   const primaryColumn = use(NativePrimaryColumnContext);
   // UIKit hosts integrated search outside the sidebar's sliding content.
   // Mount it after native appearance so it cannot precede the pane's reveal.
@@ -255,6 +318,7 @@ export function WorkspaceToolbar(props: {
               onPress={focusSearch}
             />
           )}
+          {threadFilterMenus}
         </Toolbar>
       )}
       <Toolbar placement="bottom">
