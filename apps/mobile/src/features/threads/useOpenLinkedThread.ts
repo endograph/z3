@@ -1,8 +1,13 @@
 import { StackActions, useNavigation, useRoute, type Route } from "@react-navigation/native";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { use } from "react";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 
 import { linkedThreadStep } from "../../lib/android-workspace-navigation";
+import { appAtomRegistry } from "../../state/atom-registry";
+import { environmentThreadShells, startOpeningEnvironmentThread } from "../../state/threads";
+import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
+import { resolveBotModalLinkAction, shouldOpenThreadAsBotModal } from "./botNavigation";
 import { linkedThreadRouteParams } from "./linkedThreadRoute";
 import {
   ThreadInspectorNavigationContext,
@@ -15,9 +20,33 @@ export function useOpenLinkedThread() {
   const route = useRoute<Route<string, { environmentId?: string; threadId?: string }>>();
   const openInspector = useOpenThreadInspector();
   const openInInspector = use(ThreadInspectorNavigationContext);
+  const selectDetail = useSelectWorkspaceDetail();
   return (target: { readonly environmentId: string; readonly threadId: string }) => {
     if (openInInspector) {
       openInInspector({ type: "thread", ...target });
+      return;
+    }
+    const targetRef = scopeThreadRef(
+      EnvironmentId.make(target.environmentId),
+      ThreadId.make(target.threadId),
+    );
+    const targetShell = appAtomRegistry.get(environmentThreadShells.threadShellAtom(targetRef));
+    const botAction = resolveBotModalLinkAction({
+      routeName: route.name,
+      targetIsBot: targetShell !== null && shouldOpenThreadAsBotModal(targetShell),
+    });
+    if (botAction === "replace-bot-modal") {
+      startOpeningEnvironmentThread(targetRef.environmentId, targetRef.threadId);
+      navigation.setParams(target as never);
+      return;
+    }
+    if (botAction === "open-bot-modal") {
+      startOpeningEnvironmentThread(targetRef.environmentId, targetRef.threadId);
+      navigation.dispatch(StackActions.push("BotThread", target));
+      return;
+    }
+    if (botAction === "dismiss-and-open-thread") {
+      selectDetail({ name: "Thread", params: target });
       return;
     }
     const state = navigation.getState();

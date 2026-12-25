@@ -29,6 +29,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 
 import { AppBar } from "../../components/ui/AppBar";
 import type { AppBarAction, AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
+import { SheetHeader } from "../../components/ui/SheetHeader";
 import {
   useAdaptiveWorkspaceLayout,
   useWorkspacePaneState,
@@ -54,6 +55,7 @@ export function ThreadHeader(props: {
   readonly cwd: string | null;
   readonly inspectorMode: ThreadInspectorMode | null;
   readonly onOpenFilesInspector: () => void;
+  readonly onCloseModal?: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -163,6 +165,19 @@ export function ThreadHeader(props: {
       ? { ...gitMenu, items: [...props.activityMenu.items, ...gitMenu.items] }
       : (gitMenu ?? props.activityMenu);
   const menus = [threadMenu, terminalMenu].filter((menu): menu is AppBarMenu => menu != null);
+
+  if (props.onCloseModal) {
+    return (
+      <SheetHeader
+        title={props.title}
+        subtitle={props.subtitle}
+        onClose={props.onCloseModal}
+        accessibilityLabel={gt`Close`}
+        actions={actions}
+        menus={menus}
+      />
+    );
+  }
 
   const bar = (
     <AppBar
