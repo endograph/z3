@@ -1,0 +1,137 @@
+/**
+ * Pure layout for the Active Threads bubble on the right screen edge and the Attention card.
+ * Shapes run `overhang` points past the edge, so the glass rim is cut by the screen, not closed.
+ */
+
+export const EDGE_CARD_MARGIN = 12;
+export const EDGE_CARD_RADIUS = 28;
+/** The docked card leaves this much of the screen on its left. */
+export const EDGE_DOCKED_GUTTER = 36;
+export const EDGE_MIN_HIT = 44;
+/** Width of the strip a pull can start in, on Tide and above and below it. */
+export const EDGE_DRAG_WIDTH = 36;
+const DRAG_BAND_SHARE = 0.5;
+const DRAG_DISTANCE = 32;
+const DRAG_FLICK = 0.15;
+
+export function shouldStartEdgeDrag(open: boolean, dx: number, dy: number): boolean {
+  const distance = open ? dx : -dx;
+  return distance > (open ? 8 : 4) && distance > Math.abs(dy) * (open ? 1.25 : 0.5);
+}
+
+export function edgeDragProgress(open: boolean, dx: number, span: number): number {
+  "worklet";
+  return Math.max(0, Math.min(1, (open ? 1 : 0) - dx / Math.max(1, span)));
+}
+
+export function edgeOpenAfterDrag(open: boolean, dx: number, vx: number): boolean {
+  "worklet";
+  if (Math.abs(vx) >= DRAG_FLICK) return vx < 0;
+  return open ? dx < DRAG_DISTANCE : dx <= -DRAG_DISTANCE;
+}
+
+export function edgeCardOffset(span: number, progress: number): number {
+  "worklet";
+  return span * (1 - Math.max(0, Math.min(1, progress)));
+}
+const HEADER_CLEARANCE = 56;
+/** Room for a one-line composer above the keyboard. */
+const COMPOSER_CLEARANCE = 116;
+
+export interface EdgeRest {
+  /** How far the shape reaches in from the edge. */
+  readonly visibleWidth: number;
+  readonly height: number;
+  readonly radius: number;
+  readonly overhang: number;
+}
+
+export interface EdgeRect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** Vertical centre: mid-screen, or midway between the header and the composer over a keyboard. */
+export function resolveEdgeCenterY(input: {
+  readonly windowHeight: number;
+  readonly topInset: number;
+  readonly keyboardHeight: number;
+}): number {
+  "worklet";
+  const middle = input.windowHeight / 2;
+  if (input.keyboardHeight <= 0) return middle;
+  const top = input.topInset + HEADER_CLEARANCE;
+  const bottom = input.windowHeight - input.keyboardHeight - COMPOSER_CLEARANCE;
+  return Math.min(middle, Math.max(top + EDGE_MIN_HIT / 2, (top + bottom) / 2));
+}
+
+/** Where on the edge a pull can start: half the height the screen has to use, centred on Tide. */
+export function resolveEdgeDragBand(input: {
+  readonly windowHeight: number;
+  readonly topInset: number;
+  readonly bottomInset: number;
+  readonly keyboardHeight: number;
+}): { readonly top: number; readonly height: number } {
+  "worklet";
+  const usable =
+    input.windowHeight - input.topInset - Math.max(input.bottomInset, input.keyboardHeight);
+  const height = Math.max(EDGE_MIN_HIT, usable * DRAG_BAND_SHARE);
+  return { top: resolveEdgeCenterY(input) - height / 2, height };
+}
+
+/** The open card, centred on the bubble as far as the safe area allows. */
+export function resolveEdgeCardRect(input: {
+  readonly windowWidth: number;
+  readonly windowHeight: number;
+  readonly topInset: number;
+  readonly bottomInset: number;
+  readonly cardHeight: number;
+  readonly docked: boolean;
+}): EdgeRect {
+  const minY = input.topInset + 8;
+  const maxY = input.windowHeight - Math.max(input.bottomInset, 12) - 8 - input.cardHeight;
+  const y = Math.max(minY, Math.min(maxY, (input.windowHeight - input.cardHeight) / 2));
+  return input.docked
+    ? {
+        x: EDGE_DOCKED_GUTTER,
+        y,
+        width: input.windowWidth - EDGE_DOCKED_GUTTER,
+        height: input.cardHeight,
+      }
+    : {
+        x: EDGE_CARD_MARGIN,
+        y,
+        width: input.windowWidth - EDGE_CARD_MARGIN * 2,
+        height: input.cardHeight,
+      };
+}
+
+/** How far the card travels between the edge and its open position. */
+export function edgeCardSpan(windowWidth: number, docked: boolean): number {
+  return windowWidth - (docked ? EDGE_DOCKED_GUTTER : EDGE_CARD_MARGIN);
+}
+
+/** Routes whose content owns the whole right edge. */
+const EDGE_TO_EDGE_ROUTES = new Set([
+  "ThreadTerminal",
+  "ThreadDevicePreview",
+  "ThreadBrowserPreview",
+  "ThreadAttachment",
+  "ThreadMcpApp",
+]);
+
+/** Full pages carry the bubble; sheets and headerless screens don't. */
+export function edgeBubbleShowsOnRoute(route: {
+  readonly name: string;
+  readonly presentation?: string | undefined;
+  readonly headerShown?: boolean | undefined;
+}): boolean {
+  if (EDGE_TO_EDGE_ROUTES.has(route.name) || route.headerShown === false) return false;
+  return (
+    route.presentation === undefined ||
+    route.presentation === "card" ||
+    route.presentation === "push"
+  );
+}
