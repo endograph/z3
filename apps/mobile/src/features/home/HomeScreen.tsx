@@ -31,6 +31,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 import type { SidebarProjectGroupingMode } from "@t3tools/contracts/settings";
+import { edgeScrollBegan, edgeScrollMoved, setEdgeSwipeOpen } from "../threads/edge/edgeActivity";
 import { useAtomValue } from "@effect/atom-react";
 import {
   use,
@@ -107,6 +108,7 @@ import {
   ThreadListSnoozedShelfHeader,
   ThreadListWorkingShelfHeader,
 } from "../threads/thread-list-items";
+import { PinnedBotsBar, usePinnedBotsBarLayout } from "../threads/PinnedBotsBar";
 import { useThreadRowProviderInstanceResolver } from "../threads/thread-provider-instance";
 import { useOpenThreadPullRequests } from "../threads/use-open-thread-pull-requests";
 import type { ThreadPrPresentation } from "../../state/thread-pr-presentation";
@@ -293,6 +295,7 @@ export function HomeScreen(props: HomeScreenProps) {
   const homeScrollGesture = useNativeGesture();
   const insets = useSafeAreaInsets();
   const contentTopInset = useContentTopInset();
+  const listTopInsetRef = useRef(contentTopInset);
   const emptyTopInset = useWorkspaceListEmptyTopInset();
   const fabTop = use(FabTopContext);
   const floatingTabsEnabled = useAndroidFloatingTabs();
@@ -328,6 +331,7 @@ export function HomeScreen(props: HomeScreenProps) {
         ? [props.selectedEnvironmentId]
         : [];
   const handleSwipeableWillOpen = (methods: SwipeableMethods) => {
+    setEdgeSwipeOpen(true);
     if (openSwipeableRef.current !== methods) {
       openSwipeableRef.current?.close();
       openSwipeableRef.current = methods;
@@ -337,10 +341,12 @@ export function HomeScreen(props: HomeScreenProps) {
   const handleSwipeableClose = (methods: SwipeableMethods) => {
     if (openSwipeableRef.current === methods) {
       openSwipeableRef.current = null;
+      setEdgeSwipeOpen(false);
     }
   };
 
   const handleScrollBeginDrag = () => {
+    edgeScrollBegan();
     openSwipeableRef.current?.close();
   };
   const openThreadPullRequests = useOpenThreadPullRequests();
@@ -358,7 +364,7 @@ export function HomeScreen(props: HomeScreenProps) {
   useSearchScrollRestoration(searchMode, () => {
     if (restoredOffset === undefined) return;
     void listRef.current?.scrollToOffset({
-      offset: restoredOffset - contentTopInset,
+      offset: restoredOffset - listTopInsetRef.current,
       animated: false,
     });
   });
@@ -377,11 +383,12 @@ export function HomeScreen(props: HomeScreenProps) {
   const hasSearchQuery = props.searchQuery.trim().length > 0;
   const handleListScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     onFabScroll?.(event);
+    edgeScrollMoved();
     // A shrinking result list clamps the offset; keep the pre-search position for the list's remount.
     if (!hasSearchQuery) {
       workspace?.recordScrollOffset(
         "threads",
-        Math.max(0, event.nativeEvent.contentOffset.y + contentTopInset),
+        Math.max(0, event.nativeEvent.contentOffset.y + listTopInsetRef.current),
       );
       if (Platform.OS === "android") scrollAnchor.record(listRef.current?.getState());
     }
@@ -549,6 +556,7 @@ export function HomeScreen(props: HomeScreenProps) {
   const {
     layout: threadListLayout,
     items: threadListItems,
+    botThreads,
     contentOnlyThreadKeys,
     olderSettledShelf,
     olderSettledFailed,
@@ -653,11 +661,21 @@ export function HomeScreen(props: HomeScreenProps) {
         : undefined,
     );
   }
+  const { onLayout: onBotsPaneLayout, ...botsBarLayout } = usePinnedBotsBarLayout(
+    botThreads.length,
+  );
+  const showPinnedBotsBar = !hasSearchQuery && botThreads.length > 0;
+  const pinnedBotsBarHeight = showPinnedBotsBar ? botsBarLayout.barHeight : 0;
+  const listTopInset = contentTopInset + pinnedBotsBarHeight;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps scroll offset callbacks in sync with the pinned Bots bar inset
+  useEffect(() => {
+    listTopInsetRef.current = listTopInset;
+  }, [listTopInset]);
   const shelfAnchor = useThreadListShelfAnchor({
     listRef,
     listMounted,
     estimatedItemSize: ESTIMATED_THREAD_LIST_ROW_HEIGHT,
-    nativeTopInset: Platform.OS === "ios" ? contentTopInset : 0,
+    nativeTopInset: Platform.OS === "ios" ? listTopInset : 0,
     paddingBottom: listPaddingBottom,
     hasShelves: homeListItems !== threadListItems,
   });
@@ -1121,7 +1139,7 @@ export function HomeScreen(props: HomeScreenProps) {
       />
     );
 
-  if (Platform.OS === "android" && threadListItems.length === 0) {
+  if (Platform.OS === "android" && threadListItems.length === 0 && !showPinnedBotsBar) {
     return (
       <View className={containerClassName}>
         <ScreenContent surface="screen">
@@ -1145,6 +1163,7 @@ export function HomeScreen(props: HomeScreenProps) {
       <ScreenContent surface="screen">
         <View
           ref={bindContainer}
+          onLayout={onBotsPaneLayout}
           className={cn("flex-1", Platform.OS !== "android" && contentBackground)}
         >
           <SwipeableScrollGateProvider enabled={swipeEnabled} activation={swipeRowActivation}>
@@ -1200,11 +1219,11 @@ export function HomeScreen(props: HomeScreenProps) {
                 style={{ flex: 1 }}
                 automaticallyAdjustsScrollIndicatorInsets={Platform.OS === "ios"}
                 contentInsetAdjustmentBehavior="never"
-                contentInset={Platform.OS === "ios" ? { top: contentTopInset } : undefined}
+                contentInset={Platform.OS === "ios" ? { top: listTopInset } : undefined}
                 initialScrollIndex={remountScrollIndex}
                 initialScrollOffset={
                   remountScrollIndex === undefined && initialScrollOffset > 0
-                    ? initialScrollOffset - contentTopInset
+                    ? initialScrollOffset - listTopInset
                     : undefined
                 }
                 showsVerticalScrollIndicator={false}
@@ -1213,6 +1232,7 @@ export function HomeScreen(props: HomeScreenProps) {
                 {...scrollGateHandlers}
                 scrollEventThrottle={16}
                 contentContainerStyle={{
+                  paddingTop: Platform.OS === "ios" ? 0 : pinnedBotsBarHeight,
                   paddingLeft:
                     (contentSideInsets?.left ?? 0) + (sidebarSurface ? 8 : 0) + androidListGutter,
                   paddingRight:
@@ -1223,6 +1243,25 @@ export function HomeScreen(props: HomeScreenProps) {
             </GestureDetector>
           </SwipeableScrollGateProvider>
           {recentSearchesOverlay}
+          {showPinnedBotsBar ? (
+            <PinnedBotsBar
+              bots={botThreads}
+              topInset={Platform.OS === "ios" ? contentTopInset : 0}
+              {...botsBarLayout}
+              pane={sidebarSurface ? "sidebar" : "screen"}
+              selectedThreadKey={selectedThreadKey}
+              projectByKey={projectByKey}
+              canOperateEnvironment={(environmentId) => {
+                const perms =
+                  rowPermissionsByEnvironmentId.get(environmentId) ??
+                  DEFAULT_THREAD_ROW_PERMISSIONS;
+                return perms.canOperateThread && !perms.triageOnly;
+              }}
+              autoSettleOptOutEnvironmentIds={autoSettleOptOutEnvironmentIds}
+              onSelectThread={selectThread}
+              onSetThreadAutoSettle={handleSetThreadAutoSettle}
+            />
+          ) : null}
         </View>
       </ScreenContent>
       {bottomNotice}
