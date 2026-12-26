@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.DS_Store
+/t3code/
+
+# Local values and private notes
+.env
+.env.*
+!.env.example
+*.local
+*.local.*
+/private/
