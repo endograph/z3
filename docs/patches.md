@@ -15,10 +15,11 @@ kinds and focused tests for the ones the server and desktop builds use are in
 | `multiplayer` | server | Several people share one environment on a Linux machine. Each works as their own Linux account, with their own agents, sign-ins and links, and opens each other's conversations. Off until someone sets sharing up. The branch's `docs/user/share-with-people.md` describes it |
 | `reup-button` | desktop | The sidebar's update button runs a scheduled task named "foxnet reup", which asks an agent to do the update, instead of T3's updater |
 | `quiet-update` | desktop | That button keeps its idle look while an update waits |
-| `mobile-bots` | mobile | Bots, Tide and thread avatars in the iOS app |
+| `mobile-bots` | mobile | Bots, Tide and thread avatars in the iOS app. A pull from the right edge opens Attention, up picks Bots and down Home; the distances are constants in `edge/edgeGeometry.ts` |
 | `mobile-build` | mobile | Builds the iOS app as Z3: name, icon, `z3` URL scheme, Personal Team signing |
 | `mobile-header` | mobile | "z3" title, and the filter chips become two header menus |
 | `mobile-swipe-snooze` | mobile | Swipe a thread right for its first snooze option |
+| `mobile-multiplayer` | mobile | Joining a shared environment from an invitation, who takes part in a thread, My threads / All threads, and requests that only their own person can answer. Setting up sharing stays on web and desktop |
 
 Kinds: **server** patches go into the server and every client we build;
 **desktop** ones only into the desktop app; **mobile** ones only into the iOS app,
