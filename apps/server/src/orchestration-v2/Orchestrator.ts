@@ -177,6 +177,7 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
 import { remoteQuestionMessagePrefix } from "../peer/remoteQuestion.ts";
@@ -1080,6 +1081,7 @@ function askedForLinkedMachine(
   card: Extract<OrchestrationV2TurnItem, { readonly type: "link_request" }>,
   linked: Extract<OrchestrationV2InternalCommand, { readonly type: "link_request.record" }>,
 ): boolean {
+  if (card.sharing !== undefined || linked.sharing !== undefined) return false;
   if (card.requestedAccess !== linked.requestedAccess) return false;
   if (card.environmentId !== undefined) return card.environmentId === linked.linkedEnvironmentId;
   if (card.url !== undefined) return linked.url !== undefined && card.url === linked.url;
@@ -2154,6 +2156,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const eventSink = yield* EventSinkV2;
   const commandReceipts = yield* CommandReceiptStoreV2;
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
+  const sharedSessionId = yield* MultiplayerStore.sharedSessionId;
   const projects = yield* ProjectStore.ProjectStoreV2;
   const taskFolderStore = yield* TaskFolderStore.TaskFolderStore;
   const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
@@ -2285,7 +2288,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     input.adapter.getCapabilities().pipe(
       Effect.flatMap((capabilities) =>
         capabilities.sessions.supportsMultipleProviderThreadsPerSession
-          ? Effect.succeed(
+          ? sharedSessionId(
+              input.threadId,
               idAllocator.derive.providerSession({
                 providerInstanceId: input.providerInstanceId,
               }),
@@ -14042,7 +14046,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 : command.linkStatus === "failed"
                   ? "failed"
                   : "cancelled",
-            title: command.label ?? command.url ?? "Link an environment",
+            title:
+              command.sharing === undefined
+                ? (command.label ?? command.url ?? "Link an environment")
+                : "Share an environment",
             startedAt: existing?.startedAt ?? now,
             completedAt: pending ? null : now,
             updatedAt: now,

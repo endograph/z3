@@ -48,6 +48,7 @@ import { readSourceControlHostSettings } from "@t3tools/source-control-core/shar
 
 import * as BitbucketClient from "../shared/definition.ts";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
+import { usesEnvironmentLogins } from "@t3tools/shared/executionIdentity";
 
 const DEFAULT_API_BASE_URL = "https://api.bitbucket.org/2.0";
 const DEFAULT_MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
@@ -617,6 +618,7 @@ const resolveCredential = Effect.fn("BitbucketApi.resolveCredential")(function* 
   const apiToken = HEADER_SAFE.test(accessToken)
     ? ""
     : yield* requireSettingsSecretLiteral(settings.apiToken, secretProviders);
+  if (!(yield* usesEnvironmentLogins)) return null;
   return (
     credentialFrom({ accessToken, email: settings.email, apiToken }) ??
     credentialFrom({

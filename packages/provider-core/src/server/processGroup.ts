@@ -1,3 +1,5 @@
+import { signalLaunched } from "@t3tools/shared/accountProcesses";
+
 /** `kill(0)` signals this server's group; `kill(-1)` signals every process the user owns. */
 export function signalProcessGroup(pid: number, signal: NodeJS.Signals | 0): void {
   if (!Number.isSafeInteger(pid) || pid <= 1) {
@@ -5,5 +7,5 @@ export function signalProcessGroup(pid: number, signal: NodeJS.Signals | 0): voi
       code: "ESRCH",
     });
   }
-  process.kill(-pid, signal);
+  signalLaunched(-pid, signal);
 }

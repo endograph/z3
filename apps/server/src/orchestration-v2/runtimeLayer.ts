@@ -1,3 +1,7 @@
+import * as MemberLinks from "../multiplayer/MemberLinks.ts";
+import * as MemberProviderAuth from "../multiplayer/MemberProviderAuth.ts";
+import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
+import * as SharedThreads from "../multiplayer/SharedThreads.ts";
 import * as WorktreeBranchSync from "./WorktreeBranchSync.ts";
 import * as GuestShareService from "../guest/GuestShareService.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
@@ -60,7 +64,6 @@ import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as AgentPullRequestEnds from "./AgentPullRequestEnds.ts";
 import * as RuntimeRequestService from "./RuntimeRequestService.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
-import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as WorkflowRuntime from "../workflows/WorkflowRuntime.ts";
@@ -149,7 +152,9 @@ const layerContextHandoffServiceProvided = ContextHandoffService.layer.pipe(
 );
 
 // The server provides this same layer to PullRequestWatchReactor; memoized, they share one map.
-const layerProviderSessionManagerProvided = ProviderSessionManager.layer.pipe(
+const layerProviderSessionManagerProvided = SharedThreads.layerSessions.pipe(
+  Layer.provide(ProviderSessionManager.layer),
+  Layer.provide(MultiplayerStore.layer),
   Layer.provide(
     Layer.mergeAll(
       AgentPullRequestEnds.layer,
@@ -163,8 +168,10 @@ const layerProviderSessionManagerProvided = ProviderSessionManager.layer.pipe(
   ),
 );
 
-const layerProviderAuthServiceProvided = ProviderAuthService.layer.pipe(
+const layerProviderAuthServiceProvided = MemberProviderAuth.layer.pipe(
+  Layer.provide(ProviderAuthService.layer),
   Layer.provide(layerProviderSessionManagerProvided),
+  Layer.provide(MultiplayerStore.layer),
 );
 
 const layerRunExecutionServiceProvided = RunExecutionService.layer.pipe(
@@ -235,7 +242,9 @@ const layerRunFinalizationServiceProvided = RunFinalizationService.layer.pipe(
   Layer.provide(layerCheckpointCaptureServiceProvided),
 );
 
-const layerOrchestratorProvided = Orchestrator.layer.pipe(
+const layerOrchestratorProvided = SharedThreads.layerOrchestrator.pipe(
+  Layer.provide(Orchestrator.layer),
+  Layer.provide(MultiplayerStore.layer),
   Layer.provide(
     Layer.mergeAll(
       BackgroundCompactionService.layer,
@@ -318,7 +327,12 @@ const layerWorkflowsProvided = WorkflowRuntime.layer.pipe(
     ).pipe(Layer.provideMerge(layerProjectService)),
   ),
   // Layers memoize by reference, so these are the links Settings and agents use.
-  Layer.provide(PeerMcpClient.layer.pipe(Layer.provideMerge(PeerLinks.layer))),
+  Layer.provide(
+    PeerMcpClient.layer.pipe(
+      Layer.provideMerge(MemberLinks.layerPeerLinks),
+      Layer.provide(MultiplayerStore.layer),
+    ),
+  ),
 );
 const layerSecretRequestsProvided = SecretRequests.layer.pipe(
   Layer.provide(layerThreadManagementProvided),
@@ -335,6 +349,7 @@ const layerScheduledTaskProvided = ScheduledTaskService.layer.pipe(
       layerManagedProjectFoldersProvided,
       layerSecretRequestsProvided,
       ProcessRunner.layer,
+      MultiplayerStore.layer,
     ),
   ),
 );
@@ -355,7 +370,9 @@ const layerProviderContinuationWorkerProvided = ProviderContinuationService.laye
 const layerThreadTitleRegenerationProvided = ThreadTitleRegenerationService.layer.pipe(
   Layer.provide(Layer.merge(layerThreadManagementProvided, ProjectStore.layer)),
 );
-const layerEffectExecutorProvided = EffectWorker.layerExecutor.pipe(
+const layerEffectExecutorProvided = SharedThreads.layerExecutor.pipe(
+  Layer.provide(EffectWorker.layerExecutor),
+  Layer.provide(MultiplayerStore.layer),
   Layer.provide(
     Layer.mergeAll(
       layerRunFinalizationServiceProvided,

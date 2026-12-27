@@ -42,6 +42,7 @@ import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime
 import {
   buildProviderInstanceOverridePatch,
   canManageProviderAccount,
+  signsInAsSelf,
   canWriteProviderOverride,
   classifyProviderEnvironmentAccess,
   deriveProviderInstanceRows,
@@ -1097,7 +1098,18 @@ function ProviderInstanceEntry({
         onModeChange={(setupMode) => onUpdate(withCodexSetupMode(instance, setupMode))}
       />
     ) : readOnly ? (
-      keyRow
+      liveProvider && signsInAsSelf(liveProvider) ? (
+        <ProviderAuthenticationSection
+          key={`${environmentId}:${instanceId}`}
+          environmentId={environmentId}
+          environmentLabel={environmentLabel}
+          instanceId={instanceId}
+          provider={liveProvider}
+          readOnly={false}
+        />
+      ) : (
+        keyRow
+      )
     ) : liveProvider?.setup?.canInstall ? (
       // The server offers install only for the default command, so no binary path is custom here.
       <ProviderSetupSection {...setupProps} signInKey={signInKey} keyRow={keyRow} />

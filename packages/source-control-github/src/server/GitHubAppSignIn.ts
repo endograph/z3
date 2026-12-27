@@ -22,6 +22,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import { usesEnvironmentLogins } from "@t3tools/shared/executionIdentity";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 
 import * as GitHubClient from "../shared/definition.ts";
@@ -246,7 +247,7 @@ export const make = Effect.gen(function* () {
   const token: GitHubAppSignIn["Service"]["token"] = Effect.fn("GitHubAppSignIn.token")(
     function* (rawHost) {
       const host = rawHost.trim().toLowerCase();
-      if (!isAppHost(host)) return Option.none();
+      if (!isAppHost(host) || !(yield* usesEnvironmentLogins)) return Option.none();
       const session = yield* readSession(host);
       if (Option.isNone(session)) return Option.none();
       const now = yield* Clock.currentTimeMillis;

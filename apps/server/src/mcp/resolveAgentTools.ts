@@ -16,7 +16,9 @@ import {
   isT3McpServer,
   mcpServerStartsEagerly,
 } from "@t3tools/shared/agentTools";
+import { usesEnvironmentLogins } from "@t3tools/shared/executionIdentity";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import * as Effect from "effect/Effect";
 
 import type { McpProviderSessionTools } from "@t3tools/provider-core/server/mcpSession";
 
@@ -50,6 +52,13 @@ export function resolveAgentTools(
   );
   return agentTools(servers, effective.disabledSkills, agentServersOff);
 }
+
+/** The same for the fiber's person: servers saved in Settings hold the owner's logins. */
+export const resolvePersonalAgentTools = (...input: Parameters<typeof resolveAgentTools>) =>
+  Effect.map(usesEnvironmentLogins, (isOwner) => {
+    const tools = resolveAgentTools(...input);
+    return isOwner ? tools : agentTools([], tools.disabledSkills, tools.disabledAgentMcpServers);
+  });
 
 export function agentTools(
   servers: ReadonlyArray<ResolvedMcpServer>,

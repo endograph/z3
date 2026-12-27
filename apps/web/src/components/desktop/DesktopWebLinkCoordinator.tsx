@@ -1,6 +1,7 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { readInvitationUrl } from "@t3tools/client-runtime/member-link";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -33,6 +34,7 @@ import { resolveThreadRouteTarget } from "../../threadRoutes";
 import { assetEnvironment } from "../../state/assets";
 import { readProject, readThreadShell } from "../../state/entities";
 import { useEnvironmentHttpBaseUrl, usePrimaryEnvironment } from "../../state/environments";
+import { offerMemberLink, openInvitationAtom } from "../../state/memberLinks";
 import { previewEnvironment } from "../../state/preview";
 import { allReachableShellsLiveAtom } from "../../state/shell";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -128,6 +130,12 @@ export function DesktopWebLinkCoordinator() {
 
   // Any page can open a pairing link, so the user confirms the host before its one-time token is spent.
   const pairFromLink = async (pairingUrl: string) => {
+    // Its own dialog says who invites, and waits for a click before the invitation is used.
+    const invitation = readInvitationUrl(pairingUrl);
+    if (invitation !== null) {
+      appAtomRegistry.set(openInvitationAtom, invitation);
+      return;
+    }
     // A repeated click would only ask again and then fail on the spent one-time token.
     if (pairedUrlsRef.current.has(pairingUrl)) return;
     // The origin keeps the scheme visible, so a plain HTTP backend is not mistaken for HTTPS.
@@ -151,6 +159,7 @@ export function DesktopWebLinkCoordinator() {
       title: gt`Backend added`,
       description: gt`The environment is saved and will reconnect on app startup.`,
     });
+    void offerMemberLink(result.value);
   };
 
   const startThread = async (

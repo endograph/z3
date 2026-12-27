@@ -304,6 +304,10 @@ export const canManageProviderAccount = (
   provider.setup?.canAuthenticate === true ||
   (provider.driver === ACP_REGISTRY_DRIVER && provider.installed);
 
+/** Whether someone who may not change providers here still signs in to this one, as themselves. */
+export const signsInAsSelf = ({ setup }: Pick<ServerProvider, "setup">): boolean =>
+  setup?.canAuthenticate === true && setup.isPersonal === true;
+
 const CURSOR_DRIVER = ProviderDriverKind.make("cursor");
 const ACP_REGISTRY_DRIVER = ProviderDriverKind.make("acpRegistry");
 const ALWAYS_LISTED_DRIVERS: ReadonlySet<string> = new Set(["codex", "claudeAgent"]);

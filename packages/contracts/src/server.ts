@@ -313,6 +313,11 @@ export const ServerProvider = Schema.Struct({
     Schema.Struct({
       canAuthenticate: Schema.Boolean,
       canInstall: Schema.Boolean,
+      /**
+       * The login is this person's own, in an environment others use too. Signing in and out then
+       * takes no right to manage providers.
+       */
+      isPersonal: Schema.optionalKey(Schema.Boolean),
       documentationUrl: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(2_048))),
     }),
   ),

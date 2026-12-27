@@ -12,6 +12,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
@@ -200,6 +201,8 @@ it.effect("links with a pairing code, and the peer holds its agents to the limit
       expect(
         (yield* a.links.list).map(({ environmentId, status }) => [environmentId, status]),
       ).toEqual([[box.environmentId, "reachable"]]);
+      // Both sides name the same session, which tells this link from any other between the two.
+      expect((yield* a.links.list)[0]?.sessionId).toBe((yield* linkedSessions(b))[0]?.sessionId);
 
       // The caller's limits narrow the link's access; they never widen it.
       expect(
@@ -874,4 +877,66 @@ it.effect(
         ).toMatchObject({ urls: [b.url] });
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect(
+  "of two links made at once, one that keeps an existing link never replaces the other",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const b = yield* serveB(box);
+        const a = yield* makeA(laptop);
+        const keep = Effect.gen(function* () {
+          const pairing = yield* b.auth.issuePairingCredential();
+          return yield* a.links
+            .link({
+              url: b.url,
+              pairingCode: pairing.credential,
+              access: "auto",
+              keepExisting: true,
+            })
+            .pipe(Effect.result);
+        });
+        const results = yield* Effect.all([keep, keep], { concurrency: "unbounded" });
+        const failures = results.flatMap((result) =>
+          Result.isFailure(result) ? [result.failure.reason] : [],
+        );
+        expect(failures).toEqual(["already_linked"]);
+        // The one that lost ended its session there, and the kept one still works.
+        expect((yield* linkedSessions(b)).length).toBe(1);
+        yield* probe(a);
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("a first link that another one beat to it is not reported as made, and signs out", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const b = yield* serveB(box);
+      const a = yield* makeA(laptop);
+      // Lands after the link found none stored and before it stores its own.
+      yield* a.sql`
+        CREATE TRIGGER other_link BEFORE INSERT ON peer_environment_links BEGIN
+          INSERT INTO peer_environment_links (
+            environment_id, secret_name, label, urls_json, access, linked_at, expires_at, fenced
+          ) VALUES (
+            NEW.environment_id, 'peer-link-other', 'Other', '["http://127.0.0.1:1"]', 'read-only',
+            NEW.linked_at, NEW.expires_at, 1
+          );
+        END
+      `;
+      const pairing = yield* b.auth.issuePairingCredential();
+      const lost = yield* a.links
+        .link({
+          url: b.url,
+          pairingCode: pairing.credential,
+          access: "auto",
+          keepExisting: true,
+        })
+        .pipe(Effect.flip);
+      expect(lost.reason).toBe("already_linked");
+      expect(Option.getOrUndefined(yield* a.links.get(box.environmentId))?.label).toBe("Other");
+      expect(yield* linkedSessions(b)).toEqual([]);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

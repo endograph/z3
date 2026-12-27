@@ -10,6 +10,7 @@ import {
 } from "@t3tools/client-runtime/state/models";
 import { asLaunchingThread, isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
 import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
+import { useThreadsOfInterest } from "../../state/multiplayer";
 import {
   hasUnseenCompletion,
   resolveThreadListRowStatus,
@@ -204,7 +205,7 @@ export function SidebarStatusDialogs({ children }: { children: ReactNode }) {
   const gt = useGT();
   const { isMobile } = useSidebarMobile();
   const expanded = useSidebarVisibility() && !isMobile;
-  const allThreads = useQuietThreadShells();
+  const allThreads = useThreadsOfInterest(useQuietThreadShells(), false);
   const serverConfigs = useServerConfigEnvironmentIds();
   const { botThreadKeys } = useSidebarBots();
   const delegatedUnderParent = useDelegatedUnderParent();

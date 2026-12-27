@@ -12,6 +12,7 @@ import * as PlatformError from "effect/PlatformError";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
+import { executionCacheKey, usesEnvironmentLogins } from "@t3tools/shared/executionIdentity";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
@@ -349,11 +350,11 @@ export const make = Effect.gen(function* () {
     );
 
   const cacheKey = (host: string, accounts: ReadonlyArray<string>) =>
-    [host, ...accounts].join("\u0000");
+    Effect.map(executionCacheKey, (identity) => [host, identity, ...accounts].join("\u0000"));
 
   const lookup = Effect.fn("GitHubCredentials.lookup")(function* (key: string) {
-    const [host = key, ...accounts] = key.split("\u0000");
-    const fromEnv = environmentToken(host, environment);
+    const [host = key, , ...accounts] = key.split("\u0000");
+    const fromEnv = (yield* usesEnvironmentLogins) ? environmentToken(host, environment) : null;
     let selected: { readonly token: string; readonly account: string | undefined } | null =
       fromEnv === null ? null : { token: fromEnv, account: undefined };
     for (const choice of accounts) {
@@ -415,7 +416,7 @@ export const make = Effect.gen(function* () {
       const choice = yield* hostChoice(host);
       const credential = yield* Cache.get(
         cache,
-        cacheKey(host, hostAccountsFor(choice, repository)),
+        yield* cacheKey(host, hostAccountsFor(choice, repository)),
       );
       const { account: _hostAccount, ...rules } = choice ?? {};
       return credential.source === "gh" &&

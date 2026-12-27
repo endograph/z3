@@ -104,6 +104,11 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
   readonly haveSettingsChanged: (previous: Settings, next: Settings) => boolean;
   readonly initialSnapshot: (settings: Settings) => Effect.Effect<ServerProvider>;
   readonly checkProvider: Effect.Effect<ServerProvider, ServerSettingsError>;
+  /**
+   * Offers `checkProvider` as `check`. Only for one that, run as another account, neither reads the
+   * server's logins nor changes what this provider remembers.
+   */
+  readonly checksOtherAccounts?: boolean;
   readonly checkUsageLimits?: Effect.Effect<UsageLimitsProbeResult>;
   /** While usage reads probeFailed, the interval reruns only `checkUsageLimits`, not the full check. */
   readonly recoverUsageOnInterval?: boolean;
@@ -775,6 +780,7 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
       Effect.tapError(Effect.logError),
       Effect.orDie,
     ),
+    ...(input.checksOtherAccounts === true ? { check: input.checkProvider } : {}),
     applyUsageLimits,
     refreshUsage: () => refreshUsage(),
     get streamChanges() {
