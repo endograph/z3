@@ -62,6 +62,7 @@ import {
   ANDROID_READING_MAX_WIDTH,
   deriveCenteredContentHorizontalPadding,
 } from "../../lib/layout";
+import { UnofficialNotice } from "../../components/UnofficialNotice";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { FloatingActionButton } from "../../components/ui/FloatingActionButton";
 import type { WorkspaceEnvironment, WorkspaceState } from "../../state/workspaceModel";
@@ -1058,6 +1059,7 @@ export function HomeScreen(props: HomeScreenProps) {
                   }
                   variant="plain"
                 />
+                <UnofficialNotice />
                 {emptyState.loading ? (
                   <View className="mt-4 items-center">
                     <AppActivityIndicator colorClassName="accent-icon-muted" />
