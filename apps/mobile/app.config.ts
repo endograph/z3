@@ -239,8 +239,7 @@ const sharingPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
 
 // Match iOS PostScript names on Android so RN and the native composer share fonts before runtime loading.
 
-const microphonePermission =
-  "Allow T3 Code to use your microphone for voice input and video recording.";
+const microphonePermission = "Allow Z3 to use your microphone for voice input and video recording.";
 
 const config: ExpoConfig = {
   name: variant.appName,
@@ -266,6 +265,8 @@ const config: ExpoConfig = {
     supportsTablet: true,
     requireFullScreen: process.env.T3_SHOWCASE_CAPTURE_BUILD === "1",
     bundleIdentifier: iosBundleIdentifier,
+    // App Store Connect refuses a build number it has already seen for a version.
+    ...(repoEnv.T3CODE_IOS_BUILD_NUMBER ? { buildNumber: repoEnv.T3CODE_IOS_BUILD_NUMBER } : {}),
     // Avoid Personal Team fallback: it cannot sign App Groups, Apple sign-in or push entitlements.
     appleTeamId: process.env.T3CODE_APPLE_TEAM_ID?.trim() || "ARK85ZXQ4Z",
     // A Personal Team can't sign associated domains (t3.codes belongs to T3's team anyway).
@@ -289,11 +290,11 @@ const config: ExpoConfig = {
         NSAllowsArbitraryLoads: true,
       },
       NSLocalNetworkUsageDescription:
-        "Allow T3 Code to connect to T3 Code servers on your local network or tailnet.",
+        "Allow Z3 to connect to T3 Code servers on your local network or tailnet.",
       // Built with the iOS 27 SDK, only view controllers can hide or style the status bar.
       UIViewControllerBasedStatusBarAppearance: true,
       NSPhotoLibraryAddUsageDescription:
-        "Allow T3 Code to save images and videos to your photo library.",
+        "Allow Z3 to save images and videos to your photo library.",
       // System picture in picture needs background audio to start and survive outside the app.
       UIBackgroundModes: ["audio"],
       ITSAppUsesNonExemptEncryption: false,
@@ -431,7 +432,7 @@ const config: ExpoConfig = {
       "expo-camera",
       {
         cameraPermission:
-          "Allow T3 Code to use your camera to scan pairing QR codes and capture photos and videos to attach.",
+          "Allow Z3 to use your camera to scan pairing QR codes and capture photos and videos to attach.",
         microphonePermission,
         barcodeScannerEnabled: true,
         recordAudioAndroid: true,

@@ -70,6 +70,7 @@ import {
   ANDROID_READING_MAX_WIDTH,
   deriveCenteredContentHorizontalPadding,
 } from "../../lib/layout";
+import { UnofficialNotice } from "../../components/UnofficialNotice";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { FloatingActionButton } from "../../components/ui/FloatingActionButton";
 import type { WorkspaceEnvironment, WorkspaceState } from "../../state/workspaceModel";
@@ -1094,6 +1095,7 @@ function WorkspaceThreadList(props: HomeScreenProps) {
                 ) : (
                   commonsEmptyState
                 )}
+                <UnofficialNotice />
                 {emptyState.loading ? (
                   <View className="mt-4 items-center">
                     <AppActivityIndicator colorClassName="accent-icon-muted" />

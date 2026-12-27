@@ -13,6 +13,7 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { preloadWelcomeArt, WelcomeIntro } from "../../components/ui/WelcomeIntro";
+import { UnofficialNotice } from "../../components/UnofficialNotice";
 import { useControlTheme } from "../../components/ui/useControlTheme";
 import { releaseLaunchSplashForWelcome } from "../../lib/launch-splash";
 import { resetRootStack } from "../../lib/root-stack-reset";
@@ -159,6 +160,7 @@ export function WelcomeRouteScreen() {
               {ownComputer}
             </Text>
           </Pressable>
+          <UnofficialNotice color={colors.muted} />
         </WelcomeIntro>
       </ScreenScrollView>
     </View>
