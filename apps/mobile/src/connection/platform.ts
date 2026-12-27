@@ -115,6 +115,8 @@ const layerCapabilities = Layer.effectContext(
         }),
       ),
       Context.add(ClientCapabilities.AnalyticsDevice, {
+        // Otherwise paired servers report this device to T3's analytics.
+        enabled: () => false,
         id: storage.loadOrCreateAnalyticsDeviceId.pipe(Effect.option),
       }),
       Context.add(
