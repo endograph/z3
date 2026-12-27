@@ -28,6 +28,7 @@ import {
   useWorkspacePaneState,
 } from "../layout/AdaptiveWorkspaceLayout";
 import { reviewPrompt } from "../app-store/reviewPrompt";
+import { useThreadsOfInterest } from "../multiplayer/useMultiplayer";
 import { HomeScreen } from "./HomeScreen";
 import { useHomeThreadFilters } from "./useHomeThreadFilters";
 import {
@@ -75,9 +76,12 @@ export function HomeRouteScreen() {
     visible && !searching && (!layout.usesSplitView || Boolean(nativePrimaryColumn)),
   );
   const threads = useLaunchingThreads(
-    useAtomValueWhileVisible(
-      searching ? searchThreadShellsAtom : steadyNavigationThreadShellsAtom,
-      visible,
+    useThreadsOfInterest(
+      useAtomValueWhileVisible(
+        searching ? searchThreadShellsAtom : steadyNavigationThreadShellsAtom,
+        visible,
+      ),
+      searching,
     ),
   );
   const { state: catalogState } = useWorkspaceState();
