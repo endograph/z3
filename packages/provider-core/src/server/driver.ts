@@ -84,6 +84,13 @@ export interface ProviderInstance {
   /** Its text generation can investigate a checkout read-only, which review guides need. */
   readonly investigatesCheckout?: boolean;
   readonly auth?: ProviderAuthController;
+  /**
+   * Makes another controller for a login the provider's own CLI keeps, whose steps run as whoever
+   * takes them. Absent when the login is not the CLI's.
+   */
+  readonly makePersonalAuth?: (
+    onChanged: Effect.Effect<void>,
+  ) => Effect.Effect<ProviderAuthController>;
   /** When the login's allowance is narrower than the session credential binding. */
   readonly usageLimitKey?: string;
   readonly acpSessionManagement?: {

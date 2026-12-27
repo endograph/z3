@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- reads /proc synchronously to identify a process
 import * as NodeFS from "node:fs";
 
+import { signalLaunched } from "@t3tools/shared/accountProcesses";
 import * as Schema from "effect/Schema";
 
 class AcpProcessGroupTerminationError extends Schema.TaggedError<AcpProcessGroupTerminationError>()(
@@ -61,7 +62,7 @@ export function posixProcessIsZombie(process: AcpPosixProcessIdentity): boolean 
 function makeLinuxProcessTreeController(): AcpPosixProcessTreeController {
   return {
     identity: readLinuxProcessIdentity,
-    signalProcess: (pid, signal) => process.kill(pid, signal),
+    signalProcess: signalLaunched,
   };
 }
 

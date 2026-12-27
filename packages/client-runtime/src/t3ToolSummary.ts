@@ -776,6 +776,52 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "sharing-read": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Checked who shares an environment ${{ count }} time`,
+                other: part`Checked who shares an environment ${{ count }} times`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to check who shares an environment ${{ count }} time`,
+                other: part`Tried to check who shares an environment ${{ count }} times`,
+              },
+            )}`,
+          );
+      break;
+    }
+    case "sharing-request": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Asked to share ${{ count }} environment`,
+                other: part`Asked to share ${{ count }} environments`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to ask to share ${{ count }} environment`,
+                other: part`Tried to ask to share ${{ count }} environments`,
+              },
+            )}`,
+          );
+      break;
+    }
     case "environment-unlink": {
       const count = countEntities(entityIds("environmentId"));
       label = done

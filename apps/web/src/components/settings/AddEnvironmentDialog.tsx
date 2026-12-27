@@ -1,7 +1,8 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { readInvitationUrl } from "@t3tools/client-runtime/member-link";
 
 import { ChevronsLeftRightEllipsisIcon, PlusIcon, TerminalIcon } from "lucide-react";
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomValue, useAtomSet } from "@effect/atom-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { T, useGT, useMessages, Var } from "gt-react";
 import type { DesktopDiscoveredSshHost, DesktopSshEnvironmentTarget } from "@t3tools/contracts/ipc";
@@ -49,6 +50,7 @@ import { useEnvironmentQuery } from "~/state/query";
 import { desktopSshHostsStateAtom, filterDiscoveredSshHosts } from "~/state/desktopSshHosts";
 import { type EnvironmentPresentation, useRelayEnvironmentDiscovery } from "~/state/environments";
 import type { AddEnvironmentPrefill } from "~/state/linkedThreadView";
+import { offerMemberLink, openInvitationAtom } from "~/state/memberLinks";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import {
@@ -101,6 +103,7 @@ export function AddEnvironmentDialog({
   const registerEnvironment = useAtomCommand(environmentCatalog.register, {
     reportFailure: false,
   });
+  const openInvitation = useAtomSet(openInvitationAtom);
   const relayDiscoveryState = useRelayEnvironmentDiscovery();
   const savedDesktopSshEnvironmentKeys = (() => {
     const keys = new Set<string>();
@@ -200,6 +203,7 @@ export function AddEnvironmentDialog({
         ? gt`${{ environment: routeTarget.label }} can now be reached over SSH ${{ host: target.alias }}.`
         : gt`${{ host: target.alias }} is ready over an SSH-managed tunnel.`,
     });
+    if (!routeTarget) void offerMemberLink(result.value);
     setIsAddingSavedBackend(false);
   };
 
@@ -296,6 +300,7 @@ export function AddEnvironmentDialog({
             description: gt`The environment is saved and will reconnect on app startup.`,
           },
     );
+    if (!routeTarget) void offerMemberLink(result.value);
     setIsAddingSavedBackend(false);
   };
 
@@ -374,6 +379,12 @@ export function AddEnvironmentDialog({
   };
 
   const handleSavedBackendHostChange = (value: string) => {
+    const invitation = readInvitationUrl(value);
+    if (invitation !== null) {
+      handleOpenChange(false);
+      openInvitation(invitation);
+      return;
+    }
     const parsedPairingUrl = parsePairingUrlFields(value);
     if (parsedPairingUrl) {
       setSavedBackendHost(parsedPairingUrl.host);

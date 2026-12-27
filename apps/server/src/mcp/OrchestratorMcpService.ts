@@ -1586,6 +1586,10 @@ function turnItemText(item: OrchestrationV2TurnItem): string | null {
           : `${item.handoffStatus}, but the move failed: ${item.failure}`
       }`;
     case "link_request":
+      if (item.sharing !== undefined) {
+        const { host, invite } = item.sharing;
+        return `Asked the user to ${host === undefined ? "manage sharing" : `share ${host.url}`}${invite === undefined ? "" : ` and invite ${invite.name}`}: ${item.linkStatus === "linked" ? "done" : item.linkStatus}.`;
+      }
       return item.linkStatus === "linked"
         ? `Linked ${item.linkedLabel ?? item.url ?? "an environment"} (${item.linkedAccess}).`
         : `Asked the user to link ${item.url ?? "an environment"}: ${item.linkStatus}.`;

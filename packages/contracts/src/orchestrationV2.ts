@@ -53,6 +53,7 @@ import { AuthMcpClientAccess } from "./auth.ts";
 import { AssetImageDimensions } from "./assets.ts";
 import { ChatAttachment } from "./chatAttachment.ts";
 import { ThreadGuestShare } from "./guestShare.ts";
+import { SharingRequest } from "./multiplayer.ts";
 import { StoredThreadTags, ThreadTag } from "./threadTags.ts";
 import { ThreadTitleRegenerationOutcome } from "./threadTitle.ts";
 import { ThreadToolOverrides } from "./agentTools.ts";
@@ -2233,6 +2234,8 @@ const OrchestrationV2LinkRequestFields = {
   linkedLabel: Schema.optional(Schema.String),
   linkedAccess: Schema.optional(AuthMcpClientAccess),
   failure: Schema.optional(Schema.String),
+  /** Set when the card is about sharing an environment with people instead of linking one. */
+  sharing: Schema.optional(SharingRequest),
 } as const;
 
 export const OrchestrationV2HandoffRequestStatus = Schema.Literals([
@@ -4565,6 +4568,7 @@ const OrchestrationV2InternalCommand = Schema.Union([
     linkedLabel: Schema.optional(Schema.String),
     linkedAccess: Schema.optional(AuthMcpClientAccess),
     failure: Schema.optional(Schema.String),
+    sharing: Schema.optional(SharingRequest),
     /**
      * Cards still being answered when this one linked. Their own answers end
      * them, so the link leaves them open; never stored on a card.

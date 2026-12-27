@@ -528,6 +528,14 @@ type WebSocketClaims = typeof WebSocketClaims.Type;
 const decodeSessionClaims = Schema.decodeUnknownEffect(Schema.fromJsonString(SessionClaims));
 const decodeWebSocketClaims = Schema.decodeUnknownEffect(Schema.fromJsonString(WebSocketClaims));
 
+/** The session a token names, on whichever server issued it. Unverified, so it grants nothing. */
+export const sessionIdOfToken = (token: string) =>
+  Effect.fromOption(Option.liftThrowable(base64UrlDecodeUtf8)(token.split(".")[0] ?? "")).pipe(
+    Effect.flatMap(decodeSessionClaims),
+    Effect.map((claims) => claims.sid),
+    Effect.option,
+  );
+
 function createDefaultClientMetadata(): AuthClientMetadata {
   return {
     deviceType: "unknown",

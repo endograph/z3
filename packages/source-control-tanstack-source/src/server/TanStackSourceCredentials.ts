@@ -3,6 +3,7 @@ import {
   requireSettingsSecretLiteral,
   type SettingsSecretUnresolvedError,
 } from "@t3tools/contracts/settingsSecretValue";
+import { executionCacheKey, usesEnvironmentLogins } from "@t3tools/shared/executionIdentity";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { normalizeHost } from "@t3tools/source-control-core/server/pullRequestUtils";
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
@@ -190,11 +191,13 @@ export const make = Effect.gen(function* () {
     );
 
   const cacheKey = (host: string, account: string | undefined) =>
-    account === undefined ? host : `${host}\u0000${account}`;
+    Effect.map(executionCacheKey, (identity) =>
+      [host, identity, ...(account === undefined ? [] : [account])].join("\u0000"),
+    );
 
   const lookup = Effect.fn("TanStackSourceCredentials.lookup")(function* (key: string) {
-    const [host = key, account] = key.split("\u0000");
-    const fromEnv = environmentToken(host, environment);
+    const [host = key, , account] = key.split("\u0000");
+    const fromEnv = (yield* usesEnvironmentLogins) ? environmentToken(host, environment) : null;
     const token =
       fromEnv ??
       (yield* fromCli(host, account).pipe(
@@ -237,11 +240,13 @@ export const make = Effect.gen(function* () {
       if (choice?.enabled === false) return yield* new TanStackSourceHostDisabledError({ host });
       const saved = yield* savedToken(host);
       if (saved !== null) return { host, token: Redacted.make(saved), source: "settings" as const };
-      return yield* Cache.get(cache, cacheKey(host, choice?.account));
+      return yield* Cache.get(cache, yield* cacheKey(host, choice?.account));
     }),
     invalidate: Effect.fn("TanStackSourceCredentials.invalidate")(function (credential) {
       if (credential.source === "settings") return Effect.void;
-      return Cache.invalidate(cache, cacheKey(normalizeHost(credential.host), credential.account));
+      return cacheKey(normalizeHost(credential.host), credential.account).pipe(
+        Effect.flatMap((key) => Cache.invalidate(cache, key)),
+      );
     }),
   });
 });

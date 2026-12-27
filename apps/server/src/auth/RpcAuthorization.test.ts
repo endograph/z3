@@ -1,4 +1,5 @@
 import {
+  type AuthEnvironmentScope,
   AuthEnvironmentMaintainScope,
   AuthDiagnosticsReadScope,
   AuthFilesystemReadScope,
@@ -27,6 +28,7 @@ import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/provi
 import { WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
 import { SecretProviderId } from "@t3tools/contracts/secretReference";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import { ExecutionIdentity } from "@t3tools/shared/executionIdentity";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -1014,5 +1016,66 @@ it.effect("requires provider management to send /logout through chat", () =>
       "kept-attachments-edit",
       "manager",
     ]);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("signs only people with a Linux account of their own in to a provider", () =>
+  Effect.gen(function* () {
+    const tested = [WS_METHODS.providerAuthStart, WS_METHODS.serverUpdateProvider] as const;
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, (typeof tested)[number]> =>
+          !(tested as ReadonlyArray<string>).includes(tag),
+      ),
+    );
+    const handled: Array<string | null | undefined> = [];
+    const handlers = group.toLayer({
+      [WS_METHODS.providerAuthStart]: () =>
+        ExecutionIdentity.pipe(
+          Effect.tap((account) => Effect.sync(() => handled.push(account?.osUser))),
+          Effect.as({
+            instanceId: ProviderInstanceId.make("codex"),
+            phase: "idle" as const,
+            flowId: null,
+            authorizationUrl: null,
+            expiresAt: null,
+            message: null,
+          }),
+        ),
+      [WS_METHODS.serverUpdateProvider]: () => Effect.die("reached a server setting"),
+    });
+    const attempt = Effect.fn("attempt")(function* (
+      osUser: string | null | undefined,
+      scopes: ReadonlyArray<AuthEnvironmentScope>,
+      method: (typeof tested)[number] = WS_METHODS.providerAuthStart,
+    ) {
+      const client = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(Layer.merge(handlers, RpcAuthorization.layer(scopes))),
+        Effect.provideService(ExecutionIdentity, {
+          memberId: "bob",
+          label: "Bob",
+          osUser,
+          isOwner: false,
+        }),
+      );
+      return yield* method === WS_METHODS.providerAuthStart
+        ? client[method]({ instanceId: ProviderInstanceId.make("codex"), callbackMode: "server" })
+        : client[method]({ provider: ProviderDriverKind.make("codex") });
+    });
+    const personal = [AuthOrchestrationOperateScope, AuthTerminalOperateScope];
+    const denied = { requiredPermission: AuthProvidersManageScope };
+
+    expect(yield* attempt(undefined, personal).pipe(Effect.flip)).toMatchObject(denied);
+    expect(yield* attempt(null, personal).pipe(Effect.flip)).toMatchObject(denied);
+    expect(yield* attempt("bob", [AuthOrchestrationOperateScope]).pipe(Effect.flip)).toMatchObject(
+      denied,
+    );
+    expect(
+      yield* attempt("bob", personal, WS_METHODS.serverUpdateProvider).pipe(Effect.flip),
+    ).toMatchObject(denied);
+    expect(handled).toEqual([]);
+
+    yield* attempt("bob", personal);
+    expect(handled).toEqual(["bob"]);
   }).pipe(Effect.scoped),
 );

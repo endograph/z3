@@ -11,6 +11,8 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 
+import * as ExecutionIdentity from "../multiplayer/ExecutionIdentity.ts";
+
 export class NodePtyModuleLoadError extends Schema.TaggedError<NodePtyModuleLoadError>()(
   "NodePtyModuleLoadError",
   {
@@ -386,4 +388,6 @@ const make = Effect.fn("NodePtyAdapter.make")(function* () {
   });
 });
 
-export const layer = Layer.effect(PtyAdapter.PtyAdapter, make());
+export const layer = ExecutionIdentity.layerPty.pipe(
+  Layer.provide(Layer.effect(PtyAdapter.PtyAdapter, make())),
+);

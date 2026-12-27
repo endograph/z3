@@ -64,6 +64,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as Metrics from "../observability/Metrics.ts";
@@ -1508,7 +1509,8 @@ export const layer = Layer.effect(
       return result.success.code === 0 ? "passed" : "skipped";
     });
 
-    const runTask = Effect.fn("ScheduledTaskService.runTask")(function* (
+    const taskOwners = yield* MultiplayerStore.taskOwners;
+    const runTaskWork = Effect.fn("ScheduledTaskService.runTask")(function* (
       task: ScheduledTask,
       trigger: "scheduled" | "manual" | "webhook",
       webhook?: {
@@ -1936,6 +1938,8 @@ export const layer = Layer.effect(
             : Effect.void,
       );
     });
+    const runTask = (...args: Parameters<typeof runTaskWork>) =>
+      taskOwners.runAsOwner(args[0].id)(runTaskWork(...args));
 
     const rescheduleMissedRun = Effect.fn("ScheduledTaskService.rescheduleMissedRun")(function* (
       task: ScheduledTask,
@@ -2527,6 +2531,7 @@ export const layer = Layer.effect(
         threadId === null && input.unbindThread === true ? (existingTask?.threadId ?? null) : null,
         webhook,
       );
+      yield* taskOwners.claim(id);
       return (yield* findTask(id, origin)) ?? task;
     });
 

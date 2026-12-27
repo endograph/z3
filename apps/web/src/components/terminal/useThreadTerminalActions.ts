@@ -6,12 +6,15 @@ import { projectScriptCwd, projectScriptRuntimeEnv } from "@t3tools/shared/proje
 import { nextTerminalId } from "@t3tools/shared/terminalLabels";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
+import { focusTerminalOnNavigation } from "../../lib/terminalFocus";
 import { randomUUID } from "~/lib/utils";
 import { selectThreadRightPanelState, useRightPanelStore } from "../../rightPanelStore";
 import { useProject, useThreadWorkspace } from "../../state/entities";
+import { useOtherPersonsThread } from "../../state/multiplayer";
 import { readEnvironmentScope } from "../../state/session";
 import { terminalEnvironment } from "../../state/terminal";
 import { useKnownTerminalSessions } from "../../state/terminalSessions";
+import { multiplayerEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../../terminalUiStateStore";
 import { closingTerminalIds, holdTerminalIdWhileClosing } from "./closingTerminals";
@@ -28,6 +31,8 @@ export function useThreadTerminalActions(threadRef: ScopedThreadRef | null) {
   const openTerminalCommand = useAtomCommand(terminalEnvironment.open, "terminal open");
   const writeTerminal = useAtomCommand(terminalEnvironment.write, "terminal write");
   const closeTerminalCommand = useAtomCommand(terminalEnvironment.close, "terminal close");
+  const runMultiplayer = useAtomCommand(multiplayerEnvironment.run, "open own thread");
+  const othersThread = useOtherPersonsThread(threadRef) !== null;
   const serverWorkspace = useThreadWorkspace(threadRef);
   const draftThread = useComposerDraftStore((store) =>
     threadRef ? store.getDraftThreadByRef(threadRef) : null,
@@ -82,6 +87,22 @@ export function useThreadTerminalActions(threadRef: ScopedThreadRef | null) {
         }
       : null;
 
+  /** Shells are personal, so one asked for in another person's thread starts in this person's. */
+  const openOwnTerminal = async (ref: ScopedThreadRef) => {
+    const result = await runMultiplayer({
+      environmentId: ref.environmentId,
+      input: { type: "thread.own", threadId: ref.threadId },
+    });
+    if (result._tag === "Failure" || result.value.threadId === undefined) return;
+    const ownRef = { ...ref, threadId: result.value.threadId };
+    useTerminalUiStateStore.getState().setTerminalOpen(ownRef, true);
+    const { activeTerminalId } = selectThreadTerminalUiState(
+      useTerminalUiStateStore.getState().terminalUiStateByThreadKey,
+      ownRef,
+    );
+    if (activeTerminalId) focusTerminalOnNavigation(ownRef, activeTerminalId);
+  };
+
   /** place mounts the destination before the server open resolves. */
   const launchTerminal = (input: {
     readonly place: (terminalId: string) => void;
@@ -92,6 +113,10 @@ export function useThreadTerminalActions(threadRef: ScopedThreadRef | null) {
     readonly size?: { readonly cols: number; readonly rows: number };
   }) => {
     if (!threadRef || !canWrite() || !project) return null;
+    if (othersThread) {
+      void openOwnTerminal(threadRef);
+      return null;
+    }
     const location = input.location ?? defaultLaunchLocation();
     if (!location) return null;
     const terminalId = input.terminalId ?? allocateTerminalId();

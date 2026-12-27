@@ -1224,7 +1224,7 @@ export const make = Effect.gen(function* () {
               const renewable =
                 input?.proofKeyThumbprint !== undefined &&
                 grant.method === "one-time-token" &&
-                grant.subject === PAIRING_LINK_SUBJECT;
+                (grant.subject === PAIRING_LINK_SUBJECT || grant.subject.startsWith("member:"));
               if (renewable && input?.consumeProof !== undefined) {
                 yield* input.consumeProof;
               }

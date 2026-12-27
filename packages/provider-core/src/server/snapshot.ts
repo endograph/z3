@@ -24,6 +24,12 @@ export interface ManagedServerProvider {
   /** True while getSnapshot still returns the placeholder from before the first completed check. */
   readonly isAwaitingFirstCheck?: Effect.Effect<boolean>;
   readonly refresh: Effect.Effect<ServerProvider>;
+  /**
+   * One check as the account the caller runs as, whose login is not the server's. Its result is
+   * only returned: what `getSnapshot` and `streamChanges` give stays the server's own. Absent
+   * where nobody has made sure of that.
+   */
+  readonly check?: Effect.Effect<ServerProvider, ServerSettingsError>;
   /** `fresh` marks a user's refresh, which skips a provider's own limit on how often it reads. */
   readonly refreshUsage?: (options?: {
     readonly fresh?: boolean;

@@ -1,7 +1,13 @@
 import * as Schema from "effect/Schema";
 
 import { AuthEnvironmentScope, AuthMcpClientAccess } from "./auth.ts";
-import { EnvironmentId, ThreadId, TrimmedNonEmptyString, TurnItemId } from "./baseSchemas.ts";
+import {
+  AuthSessionId,
+  EnvironmentId,
+  ThreadId,
+  TrimmedNonEmptyString,
+  TurnItemId,
+} from "./baseSchemas.ts";
 
 /**
  * A link from this environment to another one (the peer). This environment
@@ -29,6 +35,8 @@ export type PeerLinkStatus = typeof PeerLinkStatus.Type;
 export const PeerLinkSummary = Schema.Struct({
   ...PeerLink.fields,
   status: PeerLinkStatus,
+  /** The link's session at the peer, by which both sides know it is the same link. No secret. */
+  sessionId: Schema.optionalKey(AuthSessionId),
 });
 export type PeerLinkSummary = typeof PeerLinkSummary.Type;
 
@@ -57,6 +65,8 @@ export const PeerLinkCreateInput = Schema.Struct({
   expectedEnvironmentId: Schema.optionalKey(EnvironmentId),
   /** What the user calls that environment, to name it when it cannot be reached. */
   expectedLabel: Schema.optionalKey(TrimmedNonEmptyString),
+  /** Fails with `already_linked` instead of replacing a link that has not expired. */
+  keepExisting: Schema.optionalKey(Schema.Boolean),
 });
 export type PeerLinkCreateInput = typeof PeerLinkCreateInput.Type;
 
@@ -82,6 +92,7 @@ export class PeerLinkError extends Schema.TaggedError<PeerLinkError>()("PeerLink
     "unknown_link",
     "storage",
     "disabled",
+    "already_linked",
   ]),
   message: Schema.String,
   /** The environment that answered at the addresses of the one the user picked, when one did. */
@@ -270,6 +281,17 @@ export const PeerLinkRequestAnswerInput = Schema.Struct({
     /** Answers with a machine this environment is already linked to, as it is. */
     Schema.Struct({ type: Schema.Literal("use-existing"), environmentId: EnvironmentId }),
     Schema.Struct({ type: Schema.Literal("decline") }),
+    /** Ends a card about sharing, once the person's app has done what it asked. */
+    Schema.Struct({
+      type: Schema.Literal("shared"),
+      environmentId: EnvironmentId,
+      label: TrimmedNonEmptyString,
+    }),
+    /** Hands a card about sharing back to the agent, with what the machine refused. */
+    Schema.Struct({
+      type: Schema.Literal("sharing-failed"),
+      failure: TrimmedNonEmptyString.check(Schema.isMaxLength(1_000)),
+    }),
   ]),
 });
 export type PeerLinkRequestAnswerInput = typeof PeerLinkRequestAnswerInput.Type;
@@ -279,6 +301,8 @@ const PEER_LINK_REQUEST_FAILURE_MESSAGES = {
   not_found: "This link request no longer exists.",
   already_answered: "This link request was already answered.",
   record_failed: "Could not update the link request.",
+  other_kind:
+    "This request is about sharing an environment. Answer it in T3 Code on the web or desktop.",
 } as const;
 
 export const PeerLinkRequestFailureReason = Schema.Literals(

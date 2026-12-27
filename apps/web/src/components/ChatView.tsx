@@ -371,6 +371,7 @@ import {
   useReopenedRemoteTasks,
   useThreadCheckpointSummaries,
 } from "../state/entities";
+import { useOtherPersonsThread } from "../state/multiplayer";
 import { useEnvironmentShellHasSnapshot } from "../state/shell";
 import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
 import {
@@ -728,8 +729,10 @@ export default function ChatView(props: ChatViewProps) {
           runtime: serverRunState.runtime,
           ...fallbackRowCounts,
         });
+  // Sending here starts this person's own thread, so nothing about the other's agent may steer it.
+  const otherPerson = useOtherPersonsThread(routeKind === "server" ? routeThreadRef : null);
   const serverPendingRequests = useThreadStructureValue(
-    routeThreadDetailRef,
+    otherPerson === null ? routeThreadDetailRef : null,
     selectPendingRequests,
   );
   const promptRef = useRef("");
@@ -1144,6 +1147,7 @@ export default function ChatView(props: ChatViewProps) {
       true;
   const resumableRunId = isServerThread ? (serverRunState?.resumableRunId ?? null) : null;
   const canResume =
+    otherPerson === null &&
     serverProjection !== null &&
     canResumeThread(serverProjection, resumableRunId, hasHeldQueuedRuns);
   // Workflow threads open with a script; their replacement plan lives on the parent's coordinator row.
@@ -1239,7 +1243,7 @@ export default function ChatView(props: ChatViewProps) {
     threadId: activeThreadId,
   });
   const activeThreadKnownSessions = (() => {
-    if (activeThreadId === null || activeThreadKnownSessionsRaw === null) {
+    if (activeThreadId === null || activeThreadKnownSessionsRaw === null || otherPerson !== null) {
       return [];
     }
     return activeThreadKnownSessionsRaw.filter(
@@ -1832,11 +1836,13 @@ export default function ChatView(props: ChatViewProps) {
     steerableUnlessStopped ? routeThreadDetailRef : null,
     selectStopRequestedRunIds,
   );
-  const canSteer = threadCanSteer(serverProjection, {
-    ...steerInput,
-    stopRequested:
-      steerInput.activeRunId != null && stopRequestedRunIds.includes(steerInput.activeRunId),
-  });
+  const canSteer =
+    otherPerson === null &&
+    threadCanSteer(serverProjection, {
+      ...steerInput,
+      stopRequested:
+        steerInput.activeRunId != null && stopRequestedRunIds.includes(steerInput.activeRunId),
+    });
   const isWorking = deriveTimelineWorking({
     phase,
     isSendBusy,
@@ -2158,7 +2164,7 @@ export default function ChatView(props: ChatViewProps) {
     turnDiffSummaries.some((summary) => summary.repositories !== undefined);
   // Provider-native subagents cannot take messages; approvals and questions go to the top-level parent.
   const showProviderSubagentBar = isProviderSubagent;
-  const composerMounted = !showProviderSubagentBar;
+  const composerMounted = !showProviderSubagentBar && !(embedded && otherPerson !== null);
   const providerSubagentModels = selectedProviderEntry?.models ?? EMPTY_PROVIDER_MODELS;
   // Providers can report dated model ids or aliases.
   const providerSubagentModelSlug = selectedProviderEntry
@@ -2245,7 +2251,9 @@ export default function ChatView(props: ChatViewProps) {
   const { focusComposer: focusComposerStable, scheduleComposerFocus: scheduleComposerFocusStable } =
     useComposerFocus(composerRef);
   const canInterruptRunningThread =
-    canOperateThread && deriveCanInterruptRunningThread(activeThread !== undefined, activeRuntime);
+    canOperateThread &&
+    otherPerson === null &&
+    deriveCanInterruptRunningThread(activeThread !== undefined, activeRuntime);
   const onInterrupt = async () => {
     if (
       !activeThread ||
@@ -2334,7 +2342,7 @@ export default function ChatView(props: ChatViewProps) {
     activeThreadRef,
     activeProject,
     activeRightPanelSurface,
-    runningTerminalIds,
+    runningTerminalIds: otherPerson === null ? runningTerminalIds : [],
     activeServerOrderedTerminalIds,
     activeTerminalLabelsById,
     panelTerminalIds,
@@ -4329,6 +4337,7 @@ export default function ChatView(props: ChatViewProps) {
                   activeThreadKey={activeThreadKey}
                   syncing={threadSyncPhase !== null}
                   detailLoading={threadDetailLoading}
+                  showsWholeConversation={!embedded && isServerThread}
                   citationRequest={citationRequest}
                   citationHistory={citationHistory}
                   onCiteAssistantText={citeAssistantTextStable}
@@ -4558,7 +4567,11 @@ export default function ChatView(props: ChatViewProps) {
                                 draftId={draftId}
                                 activeThreadId={activeThreadId}
                                 activeThread={activeThread}
-                                activeThreadRuns={serverProjection?.runs ?? EMPTY_RUNS}
+                                activeThreadRuns={
+                                  otherPerson === null
+                                    ? (serverProjection?.runs ?? EMPTY_RUNS)
+                                    : EMPTY_RUNS
+                                }
                                 readPromptHistory={readPromptHistoryStable}
                                 forceExpandedOnMobile={
                                   forceExpandedMobileComposer && isDraftHeroState
@@ -4566,7 +4579,7 @@ export default function ChatView(props: ChatViewProps) {
                                 projectSelectionRequired={
                                   isLocalDraftThread && activeProject === null
                                 }
-                                phase={phase}
+                                phase={otherPerson === null ? phase : "ready"}
                                 canSteer={canSteer}
                                 canInterrupt={canInterruptRunningThread}
                                 isSendBusy={

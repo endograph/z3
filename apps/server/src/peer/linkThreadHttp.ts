@@ -21,6 +21,7 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as SessionStore from "../auth/SessionStore.ts";
 import { eventStreamResponse } from "../eventStreamResponse.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
@@ -62,6 +63,7 @@ const admitLink = Effect.gen(function* () {
   const params = new URLSearchParams(request.url.split("?", 2)[1] ?? "");
   const threadId = params.get("thread");
   if (!threadId) return refusal(400, "invalid_request");
+  const sessions = yield* SessionStore.SessionStore;
   const threads = yield* ThreadManagement.ThreadManagementService;
   const shell = yield* threads.getThreadShell(ThreadId.make(threadId)).pipe(Effect.option);
   if (shell._tag === "None") return refusal(500, "thread_read_failed");
@@ -78,6 +80,12 @@ const admitLink = Effect.gen(function* () {
         schedule: Schedule.spaced(ACCESS_RECHECK_INTERVAL),
         until: (current) => current._tag === "None",
       }),
+      Effect.raceFirst(
+        sessions.awaitInvalidation(client.value.sessionId).pipe(
+          Effect.catch(() => Effect.never),
+          Effect.as(undefined),
+        ),
+      ),
     ),
   };
 });

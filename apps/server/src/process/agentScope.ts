@@ -9,6 +9,7 @@ import {
   type AgentScopeShape,
   type AgentSystemdScope,
 } from "@t3tools/shared/AgentScope";
+import { ExecutionIdentity } from "@t3tools/shared/executionIdentity";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveCommandPath } from "@t3tools/shared/shell";
 import * as Arr from "effect/Array";
@@ -901,6 +902,8 @@ export const make = Effect.gen(function* () {
       survivesRestart,
       shared,
     }) {
+      // The server's systemd user session cannot hold another account's processes.
+      if ((yield* ExecutionIdentity)?.osUser !== undefined) return { command, args };
       const resolved = yield* resolve(command, env ?? hostEnvironment);
       if (resolved === null) return { command, args };
       const scope = yield* systemd;

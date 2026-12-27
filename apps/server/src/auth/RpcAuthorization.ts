@@ -38,6 +38,7 @@ import {
   requiredScopesForProjectMutation,
 } from "@t3tools/contracts/settings";
 import { containsSecretReference } from "@t3tools/contracts/settingsSecretValue";
+import { ExecutionIdentity } from "@t3tools/shared/executionIdentity";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Layer from "effect/Layer";
@@ -71,6 +72,8 @@ export const RPC_REQUIRED_SCOPES = {
   [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: AuthOrchestrationReadScope,
   [ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput]: AuthOrchestrationReadScope,
   [ORCHESTRATION_V2_WS_METHODS.subscribePromptSuggestion]: AuthOrchestrationReadScope,
+  [WS_METHODS.multiplayerSubscribe]: AuthOrchestrationReadScope,
+  [WS_METHODS.multiplayerServiceOutput]: AuthOrchestrationReadScope,
   [WS_METHODS.projectsMutate]: AuthOrchestrationOperateScope,
   [WS_METHODS.serverProbe]: AuthOrchestrationReadScope,
   [WS_METHODS.serverGetConfig]: AuthOrchestrationReadScope,
@@ -397,6 +400,16 @@ const requiredScopesForRpcCall = (
     : scopes;
 };
 
+/** What a person's own terminal in a shared environment can do with a provider's CLI anyway. */
+const PERSONAL_SIGN_IN_METHODS: ReadonlySet<string> = new Set([
+  WS_METHODS.providerAuthStart,
+  WS_METHODS.providerAuthRespond,
+  WS_METHODS.providerAuthComplete,
+  WS_METHODS.providerAuthCancel,
+  WS_METHODS.providerAuthLogout,
+  WS_METHODS.providerAuthSubscribe,
+]);
+
 /**
  * `onAuthorized` runs once after an authorized request succeeds; for a stream
  * RPC, that is when the stream completes. Every RPC passes through here, so it
@@ -408,12 +421,62 @@ export const layer = (
 ) =>
   Layer.succeed(RpcScopeAuthorization)((effect, { rpc, payload }) => {
     const requiredScopes = requiredScopesForRpcCall(rpc._tag, payload);
-    const requiredScope = requiredScopes.find((scope) => !scopes.includes(scope));
-    if (requiredScope !== undefined) return Effect.fail(rpcAuthorizationError(requiredScope));
-    return onAuthorized === undefined
-      ? effect
-      : Effect.tap(effect, () => onAuthorized(rpc._tag, payload));
+    const missing = requiredScopes.find((scope) => !scopes.includes(scope));
+    const authorized =
+      onAuthorized === undefined
+        ? effect
+        : Effect.tap(effect, () => onAuthorized(rpc._tag, payload));
+    if (missing === undefined) return authorized;
+    const denied = Effect.fail(rpcAuthorizationError(missing));
+    if (!PERSONAL_SIGN_IN_METHODS.has(rpc._tag) || !scopes.includes(AuthTerminalOperateScope)) {
+      return denied;
+    }
+    // Only for someone with a Linux account of their own here: any other sign-in is the server's.
+    return Effect.flatMap(ExecutionIdentity, (account) =>
+      typeof account?.osUser === "string" ? authorized : denied,
+    );
   });
+
+/** Requests that act inside a thread without going through its commands: only its owner's. */
+const OWN_THREAD_METHODS: ReadonlySet<string> = new Set([
+  WS_METHODS.terminalOpen,
+  WS_METHODS.terminalAttach,
+  WS_METHODS.terminalObserve,
+  WS_METHODS.terminalWrite,
+  WS_METHODS.terminalResize,
+  WS_METHODS.terminalClear,
+  WS_METHODS.terminalClose,
+  WS_METHODS.secretsAnswerRequest,
+  WS_METHODS.secretsStorePasted,
+  ORCHESTRATION_V2_WS_METHODS.forceStopThread,
+]);
+
+/** Keeps a session out of other people's threads in a shared environment. */
+export const onlyOwnThreads = <Other, E, R>(
+  middleware: Layer.Layer<RpcScopeAuthorization | Other, E, R>,
+  ownsThread: ((threadId: string) => Effect.Effect<boolean>) | undefined,
+) =>
+  ownsThread === undefined
+    ? middleware
+    : Layer.effect(
+        RpcScopeAuthorization,
+        Effect.map(RpcScopeAuthorization, (authorize) =>
+          RpcScopeAuthorization.of((effect, options) => {
+            if (!OWN_THREAD_METHODS.has(options.rpc._tag)) return authorize(effect, options);
+            const { threadId } = options.payload as { readonly threadId: string };
+            return Effect.flatMap(ownsThread(threadId), (owns) =>
+              owns
+                ? authorize(effect, options)
+                : Effect.fail(
+                    new EnvironmentAuthorizationError({
+                      message: "This belongs to another person in this conversation.",
+                      ...authScopeRequiredResponse(AuthOrchestrationOperateScope),
+                    }),
+                  ),
+            );
+          }),
+        ),
+      ).pipe(Layer.provideMerge(middleware));
 
 /** Retrying can install or restart tools even though ordinary listing is readable. */
 export const requiredScopeForDeviceList = (input: DeviceListInput): AuthEnvironmentScope =>

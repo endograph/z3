@@ -520,6 +520,10 @@ export function createEnvironmentThreadShellAtoms(input: {
   ) => Atom.Atom<ReadonlyArray<string> | null>;
   /** The environment's Thread groups setting. While off, its threads read as having no group. */
   readonly threadGroupsEnabledAtom: (environmentId: EnvironmentId) => Atom.Atom<boolean>;
+  /** Threads whose conversation the client lists through another thread. */
+  readonly duplicateThreadIdsAtom?: (
+    environmentId: EnvironmentId,
+  ) => Atom.Atom<ReadonlySet<ThreadId>>;
 }) {
   // Point reads and aggregate lists share values without keeping an atom alive
   // for every listed thread. Replaced source objects can be collected.
@@ -1239,6 +1243,11 @@ export function createEnvironmentThreadShellAtoms(input: {
     const next = new Set<string>();
     const enabled = new Set(enabledEnvironmentIds(get(input.catalogValueAtom)));
     for (const environmentId of enabled) {
+      if (input.duplicateThreadIdsAtom !== undefined) {
+        for (const threadId of get(input.duplicateThreadIdsAtom(environmentId))) {
+          next.add(threadKey({ environmentId, threadId }));
+        }
+      }
       for (const thread of get(environmentThreadsAtom(environmentId))) {
         const handoff = thread.handoff;
         if (
