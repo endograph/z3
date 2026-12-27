@@ -28,6 +28,36 @@ builds start from the server-patched tree.
 writes the commits out as patch files in `~/.t3/z3/patches/<commit>/`; those are
 generated, so never edit them.
 
+## The desktop app: Z3 beside vanilla
+
+The desktop build is a separate app, Z3, so stock T3 Code can stay installed and
+keep updating itself. It isn't a patch: `desktop/` changes a finished copy of the
+release's app, in this order.
+
+1. Replace `apps/server/dist` in `app.asar` with our server and desktop client.
+2. Put `boot.cjs` in `app.asar` as the entry point. It gives the app its own T3 home
+   (`~/.t3/z3-app`), Electron profile (`Application Support/z3`), `z3://` links and
+   name, then runs T3's main process unchanged. The menus, message boxes and sidebar
+   wordmark are renamed there too.
+3. `identity.mjs <stock .app> <Z3.app> <icons>`: bundle name and id, helpers, link
+   scheme, icon (`icon.sh` compiles it) and updater cache.
+4. Sign it. An unsigned change hangs at launch.
+
+Both apps are meant to be clients of one T3 server that something else keeps
+running, with `"localEnvironmentEnabled": false` in each `desktop-settings.json`.
+Neither then starts a server, and both show the same threads. Turning on "Local
+environment" in vanilla while that server has the same T3 home makes vanilla refuse
+to open ("This T3 home is unavailable") until the setting is put back; the server
+isn't affected. In Z3 the same switch starts a second, empty server.
+
+Left alone on purpose: the page origin (`t3code://app`), which servers and sign-in
+trust, and `package.json`'s `name`, which names the keychain item that encrypts
+saved connections. A profile copied from vanilla therefore keeps its connections.
+
+On a port, check what `boot.cjs` hooks: the `desktop:get-app-branding` channel and
+the wordmark's `a svg[aria-label="T3"]`. If either moved, that spot says T3 Code
+again and nothing else breaks. `identity.mjs` stops if the helpers changed.
+
 ## Porting to a new release
 
 1. `scripts/port.sh V` makes `nightly/<build>` from upstream's tag in the `t3code/`
