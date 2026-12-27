@@ -60,6 +60,22 @@ On a port, check what `boot.cjs` hooks: the `desktop:get-app-branding` channel a
 the wordmark's `a svg[aria-label="T3"]`. If either moved, that spot says T3 Code
 again and nothing else breaks. `identity.mjs` stops if the helpers changed.
 
+## A shared server on Linux
+
+`scripts/t3-mcp-build.py linux-prepare V` makes the build that several people can share
+(arm64 only): the validated server bundle, upstream's Linux native modules and Node's
+Linux release, both checked against their published checksums, and a web client built
+from the patched source. The published client has no People settings and can't open an
+invitation. It prints a self-contained folder in `~/.t3/foxnet-linux/`; its `manifest.json`
+has the commit of the patch stack, the archives' checksums and one for the whole tree.
+
+Copy the folder to a place on the Linux machine that is owned by root, and run the smoke
+test there, as an ordinary account:
+`python3 t3-mcp-smoke.py <dir>/node/bin/node <dir>/runtime <server patches, comma-separated>`.
+Then run `<dir>/bin/t3 serve` as its own account; the branch's
+`docs/user/share-with-people.md` says how to prepare the machine. `serve` prints a pairing
+code at each start, so keep its output out of the system journal.
+
 ## Porting to a new release
 
 1. `scripts/port.sh V` makes `nightly/<build>` from upstream's tag in the `t3code/`

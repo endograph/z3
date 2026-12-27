@@ -211,22 +211,29 @@ def check_version(version):
 RELEASES = 'https://github.com/pingdotgg/t3code/releases/download'
 
 
-def release_archive(version, destination):
+def release_archive(version, destination, platform='darwin-arm64'):
     """Since .3203 the `t3` npm package is only a launcher (bin/t3.mjs) that
     downloads this archive from the GitHub release. It holds what the
     @t3code/t3-darwin-arm64 package used to: client/, node_modules/,
     resource-monitor/ and the compiled t3 binary. Verified like the launcher
     does, against the release's SHA256SUMS."""
-    name = f't3-{version}-darwin-arm64.tar.gz'
-    with urllib.request.urlopen(f'{RELEASES}/v{version}/SHA256SUMS', timeout=60) as response:
+    name = f't3-{version}-{platform}.tar.gz'
+    verified_archive(f'{RELEASES}/v{version}', name, 'SHA256SUMS', destination)
+    return destination
+
+
+def verified_archive(base, name, sums_name, destination):
+    """Unpack base/name into destination if it matches the checksum list beside
+    it, and return the checksum."""
+    with urllib.request.urlopen(f'{base}/{sums_name}', timeout=60) as response:
         sums = response.read().decode()
     expected = next((m.group(1).lower() for m in re.finditer(r'^([0-9a-f]{64})\s+\*?(\S+)$', sums, re.M | re.I)
                      if m.group(2) == name), None)
     if not expected:
-        raise RuntimeError(f'{name} is not listed in the release SHA256SUMS')
+        raise RuntimeError(f'{name} is not listed in {base}/{sums_name}')
     destination.mkdir(parents=True)
     archive = destination.parent / name
-    run(['curl', '-fsSL', '--retry', '3', f'{RELEASES}/v{version}/{name}', '-o', archive])
+    run(['curl', '-fsSL', '--retry', '3', f'{base}/{name}', '-o', archive])
     digest = hashlib.sha256()
     with archive.open('rb') as file:
         for chunk in iter(lambda: file.read(1 << 20), b''):
@@ -235,7 +242,7 @@ def release_archive(version, destination):
         raise RuntimeError(f'checksum mismatch for {name}')
     run(['tar', '-xzf', archive, '-C', destination, '--strip-components=1'])
     archive.unlink()
-    return destination
+    return expected
 
 
 # Cache keys cover the patches each build applies, not this file's text, so
@@ -592,6 +599,118 @@ def desktop_prepare(version):
         discard(work)
 
 
+# The shared, multi-person server runs on Linux, so this turns the validated
+# server build into one for linux-arm64. The bundle is plain JavaScript; its native
+# modules and Node come from upstream's and Node's own Linux archives. Its web client
+# is built from the patched source, because the published one lacks what the server
+# patches add (joining, People).
+LINUX_CACHE = Path(os.environ.get('T3_LINUX_CACHE', str(Path.home() / '.t3/foxnet-linux')))
+LINUX_RECIPE = 1
+LINUX_PLATFORM = 'linux-arm64'
+LAUNCHER = """#!/bin/sh
+here=$(dirname "$(dirname "$(readlink -f "$0")")")
+exec "$here/node/bin/node" "$here/runtime/bin.mjs" "$@"
+"""
+
+
+def linux_identity(version):
+    inputs = f'recipe {LINUX_RECIPE}\n{identity(version)}\n{web_identity(version)}\n'
+    return f'{version}-{LINUX_PLATFORM}-{hashlib.sha256(inputs.encode()).hexdigest()[:20]}'
+
+
+def linux_ready(path):
+    try:
+        return (json.loads((path / 'manifest.json').read_text())['identity'] == path.name
+                and (path / 'runtime/bin.mjs').is_file() and (path / 'runtime/client/index.html').is_file()
+                and (path / 'node/bin/node').is_file())
+    except (OSError, ValueError, KeyError):
+        return False
+
+
+def foreign_binaries(root):
+    """Files under root with macOS code, or Linux code for another processor. Upstream's own
+    Linux archive has a few Windows files in node-pty that nothing opens; those are let be."""
+    macho = {bytes.fromhex(magic) for magic in ('cffaedfe', 'cefaedfe', 'feedfacf', 'feedface', 'cafebabe', 'cafebabf')}
+    found = []
+    for path in sorted(root.rglob('*')):
+        if path.is_symlink() or not path.is_file():
+            continue
+        with path.open('rb') as file:
+            head = file.read(20)
+        if head[:4] in macho or head[:4] == b'\x7fELF' and int.from_bytes(head[18:20], 'little') != 0xB7:
+            found.append(path)
+    return found
+
+
+def tree_digest(root):
+    """One checksum over every file's path, mode and contents, to check a copy against."""
+    digest = hashlib.sha256()
+    for path in sorted(root.rglob('*')):
+        name = path.relative_to(root).as_posix()
+        if path.is_symlink():
+            digest.update(f'{name} -> {os.readlink(path)}\n'.encode())
+        elif path.is_file():
+            executable = 'x' if path.stat().st_mode & 0o100 else '-'
+            digest.update(f'{name} {executable} {hashlib.sha256(path.read_bytes()).hexdigest()}\n'.encode())
+    return digest.hexdigest()
+
+
+def linux_prepare(version):
+    """A self-contained server directory for arm64 Linux: bin/t3, its Node, runtime/. The
+    smoke test can't run here; run it on the Linux machine (docs/patches.md)."""
+    server = prepare(version)
+    client = web_prepare(version, server) / 'client'
+    destination = LINUX_CACHE / linux_identity(version)
+    with locked(LINUX_CACHE):
+        if linux_ready(destination):
+            return destination
+        if destination.exists():
+            raise RuntimeError(f'Incomplete cached Linux build: {destination}; inspect before removing')
+        built = json.loads((server / 'manifest.json').read_text())
+        work = Path(tempfile.mkdtemp(prefix='.build-', dir=LINUX_CACHE))
+        try:
+            stamp(f't3-linux: assembling {version}; work: {work}')
+            archives = {}
+            release = work / 'release'
+            name = f't3-{version}-{LINUX_PLATFORM}.tar.gz'
+            archives[name] = verified_archive(f'{RELEASES}/v{version}', name, 'SHA256SUMS', release)
+            artifact = work / 'artifact'
+            artifact.mkdir()
+            node_version = run([built['node'], '--version'], capture=True).strip()
+            name = f'node-{node_version}-{LINUX_PLATFORM}.tar.gz'
+            archives[name] = verified_archive(f'https://nodejs.org/dist/{node_version}', name, 'SHASUMS256.txt',
+                                              artifact / 'node')
+            shutil.rmtree(artifact / 'node/include')
+            runtime = artifact / 'runtime'
+            native = ('node_modules', 'resource-monitor')
+            # client* are the published client and the symlink that selects a client.
+            shutil.copytree(server / 'runtime', runtime,
+                            ignore=lambda folder, names: [n for n in names if Path(folder) == server / 'runtime'
+                                                          and n in (*native, 'client', 'client-published')])
+            for part in native:
+                shutil.copytree(release / part, runtime / part, symlinks=False)
+            shutil.copytree(client, runtime / 'client')
+            (artifact / 'bin').mkdir()
+            (artifact / 'bin/t3').write_text(LAUNCHER)
+            (artifact / 'bin/t3').chmod(0o755)
+            foreign = foreign_binaries(artifact)
+            if foreign:
+                raise RuntimeError('not arm64 Linux: ' + ', '.join(str(p.relative_to(artifact)) for p in foreign))
+            checksum = tree_digest(artifact)
+            (artifact / 'manifest.json').write_text(json.dumps({
+                'version': version, 'source': built['source'], 'stack': PATCH_DIR.name, 'patches': built['patches'],
+                'identity': destination.name, 'server': server.name, 'web': client.parent.name,
+                'node': node_version, 'archives': archives, 'tree': checksum,
+            }, indent=2) + '\n')
+            if destination.name != linux_identity(version):
+                raise RuntimeError('Build inputs changed during preparation; rerun it')
+            artifact.rename(destination)
+            stamp(f't3-linux: assembled {destination}')
+        finally:
+            discard(work, delay=0)
+    return destination
+
+
 def latest_nightly():
     """The newest nightly that is both on npm (the servers) and released with
     a macOS arm64 DMG (ringtail's app), so every "reup" targets one version.
@@ -700,7 +819,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=['prepare', 'path', 'stack', 'check', 'running', 'web-prepare', 'web-cached',
                                            'web-activate', 'web-status', 'web-sync', 'desktop-prepare',
-                                           'latest-nightly', 'web-patches', 'desktop-cached'])
+                                           'latest-nightly', 'web-patches', 'desktop-cached', 'linux-prepare'])
     parser.add_argument('args', nargs='*')
     parser.add_argument('--published', action='store_true', help='web-sync: serve the published client')
     args = parser.parse_args()
@@ -743,6 +862,9 @@ def main():
         return
     if args.action == 'desktop-prepare':
         print(desktop_prepare(version) / 'client')
+        return
+    if args.action == 'linux-prepare':
+        print(linux_prepare(version))
         return
     destination = CACHE / identity(version)
     if args.action == 'running':
