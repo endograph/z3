@@ -12,6 +12,10 @@ process.env.EXPO_NO_TYPESCRIPT_SETUP = "1";
 
 const APP_VARIANT = resolveAppVariant(repoEnv.APP_VARIANT);
 const isIosPersonalTeamBuild = repoEnv.T3CODE_IOS_PERSONAL_TEAM === "1";
+const joinHost = repoEnv.Z3_JOIN_HOST?.trim();
+const sharedHost = repoEnv.Z3_SHARED_HOST?.trim();
+const invitationDomains =
+  joinHost && sharedHost ? [`applinks:${joinHost}`, `applinks:${sharedHost}`] : [];
 const runtimeVersionPolicy =
   process.env.MOBILE_VERSION_POLICY ??
   (APP_VARIANT === "development" ? "appVersion" : "fingerprint");
@@ -266,7 +270,7 @@ const config: ExpoConfig = {
     appleTeamId: process.env.T3CODE_APPLE_TEAM_ID?.trim() || "ARK85ZXQ4Z",
     // A Personal Team can't sign associated domains (t3.codes belongs to T3's team anyway).
     associatedDomains: isIosPersonalTeamBuild
-      ? []
+      ? invitationDomains
       : [
           `applinks:${variant.relyingParty}`,
           `webcredentials:${variant.relyingParty}`,
@@ -501,6 +505,8 @@ const config: ExpoConfig = {
   ],
   extra: {
     appVariant: APP_VARIANT,
+    joinHost,
+    sharedHost,
     iosPersonalTeamBuild: isIosPersonalTeamBuild,
     relay: {
       url: repoEnv.T3CODE_RELAY_URL ?? null,

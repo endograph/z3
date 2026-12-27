@@ -87,6 +87,7 @@ import { ConnectionsRouteScreen } from "./features/connection/ConnectionsRouteSc
 import { WelcomeRouteScreen } from "./features/connection/WelcomeRouteScreen";
 import { WrappedRouteScreen } from "./features/wrapped/WrappedRouteScreen";
 import { ConnectionsNewRouteScreen } from "./features/connection/ConnectionsNewRouteScreen";
+import { JoinEnvironmentSheet } from "./features/multiplayer/JoinEnvironmentSheet";
 import { AddProjectDestinationRoute } from "./features/projects/AddProjectDestinationRoute";
 import {
   AddProjectLocalRoute,
@@ -1008,6 +1009,11 @@ const RootStackConfig = createWorkspaceStackNavigator({
         route.params?.mode === "direct"
           ? sheetRoute({ detent: "full" })
           : sheetRoute({ detent: 0.55, maxDetent: 0.7 }),
+    }),
+    JoinEnvironment: createNativeStackScreen({
+      screen: JoinEnvironmentSheet,
+      linking: "join",
+      options: sheetRoute({ detent: 0.85 }),
     }),
     NotFound: createNativeStackScreen({
       screen: NotFoundScreen,

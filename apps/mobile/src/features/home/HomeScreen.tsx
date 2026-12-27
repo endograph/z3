@@ -138,6 +138,8 @@ import {
   useWorkspaceTabControls,
   useWorkspaceTabsSelector,
 } from "../layout/workspace/WorkspaceTabsContext";
+import { ThreadsOfInterestToggle } from "../multiplayer/ThreadsOfInterestToggle";
+import { useHasSharedEnvironment } from "../multiplayer/useMultiplayer";
 import { deriveHomeEmptyState } from "./home-empty-state";
 import type { OpenThread } from "./HostPressurePill";
 import { ThreadUndoNotice } from "./ThreadUndoNotice";
@@ -625,7 +627,9 @@ export function HomeScreen(props: HomeScreenProps) {
       onBeforeEnterSelection: () => openSwipeableRef.current?.close(),
     });
   const homeListItems = insertThreadListShelfSpacer(threadListItems);
+  const shared = useHasSharedEnvironment();
   const hasAnyThreads =
+    shared ||
     props.threads.some((thread) => thread.archivedAt === null) ||
     props.pendingTasks.length > 0 ||
     threadListLayout.settledCount > 0 ||
@@ -1060,7 +1064,15 @@ export function HomeScreen(props: HomeScreenProps) {
 
   const topSpacer = Platform.OS === "ios" ? undefined : <HomeTopContentSpacer />;
 
-  const listHeader = topSpacer;
+  const listHeader =
+    shared && !hasSearchQuery ? (
+      <>
+        {topSpacer}
+        <ThreadsOfInterestToggle />
+      </>
+    ) : (
+      topSpacer
+    );
 
   const listEmpty =
     hasSearchQuery && threadSearch.isPending ? (
@@ -1096,7 +1108,11 @@ export function HomeScreen(props: HomeScreenProps) {
     ) : (
       <EmptyState
         title={gt`No threads yet`}
-        detail={gt`Create a task to start a new coding session.`}
+        detail={
+          shared
+            ? gt`Threads you start or join appear here. All threads has everyone's.`
+            : gt`Create a task to start a new coding session.`
+        }
         variant={Platform.OS === "android" ? "plain" : undefined}
       />
     );

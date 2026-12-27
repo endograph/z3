@@ -35,6 +35,7 @@ import {
   devAutoConnectAttemptAtom,
   pairingLinksAllowed,
 } from "./devAutoConnect";
+import { parseInvitation } from "../multiplayer/invitation";
 import { linkedEnvironmentPrefillAtom } from "./linkedEnvironmentPrefill";
 import { splitEnvironmentSections } from "./environmentSections";
 import { leaveSettingsPage } from "../settings/settings-navigation";
@@ -138,7 +139,15 @@ function PairingForm({
     setOwnAttempt(true);
   };
 
+  /** An invitation says what it is for before anyone joins, so it has its own page. */
+  const openInvitation = (link: string) => {
+    if (parseInvitation(link) === null) return false;
+    navigation.navigate("JoinEnvironment", { invitation: link });
+    return true;
+  };
+
   const handleHostChange = (value: string) => {
+    if (openInvitation(value)) return;
     const pairing = parsePairingUrl(value);
     if (pairing.code) {
       setHostInput(pairing.host);
@@ -177,6 +186,11 @@ function PairingForm({
     }
 
     setScannerLocked(true);
+    if (openInvitation(data)) {
+      setScannerPaused(true);
+      setScannerLocked(false);
+      return;
+    }
 
     try {
       const pairingUrl = extractPairingUrlFromQrPayload(data);
