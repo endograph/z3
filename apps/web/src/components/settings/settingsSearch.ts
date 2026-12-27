@@ -1656,6 +1656,14 @@ const SETTINGS_ROWS = [
     searchTerms: [msg("devices browsers sessions access revoke last connected everywhere")],
   },
   {
+    id: "people",
+    title: msg("People"),
+    to: "/settings/access",
+    searchTerms: [
+      msg("invite share together multiplayer collaborate member join team linux account"),
+    ],
+  },
+  {
     id: "environment-icon",
     title: msg("Environment icon"),
     to: "/settings/access",

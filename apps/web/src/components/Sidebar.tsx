@@ -295,6 +295,8 @@ import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
+import { ThreadsOfInterestToggle } from "./multiplayer/ThreadsOfInterestToggle";
+import { useThreadsOfInterest } from "../state/multiplayer";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
 import {
   composerDraftHasUserContent,
@@ -1379,7 +1381,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const isSearchingThreads = threadSearchQuery.trim().length > 0;
   const showRecentSearches = searchFocused && !isSearchingThreads && recentSearches.length > 0;
   const showThreadList = !isSearchingThreads && !showRecentSearches;
-  const allThreads = useQuietThreadShells(isSearchingThreads);
+  const allThreads = useThreadsOfInterest(
+    useQuietThreadShells(isSearchingThreads),
+    isSearchingThreads,
+  );
   const threads =
     excludedEnvironmentIds.size === 0
       ? allThreads
@@ -4179,6 +4184,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               searchHighlight={searchHighlight}
               onClearSearch={clearThreadSearch}
             />
+            {isSearchingThreads ? null : <ThreadsOfInterestToggle />}
             {scopedProjectGroups.length > 0 && !showEmptyState ? (
               <div className="mt-1 flex px-2">
                 <SharedTooltipTrigger

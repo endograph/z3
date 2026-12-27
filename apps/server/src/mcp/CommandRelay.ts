@@ -17,6 +17,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ServerConfig from "../config.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
+import * as ExecutionIdentity from "../multiplayer/ExecutionIdentity.ts";
 import * as LaunchedChild from "../process/launchedChild.ts";
 import * as SpawnWorker from "../process/SpawnWorker.ts";
 import * as McpGateway from "./McpGateway.ts";
@@ -43,7 +44,7 @@ const make = Effect.gen(function* () {
   const directory = path.join((yield* ServerConfig.ServerConfig).stateDir, "mcp-catalogs");
   const context = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
   const runFork = Effect.runForkWith(context);
-  const launch =
+  const serverLaunch =
     platform === "linux" ? LaunchedChild.makeLaunch(spawner) : LaunchedChild.spawnNative;
 
   const start = Effect.fn("CommandRelay.start")(function* (
@@ -52,6 +53,7 @@ const make = Effect.gen(function* () {
     { agent, cwd }: McpCommandHost,
     env: NodeJS.ProcessEnv,
     push: Parameters<Connect>[0],
+    launch: LaunchedChild.Spawn,
   ) {
     const command = yield* resolveSpawnCommand(transport.command, transport.args, { env });
     // Its own scope: an agent several threads share must not hold one thread's servers.
@@ -91,6 +93,10 @@ const make = Effect.gen(function* () {
       const { tools } = session;
       const routes = yield* gateway.stdio(session.threadId, session.providerSessionId);
       if (!tools || !routes) return session;
+      const launch = yield* ExecutionIdentity.bindLaunch<
+        LaunchedChild.LaunchOptions,
+        ReturnType<LaunchedChild.Spawn>
+      >(serverLaunch);
       const servers = yield* Effect.forEach(
         tools.servers,
         Effect.fnUntraced(function* ({ name, transport, eager }) {
@@ -114,7 +120,7 @@ const make = Effect.gen(function* () {
               environment: env,
               key,
               connect: (push) =>
-                Effect.runPromiseWith(context)(start(session, server, host, env, push)),
+                Effect.runPromiseWith(context)(start(session, server, host, env, push, launch)),
             });
             routes.set(
               id,

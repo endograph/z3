@@ -264,6 +264,14 @@ import {
   GuestShareCreateResult,
   GuestShareListResult,
 } from "./guestShare.ts";
+import {
+  MultiplayerAction,
+  MultiplayerActionResult,
+  MultiplayerError,
+  MultiplayerEvent,
+  SharedServiceOutput,
+  SharedServiceOutputInput,
+} from "./multiplayer.ts";
 import { PullRequestReviewGuideResult } from "./pullRequestReviewGuide.ts";
 import {
   PullRequestActionInput,
@@ -749,6 +757,9 @@ export const WS_METHODS = {
   agentFeedbackAnswerRequest: "agentFeedback.answerRequest",
   guestShareCreate: "guestShare.create",
   guestShareList: "guestShare.list",
+  multiplayerSubscribe: "multiplayer.subscribe",
+  multiplayerRun: "multiplayer.run",
+  multiplayerServiceOutput: "multiplayer.serviceOutput",
   scheduledTasksListWebhookDeliveries: "scheduledTasks.listWebhookDeliveries",
   scheduledTasksGetWebhookDelivery: "scheduledTasks.getWebhookDelivery",
 
@@ -2782,6 +2793,26 @@ const WsGuestShareListRpc = Rpc.make(WS_METHODS.guestShareList, {
   error: Schema.Union([OrchestrationV2GetShellSnapshotError, EnvironmentAuthorizationError]),
 });
 
+const WsMultiplayerSubscribeRpc = Rpc.make(WS_METHODS.multiplayerSubscribe, {
+  payload: Schema.Struct({}),
+  success: MultiplayerEvent,
+  error: Schema.Union([MultiplayerError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsMultiplayerRunRpc = Rpc.make(WS_METHODS.multiplayerRun, {
+  payload: MultiplayerAction,
+  success: MultiplayerActionResult,
+  error: Schema.Union([MultiplayerError, EnvironmentAuthorizationError]),
+});
+
+const WsMultiplayerServiceOutputRpc = Rpc.make(WS_METHODS.multiplayerServiceOutput, {
+  payload: SharedServiceOutputInput,
+  success: SharedServiceOutput,
+  error: Schema.Union([MultiplayerError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
 const WsSecretsAnswerRequestRpc = Rpc.make(WS_METHODS.secretsAnswerRequest, {
   payload: SecretRequestAnswerInput,
   error: Schema.Union([SecretRequestError, EnvironmentAuthorizationError]),
@@ -2853,6 +2884,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsIssueTrackersBindProjectRpc,
   WsGuestShareCreateRpc,
   WsGuestShareListRpc,
+  WsMultiplayerSubscribeRpc,
+  WsMultiplayerRunRpc,
+  WsMultiplayerServiceOutputRpc,
   WsServerProbeRpc,
   WsServerGetConfigRpc,
   WsServerRefreshProvidersRpc,

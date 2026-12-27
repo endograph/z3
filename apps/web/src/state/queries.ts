@@ -1,3 +1,4 @@
+import { useConversationMatches } from "./multiplayer";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
 import { useMessages, msg } from "gt-react";
@@ -220,8 +221,9 @@ export function useThreadSearch(
     };
   }, [settleDelayMs, shownKey]);
   const isSettled = shownKey !== null && settledKey === shownKey;
+  const matches = useConversationMatches(visible.matches);
   return {
-    matches: visible.matches,
+    matches,
     query: visible.query,
     isPending,
     isSettled,

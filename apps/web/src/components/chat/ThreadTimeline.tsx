@@ -2,6 +2,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { type ComponentProps, useLayoutEffect } from "react";
 import { useIncrementalTimelineEntries } from "../../hooks/useIncrementalTimelineEntries";
 import type { TimelineEntriesInput, TimelineEntry } from "../../session-logic";
+import { useOtherPersonsThread, useSharedTimeline } from "../../state/multiplayer";
 import { useThreadNodes, useTimelineVisibleTurnItems } from "../../state/entities";
 import {
   peekRememberedThreadTimeline,
@@ -12,6 +13,8 @@ import {
 import { FileLinkOpenerContext } from "../files/fileLinkOpener";
 import { openFileLinkFromChat } from "../files/FilePreviewDialog";
 import { MessagesTimeline } from "./MessagesTimeline";
+
+const NO_TIMELINE_ENTRIES: ReadonlyArray<TimelineEntry> = [];
 
 /**
  * The timeline with the streamed text. ChatView reads the thread through its quiet
@@ -26,8 +29,9 @@ export function ThreadTimeline({
   activeThreadKey,
   syncing,
   detailLoading,
+  showsWholeConversation,
   ...timelineProps
-}: Omit<ComponentProps<typeof MessagesTimeline>, "timelineEntries"> & {
+}: Omit<ComponentProps<typeof MessagesTimeline>, "timelineEntries" | "sharedEntries"> & {
   /** Null until the thread's detail may load; see resolveThreadDetailRef. */
   threadDetailRef: ScopedThreadRef | null;
   /** Without the nodes: every tool call replaces them, so the timeline reads them itself. */
@@ -37,7 +41,13 @@ export function ThreadTimeline({
   activeThreadKey: string | null;
   syncing: boolean;
   detailLoading: boolean;
+  /** Off in a panel that inspects one person's agent. */
+  showsWholeConversation: boolean;
 }) {
+  const conversationRef = showsWholeConversation ? threadDetailRef : null;
+  const sharedEntries = useSharedTimeline(conversationRef);
+  // Before a first message of their own, a person reads everyone's as shared entries.
+  const onlyReads = useOtherPersonsThread(conversationRef) !== null;
   const visibleTurnItems = useTimelineVisibleTurnItems(threadDetailRef);
   const nodes = useThreadNodes(threadDetailRef);
   const remembered = peekRememberedThreadTimeline<ReadonlyArray<TimelineEntry>>(activeThreadKey);
@@ -66,7 +76,13 @@ export function ThreadTimeline({
   }, [activeThreadKey, detailLoading, entries]);
   return (
     <FileLinkOpenerContext value={openFileLinkFromChat}>
-      <MessagesTimeline {...timelineProps} syncing={syncing} timelineEntries={displayedEntries} />
+      <MessagesTimeline
+        {...timelineProps}
+        syncing={syncing}
+        timelineEntries={onlyReads ? NO_TIMELINE_ENTRIES : displayedEntries}
+        isWorking={timelineProps.isWorking && !onlyReads}
+        sharedEntries={sharedEntries}
+      />
     </FileLinkOpenerContext>
   );
 }

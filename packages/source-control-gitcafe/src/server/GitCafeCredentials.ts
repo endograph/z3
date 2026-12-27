@@ -13,6 +13,7 @@ import * as Option from "effect/Option";
 import * as PlatformError from "effect/PlatformError";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import { executionCacheKey, usesEnvironmentLogins } from "@t3tools/shared/executionIdentity";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import { readSourceControlHostSettings } from "@t3tools/source-control-core/shared/definition";
@@ -163,9 +164,10 @@ export const make = Effect.gen(function* () {
         );
 
   const lookup = Effect.fn("GitCafeCredentials.lookup")(function* (
-    host: string,
+    key: string,
   ): Effect.fn.Return<GitCafeCredential, GitCafeCredentialUnavailableError> {
-    const fromEnv = environmentToken(host, environment);
+    const [host = key] = key.split("\u0000");
+    const fromEnv = (yield* usesEnvironmentLogins) ? environmentToken(host, environment) : null;
     const token = fromEnv ?? (yield* fromCafe(host));
     return { host, token: Redacted.make(token), source: fromEnv !== null ? "env" : "cafe" };
   });
@@ -185,13 +187,16 @@ export const make = Effect.gen(function* () {
           : MISSING_TTL,
   });
 
+  const cacheKey = (host: string) =>
+    Effect.map(executionCacheKey, (identity) => `${normalizeHost(host)}\u0000${identity}`);
+
   return GitCafeCredentials.of({
     get: Effect.fn("GitCafeCredentials.get")(function (host) {
       return fromSettings(host).pipe(
         Effect.flatMap(
           (saved): Effect.Effect<GitCafeCredential, GitCafeCredentialUnavailableError> =>
             saved === null
-              ? Cache.get(cache, normalizeHost(host))
+              ? Effect.flatMap(cacheKey(host), (key) => Cache.get(cache, key))
               : Effect.succeed({
                   host: normalizeHost(host),
                   token: Redacted.make(saved),
@@ -201,7 +206,7 @@ export const make = Effect.gen(function* () {
       );
     }),
     invalidate: Effect.fn("GitCafeCredentials.invalidate")(function (host) {
-      return Cache.invalidate(cache, normalizeHost(host));
+      return Effect.flatMap(cacheKey(host), (key) => Cache.invalidate(cache, key));
     }),
     cliEnv: Effect.fn("GitCafeCredentials.cliEnv")(function (host) {
       return fromSettings(host).pipe(

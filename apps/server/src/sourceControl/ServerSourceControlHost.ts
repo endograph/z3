@@ -1,4 +1,5 @@
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
+import { usesEnvironmentLogins } from "@t3tools/shared/executionIdentity";
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -22,15 +23,18 @@ export const layer = Layer.effect(
       settings: {
         get: serverSettings.getSettings,
         getWithSecrets: (kind) =>
-          serverSettings.getSettings.pipe(
-            Effect.flatMap((settings) =>
-              resolveSourceControlHostSecrets(secrets, settings.sourceControlHosts, kind).pipe(
-                Effect.map((sourceControlHosts) =>
-                  sourceControlHosts === settings.sourceControlHosts
-                    ? settings
-                    : { ...settings, sourceControlHosts },
-                ),
-              ),
+          Effect.all([serverSettings.getSettings, usesEnvironmentLogins]).pipe(
+            Effect.flatMap(([settings, ownsSettings]) =>
+              // Tokens saved in Settings are the owner's; anyone else uses their own CLI login.
+              !ownsSettings
+                ? Effect.succeed({ ...settings, sourceControlHosts: {} })
+                : resolveSourceControlHostSecrets(secrets, settings.sourceControlHosts, kind).pipe(
+                    Effect.map((sourceControlHosts) =>
+                      sourceControlHosts === settings.sourceControlHosts
+                        ? settings
+                        : { ...settings, sourceControlHosts },
+                    ),
+                  ),
             ),
           ),
         update: serverSettings.updateSettings,

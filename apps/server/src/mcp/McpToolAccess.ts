@@ -23,6 +23,7 @@ import {
   type DispatchModeRefusal,
 } from "../orchestration-v2/DispatchModeLimit.ts";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
+import { usesEnvironmentLogins } from "@t3tools/shared/executionIdentity";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as ToolFailures from "./ToolFailures.ts";
 import {
@@ -381,6 +382,16 @@ const fullAccessRequired =
   "Changing projects or environment settings needs a live full-access/default calling thread or a full-access client.";
 const changesEnvironment = "change projects or environment settings";
 
+const assertOwner = Effect.flatMap(usesEnvironmentLogins, (isOwner) =>
+  isOwner
+    ? Effect.void
+    : new OrchestratorMcpFailure({
+        code: "capability_denied",
+        message:
+          "This environment is shared, and only its owner can change its settings and MCP servers. Ask them, or configure the tool for yourself in your own account.",
+      }),
+);
+
 /** Recheck after waits before writing; caller modes may have changed. */
 export const writesEnvironment = <P, A, E, R>(
   handle: (
@@ -393,6 +404,8 @@ export const writesEnvironment = <P, A, E, R>(
      * everything already here as it was.
      */
     readonly linkedCallers?: "allowed";
+    /** For settings and credentials: in a shared environment only the owner's agents may make it. */
+    readonly people?: "owner";
   },
 ) => {
   const allow = (caller: Caller) =>
@@ -400,6 +413,7 @@ export const writesEnvironment = <P, A, E, R>(
       ? Effect.void
       : assertNotLinked(caller, changesEnvironment)
     ).pipe(
+      Effect.andThen(options?.people === "owner" ? assertOwner : Effect.void),
       Effect.andThen(assertFullAccessNamingLink(caller, fullAccessRequired, changesEnvironment)),
     );
   // Handlers check again under a thread lock, where nothing may wait for a wake's run.

@@ -7,6 +7,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 
+import { executionCacheKey } from "@t3tools/shared/executionIdentity";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 
@@ -93,7 +94,8 @@ export const make = Effect.gen(function* () {
   });
 
   const cache = yield* Cache.makeWith(
-    (host: string) => lookup(host).pipe(Effect.orElseSucceed(() => Option.none())),
+    (key: string) =>
+      lookup(key.split("\u0000")[0]!).pipe(Effect.orElseSucceed(() => Option.none())),
     {
       capacity: 32,
       timeToLive: (exit) =>
@@ -101,10 +103,15 @@ export const make = Effect.gen(function* () {
     },
   );
 
+  const cacheKey = (host: string) =>
+    Effect.map(executionCacheKey, (identity) => `${host.trim().toLowerCase()}\u0000${identity}`);
+
   return GitLabCredentials.of({
-    get: Effect.fn("GitLabCredentials.get")((host) => Cache.get(cache, host.trim().toLowerCase())),
+    get: Effect.fn("GitLabCredentials.get")((host) =>
+      Effect.flatMap(cacheKey(host), (key) => Cache.get(cache, key)),
+    ),
     invalidate: Effect.fn("GitLabCredentials.invalidate")((host) =>
-      Cache.invalidate(cache, host.trim().toLowerCase()),
+      Effect.flatMap(cacheKey(host), (key) => Cache.invalidate(cache, key)),
     ),
   });
 });

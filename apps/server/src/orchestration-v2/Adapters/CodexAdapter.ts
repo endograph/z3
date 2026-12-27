@@ -102,6 +102,7 @@ import {
 } from "@t3tools/contracts/settings";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { userTextOfExpandedCitations } from "@t3tools/shared/assistantCitations";
+import { usesEnvironmentLogins } from "@t3tools/shared/executionIdentity";
 import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
 import { trackAgentProcess, AgentScope } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -7791,7 +7792,10 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             const described = describeMcpElicitation(payload);
             const tool = persistableCodexMcpTool(payload);
             const server = payload.serverName;
+            // Remembered in Settings, which are the environment owner's: others answer each time.
+            const canRemember = yield* usesEnvironmentLogins;
             const projectApproval: CodexMcpToolApproval | undefined =
+              canRemember &&
               ownRequest === undefined &&
               loadedConfig.get(payload.threadId)?.hasT3Mcp === true &&
               (server === CODEX_T3_MCP_SERVER || server === CODEX_T3_DIRECT_MCP_SERVER) &&

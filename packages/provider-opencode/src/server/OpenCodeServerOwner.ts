@@ -6,6 +6,8 @@ import * as Layer from "effect/Layer";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 
+import { executionCacheKey } from "@t3tools/shared/executionIdentity";
+
 import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
 
 const OPENCODE_SERVER_IDLE_TTL = "30 seconds";
@@ -40,13 +42,58 @@ export class OpenCodeServerOwner extends Context.Service<
   }
 >()("@t3tools/provider-opencode/server/OpenCodeServerOwner") {}
 
-export const make = Effect.fn("OpenCodeServerOwner.make")(function* (input: {
+interface OpenCodeServerOwnerInput {
   readonly binaryPath: string;
   readonly directory: string;
   readonly serverPassword?: string;
   readonly environment?: NodeJS.ProcessEnv | Effect.Effect<NodeJS.ProcessEnv>;
   readonly verify?: (url: string) => Effect.Effect<string, OpenCodeRuntime.OpenCodeRuntimeError>;
-}) {
+}
+
+/** One owner per account: a server signs its requests with the login of whoever started it. */
+export const make = Effect.fn("OpenCodeServerOwner.make")(function* (
+  input: OpenCodeServerOwnerInput,
+) {
+  const scope = yield* Effect.scope;
+  const owners = new Map<string, OpenCodeServerOwner["Service"]>([
+    ["", yield* makeForAccount(input)],
+  ]);
+  const runtime = yield* OpenCodeRuntime.OpenCodeRuntime;
+  const creating = yield* Semaphore.make(1);
+  const current = Effect.flatMap(executionCacheKey, (key) => {
+    const known = owners.get(key);
+    if (known !== undefined) return Effect.succeed(known);
+    return creating.withPermit(
+      Effect.suspend(() => {
+        const created = owners.get(key);
+        return created !== undefined
+          ? Effect.succeed(created)
+          : makeForAccount(input).pipe(
+              Effect.tap((owner) => Effect.sync(() => owners.set(key, owner))),
+            );
+      }),
+    );
+  }).pipe(
+    Effect.provideService(Scope.Scope, scope),
+    Effect.provideService(OpenCodeRuntime.OpenCodeRuntime, runtime),
+  );
+  return OpenCodeServerOwner.of({
+    withServer: Effect.fn("OpenCodeServerOwner.withServer")(function* (use) {
+      return yield* (yield* current).withServer(use);
+    }),
+    closeIdle: Effect.suspend(() =>
+      Effect.forEach([...owners.values()], (owner) => owner.closeIdle, { discard: true }),
+    ),
+    retire: Effect.fn("OpenCodeServerOwner.retire")(function* (server) {
+      for (const owner of owners.values()) yield* owner.retire(server);
+    }),
+    isRunning: Effect.flatMap(current, (owner) => owner.isRunning),
+  });
+});
+
+const makeForAccount = Effect.fn("OpenCodeServerOwner.makeForAccount")(function* (
+  input: OpenCodeServerOwnerInput,
+) {
   const runtime = yield* OpenCodeRuntime.OpenCodeRuntime;
   const ownerScope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
     Scope.close(scope, Exit.void),

@@ -89,6 +89,7 @@ import * as CodexInstallation from "../CodexInstallation.ts";
 import * as CodexManagedTokenBroker from "../CodexManagedTokenBroker.ts";
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
+import { ExecutionIdentity } from "@t3tools/shared/executionIdentity";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 const decodeCodexSettings = Schema.decodeSync(CodexSettings);
 
@@ -371,6 +372,8 @@ export const CodexDriver: ProviderDriver<
       checkProvider: Effect.gen(function* () {
         const checked = login;
         const provider = yield* checkProvider;
+        // Another person's login says nothing about the server's.
+        if (yield* ExecutionIdentity) return provider;
         const { email, workspaceId } = provider.auth;
         // An auth.json rewrite can renew the same login. Only trust a probe from this generation.
         if (checked === login && email && workspaceId) {
@@ -378,6 +381,7 @@ export const CodexDriver: ProviderDriver<
         }
         return provider;
       }),
+      checksOtherAccounts: true,
       checkUsageLimits,
       awaitEnrichmentOnRefresh: true,
       enrichSnapshot: ({ settings, snapshot, publishSnapshot }) =>
@@ -405,20 +409,25 @@ export const CodexDriver: ProviderDriver<
     // The auth.json directory. Auth overlays use effectiveHomePath; the continuation key would
     // conflate them with shared homes.
     const accountKey = homeLayout.effectiveHomePath ?? homeLayout.sharedHomePath;
-    const auth = yield* makeCodexCliAuth({
-      instanceId,
-      credentialKey: `codex:${accountKey}`,
-      launch: {
-        binaryPath: effectiveConfig.binaryPath,
-        homePath: effectiveConfig.homePath,
-        launchArgs: resolveCodexLaunchArgs(effectiveConfig.launchArgs, processEnv),
-        environment: processEnv,
-      },
-      onChanged: codexHelper.invalidateAll.pipe(
+    const makeAuth = (onChanged: Effect.Effect<void>) =>
+      makeCodexCliAuth({
+        instanceId,
+        credentialKey: `codex:${accountKey}`,
+        launch: {
+          binaryPath: effectiveConfig.binaryPath,
+          homePath: effectiveConfig.homePath,
+          launchArgs: resolveCodexLaunchArgs(effectiveConfig.launchArgs, processEnv),
+          environment: processEnv,
+        },
+        onChanged,
+      }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+    const auth = yield* makeAuth(
+      codexHelper.invalidateAll.pipe(
         Effect.andThen(snapshot.refresh),
         Effect.ignoreCause({ log: true }),
       ),
-    }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+    );
+    const authContext = yield* Effect.context<Effect.Services<ReturnType<typeof makeAuth>>>();
     const textGeneration = yield* makeCodexTextGeneration(
       effectiveConfig,
       processEnv,
@@ -600,6 +609,8 @@ export const CodexDriver: ProviderDriver<
       snapshotForCwd,
       consumeResetCredit,
       auth,
+      makePersonalAuth: (onChanged: Effect.Effect<void>) =>
+        makeAuth(onChanged).pipe(Effect.provide(authContext)),
       invalidateCaches: codexHelper.invalidateAll,
       // On Windows the idle helper locks the executable the updater must replace.
       beforeUpdate: codexHelper.invalidateAll,

@@ -1,0 +1,51 @@
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- A lab script reports to the terminal.
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+
+import {
+  applyMultiplayerEvent,
+  type MultiplayerState,
+} from "../../packages/client-runtime/src/state/multiplayer.ts";
+import type { MultiplayerEvent } from "@t3tools/contracts/multiplayer";
+
+import { type Device, type Lab, until } from "./lab.ts";
+
+let failures = 0;
+const results: string[] = [];
+export const section = (title: string) => console.log(`\n## ${title}`);
+export function check(what: string, ok: unknown, detail?: unknown) {
+  if (!ok) failures += 1;
+  const line = `${ok ? "PASS" : "FAIL"}  ${what}`;
+  results.push(line);
+  console.log(line);
+  if (!ok && detail !== undefined) console.log(`      ${JSON.stringify(detail)?.slice(0, 1500)}`);
+}
+export const refused = (attempt: Promise<unknown>) =>
+  attempt.then(
+    () => undefined,
+    (error: unknown) => String(error),
+  );
+
+/** What the app's sharing state is on this device, folded by the client's own reducer. */
+export const sharing = (device: Device) => {
+  const events: ReadonlyArray<MultiplayerEvent> = device.watch((client) =>
+    client["multiplayer.subscribe"]({}),
+  );
+  return () => events.reduce<MultiplayerState | null>(applyMultiplayerEvent, null);
+};
+export const known = (read: () => MultiplayerState | null) => until("sharing state", read);
+
+/** Something threw, so the checks after it never ran. */
+export function stopped(error: unknown) {
+  failures += 1;
+  console.error("FAIL  the run stopped:", error);
+}
+
+/** Reports, leaves the results beside the lab, and exits 1 if anything failed. */
+export function finish(lab: Lab): never {
+  console.log(
+    `\n${results.filter((line) => line.startsWith("PASS")).length} passed, ${failures} failed`,
+  );
+  NodeFS.writeFileSync(NodePath.join(lab.dir, "results.txt"), `${results.join("\n")}\n`);
+  process.exit(failures === 0 ? 0 : 1);
+}

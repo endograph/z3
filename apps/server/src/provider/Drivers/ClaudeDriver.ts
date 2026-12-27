@@ -73,6 +73,7 @@ import {
   resolveClaudeHomePath,
 } from "./ClaudeHome.ts";
 import { makeClaudeAuth } from "../ClaudeAuth.ts";
+import { ExecutionIdentity } from "@t3tools/shared/executionIdentity";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { makeClaudeMaintenanceResolution } from "./ClaudeMaintenance.ts";
 const decodeClaudeSettings = Schema.decodeSync(ClaudeSettings);
@@ -297,11 +298,21 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       processEnv,
     );
     // A probe holds the organization ID only if access was allowed, so a changed answer probes again.
-    const resolveCapabilities = usageAccess.pipe(
+    const resolveServerCapabilities = usageAccess.pipe(
       Effect.flatMap((allowed) =>
         Cache.get(capabilitiesProbeCache, `${capabilitiesCacheKey}\0${allowed}`),
       ),
       Effect.map((result) => result.capabilities),
+    );
+    // The cache and its fallback hold the server's account, so a person's own is read each time.
+    const resolveCapabilities = Effect.flatMap(ExecutionIdentity, (account) =>
+      account === undefined
+        ? resolveServerCapabilities
+        : probeClaudeCapabilities(effectiveConfig, processEnv, stateDir).pipe(
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+            Effect.provideService(Path.Path, path),
+          ),
     );
 
     const checkProvider = catalogService.refreshInBackground.pipe(
@@ -317,9 +328,9 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
               scopedLimitNames,
               // Reset credits need Claude's sign-in token, which T3 reads only with usage access.
               (version) =>
-                usageAccess.pipe(
-                  Effect.flatMap((allowed) =>
-                    allowed
+                Effect.zip(usageAccess, ExecutionIdentity).pipe(
+                  Effect.flatMap(([allowed, account]) =>
+                    allowed && account === undefined
                       ? ClaudeResetCredits.readClaudeResetCredits(configDir, version)
                       : Effect.undefined,
                   ),
@@ -421,6 +432,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
           Effect.map(stampIdentity),
         ),
       checkProvider,
+      checksOtherAccounts: true,
       checkUsageLimits,
       invalidateUsageCache: Cache.invalidateAll(capabilitiesProbeCache),
       awaitEnrichmentOnRefresh: true,
@@ -453,16 +465,22 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     );
     readCurrentSnapshot = snapshot.getSnapshot;
 
-    const auth = yield* makeClaudeAuth({
-      instanceId,
-      credentialKey: continuationGroupKey,
-      binaryPath: effectiveConfig.binaryPath,
-      environment: yield* makeClaudeEnvironment(effectiveConfig, processEnv),
-      onChanged: Cache.invalidateAll(capabilitiesProbeCache).pipe(
+    const claudeEnvironment = yield* makeClaudeEnvironment(effectiveConfig, processEnv);
+    const makeAuth = (onChanged: Effect.Effect<void>) =>
+      makeClaudeAuth({
+        instanceId,
+        credentialKey: continuationGroupKey,
+        binaryPath: effectiveConfig.binaryPath,
+        environment: claudeEnvironment,
+        onChanged,
+      });
+    const auth = yield* makeAuth(
+      Cache.invalidateAll(capabilitiesProbeCache).pipe(
         Effect.andThen(snapshot.refresh),
         Effect.ignore,
       ),
-    });
+    );
+    const authContext = yield* Effect.context<Effect.Services<ReturnType<typeof makeAuth>>>();
 
     // Same rules as Codex: serialised on the config directory that holds the
     // login, one request id kept until Claude answers (a cooldown or rate
@@ -544,6 +562,8 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       accentColor,
       enabled,
       snapshot,
+      makePersonalAuth: (onChanged: Effect.Effect<void>) =>
+        makeAuth(onChanged).pipe(Effect.provide(authContext)),
       invalidateCaches: Cache.invalidateAll(capabilitiesProbeCache),
       workspaceRescans: Stream.fromQueue(workspaceRescans),
       // Unreadable settings report no limit; the thread's own notice covers a refused mode.

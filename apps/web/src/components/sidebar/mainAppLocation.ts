@@ -30,6 +30,7 @@ const SHELL_LESS_PATHS = new Set([
   "/connect-agent",
   "/approve-agent",
   GUEST_PAGE_PATH,
+  "/join",
 ]);
 
 export function isShellLessPage(pathname: string) {

@@ -37,6 +37,7 @@ import type {
 } from "@t3tools/contracts/server";
 import { type CodexSettings, ServerSettingsError } from "@t3tools/contracts/settings";
 
+import { type ExecutionAccount, ExecutionIdentity, runAs } from "@t3tools/shared/executionIdentity";
 import { codexModelFamily, createModelCapabilities } from "@t3tools/shared/model";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import {
@@ -1008,12 +1009,17 @@ const CODEX_SKILLS_HELPER_IDLE_TTL = "30 seconds";
 /** Reuses one app-server per launch identity; each read runs on the warm process. */
 export const makeCodexAppServerHelper = Effect.fn("makeCodexAppServerHelper")(function* () {
   const helpers = yield* RcMap.make({
-    lookup: (launch: {
+    lookup: ({
+      account,
+      ...launch
+    }: {
+      /** Whose login the helper reads with. */
+      readonly account: ExecutionAccount | undefined;
       readonly binaryPath: string;
       readonly homePath?: string | undefined;
       readonly launchArgs?: string | undefined;
       readonly environment: NodeJS.ProcessEnv;
-    }) => withCodexAppServerClient({ ...launch, cwd: process.cwd() }),
+    }) => withCodexAppServerClient({ ...launch, cwd: process.cwd() }).pipe(runAs(account)),
     idleTimeToLive: CODEX_SKILLS_HELPER_IDLE_TTL,
   });
   const invalidateAll = Effect.gen(function* () {
@@ -1032,6 +1038,7 @@ export const makeCodexAppServerHelper = Effect.fn("makeCodexAppServerHelper")(fu
     ) => Effect.Effect<A, E>,
   ) {
     const launch = {
+      account: yield* ExecutionIdentity,
       binaryPath: input.binaryPath,
       ...(input.homePath !== undefined ? { homePath: input.homePath } : {}),
       ...(input.launchArgs !== undefined ? { launchArgs: input.launchArgs } : {}),
