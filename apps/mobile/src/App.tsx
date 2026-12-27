@@ -45,6 +45,7 @@ import {
   installAgentNotificationNavigation,
   setAgentNotificationPathname,
 } from "./features/agent-awareness/notificationNavigation";
+import { isOthersThreadLink } from "./features/multiplayer/useMultiplayer";
 import {
   installAppShortcuts,
   republishAppShortcuts,
@@ -295,7 +296,7 @@ const appServiceDisposers = [
   installIdleThreadPages(),
   installComposerAttachmentUploads(),
   startIncomingShareInbox(),
-  installAgentNotificationNavigation(linkToAppPath),
+  installAgentNotificationNavigation(linkToAppPath, isOthersThreadLink),
   installAppShortcuts(linkToAppPath),
   installAppUpdateChecks(),
   installStoreUpdateChecks(),

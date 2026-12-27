@@ -46,6 +46,7 @@ import { olderSettledThreads, threadFamilies } from "./threads";
 import { projectEnvironment } from "./projects";
 import { useEnvironmentQuery } from "./query";
 import { msg, useMessages } from "gt-react-native";
+import { useConversationMatches } from "../features/multiplayer/useMultiplayer";
 import { vcsEnvironment } from "./vcs";
 import { composerPullRequests } from "./pull-requests";
 import {
@@ -322,8 +323,9 @@ export function useThreadSearch(
     };
   }, [settleDelayMs, shownKey]);
   const isSettled = shownKey !== null && settledKey === shownKey;
+  const matches = useConversationMatches(visible.matches);
   return {
-    matches: visible.matches,
+    matches,
     query: visible.query,
     isPending,
     isSettled,

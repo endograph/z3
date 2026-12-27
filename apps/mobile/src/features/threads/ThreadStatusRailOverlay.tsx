@@ -61,6 +61,7 @@ import {
   useThreadStatusSummaries,
 } from "../../state/threadStatusSummary";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useAttentionThreads } from "../multiplayer/useMultiplayer";
 import { useQueuedThreadKeys } from "../../state/use-thread-outbox";
 import { selectWorkspaceDetail } from "../layout/workspace/workspace-detail-selection";
 import {
@@ -209,7 +210,7 @@ export const GlobalStatusOrbHost = memo(function GlobalStatusOrbHost(props: {
     label: "set auto settle",
     reportFailure: false,
   });
-  const threads = useAtomValue(steadyNavigationThreadShellsAtom);
+  const threads = useAttentionThreads(useAtomValue(steadyNavigationThreadShellsAtom));
   const reduceMotion = useReducedMotion();
   const activity = useEdgeActivity();
   const [bubbleShows, setBubbleShows] = useState(readBubbleShowsFromRoot);

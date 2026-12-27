@@ -19,9 +19,10 @@ const SUPPRESS: NotificationBehavior = {
 export function foregroundNotificationBehavior(
   notification: Notification,
   deepLinkOnScreen: string | null,
+  isOthersThread: (deepLink: string) => boolean,
 ): NotificationBehavior {
   const target = extractAgentNotificationDeepLink({ notification });
-  if (target !== null && target === deepLinkOnScreen) {
+  if (target !== null && (target === deepLinkOnScreen || isOthersThread(target))) {
     return SUPPRESS;
   }
   return SHOW;
