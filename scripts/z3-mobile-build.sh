@@ -31,8 +31,8 @@
 #   prebuild` without --clean, so ios/ and Xcode's derived data are reused,
 #   and ccache is on, so only what changed recompiles. Then xcodebuild.
 #
-# Heavy steps run at background priority (the build Mac is also a server); --fast
-# runs them at normal priority.
+# Heavy steps run niced (the build Mac is also a server); --fast runs them at
+# normal priority.
 #
 # State: ~/.t3/z3/ holds the last native fingerprint and the last app.
 set -euo pipefail
@@ -72,7 +72,8 @@ export APP_VARIANT=production T3CODE_IOS_PERSONAL_TEAM=1 \
 eval "$(fnm env --shell bash)"
 fnm use 26.13.1 >/dev/null
 
-bg() { if [ "$FAST" = 1 ]; then "$@"; else taskpolicy -b "$@"; fi; }
+# nice, not taskpolicy -b: that keeps a build off the performance cores altogether.
+bg() { if [ "$FAST" = 1 ]; then "$@"; else nice -n 10 "$@"; fi; }
 t0=$(date +%s)
 elapsed() { echo "$(( $(date +%s) - t0 ))s"; }
 OTA_DIR="${Z3_OTA_DIR:-$HOME/dev/z3-ota}"

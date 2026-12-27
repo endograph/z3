@@ -49,6 +49,14 @@ PATCHES = {
     # contracts test (`packages/contracts/src/botThreads.test.ts`) isn't installed by either
     # build, so a port runs it by hand; its web test runs with reup-button's below.
     'bots': (True, 'server', ['src/mcp/toolkits/thread/threadBot.test.ts']),
+    # Several people, each with a Linux account, share one environment. Stacked on bots. The
+    # server enforces who may do what; the desktop app gets the People settings and joining from
+    # this same patch. These tests cover running as a person, handing over a pairing code, links
+    # and what each RPC allows; the lab in scripts/multiplayer covers the rest on Linux.
+    'multiplayer': (True, 'server', ['src/multiplayer/ExecutionIdentity.test.ts',
+                                     'src/multiplayer/HostHandoff.test.ts',
+                                     'src/multiplayer/MemberLinks.test.ts',
+                                     'src/auth/RpcAuthorization.test.ts']),
     # Client patches change apps/web, built separately from the server. A
     # `web` patch goes into the client fox serves to browsers (`web-sync`) and
     # into ringtail's desktop app; a `desktop` patch only into the desktop app

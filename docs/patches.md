@@ -12,6 +12,7 @@ kinds and focused tests for the ones the server and desktop builds use are in
 | `snooze-random` | server | "Random" in every snooze menu, and a `thread.snoozeRandom` shortcut (⌘G). Wakes the thread at a random minute between the soonest and latest timed options, preferring 08:00–20:00. Stored as its own setting, `snoozeRandomOption`, so stock clients still decode the settings |
 | `thread-avatars` | server | An avatar per thread: emoji, Lucide icon, monogram, or an image. Kept as an `avatar:*` thread tag, so it syncs; images are stored by the server. Agents can set one with `t3_thread_organize` |
 | `bots` | server | Threads marked as bots get their own section, never auto-settle, and show a status summary. Also Tide, the small strip that shows which threads are running, asking or need attention. Kept as a `bot` thread tag |
+| `multiplayer` | server | Several people share one environment on a Linux machine. Each works as their own Linux account, with their own agents, sign-ins and links, and opens each other's conversations. Off until someone sets sharing up. The branch's `docs/user/share-with-people.md` describes it |
 | `reup-button` | desktop | The sidebar's update button runs a scheduled task named "foxnet reup", which asks an agent to do the update, instead of T3's updater |
 | `quiet-update` | desktop | That button keeps its idle look while an update waits |
 | `mobile-bots` | mobile | Bots, Tide and thread avatars in the iOS app |
@@ -74,20 +75,54 @@ again and nothing else breaks. `identity.mjs` stops if the helpers changed.
    Compare with the known errors below. A port that shipped with three extra web
    errors crashed the app on load.
 4. `node_modules/.bin/vp fmt --write` on the files we touch.
-5. Build with tests: `T3_MCP_TESTS=1 python3 scripts/t3-mcp-build.py prepare V`,
-   then `desktop-prepare V`.
+5. Build: `python3 scripts/t3-mcp-build.py prepare V`, then `desktop-prepare V`.
+   Set `T3_MCP_TESTS=1` only when a patch's code changed: it runs the focused tests
+   in `PATCHES`.
 6. Push `nightly/<build>`. Once it's in service, tag it `deployed/<date>-<build>`,
    move `current` to it, and push both.
 
 A port is either a *fit* (moved context, imports, a renamed helper) or a change to
 what the patch does. Say which in the port's notes.
 
-**Known type errors** (`.6820`): web has five in `threadAvatars.ts` and
+**Known type errors** (`.6885`): web has five in `threadAvatars.ts` and
 `ThreadAvatarDialog.tsx`, plus upstream's own in
-`packages/shared/src/wrappedReport.ts` and
-`packages/client-runtime/src/connection/routes.ts`; mobile has only the last.
+`packages/client-runtime/src/connection/routes.ts` and `t3ToolSummary.ts`; mobile
+has only the last two. The server has nine: three in `ws.ts` and one each in
+`AssetAccess.test.ts`, `binCli.ts` and `WorkflowStore.ts`, and three in
+`packages/source-control-tanstack-source`.
 Picking a project image as an avatar is broken: `ws.ts` uses an undefined
 `workspacePaths`.
+
+## Porting multiplayer
+
+The patch keeps people apart by wrapping what upstream already has, so new upstream
+code can get around it without a conflict or a type error. On every port, read
+upstream's diff for:
+
+- **New RPCs and HTTP routes.** One that names a thread or lists several needs the
+  owner's rules: `RpcAuthorization.onlyOwnThreads`, or `MultiplayerStore.managedBy`
+  for a list. Give it a row in `RpcInstrumentation.ts` too.
+- **New MCP tools.** One that changes the environment is for its owner
+  (`McpToolAccess.writesEnvironment`).
+- **New orchestration commands.** `SharedThreads.isSharedCommand` lists what anyone
+  may send to someone else's thread; everything else is refused.
+- **Child processes, terminals and temporary files.** They must go through the Effect
+  services `ExecutionIdentity.ts` wraps. A direct `node:child_process` call runs as
+  the server.
+- **Shared installs and caches.** What a person's agent could write must not be run by
+  others, and an answer that depends on a login needs `executionCacheKey`.
+- **Peer links.** An address an agent supplies goes through `encryptedPeerOrigin`.
+
+Then run the lab in the branch's `scripts/multiplayer/README.md`, on a disposable
+Linux machine. It is the only check of the isolation itself.
+
+`agentContextBudget.json` conflicts whenever upstream edits a tool. Take either side,
+run `src/provider/AgentContextBudget.test.ts`, and put in the number it measured.
+
+`.6885` was a fit, plus three places where new upstream code needed the same rules:
+the guest-link list shows a person only their own threads, a failing agent isn't
+reinstalled as a person's account, and an address an agent supplies still can't be
+plain http on a LAN.
 
 ## Changing a patch between ports
 
@@ -108,6 +143,9 @@ That needs a force push, so check that the old tip has a `deployed/` tag first.
 - **`.6820`:** upstream removed the `@t3tools/contracts` barrel, so imports name a
   module, and a contracts module we add needs its own line in
   `packages/contracts/package.json` `exports`.
+- **`.6885`:** its database migrations stop an older build from starting on the same
+  database, so back it up before the server is upgraded. Going back means restoring
+  that copy.
 
 ## iOS
 

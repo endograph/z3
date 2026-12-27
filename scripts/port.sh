@@ -28,8 +28,9 @@ if [ -n "$(git -C "$TREE" status --porcelain)" ]; then
 fi
 
 git -C "$ROOT" fetch -q upstream "refs/tags/v$V:refs/tags/v$V"
-# The stack: the "foxnet: <name>" commits on top of current.
-count="$(git -C "$ROOT" log --first-parent -n 100 --format=%s current | awk '/^foxnet: /{n++; next} {exit} END{print n+0}')"
+# The stack: the "foxnet: <name>" commits on top of current. awk reads to the end:
+# stopping early gives git a SIGPIPE, which pipefail turns into a silent exit 141.
+count="$(git -C "$ROOT" log --first-parent -n 100 --format=%s current | awk '/^foxnet: / && !below {n++; next} {below=1} END{print n+0}')"
 [ "$count" -gt 0 ] || { echo "port: no stack on current" >&2; exit 1; }
 
 export GIT_AUTHOR_NAME=foxnet GIT_AUTHOR_EMAIL=foxnet@localhost

@@ -31,8 +31,9 @@
 # Push, widgets, the share extension, Sign in with Apple and associated domains
 # are left out (T3CODE_IOS_PERSONAL_TEAM=1), and so are Expo's updates.
 #
-# State, apart from the phone build's: ~/.t3/z3-testflight/. Heavy steps run at
-# background priority; --fast runs them at normal priority.
+# State, apart from the phone build's: ~/.t3/z3-testflight/. Heavy steps run
+# niced; --fast runs them at normal priority. Reuse one tree for every release:
+# Xcode's caches are keyed by path, so a new folder compiles everything again.
 set -euo pipefail
 
 STATE="$HOME/.t3/z3-testflight"
@@ -73,7 +74,8 @@ build="${build:-${Z3_TESTFLIGHT_BUILD:-$(date -u +%Y%m%d%H%M)}}"
 mkdir -p "$STATE"
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 
-bg() { if [ "$FAST" = 1 ]; then "$@"; else taskpolicy -b "$@"; fi; }
+# nice, not taskpolicy -b: that keeps a build off the performance cores altogether.
+bg() { if [ "$FAST" = 1 ]; then "$@"; else nice -n 10 "$@"; fi; }
 t0=$(date +%s)
 elapsed() { echo "$(( $(date +%s) - t0 ))s"; }
 plist() { /usr/libexec/PlistBuddy -c "Print :$2" "$1"; }
