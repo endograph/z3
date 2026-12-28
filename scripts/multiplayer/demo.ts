@@ -1,16 +1,16 @@
 // oxlint-disable effecttsgo/global-console -- A lab script reports to the terminal.
 /**
- * A shared environment to look at, with the acceptance run's disposable accounts and doubles:
- *   node scripts/multiplayer/demo.ts [--dir /workspace/z3-demo] [--port 4310]
+ * A shared environment to look at, with the acceptance run's doubles:
+ *   node scripts/multiplayer/demo.ts [--dir /tmp/z3-demo] [--port 4310]
  * Prints a sign-in link per browser and serves until Ctrl+C. The web app has to be built first.
  */
 import * as NodeUtil from "node:util";
 
-import { accounts, Lab, until } from "./lab.ts";
+import { Lab, until } from "./lab.ts";
 
 const { values: options } = NodeUtil.parseArgs({
   options: {
-    dir: { type: "string", default: "/workspace/z3-demo" },
+    dir: { type: "string", default: "/tmp/z3-demo" },
     port: { type: "string", default: "4310" },
   },
 });
@@ -20,12 +20,7 @@ await lab.start();
 
 const alice = await lab.owner("Lab script");
 const project = await alice.setUp(lab.project);
-await alice.run({
-  type: "share",
-  name: "Alice",
-  osUser: accounts.owner,
-  servicesUser: accounts.services,
-});
+await lab.share(alice);
 const thread = await alice.newThread(project, "Plan the demo");
 await alice.send(thread, "SAY The demo starts at nine.");
 await alice.settled(thread);
@@ -35,7 +30,6 @@ const owner = await alice.run({ type: "device.link" });
 const invite = await alice.run({
   type: "invite",
   name: "Bob",
-  osUser: accounts.member,
   requiresApproval: true,
   ttlMinutes: 60,
 });
@@ -47,7 +41,7 @@ Open each link in a browser profile of its own; each works once.
 
 The agent is a double that follows its prompt, one instruction a line:
   SAY <text>    HOLD ${lab.dir}/release (works until that file exists)
-  RUN id -un    ASK <question>    CONTEXT (what it was told so far)
+  RUN pwd       ASK <question>    CONTEXT (what it was told so far)
 
 Files: ${lab.dir}    Server log: ${lab.dir}/server.log
 Ctrl+C stops the server.`);

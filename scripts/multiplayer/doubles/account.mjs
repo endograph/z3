@@ -1,11 +1,21 @@
-/** What every provider double keeps in its account's home, and the prompt lines they all follow. */
+/** What every provider double keeps in the home it is given, and the prompt lines they all follow. */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
-import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 export const state = NodePath.join(process.env.HOME ?? "/nonexistent", ".agent-double");
-export const user = NodeOS.userInfo().username;
+/** Whose home this is: the lab writes a name into each one it fills. */
+const whose = () => {
+  try {
+    return NodeFS.readFileSync(
+      NodePath.join(process.env.HOME ?? "/nonexistent", ".who"),
+      "utf8",
+    ).trim();
+  } catch {
+    return "nobody";
+  }
+};
+export const user = whose();
 export const login = () => {
   try {
     return NodeFS.readFileSync(NodePath.join(state, "login"), "utf8").trim();
@@ -13,7 +23,7 @@ export const login = () => {
     return null;
   }
 };
-/** Signs this account in or out, as the CLI's own command would. */
+/** Signs this person in or out, as the CLI's own command would. */
 export const saveLogin = (provider, method) => {
   NodeFS.mkdirSync(state, { recursive: true });
   NodeFS.writeFileSync(NodePath.join(state, "login"), `${user}-login`, { mode: 0o600 });
@@ -37,7 +47,8 @@ export const logLaunch = (provider) =>
     event: "launch",
     provider,
     user,
-    uid: process.getuid(),
+    person: process.env.T3_PERSON,
+    thread: process.env.T3CODE_THREAD_ID,
     home: process.env.HOME,
     cwd: process.cwd(),
     login: login(),

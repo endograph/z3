@@ -1,8 +1,8 @@
-// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date, effecttsgo/global-fetch, effecttsgo/global-timers -- A lab script drives real accounts, processes and sockets.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date, effecttsgo/global-fetch, effecttsgo/global-timers -- A lab script drives real processes and sockets.
 /**
  * A disposable shared environment on one Linux machine: its own repository, remote, database and
- * mocked provider, GitHub CLI, GitHub API and ssh. The server, accounts, sockets, Git and
- * processes are real.
+ * mocked provider, GitHub CLI, GitHub API and ssh. The server, everyone's folders, sockets, Git
+ * and processes are real, and all run as the Linux account that starts the script.
  */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
@@ -19,7 +19,12 @@ import {
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
 import { ORCHESTRATION_PROTOCOL_VERSION } from "@t3tools/contracts/environment";
-import type { MultiplayerAction, MultiplayerActionResult } from "@t3tools/contracts/multiplayer";
+import {
+  type MemberId,
+  type MultiplayerAction,
+  type MultiplayerActionResult,
+  OWNER_MEMBER_ID,
+} from "@t3tools/contracts/multiplayer";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import { WsRpcGroup } from "@t3tools/contracts/rpc";
@@ -48,16 +53,12 @@ const AGENT = providers.agent.instanceId;
 /** Turned off, so nothing here reaches one that happens to be installed. */
 const REAL_PROVIDERS = ["cursor", "githubCopilot", "muse", "pi", "opencode", "antigravity"];
 
-export const accounts = {
-  owner: process.env.LAB_OWNER ?? "alice",
-  member: process.env.LAB_MEMBER ?? "bob",
-  services: process.env.LAB_SERVICES ?? "workspace",
-  group: process.env.LAB_GROUP ?? "team",
-};
 export const people = [
-  { user: accounts.owner, name: "Alice Lab", email: "alice@lab.invalid" },
-  { user: accounts.member, name: "Bob Lab", email: "bob@lab.invalid" },
+  { user: "alice", name: "Alice Lab", email: "alice@lab.invalid" },
+  { user: "bob", name: "Bob Lab", email: "bob@lab.invalid" },
+  { user: "carol", name: "Carol Lab", email: "carol@lab.invalid" },
 ] as const;
+export type Person = (typeof people)[number]["user"];
 
 /** Multiplies every timeout, for a busy machine. */
 export const patience = Number(process.env.LAB_PATIENCE ?? 1);
@@ -82,14 +83,42 @@ export const TAILNET = "fd7a:115c:a1e0::7a33";
 export const takeTailnetAddress = () =>
   execFile("sudo", ["-n", "ip", "-6", "addr", "replace", `${TAILNET}/128`, "dev", "lo"]);
 
-/** Runs a shell command as one of the lab's accounts, outside the server. */
-export async function as(user: string, command: string): Promise<string> {
-  const { stdout } = await execFile(
-    "sudo",
-    ["-n", "-H", "-u", user, "--", "/bin/bash", "-c", `umask 0002; cd ~; ${command}`],
-    { cwd: "/", maxBuffer: 1e8 },
-  );
+const sh = async (command: string, home: string) => {
+  const { stdout } = await execFile("/bin/bash", ["-c", `cd ~ && ${command}`], {
+    cwd: "/",
+    env: { PATH: process.env.PATH, LANG: process.env.LANG, HOME: home },
+    maxBuffer: 1e8,
+  });
   return stdout.trim();
+};
+
+/** Where each person's folder is, once they are in. A name stands for one folder at a time. */
+const folders = new Map<Person, { readonly memberId: MemberId; readonly home: string }>();
+export function folderOf(user: Person) {
+  const folder = folders.get(user);
+  if (folder === undefined) throw new Error(`${user} has no folder yet`);
+  return folder;
+}
+
+/** Everyone who has moved in so far. */
+export const housed = () => [...folders.keys()];
+
+/** Runs a shell command in a person's folder, outside the server. */
+export const as = (user: Person, command: string) => sh(command, folderOf(user).home);
+
+/** Command lines of the processes that say they are a person's. */
+export function processes(user: Person): ReadonlyArray<string> {
+  const { memberId, home } = folderOf(user);
+  return NodeFS.readdirSync("/proc").flatMap((pid) => {
+    try {
+      const environment = NodeFS.readFileSync(`/proc/${pid}/environ`, "utf8").split("\0");
+      return environment.includes(`T3_PERSON=${memberId}`) && environment.includes(`HOME=${home}`)
+        ? [`${pid} ${NodeFS.readFileSync(`/proc/${pid}/cmdline`, "utf8").replaceAll("\0", " ")}`]
+        : [];
+    } catch {
+      return [];
+    }
+  });
 }
 
 const readLog = <A>(text: string): ReadonlyArray<A> =>
@@ -101,8 +130,9 @@ const readLog = <A>(text: string): ReadonlyArray<A> =>
 export interface AgentRecord {
   readonly event: "launch" | "prompt" | "instructions" | "tools" | "sign-in" | "sign-out" | "exit";
   readonly provider: string;
-  readonly user: string;
-  readonly uid: number;
+  readonly user: Person;
+  readonly person?: string;
+  readonly thread?: string;
   readonly home: string;
   readonly login: string | null;
   readonly secrets: ReadonlyArray<string>;
@@ -111,11 +141,11 @@ export interface AgentRecord {
   readonly pid: number;
   readonly cwd: string;
 }
-/** What a person's agent double wrote into that person's home. */
-export const agentLog = async (user: string) =>
+/** What a person's agent double wrote into that person's folder. */
+export const agentLog = async (user: Person) =>
   readLog<AgentRecord>(await as(user, "cat ~/.agent-double/log.ndjson 2>/dev/null || true"));
-export const ghLog = async (user: string) =>
-  readLog<{ readonly user: string; readonly args: ReadonlyArray<string>; readonly token: string }>(
+export const ghLog = async (user: Person) =>
+  readLog<{ readonly user: Person; readonly args: ReadonlyArray<string>; readonly token: string }>(
     await as(user, "cat ~/.gh-double/log.ndjson 2>/dev/null || true"),
   );
 
@@ -138,6 +168,10 @@ export class Lab {
   get home() {
     return NodePath.join(this.dir, "t3");
   }
+  /** Stands in for the home of the server's Linux account. */
+  get accountHome() {
+    return NodePath.join(this.dir, "account");
+  }
   log = (name: "ssh" | "github") => {
     const file = NodePath.join(this.dir, `${name}.ndjson`);
     return NodeFS.existsSync(file)
@@ -145,36 +179,34 @@ export class Lab {
       : [];
   };
 
-  /** Starts over: a fresh directory, repository, remote, and logins in the lab's accounts. */
+  /** Starts over: a fresh directory, repository and remote, and an account with logins of its own. */
   async prepare() {
-    await as(accounts.services, `rm -rf '${this.dir}'`).catch(() => {});
-    await execFile("sudo", ["-n", "rm", "-rf", this.dir]);
-    await execFile("sudo", ["-n", "install", "-d", "-m", "2775", "-g", accounts.group, this.dir]);
-    await execFile("sudo", ["-n", "setfacl", "-R", "-m", "d:g::rwx,g::rwx", this.dir]);
-    await execFile("sudo", ["-n", "chown", accounts.services, this.dir]);
-    await as(
-      accounts.services,
+    NodeFS.mkdirSync(this.dir, { recursive: true });
+    await sh(`chmod -R u+rwX '${this.dir}' && rm -rf '${this.dir}'`, "/");
+    for (const folder of [this.accountHome, NodePath.join(this.home, "userdata")])
+      NodeFS.mkdirSync(folder, { recursive: true });
+    await sh(
       [
         `cd '${this.dir}'`,
-        `git init -q --bare --shared=group --initial-branch=main origin.git`,
-        `git init -q --shared=group --initial-branch=main project`,
+        `cp -r '${DOUBLES}' doubles`,
+        "chmod 755 doubles/*",
+        "for name in gh codex claude; do cp doubles/$name.mjs doubles/$name; done",
+        `for name in codex claude; do cp '${FIXTURES}'/\${name}_transcript.ndjson doubles/$name.ndjson; done`,
+        "git init -q --bare --initial-branch=main origin.git",
+        "git init -q --initial-branch=main project",
         "cd project",
         `git config core.sshCommand '${this.dir}/doubles/ssh.mjs'`,
         "git config ssh.variant simple",
         "git remote add origin git@github.com:z3-lab/sample.git",
         "echo 'A disposable project.' > README.md",
-        `printf '%s\\n' 'const http = require("node:http");' 'http.createServer((_, answer) => answer.end("hello")).listen(${this.port + 1}, "127.0.0.1", () => console.log("Listening as " + require("node:os").userInfo().username));' > server.cjs`,
+        `printf '%s\\n' 'const http = require("node:http");' 'http.createServer((_, answer) => answer.end("hello")).listen(${this.port + 1}, "127.0.0.1", () => console.log("Listening as " + require("node:path").basename(process.env.HOME)));' > server.cjs`,
         "git add .",
         "git -c user.name=Lab -c user.email=lab@lab.invalid commit -qm 'Initial commit'",
+        "git push -q -u origin main",
+        `rm '${this.dir}/ssh.ndjson'`,
       ].join(" && "),
+      this.accountHome,
     );
-    await execFile("cp", ["-r", DOUBLES, this.dir]);
-    await execFile("bash", [
-      "-c",
-      `chmod 755 '${this.dir}'/doubles/* && cp '${this.dir}/doubles/gh.mjs' '${this.dir}/doubles/gh' && cp '${this.dir}/doubles/codex.mjs' '${this.dir}/doubles/codex' && cp '${this.dir}/doubles/claude.mjs' '${this.dir}/doubles/claude' && cp '${FIXTURES}/codex_transcript.ndjson' '${this.dir}/doubles/codex.ndjson' && cp '${FIXTURES}/claude_transcript.ndjson' '${this.dir}/doubles/claude.ndjson' && mkdir -p '${this.home}'`,
-    ]);
-    await as(accounts.services, `cd '${this.dir}/project' && git push -q -u origin main`);
-    NodeFS.mkdirSync(NodePath.join(this.home, "userdata"));
     NodeFS.writeFileSync(
       NodePath.join(this.home, "userdata/settings.json"),
       JSON.stringify({
@@ -183,37 +215,64 @@ export class Lab {
         ),
       }),
     );
-    NodeFS.rmSync(NodePath.join(this.dir, "ssh.ndjson"), { force: true });
-    for (const person of people) {
-      await as(
-        person.user,
-        [
-          "rm -rf ~/.agent-double ~/.gh-double",
-          "mkdir -p ~/.agent-double ~/.gh-double",
-          `echo '${person.user}-login' > ~/.agent-double/login`,
-          `echo 'token-of-${person.user}' > ~/.gh-double/token`,
-          `git config --global user.name '${person.name}'`,
-          `git config --global user.email '${person.email}'`,
-        ].join(" && "),
-      );
-    }
-    // Logins of the server's own account, which must never answer for a person.
-    const self = process.env.HOME!;
-    for (const [name, file, value] of [
-      [".agent-double", "login", "server-login"],
-      [".gh-double", "token", "token-of-server"],
-    ] as const) {
-      NodeFS.rmSync(NodePath.join(self, name), { recursive: true, force: true });
-      NodeFS.mkdirSync(NodePath.join(self, name), { recursive: true });
-      NodeFS.writeFileSync(NodePath.join(self, name, file), value);
-    }
+    await this.furnish(this.accountHome, {
+      user: "server",
+      name: "Server",
+      email: "server@lab.invalid",
+    });
+  }
+
+  private furnish = (home: string, person: { user: string; name: string; email: string }) =>
+    sh(
+      [
+        "mkdir -p .agent-double .gh-double",
+        `echo '${person.user}' > .who`,
+        `echo '${person.user}-login' > .agent-double/login`,
+        `echo 'token-of-${person.user}' > .gh-double/token`,
+        `git config --global user.name '${person.name}'`,
+        `git config --global user.email '${person.email}'`,
+      ].join(" && "),
+      home,
+    );
+
+  /** Leaves the server's account without logins and with a home it cannot write, as sharing needs. */
+  async emptyAccount() {
+    await sh("chmod 700 . && find . -mindepth 1 -delete && chmod 500 .", this.accountHome);
+  }
+
+  /** Waits for the folder the server makes for someone, and gives them logins there. */
+  async moveIn(user: Person, memberId: MemberId) {
+    const home = NodePath.join(this.home, "people", memberId);
+    await until(`${user}'s folder`, () => NodeFS.existsSync(NodePath.join(home, ".gnupg")));
+    folders.set(user, { memberId, home });
+    await this.furnish(
+      home,
+      people.find((person) => person.user === user)!,
+    );
+  }
+
+  async share(owner: Device) {
+    await this.emptyAccount();
+    await owner.run({ type: "share", name: "Alice" });
+    await this.moveIn("alice", OWNER_MEMBER_ID);
+    await sh("echo services > .who", NodePath.join(this.home, "people/services"));
+  }
+
+  /** What ran for nobody in particular: in the account's own home, or in the one for services. */
+  async serverLog() {
+    const logs = [this.accountHome, NodePath.join(this.home, "people/services")].map((home) =>
+      NodePath.join(home, ".agent-double/log.ndjson"),
+    );
+    return logs.flatMap((log) =>
+      NodeFS.existsSync(log) ? readLog<AgentRecord>(NodeFS.readFileSync(log, "utf8")) : [],
+    );
   }
 
   private env(): NodeJS.ProcessEnv {
-    const { PATH, HOME, USER, LANG, SHELL, XDG_RUNTIME_DIR } = process.env;
+    const { PATH, USER, LANG, SHELL, XDG_RUNTIME_DIR } = process.env;
     return {
       PATH: `${this.dir}/doubles:${PATH}`,
-      HOME,
+      HOME: this.accountHome,
       USER,
       LANG,
       SHELL,
@@ -470,6 +529,30 @@ export class Device {
       );
     });
     return projection.messages.findLast((message) => message.role === "assistant")?.text ?? "";
+  }
+
+  /** Types a command into a new terminal, and reads what it shows until the command is over. */
+  async shell(threadId: ThreadId, cwd: string, command: string) {
+    const terminal = { threadId, terminalId: `lab-${NodeCrypto.randomUUID().slice(0, 8)}` };
+    const events = this.watch((client) =>
+      client["terminal.attach"]({ ...terminal, cwd, cols: 200, rows: 40 }),
+    );
+    await until("a terminal", () => events.length > 0);
+    await this.call((client) =>
+      client["terminal.write"]({ ...terminal, data: `${command}; echo do''ne\r` }),
+    );
+    const text = () =>
+      events
+        .map((event) =>
+          event.type === "output"
+            ? event.data
+            : event.type === "snapshot"
+              ? event.snapshot.history
+              : "",
+        )
+        .join("");
+    await until("the shell", () => text().includes("done"));
+    return { terminal, text: text() };
   }
 
   async setUp(project: string): Promise<ProjectId> {

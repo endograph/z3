@@ -1,11 +1,10 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch -- A lab script drives two real servers and reports to the terminal.
 /**
  * A person's own environment and a shared one, and the one-way link between them:
- *   node scripts/multiplayer/links.ts [--dir /workspace/z3-links] [--port 4340]
+ *   node scripts/multiplayer/links.ts [--dir /tmp/z3-links] [--port 4340]
  * T3 Code links over Tailscale or HTTPS, so the shared server gets an address in Tailscale's range
  * on this machine's own loopback interface; nothing leaves the machine. MOCKED: the providers.
  */
-import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeHttp from "node:http";
 import * as NodePath from "node:path";
@@ -18,22 +17,22 @@ import { PEER_LINK_THREAD_STREAM_ROUTE } from "@t3tools/contracts/peerLink";
 
 import { check, finish, known, refused, section, sharing, stopped } from "./checks.ts";
 import {
-  accounts,
   agentLog,
-  as,
   Device,
   Lab,
   people,
+  processes,
   providers,
   sleep,
   TAILNET,
   takeTailnetAddress,
   until,
+  type Person,
 } from "./lab.ts";
 
 const { values: options } = NodeUtil.parseArgs({
   options: {
-    dir: { type: "string", default: "/workspace/z3-links" },
+    dir: { type: "string", default: "/tmp/z3-links" },
     port: { type: "string", default: "4340" },
   },
 });
@@ -41,8 +40,6 @@ const port = Number(options.port);
 const personal = new Lab(`${options.dir}-personal`, port);
 const shared = new Lab(options.dir, port + 10, TAILNET);
 const [alice, bob] = people;
-const self = process.env.USER ?? "runner";
-const run = NodeUtil.promisify(NodeChildProcess.execFile);
 
 /** The address the shared machine would reach the personal one at; counts what arrives there. */
 const arrived: string[] = [];
@@ -164,15 +161,18 @@ const codeFrom = async (lab: Lab, token: string, purpose: object) =>
   ).credential;
 
 const tool = (name: string, input: object) => `TOOL ${name} ${JSON.stringify(input)}`;
-const promptsOf = async (user: string) =>
-  (await agentLog(user)).filter((entry) => entry.event === "prompt");
+const promptsIn = (log: Awaited<ReturnType<typeof agentLog>>) =>
+  log.filter((entry) => entry.event === "prompt");
+const promptsOf = async (user: Person) => promptsIn(await agentLog(user));
+/** Prompts to the laptop's own agents, and to any that would run as neither person. */
+const otherPrompts = async () =>
+  promptsIn([...(await personal.serverLog()), ...(await shared.serverLog())]);
 
 try {
   await takeTailnetAddress();
   await new Promise<void>((resolve) => gate.listen(port + 20, TAILNET, resolve));
   await shared.prepare();
   await personal.prepare();
-  await run("sudo", ["-n", "chown", "-R", self, personal.project]);
   await shared.start();
   await personal.start();
   const personalId = (await personal.descriptor()).environmentId;
@@ -214,14 +214,7 @@ try {
     );
   await outward(await codeForShared());
   check("a personal environment links outward, through the counted address", arrived.length > 0);
-  const share = () =>
-    a.run({
-      type: "share",
-      name: "Alice",
-      osUser: accounts.owner,
-      servicesUser: accounts.services,
-    });
-  const heldBack = await refused(share());
+  const heldBack = await refused(a.run({ type: "share", name: "Alice" }));
   check("an environment with an outgoing link cannot be shared", heldBack?.includes("linked to"), {
     heldBack,
   });
@@ -237,7 +230,7 @@ try {
     )
   ).exchange();
   check("an outside agent signs in", (await mcpStatus(shared.origin, earlier!)) === 200);
-  await share();
+  await shared.share(a);
   check(
     "once shared, that agent is refused",
     (await mcpStatus(shared.origin, earlier!)) === 401,
@@ -252,11 +245,8 @@ try {
       await a.run({
         type: "invite",
         name: "Bob",
-        osUser: accounts.member,
         requiresApproval: false,
         ttlMinutes: 10,
-        // B comes back to their own account after being removed.
-        reuseAccounts: [accounts.member],
       })
     ).token!;
   const invitation = await invite();
@@ -276,6 +266,7 @@ try {
   let bState = sharing(b);
   let aState = sharing(a);
   const bobId = (await known(bState)).people.me;
+  await shared.moveIn("bob", bobId);
   let b2 = await Device.connect(
     shared,
     "B2",
@@ -410,7 +401,7 @@ try {
     if (answer === undefined) throw new Error(`Not delegated: ${messages.at(-1)?.text}`);
     return JSON.parse(answer.text).remoteChild.threadId;
   };
-  const started = await ask(delegate("RUN id -un # marker-one"));
+  const started = await ask(delegate("RUN cat ~/.who # marker-one"));
   const child = await remoteThread();
   const childAnswer = await b.settled(child);
   check("it runs in the shared environment as B", childAnswer.trim() === bob.user, {
@@ -425,19 +416,19 @@ try {
     aState()?.threads.get(child),
   );
   check(
-    "nobody else's account or login was used",
+    "nobody else's login was used",
     (await promptsOf(alice.user)).length === 0 &&
-      (await promptsOf(self)).every((entry) => !/^RUN id -un # marker-one/m.test(entry.text)),
+      (await otherPrompts()).every((entry) => !/^RUN cat .* # marker-one/m.test(entry.text)),
   );
   turns += 1;
   check(
     "the laptop's agent gets the result",
     await until("the result", async () =>
-      (await promptsOf(self)).some(
+      (await otherPrompts()).some(
         (entry) => entry.text.includes(bob.user) && !entry.text.includes("TOOL"),
       ),
     ).catch(() => false),
-    (await promptsOf(self)).map((entry) => entry.text.slice(-400)),
+    (await otherPrompts()).map((entry) => entry.text.slice(-400)),
   );
   await home.settled(work, turns);
 
@@ -471,7 +462,7 @@ try {
     await ask(delegate(task, target));
     const threadId = await remoteThread();
     const request = await pendingIn(b, threadId);
-    const before = (await promptsOf(self)).length;
+    const before = (await otherPrompts()).length;
     await sleep(6_000);
     check(
       `${kind}: B sees it on the shared environment`,
@@ -479,8 +470,8 @@ try {
     );
     check(
       `${kind}: the laptop's agent is not woken to answer it`,
-      (await promptsOf(self)).length === before,
-      (await promptsOf(self)).slice(before).map((entry) => entry.text.slice(-600)),
+      (await otherPrompts()).length === before,
+      (await otherPrompts()).slice(before).map((entry) => entry.text.slice(-600)),
     );
     const given = answer(
       JSON.stringify(request).match(/"questionId":"([^"]+)"/)?.[1] ??
@@ -497,12 +488,12 @@ try {
     check(`${kind}: B answers from another device`, final.includes(expected), { final, given });
     turns += 1;
     await until("the result", async () =>
-      (await promptsOf(self)).slice(before).some((entry) => entry.text.includes(expected)),
+      (await otherPrompts()).slice(before).some((entry) => entry.text.includes(expected)),
     ).catch(() => undefined);
     check(
       `${kind}: only then does the laptop hear the result`,
-      (await promptsOf(self)).slice(before).some((entry) => entry.text.includes(expected)),
-      (await promptsOf(self)).slice(before).map((entry) => entry.text.slice(-600)),
+      (await otherPrompts()).slice(before).some((entry) => entry.text.includes(expected)),
+      (await otherPrompts()).slice(before).map((entry) => entry.text.slice(-600)),
     );
     await home.settled(work, turns);
   }
@@ -578,7 +569,7 @@ try {
   );
   const changed = await a.settled(owners);
   check("the owner's can", changed.includes("lab-tools"), changed);
-  const toolsOf = async (device: Device, user: string) => {
+  const toolsOf = async (device: Device, user: Person) => {
     const thread = await device.newThread(project, `Tools of ${user}`);
     await device.send(thread, "SAY hello");
     await device.settled(thread);
@@ -676,7 +667,7 @@ try {
   [aState, bState] = [sharing(a), sharing(b)];
   check("the link survives", (await known(bState)).people.links.length === 1);
   turns = (await home.projection(work)).runs.length;
-  await ask(delegate("RUN id -un # marker-restart"));
+  await ask(delegate("RUN cat ~/.who # marker-restart"));
   const later = await remoteThread();
   check("and still works as B", (await b.settled(later)).trim() === bob.user);
   turns += 1;
@@ -715,6 +706,7 @@ try {
   );
   bState = sharing(b);
   const again = (await known(bState)).people.me;
+  await shared.moveIn("bob", again);
   check("B joins again as a new member", again !== bobId && again !== OWNER_MEMBER_ID);
   await linkFrom(await beginLink(b, "auto"), "auto");
   const raw = (await (
@@ -755,11 +747,7 @@ try {
   );
   void reading;
   check("the link's session is refused", (await mcpStatus(shared.origin, raw)) === 401);
-  check(
-    "no process of B's is left",
-    (await as("root", `pgrep -u ${bob.user} -a || true`)) === "",
-    await as("root", `pgrep -u ${bob.user} -a || true`),
-  );
+  check("no process of B's is left", processes(bob.user).length === 0, processes(bob.user));
   const denied = await home
     .call((client) =>
       client["peerLinks.threadHistoryPage"]({
@@ -773,13 +761,13 @@ try {
   const prompts = (await promptsOf(bob.user)).length;
   await home.settled(work, turns + 1).catch(() => {});
   turns = (await home.projection(work)).runs.length;
-  const after = await ask(delegate("RUN id -un # marker-after"));
+  const after = await ask(delegate("RUN cat ~/.who # marker-after"));
   await sleep(2_000);
   check(
     "or start work there",
     (await promptsOf(bob.user)).length === prompts &&
       (await promptsOf(alice.user)).every(
-        (entry) => !/^RUN id -un # marker-after/m.test(entry.text),
+        (entry) => !/^RUN cat .* # marker-after/m.test(entry.text),
       ),
     after,
   );

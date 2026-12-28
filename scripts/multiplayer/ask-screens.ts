@@ -1,7 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- A lab script drives real servers and browsers and reports to the terminal.
 /**
  * Sharing a new machine and inviting someone without leaving a thread, and who may not ask for it:
- *   node scripts/multiplayer/ask-screens.ts [--dir /workspace/z3-ask-screens] [--port 4380] [--out <folder>]
+ *   node scripts/multiplayer/ask-screens.ts [--dir /tmp/z3-ask-screens] [--port 4380] [--out <folder>]
  * The agent double says and runs what a real agent would after reading `t3_sharing_read`.
  */
 import * as NodeChildProcess from "node:child_process";
@@ -10,21 +10,21 @@ import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 
 import type { TurnItemId } from "@t3tools/contracts/baseSchemas";
+import { OWNER_MEMBER_ID } from "@t3tools/contracts/multiplayer";
 
 import { openBrowser } from "./browser.ts";
-import { check, finish, known, refused, section, sharing, stopped } from "./checks.ts";
-import { accounts, agentLog, Device, Lab, TAILNET, takeTailnetAddress, until } from "./lab.ts";
+import { check, finish, known, movedIn, refused, section, sharing, stopped } from "./checks.ts";
+import { Device, Lab, TAILNET, takeTailnetAddress, until } from "./lab.ts";
 
 const { values: options } = NodeUtil.parseArgs({
   options: {
-    dir: { type: "string", default: "/workspace/z3-ask-screens" },
+    dir: { type: "string", default: "/tmp/z3-ask-screens" },
     port: { type: "string", default: "4380" },
     out: { type: "string" },
   },
 });
 const run = NodeUtil.promisify(NodeChildProcess.execFile);
 const port = Number(options.port);
-const self = process.env.USER ?? "runner";
 const personal = new Lab(`${options.dir}-personal`, port);
 const shared = new Lab(options.dir, port + 10, TAILNET);
 const REPO = NodePath.resolve(import.meta.dirname, "../..");
@@ -35,7 +35,7 @@ const ASK = "t3_sharing_request";
 await takeTailnetAddress();
 await shared.prepare();
 await personal.prepare();
-await run("sudo", ["-n", "chown", "-R", self, personal.project]);
+await shared.emptyAccount();
 await shared.start();
 await personal.start();
 const { open, shot, failed, close } = await openBrowser(
@@ -71,14 +71,9 @@ try {
   };
   const machine = {
     environmentId: sharedId,
-    host: {
-      url: shared.origin,
-      ownerName: "Alice",
-      ownerAccount: accounts.owner,
-      servicesAccount: accounts.services,
-    },
-    invite: { name: "Bob", account: accounts.member, requiresApproval: true },
-    reason: "The machine is ready: three accounts, one folder for the project.",
+    host: { url: shared.origin, ownerName: "Alice" },
+    invite: { name: "Bob", requiresApproval: true },
+    reason: "The machine is ready: one account for T3 Code, and a folder for the project.",
   };
 
   section("What an agent cannot have shared");
@@ -87,27 +82,13 @@ try {
   check("the environment it runs in", own.includes("stays the user's alone"), own);
   const unnamed = await turn(home, other, tool(ASK, { ...machine, environmentId: undefined }));
   check("a machine it did not identify", unnamed.includes("Pass environmentId"), unnamed);
-  const doubled = await turn(
-    home,
-    other,
-    tool(ASK, { ...machine, invite: { name: "Bob", account: accounts.owner } }),
-  );
-  check("two people in one account", doubled.includes("account of their own"), doubled);
   const plain = await turn(
     home,
     other,
     tool(ASK, { ...machine, host: { ...machine.host, url: "http://machine.example" } }),
   );
   check("an address that carries the code in the clear", plain.includes("https"), plain);
-  const used = await refused(
-    home.run({
-      type: "share",
-      name: "Alice",
-      osUser: accounts.owner,
-      servicesUser: accounts.services,
-      expectUnused: true,
-    }),
-  );
+  const used = await refused(home.run({ type: "share", name: "Alice", expectUnused: true }));
   check("an environment someone already works in", used?.includes("already works"), { used });
   check(
     "none of these left a card behind",
@@ -142,10 +123,8 @@ try {
   await shot(alice, "the-card-in-the-thread");
   const shown = await card.innerText();
   check(
-    "the card names the machine, the accounts and the person",
-    [shared.origin, accounts.owner, accounts.member, accounts.services].every((part) =>
-      shown.includes(part),
-    ),
+    "the card names the machine and the person",
+    [shared.origin, "Alice", "Bob"].every((part) => shown.includes(part)),
     shown,
   );
   check(
@@ -180,6 +159,7 @@ try {
       hostState()?.people.invites.length === 1,
     { link, people: hostState()?.people },
   );
+  await shared.moveIn("alice", OWNER_MEMBER_ID);
   const links = await until("the link of her own", async () => {
     const list = (await home.call((client) => client["peerLinks.list"]({}))).links;
     return list.length > 0 && list;
@@ -191,7 +171,7 @@ try {
   section("The invitation, from the same card");
   const bob = await open("bob");
   await bob.goto(link);
-  await bob.getByRole("button", { name: "Join", exact: true }).click();
+  await bob.getByRole("button", { name: "Join in browser" }).click();
   const joinCode = (await bob.locator("[data-join-code]").innerText()).trim();
   await invitation.getByText(joinCode).waitFor();
   await shot(alice, "bob-is-at-the-door");
@@ -207,15 +187,16 @@ try {
   section("Nothing secret stayed behind");
   const { stdout: found } = await run("bash", [
     "-c",
-    `grep -rlaF -e "$1" -e "$2" "$3" "$HOME/.agent-double" || true`,
+    `grep -rlaF -e "$1" -e "$2" "$3" "$4" || true`,
     "scan",
     code,
     token,
     personal.home,
+    personal.accountHome,
   ]);
   check("neither code is in her database, logs or agent's memory", found === "", { found });
   const told =
-    (await agentLog(self)).findLast(
+    (await personal.serverLog()).findLast(
       (entry) => entry.event === "prompt" && entry.text.includes(sharedId),
     )?.text ?? "";
   check(
@@ -227,27 +208,19 @@ try {
   section("Someone for an environment that is shared already");
   await home.settled(thread);
   await host.run({ type: "member.remove", memberId: bobId });
-  await turn(home, thread, tool(ASK, { invite: { name: "Carol", account: accounts.member } }));
+  await turn(home, thread, tool(ASK, { invite: { name: "Carol" } }));
   const again = alice.locator("[data-sharing-request]").last();
   await again.getByText("Invite Carol to Family machine").waitFor();
   const create = again.getByRole("button", { name: "Create invitation" });
-  const warned = await again.innerText();
-  check("Bob's old account is not given out silently", await create.isDisabled(), warned);
-  await shot(alice, "carol-would-get-bobs-account");
-  await again.getByRole("checkbox").last().click();
   await answered(thread, () => create.click());
   await invitation.waitFor();
-  check(
-    "it is once she says so",
-    (await until("the invitation", () =>
-      hostState()?.people.invites.find((invite) => invite.name === "Carol"),
-    )) !== undefined,
+  await until("the invitation", () =>
+    hostState()?.people.invites.find((invite) => invite.name === "Carol"),
   );
   const first = hostState()!.people.invites[0]!.id;
   await alice.reload();
   await alice.getByRole("button", { name: "Create a new link" }).waitFor();
   await shot(alice, "after-a-reload-the-link-is-gone");
-  await invitation.getByRole("checkbox").last().click();
   await alice.getByRole("button", { name: "Create a new link" }).click();
   await invitation.getByRole("textbox").first().waitFor();
   const carols = await until("the new link's invitation", () => {
@@ -256,13 +229,12 @@ try {
   });
   check("a new link replaces the one she asked to replace", true);
 
-  await turn(home, thread, tool(ASK, { invite: { name: "Dave", account: accounts.member } }));
-  await again.getByText("Invite Dave to Family machine").waitFor();
-  await again.getByText("There already is an invitation for this Linux account").waitFor();
-  await again.getByRole("checkbox").last().click();
-  await shot(alice, "dave-would-end-carols-invitation");
+  await turn(home, thread, tool(ASK, { invite: { name: "Carol" } }));
+  await again.getByText("Invite Carol to Family machine").waitFor();
+  await again.getByText("There already is an invitation for Carol").waitFor();
+  await shot(alice, "carol-has-an-invitation-already");
   check(
-    "a card for the same account shows Carol's invitation and waits for her to settle it",
+    "a second card for Carol shows the first invitation and waits for Alice to settle it",
     (await create.isDisabled()) &&
       (await again.getByRole("button", { name: "Revoke" }).count()) === 1,
     await again.innerText(),
@@ -282,7 +254,7 @@ try {
     tool(ASK, {
       ...machine,
       host: { ...machine.host, url: elsewhere },
-      invite: { name: "Mallory", account: "mallory" },
+      invite: { name: "Mallory" },
     }),
   );
   await again.getByText(elsewhere).first().waitFor();
@@ -297,9 +269,9 @@ try {
   await answered(thread, () => again.getByRole("button", { name: "Let the agent fix it" }).click());
   check(
     "the agent hears why, and nobody was invited",
-    ((await agentLog(self)).findLast((entry) => entry.event === "prompt")?.text ?? "").includes(
-      "already has the environment",
-    ) && hostState()?.people.invites.length === 1,
+    (
+      (await personal.serverLog()).findLast((entry) => entry.event === "prompt")?.text ?? ""
+    ).includes("already has the environment") && hostState()?.people.invites.length === 1,
     hostState()?.people.invites,
   );
 
@@ -314,26 +286,23 @@ try {
   const admitted = await host.run({
     type: "invite",
     name: "Bob",
-    osUser: accounts.member,
     requiresApproval: false,
     ttlMinutes: 10,
-    reuseAccounts: [accounts.member],
   });
   const b = await Device.connect(
     shared,
     "Bob's device",
     (await shared.pair((await shared.join({ token: admitted.token! })).credential!))!,
   );
+  await movedIn(shared, host, "bob", "Bob");
   const bobs = await b.newThread(project, "Bob's agent");
-  const invite = { invite: { name: "Mallory", account: "mallory" } };
+  const invite = { invite: { name: "Mallory" } };
   const member = await turn(b, bobs, tool(ASK, invite));
   check("a member's agent", member.includes("only its owner"), member);
   const reading = await turn(b, bobs, tool("t3_sharing_read", {}));
   check(
-    "who can still ask who is in, and sees no invitations or past accounts",
-    reading.includes('"Alice"') &&
-      reading.includes('"invitations":[]') &&
-      reading.includes('"accountsUsedBefore":[]'),
+    "who can still ask who is in, and sees no invitations",
+    reading.includes('"Alice"') && reading.includes('"invitations":[]'),
     reading,
   );
   const memberOpens = await refused(
@@ -369,7 +338,6 @@ try {
   check(
     "none of them left a card",
     hostState()?.people.invites.length === 0 &&
-      (await agentLog(accounts.member)).length > 0 &&
       (await b.projection(bobs)).turnItems.every((item) => item.type !== "link_request"),
   );
 

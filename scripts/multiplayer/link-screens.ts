@@ -1,10 +1,9 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- A lab script reports to the terminal.
 /**
  * Joins a shared environment from inside a person's own web app, links it, and saves screenshots:
- *   node scripts/multiplayer/link-screens.ts [--dir /workspace/z3-link-screens] [--port 4360] [--out <folder>]
+ *   node scripts/multiplayer/link-screens.ts [--dir /tmp/z3-link-screens] [--port 4360] [--out <folder>]
  * The shared server is only reachable through a proxy that can refuse just the link.
  */
-import * as NodeChildProcess from "node:child_process";
 import * as NodeHttp from "node:http";
 import * as NodeNet from "node:net";
 import * as NodePath from "node:path";
@@ -12,16 +11,15 @@ import * as NodeUtil from "node:util";
 
 import { openBrowser } from "./browser.ts";
 import { check, finish, section, sharing, stopped } from "./checks.ts";
-import { accounts, Lab, patience, TAILNET, takeTailnetAddress, until } from "./lab.ts";
+import { Lab, patience, TAILNET, takeTailnetAddress, until } from "./lab.ts";
 
 const { values: options } = NodeUtil.parseArgs({
   options: {
-    dir: { type: "string", default: "/workspace/z3-link-screens" },
+    dir: { type: "string", default: "/tmp/z3-link-screens" },
     port: { type: "string", default: "4360" },
     out: { type: "string" },
   },
 });
-const run = NodeUtil.promisify(NodeChildProcess.execFile);
 const port = Number(options.port);
 const personal = new Lab(`${options.dir}-personal`, port);
 const shared = new Lab(options.dir, port + 10);
@@ -91,7 +89,6 @@ const proxy = NodeHttp.createServer((request, response) => {
 await takeTailnetAddress();
 await shared.prepare();
 await personal.prepare();
-await run("sudo", ["-n", "chown", "-R", process.env.USER ?? "runner", personal.project]);
 await shared.start();
 await personal.start();
 await new Promise<void>((resolve) => proxy.listen(port + 20, TAILNET, resolve));
@@ -103,12 +100,7 @@ try {
   const alice = await shared.owner("Alice's script");
   const people = sharing(alice);
   const project = await alice.setUp(shared.project);
-  await alice.run({
-    type: "share",
-    name: "Alice",
-    osUser: accounts.owner,
-    servicesUser: accounts.services,
-  });
+  await shared.share(alice);
   await alice.run({ type: "instructions.set", text: "Say what you changed, and why." });
   const home = await personal.owner("Bob's script");
   for (const [device, environmentName] of [
@@ -140,7 +132,6 @@ try {
   const { token } = await alice.run({
     type: "invite",
     name: "Bob",
-    osUser: accounts.member,
     requiresApproval: true,
     ttlMinutes: 10,
   });

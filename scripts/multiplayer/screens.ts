@@ -1,22 +1,24 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- A lab script reports to the terminal.
 /**
  * Walks two people through the built web app in separate browsers and saves screenshots:
- *   node scripts/multiplayer/screens.ts [--dir /workspace/z3-screens] [--port 4320] [--out <folder>]
- * Checks the few things a picture cannot show. Uses the acceptance run's disposable accounts and doubles.
+ *   node scripts/multiplayer/screens.ts [--dir /tmp/z3-screens] [--port 4320] [--out <folder>]
+ * Checks the few things a picture cannot show. Uses the acceptance run's doubles.
  */
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 
 import { CommandId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { OWNER_MEMBER_ID } from "@t3tools/contracts/multiplayer";
 import type { Page } from "playwright-core";
 
 import { openBrowser } from "./browser.ts";
-import { accounts, agentLog, type Device, Lab, patience } from "./lab.ts";
+import { movedIn } from "./checks.ts";
+import { type Device, Lab, patience } from "./lab.ts";
 
 const { values: options } = NodeUtil.parseArgs({
   options: {
-    dir: { type: "string", default: "/workspace/z3-screens" },
+    dir: { type: "string", default: "/tmp/z3-screens" },
     port: { type: "string", default: "4320" },
     out: { type: "string" },
   },
@@ -135,9 +137,7 @@ try {
   await alice.keyboard.press("Escape");
   await send(alice, "CONTEXT");
   await alice.getByText("I remember 1 messages").waitFor();
-  const told = (await agentLog(process.env.USER ?? "runner")).findLast(
-    (entry) => entry.event === "prompt",
-  )!.text;
+  const told = (await lab.serverLog()).findLast((entry) => entry.event === "prompt")!.text;
   expect(
     "in a personal environment, the agent reads what the followed thread said",
     told.includes("<followed_thread_updates>") && told.includes("nine"),
@@ -150,12 +150,14 @@ try {
 
   await alice.goto(`${lab.origin}/settings/access`);
   await alice.getByLabel("Your name").fill("Alice");
-  await alice.getByLabel("Your Linux account").fill(accounts.owner);
-  await alice.getByLabel("Account for shared services").fill(accounts.services);
+  await alice.getByRole("button", { name: "Turn on sharing" }).click();
+  await alice.getByText("must hold no logins").first().waitFor();
+  await shot(alice, "alice-is-told-of-logins-in-the-account");
+  await lab.emptyAccount();
   await shot(alice, "alice-turns-on-sharing");
   await alice.getByRole("button", { name: "Turn on sharing" }).click();
+  await lab.moveIn("alice", OWNER_MEMBER_ID);
   await alice.getByLabel("Name", { exact: true }).fill("Bob");
-  await alice.getByLabel("Their Linux account").fill(accounts.member);
   await alice.getByText("Ask me before they get in").click();
   await alice
     .getByLabel("Instructions for agents here")
@@ -176,6 +178,7 @@ try {
   await shot(alice, "alice-sees-the-code");
   await alice.getByRole("button", { name: "Approve", exact: true }).click();
   await bob.getByTestId("environments-row").waitFor();
+  await movedIn(lab, script, "bob", "Bob");
   await bob.waitForTimeout(1_000 * patience);
   await shot(bob, "bob-is-in");
   expect(
@@ -251,8 +254,8 @@ try {
   await openThread(alice, thread);
   await send(alice, `HOLD ${lab.dir}/release`);
   await bob.getByText("Working").first().waitFor();
-  await send(bob, "RUN id -un");
-  await bob.getByText(accounts.member, { exact: true }).last().waitFor();
+  await send(bob, "RUN cat ~/.who");
+  await bob.getByText("bob", { exact: true }).last().waitFor();
   await bob.waitForTimeout(1_000 * patience);
   await shot(bob, "bob-works-while-alices-agent-runs");
   await shot(alice, "alice-sees-bobs-turn");
@@ -296,7 +299,7 @@ try {
 
   await alice.getByRole("button", { name: /Shared services/ }).click();
   await alice.getByRole("button", { name: "Web", exact: true }).click();
-  await alice.getByText(`Listening as ${accounts.services}`).waitFor();
+  await alice.getByText("Listening as services").waitFor();
   await shot(alice, "alice-starts-the-service");
   await bob.getByRole("button", { name: /Shared services/ }).click();
   await bob.getByText("Running, started by Alice").waitFor();
@@ -304,7 +307,7 @@ try {
   await shot(bob, "bob-sees-the-service");
   await bob.getByRole("button", { name: "Stop", exact: true }).click();
   await alice.getByText("Stopped", { exact: true }).waitFor();
-  await bob.getByLabel("Command to run for everyone").fill("id -un; exit 3");
+  await bob.getByLabel("Command to run for everyone").fill("date; exit 3");
   await bob.keyboard.press("Enter");
   await alice.getByText("Ended with code 3").waitFor();
   await shot(alice, "bobs-command-ran-for-everyone");
@@ -317,7 +320,7 @@ try {
   await bob.keyboard.press("Control+j");
   await bob.getByRole("button", { name: "Close Terminal" }).waitFor();
   await bob.waitForTimeout(3_000 * patience);
-  await bob.keyboard.type("whoami\n");
+  await bob.keyboard.type("cat ~/.who; git config user.email\n");
   await bob.waitForTimeout(2_000 * patience);
   await shot(bob, "bob-opens-his-own-shell");
 
@@ -333,7 +336,7 @@ try {
   await bob.waitForTimeout(5_000 * patience);
   await shot(bob, "bob-is-out");
   await openThread(alice, thread);
-  await alice.getByText("RUN id -un").first().waitFor();
+  await alice.getByText("RUN cat ~/.who").first().waitFor();
   await shot(alice, "alice-keeps-what-was-said");
   await openEnvironment(alice);
   await script.disconnect();

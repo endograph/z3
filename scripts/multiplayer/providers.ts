@@ -1,8 +1,8 @@
 // oxlint-disable effecttsgo/node-builtin-import -- A lab script reports to the terminal.
 /**
- * Whose account an agent runs under, through T3 Code's own Codex, Claude and ACP adapters:
- *   node scripts/multiplayer/providers.ts [--dir /workspace/z3-providers] [--port 4330]
- * MOCKED: the three CLIs. REAL: the adapters, their launchers, sudo, accounts and signals.
+ * Whose logins an agent uses, through T3 Code's own Codex, Claude and ACP adapters:
+ *   node scripts/multiplayer/providers.ts [--dir /tmp/z3-providers] [--port 4330]
+ * MOCKED: the three CLIs. REAL: the adapters, their launchers, folders and signals.
  */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
@@ -15,11 +15,22 @@ import { CommandId, type RunId, type ThreadId } from "@t3tools/contracts/baseSch
 import type { ProviderAuthState } from "@t3tools/contracts/providerSetup";
 
 import { check, finish, known, refused, section, sharing, stopped } from "./checks.ts";
-import { accounts, agentLog, as, Device, Lab, people, providers, until } from "./lab.ts";
+import {
+  agentLog,
+  as,
+  Device,
+  folderOf,
+  Lab,
+  people,
+  processes,
+  providers,
+  until,
+  type Person,
+} from "./lab.ts";
 
 const { values: options } = NodeUtil.parseArgs({
   options: {
-    dir: { type: "string", default: "/workspace/z3-providers" },
+    dir: { type: "string", default: "/tmp/z3-providers" },
     port: { type: "string", default: "4330" },
   },
 });
@@ -31,10 +42,11 @@ const PROVIDERS = ["codex", "claude", "agent"] as const satisfies ReadonlyArray<
 >;
 
 const hold = (name: string) => NodePath.join(lab.dir, `release-${name}`);
-const release = (name: string) => as(bob.user, `touch '${hold(name)}'`);
-const processes = (user: string) => as("root", `pgrep -u ${user} -a || true`);
-const gone = (user: string) =>
-  until(`${user}'s processes to end`, async () => (await processes(user)) === "", 20).then(
+const release = (name: string) => NodeFS.writeFileSync(hold(name), "");
+const running = (user: Person, command: string) =>
+  processes(user).filter((entry) => entry.includes(command)).length;
+const gone = (user: Person) =>
+  until(`${user}'s processes to end`, () => processes(user).length === 0, 20).then(
     () => true,
     () => false,
   );
@@ -62,7 +74,7 @@ const ended = (device: Device, threadId: ThreadId, runId: RunId) =>
     const run = (await device.projection(threadId)).runs.find((entry) => entry.id === runId);
     return run?.completedAt !== null && run;
   });
-const prompted = (user: string, provider: string, text: string) =>
+const prompted = (user: Person, provider: string, text: string) =>
   until(`${user}'s ${provider}`, async () =>
     (await agentLog(user)).some(
       (entry) =>
@@ -75,28 +87,20 @@ try {
   await lab.start();
   const a = await lab.owner("A");
   const project = await a.setUp(lab.project);
-  await a.run({
-    type: "share",
-    name: "Alice",
-    osUser: accounts.owner,
-    servicesUser: accounts.services,
-  });
+  await lab.share(a);
   await a.run({ type: "instructions.set", text: "Reply in formal English." });
   const invite = await a.run({
     type: "invite",
     name: "Bob",
-    osUser: accounts.member,
     requiresApproval: false,
     ttlMinutes: 10,
   });
   const joined = await lab.join({ token: invite.token! });
   const b = await Device.connect(lab, "B", (await lab.pair(joined.credential!))!);
   const bState = sharing(b);
-  await known(bState);
+  await lab.moveIn("bob", (await known(bState)).people.me);
 
   section("Whose login a provider reports");
-  const serverLogin = NodePath.join(process.env.HOME!, ".agent-double/login");
-  NodeFS.rmSync(serverLogin);
   await as(bob.user, "mv ~/.agent-double/login ~/.agent-double/away");
   const refresh = (device: Device) =>
     device.call((client) => client["server.refreshProviders"]({}));
@@ -107,7 +111,7 @@ try {
   for (const provider of ["codex", "claude"] as const) {
     const [forA, forB] = [await seen(a, provider), await seen(b, provider)];
     check(
-      `${provider}: A is signed in though the server's own account is not`,
+      `${provider}: A is signed in though the server itself is not`,
       forA?.status === "ready" && forA.auth.email === `${alice.user}@${provider}.invalid`,
       forA,
     );
@@ -132,7 +136,6 @@ try {
     ).catch(() => false),
   );
   check("and A's never reached B", !JSON.stringify(updates).includes(`${alice.user}@c`));
-  NodeFS.writeFileSync(serverLogin, "server-login");
 
   section("Signing in from Settings");
   type Auth = ProviderAuthState;
@@ -168,8 +171,7 @@ try {
         ),
     };
   };
-  const loginOf = (user: string) =>
-    as(user, "stat -c %U ~/.agent-double/login 2>/dev/null || echo none");
+  const loginOf = (user: Person) => as(user, "cat ~/.agent-double/login 2>/dev/null || echo none");
   const signedOut = async (device: Device, provider: "codex" | "claude") =>
     (await seen(device, provider))?.auth.status === "unauthenticated";
   const [aClaude, bClaude] = [page(a, "claude"), page(b, "claude")];
@@ -185,14 +187,13 @@ try {
   check(
     "B signs out, and A's login and running agent stay",
     (await loginOf(bob.user)) === "none" &&
-      (await loginOf(alice.user)) === alice.user &&
-      (await processes(alice.user)).includes("sleep 100000") &&
-      !(await processes(bob.user)).includes("claude") &&
-      NodeFS.existsSync(serverLogin),
-    { b: await loginOf(bob.user), a: await loginOf(alice.user), run: await processes(bob.user) },
+      (await loginOf(alice.user)) === `${alice.user}-login` &&
+      running(alice.user, "sleep 100000") > 0 &&
+      running(bob.user, "claude") === 0,
+    { b: await loginOf(bob.user), a: await loginOf(alice.user), run: processes(bob.user) },
   );
   check("B's page says so at once", await signedOut(b, "claude"));
-  await release("sign-out");
+  release("sign-out");
   check("A's turn ends as if nothing happened", (await a.settled(busy)).includes("kept"));
   await aCodex.signOut();
   check(
@@ -217,8 +218,8 @@ try {
   await bClaude.paste(forB.flowId!, "code-of-bob");
   await bClaude.at("succeeded");
   check(
-    "B's code signs in B alone, in B's home",
-    (await loginOf(bob.user)) === bob.user && (await loginOf(alice.user)) === "none",
+    "B's code signs in B alone, in B's folder",
+    (await loginOf(bob.user)) === `${bob.user}-login` && (await loginOf(alice.user)) === "none",
   );
   await aClaude.paste(forA.flowId!, "wrong");
   const wrong = await aClaude.at("failed");
@@ -233,8 +234,8 @@ try {
   await as(alice.user, "touch ~/.agent-double/approved");
   await aCodex.at("succeeded");
   check(
-    "and signs in A, in A's home",
-    (await loginOf(alice.user)) === alice.user &&
+    "and signs in A, in A's folder",
+    (await loginOf(alice.user)) === `${alice.user}-login` &&
       (await seen(a, "codex"))?.auth.email === `${alice.user}@codex.invalid`,
   );
   await bCodex.signOut();
@@ -248,15 +249,21 @@ try {
     }),
   );
   await bCodex.at("succeeded");
-  check("B signs in to Codex with a key", (await loginOf(bob.user)) === bob.user);
-  const launches = async (user: string) =>
-    (await agentLog(user)).filter((entry) => entry.event.startsWith("sign-"));
+  check("B signs in to Codex with a key", (await loginOf(bob.user)) === `${bob.user}-login`);
+  const servers = await lab.serverLog();
   check(
-    "the server's account neither signed in nor out",
-    (await launches(process.env.USER ?? "runner")).length === 0 &&
-      NodeFS.readFileSync(serverLogin, "utf8") === "server-login",
+    "the server itself neither signed in nor out, and has no login",
+    servers.every((entry) => !entry.event.startsWith("sign-") && entry.home !== lab.accountHome) &&
+      !NodeFS.existsSync(NodePath.join(lab.home, "people/services/.agent-double/login")) &&
+      NodeFS.readdirSync(lab.accountHome).length === 0,
+    servers,
   );
-  const { stdout: kept } = await run("grep", ["-rlaF", "sk-lab-key", lab.home]).catch(() => ({
+  const { stdout: kept } = await run("grep", [
+    "-rlaF",
+    "sk-lab-key",
+    lab.home,
+    "--exclude-dir=people",
+  ]).catch(() => ({
     stdout: "",
   }));
   check("nor does T3 Code keep what they typed", kept === "", kept);
@@ -321,19 +328,23 @@ try {
   for (const provider of PROVIDERS) {
     section(`${provider}: alternating turns`);
     const thread = await a.newThread(project, `With ${provider}`, "full-access", provider);
-    await a.send(thread, "RUN id -un; echo $HOME");
+    await a.send(thread, "RUN cat ~/.who; echo $HOME");
     const first = await a.settled(thread);
-    check("A's turn runs as A", first.includes(`${alice.user}\n/home/${alice.user}`), first);
+    check(
+      "A's turn runs as A",
+      first.includes(`${alice.user}\n${folderOf(alice.user).home}`),
+      first,
+    );
     const own = (await b.run({ type: "thread.join", threadId: thread })).threadId!;
-    await b.send(own, "RUN id -un; echo $HOME");
+    await b.send(own, "RUN cat ~/.who; echo $HOME");
     const second = await b.settled(own);
-    check("B's turn runs as B", second.includes(`${bob.user}\n/home/${bob.user}`), second);
+    check("B's turn runs as B", second.includes(`${bob.user}\n${folderOf(bob.user).home}`), second);
     await a.send(thread, "SAY third");
     await a.settled(thread, 2);
     await b.send(own, "SAY fourth");
     check("they keep alternating", (await b.settled(own, 2)).includes("fourth"));
 
-    const asked = async (user: string, text: string) =>
+    const asked = async (user: Person, text: string) =>
       (await agentLog(user)).find(
         (entry) =>
           entry.event === "prompt" && entry.provider === provider && entry.text.includes(text),
@@ -349,8 +360,8 @@ try {
     );
 
     section(`${provider}: turns at the same time`);
-    await a.send(thread, `HOLD ${hold(`${provider}-a`)}\nRUN id -un`);
-    await b.send(own, `HOLD ${hold(`${provider}-b`)}\nRUN id -un`);
+    await a.send(thread, `HOLD ${hold(`${provider}-a`)}\nRUN cat ~/.who`);
+    await b.send(own, `HOLD ${hold(`${provider}-b`)}\nRUN cat ~/.who`);
     const [aRun] = await Promise.all([runningRun(a, thread), runningRun(b, own)]);
     await Promise.all([
       prompted(alice.user, provider, `${provider}-a`),
@@ -358,11 +369,10 @@ try {
     ]);
     check(
       "both agents work at once, each with its own processes",
-      (await processes(alice.user)).includes("sleep 100000") &&
-        (await processes(bob.user)).includes("sleep 100000"),
-      { alice: await processes(alice.user), bob: await processes(bob.user) },
+      running(alice.user, "sleep 100000") > 0 && running(bob.user, "sleep 100000") > 0,
+      { alice: processes(alice.user), bob: processes(bob.user) },
     );
-    await release(`${provider}-b`);
+    release(`${provider}-b`);
     check("B's ends first, as B", (await b.settled(own, 3)).includes(bob.user));
     check(
       "A's still runs",
@@ -374,12 +384,8 @@ try {
     await interrupt(b, thread, aRun.id);
     const interrupted = await ended(a, thread, aRun.id);
     check("B stops A's running turn", interrupted.status === "interrupted", interrupted);
-    await until(
-      "A's command to end",
-      async () => !(await processes(alice.user)).includes("sleep 100000"),
-      20,
-    );
-    await a.send(thread, "RUN id -un");
+    await until("A's command to end", () => running(alice.user, "sleep 100000") === 0, 20);
+    await a.send(thread, "RUN cat ~/.who");
     check("A's next turn works", (await a.settled(thread, 4)).includes(alice.user));
 
     await a.send(thread, `HOLD ${hold(`${provider}-never`)}`);
@@ -389,19 +395,17 @@ try {
     await ended(a, thread, own2.id);
     check(
       "A's own Stop ends what the agent ran",
-      await until(
-        "the command to end",
-        async () => !(await processes(alice.user)).includes("sleep 100000"),
-        20,
-      ).catch(() => false),
-      await processes(alice.user),
+      await until("the command to end", () => running(alice.user, "sleep 100000") === 0, 20).catch(
+        () => false,
+      ),
+      processes(alice.user),
     );
 
     section(`${provider}: missing login`);
     await as(bob.user, "mv ~/.agent-double/login ~/.agent-double/away");
     const before = {
       alice: (await agentLog(alice.user)).filter((entry) => entry.event === "prompt").length,
-      server: (await agentLog(process.env.USER ?? "runner")).length,
+      server: (await lab.serverLog()).length,
     };
     await b.send(own, "SAY should not run");
     await b.settled(own, 4);
@@ -411,9 +415,7 @@ try {
       "and ran on nobody else's",
       (await agentLog(alice.user)).filter((entry) => entry.event === "prompt").length ===
         before.alice &&
-        (await agentLog(process.env.USER ?? "runner"))
-          .slice(before.server)
-          .every((entry) => entry.event !== "prompt"),
+        (await lab.serverLog()).slice(before.server).every((entry) => entry.event !== "prompt"),
     );
     await as(bob.user, "mv ~/.agent-double/away ~/.agent-double/login");
   }
@@ -424,16 +426,16 @@ try {
     [bob, alice],
   ] as const) {
     const log = await agentLog(person.user);
-    const uid = Number(await as(person.user, "id -u"));
+    const { home, memberId } = folderOf(person.user);
     const launches = log.filter((entry) => entry.event === "launch");
     check(
-      `${person.user}: every launch has the account's uid, home and login`,
+      `${person.user}: every launch has the person's label, folder and login`,
       launches.length > 0 &&
         launches.every(
           (entry) =>
             entry.user === person.user &&
-            entry.uid === uid &&
-            entry.home === `/home/${person.user}` &&
+            entry.person === memberId &&
+            entry.home === home &&
             (entry.login === null || entry.login === `${person.user}-login`),
         ),
       launches,
@@ -450,9 +452,9 @@ try {
     );
   }
   check(
-    "the server's own account never ran a prompt",
-    (await agentLog(process.env.USER ?? "runner")).every((entry) => entry.event !== "prompt"),
-    await agentLog(process.env.USER ?? "runner"),
+    "the server itself never ran a prompt",
+    (await lab.serverLog()).every((entry) => entry.event !== "prompt"),
+    await lab.serverLog(),
   );
 
   section("Removal and shutdown");
@@ -465,18 +467,14 @@ try {
     await prompted(alice.user, provider, "release-shutdown");
   }
   await a.run({ type: "member.remove", memberId: (await known(bState)).people.me });
-  check("removing B ends every process of theirs", await gone(bob.user), await processes(bob.user));
-  check(
-    "A's three agents go on",
-    (await processes(alice.user)).split("sleep 100000").length === 4,
-    await processes(alice.user),
-  );
+  check("removing B ends every process of theirs", await gone(bob.user), processes(bob.user));
+  check("A's three agents go on", running(alice.user, "sleep 100000") === 3, processes(alice.user));
   await a.disconnect();
   await lab.stop();
   check(
     "stopping the server ends every process of A's",
     await gone(alice.user),
-    await processes(alice.user),
+    processes(alice.user),
   );
   await b.disconnect();
 } catch (error) {

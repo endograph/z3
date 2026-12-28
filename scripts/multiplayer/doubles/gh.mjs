@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 /** MOCK GitHub CLI: signed in as whoever $HOME/.gh-double/token names, and logs each call there. */
 import * as NodeFS from "node:fs";
-import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 const state = NodePath.join(process.env.HOME ?? "/nonexistent", ".gh-double");
@@ -14,7 +13,7 @@ try {
   NodeFS.mkdirSync(state, { recursive: true });
   NodeFS.appendFileSync(
     NodePath.join(state, "log.ndjson"),
-    `${JSON.stringify({ at: new Date().toISOString(), user: NodeOS.userInfo().username, args, token })}\n`,
+    `${JSON.stringify({ at: new Date().toISOString(), user: process.env.T3_PERSON, args, token })}\n`,
   );
 } catch {}
 

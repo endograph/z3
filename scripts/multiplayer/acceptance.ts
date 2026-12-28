@@ -1,11 +1,12 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date, effecttsgo/global-fetch -- A lab script reports to the terminal.
 /**
  * The multiplayer acceptance run over real HTTP and WebSocket clients:
- *   node scripts/multiplayer/acceptance.ts [--dir /workspace/z3-lab] [--port 4310]
- * Accounts come from LAB_OWNER, LAB_MEMBER, LAB_SERVICES and LAB_GROUP. MOCKED: the provider, gh,
- * the GitHub API and ssh. REAL: the server, Linux accounts, processes, terminals, Git and SQLite.
+ *   node scripts/multiplayer/acceptance.ts [--dir /tmp/z3-lab] [--port 4310]
+ * MOCKED: the provider, gh, the GitHub API and ssh. REAL: the server, everyone's folders, processes,
+ * terminals, Git and SQLite.
  */
 import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 
@@ -14,23 +15,39 @@ import { CommandId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { OWNER_MEMBER_ID } from "@t3tools/contracts/multiplayer";
 
 import { check, finish, following, known, refused, section, sharing, stopped } from "./checks.ts";
-import { accounts, agentLog, as, Device, ghLog, Lab, people, sleep, until } from "./lab.ts";
+import {
+  agentLog,
+  as,
+  Device,
+  folderOf,
+  ghLog,
+  Lab,
+  people,
+  processes,
+  sleep,
+  until,
+  type Person,
+} from "./lab.ts";
 
 const { values: options } = NodeUtil.parseArgs({
   options: {
-    dir: { type: "string", default: "/workspace/z3-lab" },
+    dir: { type: "string", default: "/tmp/z3-lab" },
     port: { type: "string", default: "4310" },
   },
 });
 const lab = new Lab(options.dir, Number(options.port));
 const [alice, bob] = people;
 
-const lastPrompt = async (user: string) =>
-  (await agentLog(user)).findLast((entry) => entry.event === "prompt")?.text ?? "";
-const launches = async (user: string) =>
+const lastPrompt = async (user: Person | "server") =>
+  (await (user === "server" ? lab.serverLog() : agentLog(user))).findLast(
+    (entry) => entry.event === "prompt",
+  )?.text ?? "";
+const launches = async (user: Person) =>
   (await agentLog(user)).filter((entry) => entry.event === "launch" && entry.cwd === lab.project);
 const hold = (name: string) => NodePath.join(lab.dir, `release-${name}`);
-const release = (name: string) => as(bob.user, `touch '${hold(name)}'`);
+/** Names whose folder a command runs in. */
+const WHO = "RUN cat ~/.who";
+const release = (name: string) => NodeFS.writeFileSync(hold(name), "");
 const commandId = () => CommandId.make(NodeCrypto.randomUUID());
 const follow = (device: Device, threadId: ThreadId, sourceThreadId: ThreadId, on = true) =>
   device.call((client) => client["threadFollows.set"]({ threadId, sourceThreadId, following: on }));
@@ -47,14 +64,13 @@ try {
   let aState = sharing(a);
   check("sharing is off in a new environment", (await known(aState)).people.shared === false);
   const personal = await a.newThread(project, "Before sharing");
-  await a.send(personal, "RUN id -un");
+  await a.send(personal, WHO);
   check(
-    "an ordinary turn runs as the server's own account",
-    (await a.settled(personal)).includes(process.env.USER ?? "runner"),
+    "an ordinary turn uses the server's own logins",
+    (await a.settled(personal)).includes("server"),
   );
 
   section("Following in a personal environment");
-  const self = process.env.USER ?? "runner";
   let aFollows = following(a);
   const research = await a.newThread(project, "Research");
   const writing = await a.newThread(project, "Writing");
@@ -66,7 +82,7 @@ try {
   check("following starts nothing", (await a.projection(writing)).runs.length === 0);
   await a.send(writing, "SAY noted");
   await a.settled(writing);
-  const informed = await lastPrompt(self);
+  const informed = await lastPrompt("server");
   check(
     "the next turn's agent reads what was asked and answered there",
     informed.includes(`"Research": ${research}`) &&
@@ -80,7 +96,7 @@ try {
   );
   await a.send(writing, "SAY more");
   await a.settled(writing, 2);
-  check("nothing is delivered twice", !(await lastPrompt(self)).includes(UPDATES));
+  check("nothing is delivered twice", !(await lastPrompt("server")).includes(UPDATES));
   await follow(a, research, writing);
   await follow(a, research, writing);
   await a.send(research, "SAY It moved to Monday.");
@@ -122,18 +138,35 @@ try {
   check("its agent can unfollow, and deleting a thread ends its follows", true);
 
   section("Membership");
-  await a.run({
-    type: "share",
-    name: "Alice",
-    osUser: accounts.owner,
-    servicesUser: accounts.services,
-  });
+  const share = () => a.run({ type: "share", name: "Alice" });
+  const withLogins = await refused(share());
+  check(
+    "sharing is refused while the account's home holds logins, and names them",
+    withLogins?.includes("must hold no logins") && withLogins.includes("account/.gh-double"),
+    withLogins,
+  );
+  await lab.emptyAccount();
+  NodeFS.chmodSync(lab.accountHome, 0o700);
+  const writable = await refused(share());
+  check(
+    "and while work could leave some there",
+    writable?.includes(`sudo chown root: ${lab.accountHome}`),
+    writable,
+  );
+  await lab.share(a);
+  const modeOf = (path: string) => (NodeFS.statSync(path).mode & 0o777).toString(8);
+  check("the owner's folder is theirs alone", modeOf(folderOf(alice.user).home) === "700");
   check(
     "the owner turns sharing on",
     (await until("sharing", () => aState()?.people.shared)) === true,
   );
+  await a.send(personal, WHO);
+  check(
+    "an agent that ran before sharing starts again with the owner's own logins",
+    (await a.settled(personal, 2)).includes(alice.user),
+  );
   const invite = (requiresApproval: boolean, name = "Bob") =>
-    a.run({ type: "invite", name, osUser: accounts.member, requiresApproval, ttlMinutes: 10 });
+    a.run({ type: "invite", name, requiresApproval, ttlMinutes: 10 });
   const expired = await invite(false);
   await a.disconnect();
   await lab.stop();
@@ -202,7 +235,6 @@ try {
     a.run({
       type: "invite",
       name: "Bob",
-      osUser: accounts.member,
       requiresApproval: true,
       ttlMinutes: 10,
       replaces: waiting.id,
@@ -223,6 +255,7 @@ try {
   let b = await Device.connect(lab, "B", bobToken);
   let bState = sharing(b);
   const bobId = (await known(bState)).people.me;
+  await lab.moveIn("bob", bobId);
   check(
     "B is a member of their own",
     bobId !== OWNER_MEMBER_ID &&
@@ -241,7 +274,6 @@ try {
       b.run({
         type: "invite",
         name: "Eve",
-        osUser: "nobody",
         requiresApproval: false,
         ttlMinutes: 5,
       }),
@@ -386,7 +418,7 @@ try {
   section("One checkout, two people's threads");
   const elsewhere = NodePath.join(lab.dir, "second-checkout");
   await as(
-    accounts.services,
+    bob.user,
     `cd '${lab.project}' && git worktree add -q -b second-checkout '${elsewhere}' && git branch spare`,
   );
   const moved = await a.newThread(project, "In a worktree");
@@ -441,7 +473,7 @@ try {
       switched?.includes("still working in this checkout"),
       switched,
     );
-    await release(`busy-${name}`);
+    release(`busy-${name}`);
     await busy.settled(busyThread, 2);
     const restored = await refused(restore(other, otherThread));
     check(
@@ -466,11 +498,10 @@ try {
     (await b.projection(last)).thread.deletedAt === null,
   );
   await b.dispatch({ type: "thread.delete", commandId: commandId(), threadId: last });
-  // Deleting the folder can still fail: T3 leaves it whole when another account owns files in it.
   const unused = await refused(removeWorktree(a));
   check(
-    "once nobody uses it, no thread keeps it",
-    !unused?.includes("still used by a thread"),
+    "once nobody uses it, it can be removed",
+    unused === undefined && !NodeFS.existsSync(elsewhere),
     unused,
   );
 
@@ -500,7 +531,7 @@ try {
   section("Two agents at once");
   await a.send(shared, `HOLD ${hold("a")}\nSAY Alice's agent finished.`);
   await until("A's agent", async () => (await lastPrompt(alice.user)).includes("HOLD"));
-  await b.send(bobThread, "RUN id -un\nCONTEXT");
+  await b.send(bobThread, `${WHO}\nCONTEXT`);
   const bobAnswer = await b.settled(bobThread);
   check("B's agent runs as B", bobAnswer.startsWith(bob.user), bobAnswer);
   check(
@@ -516,7 +547,7 @@ try {
   );
   const activity = sharedTimelineEntries(await b.projection(shared), alicesThread);
   check("B sees A's agent working", activity.at(-1)?.activity.type === "working", activity.at(-1));
-  await release("a");
+  release("a");
   check("A's turn then ends", (await a.settled(shared, 2)).includes("finished"));
   const timeline = sharedTimelineEntries(await a.projection(bobThread), { id: bobId, name: "Bob" });
   check(
@@ -526,14 +557,21 @@ try {
     timeline,
   );
   check(
-    "agents launched under separate accounts and homes",
-    (await launches(alice.user)).every(
-      (entry) => entry.home.endsWith(alice.user) && entry.login === `${alice.user}-login`,
-    ) &&
-      (await launches(bob.user)).every(
-        (entry) => entry.home.endsWith(bob.user) && entry.login === `${bob.user}-login`,
-      ),
-    await launches(bob.user),
+    "each agent has its person's folder and login, and is labelled with them and its thread",
+    (
+      await Promise.all(
+        [alice, bob].map(async ({ user }) =>
+          (await launches(user)).every(
+            (entry) =>
+              entry.home === folderOf(user).home &&
+              entry.person === folderOf(user).memberId &&
+              entry.thread !== undefined &&
+              entry.login === `${user}-login`,
+          ),
+        ),
+      )
+    ).every(Boolean),
+    [await launches(alice.user), await launches(bob.user)],
   );
   check(
     "no agent sees the server's environment secrets",
@@ -665,11 +703,11 @@ try {
   const output = b.watch((client) => client["multiplayer.serviceOutput"](web));
   await until("its output", () => output.some((chunk) => chunk.text.includes("Listening")));
   check(
-    "B inspects the output of what A started; it runs as the project account",
+    "B inspects the output of what A started; it runs in a folder of its own",
     output
       .map((chunk) => chunk.text)
       .join("")
-      .includes(`Listening as ${accounts.services}`),
+      .includes("Listening as services"),
     output,
   );
   check(
@@ -698,7 +736,8 @@ try {
     type: "service.start",
     threadId: bobThread,
     run: {
-      command: `echo "user=$(id -un)"; sudo -n true && echo can-sudo; cat '${lab.home}/userdata/statev2.sqlite' > /dev/null && echo can-read-data; echo "secret=$AGENT_DOUBLE_TOKEN"; exit 3`,
+      command:
+        'echo "user=$(cat ~/.who)"; gh auth token; git config user.email; echo "secret=$AGENT_DOUBLE_TOKEN"; exit 3',
     },
   });
   const typedOutput = a.watch((client) =>
@@ -712,13 +751,13 @@ try {
   await until("its output", () => typedOutput.some((chunk) => chunk.text.includes("secret=")));
   const typedText = typedOutput.map((chunk) => chunk.text).join("");
   check(
-    "a typed command runs as the project account, and shows how it ended",
-    ended.exitCode === 3 && typedText.includes(`user=${accounts.services}`),
+    "a typed command runs there too, and shows how it ended",
+    ended.exitCode === 3 && typedText.includes("user=services"),
     { ended, typedText },
   );
   check(
-    "without sudo, the server's data or its secrets",
-    !/^can-/m.test(typedText) && /^secret=\s*$/m.test(typedText),
+    "without anyone's logins or the server's secrets",
+    !/token-of-|@lab/.test(typedText) && /^secret=\s*$/m.test(typedText),
     typedText,
   );
   await b.run({ type: "service.dismiss", serviceId: typed.serviceId! });
@@ -734,7 +773,7 @@ try {
     targetThreadId: forked,
     sourcePoint: { type: "latest_stable" },
   });
-  await b.send(forked, "RUN id -un");
+  await b.send(forked, WHO);
   const fork = await b.settled(forked, (await b.projection(forked)).runs.length);
   check(
     "B forks A's thread into one of their own, which runs as B",
@@ -743,41 +782,19 @@ try {
   );
 
   section("Shells, Git and GitHub");
-  const shell = async (device: Device, threadId: ThreadId, command: string) => {
-    const terminal = { threadId, terminalId: `lab-${NodeCrypto.randomUUID().slice(0, 8)}` };
-    const events = device.watch((client) =>
-      client["terminal.attach"]({ ...terminal, cwd: lab.project, cols: 200, rows: 40 }),
-    );
-    await until("a terminal", () => events.length > 0);
-    await device.call((client) =>
-      client["terminal.write"]({ ...terminal, data: `${command}; echo do''ne\r` }),
-    );
-    const text = () =>
-      events
-        .map((event) =>
-          event.type === "output"
-            ? event.data
-            : event.type === "snapshot"
-              ? event.snapshot.history
-              : "",
-        )
-        .join("");
-    await until("the shell", () => text().includes("done"));
-    return { terminal, text: text() };
-  };
-  const identify = "id -un; echo home=$HOME; git config user.email; gh auth token";
-  const aShell = await shell(a, shared, identify);
-  const bShell = await shell(b, bobThread, identify);
+  const identify = "echo home=$HOME; git config user.email; gh auth token";
+  const aShell = await a.shell(shared, lab.project, identify);
+  const bShell = await b.shell(bobThread, lab.project, identify);
   check(
     "A's shell is A",
-    ["home=/home/alice", alice.email, `token-of-${alice.user}`].every((text) =>
+    [`home=${folderOf(alice.user).home}`, alice.email, `token-of-${alice.user}`].every((text) =>
       aShell.text.includes(text),
     ),
     aShell.text,
   );
   check(
     "B's shell is B",
-    ["home=/home/bob", bob.email, `token-of-${bob.user}`].every((text) =>
+    [`home=${folderOf(bob.user).home}`, bob.email, `token-of-${bob.user}`].every((text) =>
       bShell.text.includes(text),
     ),
     bShell.text,
@@ -789,8 +806,10 @@ try {
     ),
   );
 
-  await as(accounts.services, `cd '${lab.project}' && git checkout -q -b bob-change`);
-  await as(bob.user, `cd '${lab.project}' && echo 'From Bob' > bob.txt`);
+  await as(
+    bob.user,
+    `cd '${lab.project}' && git checkout -q -b bob-change && echo 'From Bob' > bob.txt`,
+  );
   const progress = b.watch((client) =>
     client["git.runStackedAction"]({
       actionId: NodeCrypto.randomUUID(),
@@ -805,8 +824,8 @@ try {
     progress.some((event) => event.kind === "action_finished" || event.kind === "action_failed"),
   );
   const commit = await as(
-    accounts.services,
-    `git -c safe.directory='*' -C '${lab.dir}/origin.git' log -1 --format='%an <%ae> %cn' bob-change`,
+    bob.user,
+    `git -C '${lab.dir}/origin.git' log -1 --format='%an <%ae> %cn' bob-change`,
   ).catch(String);
   check("B's button commits and pushes as B", commit === `${bob.name} <${bob.email}> ${bob.name}`, {
     commit,
@@ -816,8 +835,9 @@ try {
     "the push used B's ssh",
     lab
       .log("ssh")
-      .some((entry) => entry.service === "git-receive-pack" && entry.user === bob.user) &&
-      !lab.log("ssh").some((entry) => entry.user === (process.env.USER ?? "runner")),
+      .some(
+        (entry) => entry.service === "git-receive-pack" && entry.home === folderOf(bob.user).home,
+      ) && !lab.log("ssh").some((entry) => entry.home === lab.accountHome),
     lab.log("ssh"),
   );
   await b.send(
@@ -843,13 +863,13 @@ try {
   );
 
   section("Delegated work");
-  await b.send(bobThread, "DELEGATE RUN id -u #delegated");
+  await b.send(bobThread, "DELEGATE RUN cat ~/.who #delegated");
   const delegated = await b.settled(bobThread, 7);
   const child = await until("the delegated turn", async () => {
     const entry = (await agentLog(bob.user)).findLast(
       (record) =>
         record.event === "prompt" &&
-        record.text.includes("RUN id -u #delegated") &&
+        record.text.includes("RUN cat ~/.who #delegated") &&
         !record.text.includes("DELEGATE"),
     );
     return entry;
@@ -858,7 +878,7 @@ try {
   const scheduler = await b.newThread(project, "B's schedule");
   await b.send(
     scheduler,
-    'TOOL schedule_task {"prompt":"RUN id -un #scheduled","schedule":{"type":"interval","everyMs":86400000},"bindToCurrentThread":false}',
+    'TOOL schedule_task {"prompt":"RUN cat ~/.who #scheduled","schedule":{"type":"interval","everyMs":86400000},"bindToCurrentThread":false}',
   );
   const { scheduledTaskId } = JSON.parse(await b.settled(scheduler)) as {
     readonly scheduledTaskId: string;
@@ -870,7 +890,7 @@ try {
   const started = await b.settled(scheduler, 2);
   const scheduledRun = await until("the scheduled turn", async () =>
     [...(await agentLog(alice.user)), ...(await agentLog(bob.user))].find(
-      (entry) => entry.event === "prompt" && /^RUN id -un #scheduled$/m.test(entry.text),
+      (entry) => entry.event === "prompt" && /^RUN cat .* #scheduled$/m.test(entry.text),
     ),
   ).catch(() => undefined);
   check("B's scheduled task runs as B", scheduledRun?.user === bob.user, {
@@ -878,9 +898,9 @@ try {
     started,
   });
 
-  const helpers = async (user: string) =>
-    (await agentLog(user)).filter((entry) => entry.provider.endsWith("-helper")).length;
-  const helpersBefore = await helpers(self);
+  const helpersIn = (log: Awaited<ReturnType<typeof agentLog>>) =>
+    log.filter((entry) => entry.provider.endsWith("-helper")).length;
+  const helpersBefore = helpersIn(await lab.serverLog());
   await as(bob.user, `cd '${lab.project}' && echo 'More' >> bob.txt`);
   const written = b.watch((client) =>
     client["git.runStackedAction"]({
@@ -896,8 +916,8 @@ try {
   );
   check(
     "the model that writes B's commit message is B's",
-    (await helpers(bob.user)) > 0 && (await helpers(self)) === helpersBefore,
-    { bob: await helpers(bob.user), self: await helpers(self), helpersBefore, written },
+    helpersIn(await agentLog(bob.user)) > 0 && helpersIn(await lab.serverLog()) === helpersBefore,
+    { bob: helpersIn(await agentLog(bob.user)), helpersBefore, written },
   );
 
   section("Approvals");
@@ -960,10 +980,8 @@ try {
     "mv ~/.agent-double/login.away ~/.agent-double/login; mv ~/.gh-double/token.away ~/.gh-double/token",
   );
 
-  section("A host that changed");
-  const sudoers = "/etc/sudoers.d/t3-lab-changed";
-  await as("root", `echo '${bob.user} ALL=(ALL) NOPASSWD: ALL' > ${sudoers}`);
-  try {
+  section("Logins in the account's home");
+  const restart = async () => {
     await Promise.all([a.disconnect(), b.disconnect(), b2.disconnect()]);
     await lab.stop();
     await lab.start();
@@ -972,38 +990,38 @@ try {
     b2 = await Device.connect(lab, "B2", b2Token);
     [aState, bState] = [sharing(a), sharing(b)];
     await Promise.all([known(aState), known(bState)]);
-    const promptsThen = (await agentLog(bob.user)).filter((entry) => entry.event === "prompt");
-    await refused(b.send(bobThread, "SAY not on this host"));
-    await until("the refusal", async () =>
-      (await b.projection(bobThread)).runs.every((run) => run.completedAt !== null),
-    );
-    check(
-      "B's work stops while B could act as anyone, and says why",
-      (await agentLog(bob.user)).filter((entry) => entry.event === "prompt").length ===
-        promptsThen.length &&
-        bState()!
-          .people.members.find((member) => member.id === bobId)
-          ?.problem?.includes("sudo"),
-      bState()!.people.members,
-    );
-    const going = await a.newThread(project, "While B cannot work");
-    await a.send(going, "RUN id -un");
-    check("A's goes on", (await a.settled(going)).includes(alice.user));
-  } finally {
-    await as("root", `rm -f ${sudoers}`);
-  }
-  await a.run({
-    type: "share",
-    name: "Alice",
-    osUser: accounts.owner,
-    servicesUser: accounts.services,
-  });
-  await until("the check", () =>
-    bState()!.people.members.every((member) => member.problem === null),
+  };
+  const netrc = NodePath.join(lab.accountHome, ".netrc");
+  NodeFS.chmodSync(lab.accountHome, 0o700);
+  NodeFS.writeFileSync(netrc, "machine lab.invalid login server password invented");
+  NodeFS.chmodSync(lab.accountHome, 0o500);
+  await restart();
+  const prompts = async () =>
+    [...(await agentLog(alice.user)), ...(await agentLog(bob.user))].filter(
+      (entry) => entry.event === "prompt",
+    ).length;
+  const promptsThen = await prompts();
+  const held = await a.newThread(project, "While a login is there");
+  await Promise.all([refused(b.send(bobThread, "SAY not here")), refused(a.send(held, "SAY no"))]);
+  await until("the refusals", async () =>
+    (await Promise.all([a.projection(held), b.projection(bobThread)])).every(({ runs }) =>
+      runs.every((run) => run.completedAt !== null),
+    ),
   );
+  check(
+    "a login found there at start holds back everyone's work, and the owner reads why",
+    (await prompts()) === promptsThen && aState()!.people.problem?.includes(netrc),
+    aState()!.people,
+  );
+  check("checking again finds it still there", (await refused(share()))?.includes(netrc));
+  NodeFS.chmodSync(lab.accountHome, 0o700);
+  NodeFS.rmSync(netrc);
+  NodeFS.chmodSync(lab.accountHome, 0o500);
+  await share();
+  await until("the check", () => bState()!.people.problem === null);
   await b.send(bobThread, "SAY back again");
   check(
-    "checking again once it is repaired lets B work",
+    "once it is gone and checked, work goes on",
     (await b.settled(bobThread, 1)).includes("back again"),
   );
 
@@ -1011,7 +1029,7 @@ try {
   const lasting = await b.run({
     type: "service.start",
     threadId: bobThread,
-    run: { command: "sleep 98765" },
+    run: { command: `echo $$ > '${lab.dir}/lasting'; exec sleep 98765` },
   });
   await b.send(bobThread, `HOLD ${hold("never")}`);
   await until("B's agent", async () => (await lastPrompt(bob.user)).includes("never"));
@@ -1023,11 +1041,7 @@ try {
     (await Device.ticket(lab, bobToken)) === undefined &&
       (await Device.ticket(lab, b2Token)) === undefined,
   );
-  check(
-    "no process of B's is left",
-    (await as("root", `pgrep -u ${bob.user} -a || true`)) === "",
-    await as("root", `pgrep -u ${bob.user} -a || true`),
-  );
+  check("no process of B's is left", processes(bob.user).length === 0, processes(bob.user));
   const interrupted = await until("B's turn to end", async () => {
     const run = (await a.projection(bobThread)).runs.at(-1);
     return run?.completedAt !== null && run;
@@ -1047,11 +1061,11 @@ try {
   check("A goes on", (await a.settled(shared, 9)).length > 0);
 
   check(
-    "gh ran for each person under their own account",
+    "gh ran for each person under their own label",
     [
       ...(await ghLog(alice.user)).map((entry) => [entry, alice.user] as const),
       ...(await ghLog(bob.user)).map((entry) => [entry, bob.user] as const),
-    ].every(([entry, user]) => entry.user === user),
+    ].every(([entry, user]) => entry.user === folderOf(user).memberId),
   );
   check(
     "what B started for everyone goes on until someone stops it",
@@ -1059,50 +1073,22 @@ try {
     aState()!.people.services,
   );
   await a.run({ type: "service.stop", serviceId: lasting.serviceId! });
-  await until(
-    "its process to end",
-    async () =>
-      !(await as("root", `pgrep -u ${accounts.services} -a || true`)).includes("sleep 98765"),
-  );
+  const lastingPid = NodeFS.readFileSync(NodePath.join(lab.dir, "lasting"), "utf8").trim();
+  await until("its process to end", () => !NodeFS.existsSync(`/proc/${lastingPid}`));
 
-  section("Giving B's Linux account out again");
-  const inviteAs = (name: string, reuse: boolean) =>
-    a.run({
-      type: "invite",
-      name,
-      osUser: bob.user,
-      requiresApproval: false,
-      ttlMinutes: 10,
-      ...(reuse ? { reuseAccounts: [bob.user] } : {}),
-    });
-  const unconfirmed = await refused(inviteAs("Carol", false));
+  section("Inviting B again");
+  const again = await lab.join({ token: (await invite(false)).token! });
+  const newId = (await until("B's new entry", () =>
+    aState()!.people.members.find((member) => member.name === "Bob" && !member.removed),
+  ))!.id;
   check(
-    "it is refused until the owner knows whose files and logins it holds",
-    unconfirmed?.includes("Bob's") &&
-      aState()!.people.accounts.some(({ osUser, name }) => osUser === bob.user && name === "Bob"),
-    unconfirmed,
+    "B starts over with an empty folder, and the old one is kept",
+    again.status === "ready" &&
+      newId !== bobId &&
+      NodeFS.readdirSync(NodePath.join(lab.home, "people", newId, ".ssh")).length === 0 &&
+      (await agentLog(bob.user)).length === promptsBefore,
+    { again, newId },
   );
-  check(
-    "also for shared services",
-    (
-      await refused(
-        a.run({
-          type: "share",
-          name: "Alice",
-          osUser: accounts.owner,
-          servicesUser: bob.user,
-        }),
-      )
-    )?.includes("Bob's"),
-  );
-  const again = (await inviteAs("Bob", true)).token!;
-  const spare = (await inviteAs("Carol", true)).token!;
-  check("once confirmed, B can come back", (await lab.join({ token: again })).status === "ready");
-  check(
-    "another invitation for the same account ends with that",
-    (await lab.join({ token: spare })).status === "refused",
-  );
-  check("what B had there is untouched", (await agentLog(bob.user)).length === promptsBefore);
   await a.disconnect();
 } catch (error) {
   stopped(error);

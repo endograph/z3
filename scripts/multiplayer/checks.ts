@@ -15,7 +15,7 @@ import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { MultiplayerEvent } from "@t3tools/contracts/multiplayer";
 import type { ThreadFollowsEvent } from "@t3tools/contracts/threadFollows";
 
-import { type Device, type Lab, until } from "./lab.ts";
+import { type Device, type Lab, type Person, until } from "./lab.ts";
 
 let failures = 0;
 const results: string[] = [];
@@ -49,6 +49,15 @@ export const following = (device: Device) => {
     sourcesOf(events.reduce<FollowGraph | null>(applyThreadFollowsEvent, null), threadId);
 };
 export const known = (read: () => MultiplayerState | null) => until("sharing state", read);
+
+/** Gives someone who joined in a browser their logins, once the owner's device knows of them. */
+export async function movedIn(lab: Lab, owner: Device, user: Person, name: string) {
+  const state = sharing(owner);
+  const member = await until(name, () =>
+    state()?.people.members.find((member) => member.name === name && !member.removed),
+  );
+  await lab.moveIn(user, member.id);
+}
 
 /** Something threw, so the checks after it never ran. */
 export function stopped(error: unknown) {

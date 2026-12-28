@@ -1,22 +1,21 @@
 // oxlint-disable effecttsgo/node-builtin-import -- A lab script drives a real server and browsers and reports to the terminal.
 /**
  * Two people sign in and out of Claude and Codex with the buttons in Settings, each as themselves:
- *   node scripts/multiplayer/sign-in-screens.ts [--dir /workspace/z3-sign-in-screens] [--port 4400] [--out <folder>]
- * MOCKED: the two CLIs. The page, the sign-in it runs, the accounts and their homes are real.
+ *   node scripts/multiplayer/sign-in-screens.ts [--dir /tmp/z3-sign-in-screens] [--port 4400] [--out <folder>]
+ * MOCKED: the two CLIs. The page, the sign-in it runs and everyone's folders are real.
  */
-import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 
 import type { Page } from "playwright-core";
 
 import { openBrowser } from "./browser.ts";
-import { check, finish, section, stopped } from "./checks.ts";
-import { accounts, as, Lab, TAILNET, takeTailnetAddress, until } from "./lab.ts";
+import { check, finish, movedIn, section, stopped } from "./checks.ts";
+import { as, Lab, TAILNET, takeTailnetAddress, until, type Person } from "./lab.ts";
 
 const { values: options } = NodeUtil.parseArgs({
   options: {
-    dir: { type: "string", default: "/workspace/z3-sign-in-screens" },
+    dir: { type: "string", default: "/tmp/z3-sign-in-screens" },
     port: { type: "string", default: "4400" },
     out: { type: "string" },
   },
@@ -26,16 +25,12 @@ const lab = new Lab(options.dir, Number(options.port), TAILNET);
 
 await takeTailnetAddress();
 await lab.prepare();
-for (const user of [accounts.owner, accounts.member])
-  await as(user, "rm -f ~/.agent-double/login ~/.agent-double/approved");
 await lab.start();
 const { open, shot, failed, close } = await openBrowser(
   options.out ?? NodePath.join(options.dir, "screens"),
 );
-const loginOf = (user: string) =>
-  as(user, "stat -c %U ~/.agent-double/login 2>/dev/null || echo none");
-const serverLogin = () =>
-  NodeFS.readFileSync(NodePath.join(process.env.HOME!, ".agent-double/login"), "utf8");
+const loginOf = (user: Person) => as(user, "cat ~/.agent-double/login 2>/dev/null || echo none");
+const signOut = (user: Person) => as(user, "rm ~/.agent-double/login");
 
 try {
   const script = await lab.owner("Lab script");
@@ -43,27 +38,24 @@ try {
     client["server.updateSettings"]({ patch: { environmentName: "Team machine" } }),
   );
   await script.setUp(lab.project);
-  await script.run({
-    type: "share",
-    name: "Alice",
-    osUser: accounts.owner,
-    servicesUser: accounts.services,
-  });
+  await lab.share(script);
+  await signOut("alice");
   const alice = await open("alice");
   await alice.goto(`${lab.origin}/pair#token=${(await script.run({ type: "device.link" })).token}`);
   await alice.getByText("sample").first().waitFor();
   const { token } = await script.run({
     type: "invite",
     name: "Bob",
-    osUser: accounts.member,
     requiresApproval: false,
     ttlMinutes: 10,
   });
   const bob = await open("bob");
   await bob.goto(`${lab.origin}/join#token=${token}`);
-  await bob.getByRole("button", { name: "Join", exact: true }).click();
+  await bob.getByRole("button", { name: "Join in browser" }).click();
   await bob.getByText("sample").first().waitFor();
   await bob.waitForURL((url) => !url.pathname.startsWith("/join"));
+  await movedIn(lab, script, "bob", "Bob");
+  await signOut("bob");
 
   const provider = async (page: Page, name: "Codex" | "Claude") => {
     const instanceId = name === "Codex" ? "codex" : "claudeAgent";
@@ -97,9 +89,9 @@ try {
   await bob.getByText(/Signed in as/).waitFor();
   await shot(bob, "bob-is-signed-in");
   check(
-    "Bob is signed in, in his own home, and Alice is still asked",
-    (await loginOf(accounts.member)) === accounts.member &&
-      (await loginOf(accounts.owner)) === "none" &&
+    "Bob is signed in, in his own folder, and Alice is still asked",
+    (await loginOf("bob")) === "bob-login" &&
+      (await loginOf("alice")) === "none" &&
       (await alice.getByLabel("Paste the code").isVisible()),
   );
   await shot(alice, "alice-is-still-asked");
@@ -109,12 +101,12 @@ try {
   section("Codex, for Alice");
   await provider(alice, "Codex");
   await signInButton(alice).click();
-  await alice.getByText(`CODE-${accounts.owner.toUpperCase()}`).waitFor();
+  await alice.getByText("CODE-ALICE").waitFor();
   await shot(alice, "alice-gets-a-codex-code");
-  await as(accounts.owner, "touch ~/.agent-double/approved");
+  await as("alice", "touch ~/.agent-double/approved");
   await alice.getByText(/Signed in as/).waitFor();
   await shot(alice, "alice-is-signed-in");
-  check("Alice's login is in her own home", (await loginOf(accounts.owner)) === accounts.owner);
+  check("Alice's login is in her own folder", (await loginOf("alice")) === "alice-login");
 
   section("Signing out");
   const menu = bob.getByRole("button", { name: /account|Switch|Manage/i }).last();
@@ -128,10 +120,11 @@ try {
     .catch(() => {});
   await signInButton(bob).waitFor();
   await shot(bob, "bob-signed-out");
-  await until("Bob's login to go", async () => (await loginOf(accounts.member)) === "none");
+  await until("Bob's login to go", async () => (await loginOf("bob")) === "none");
   check(
-    "Alice and the server's own account are untouched",
-    (await loginOf(accounts.owner)) === accounts.owner && serverLogin() === "server-login",
+    "Alice stays signed in, and the server itself never was",
+    (await loginOf("alice")) === "alice-login" &&
+      (await lab.serverLog()).every((entry) => !entry.event.startsWith("sign-")),
   );
   await script.disconnect();
 } catch (error) {
