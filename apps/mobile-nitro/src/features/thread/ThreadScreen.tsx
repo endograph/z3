@@ -1157,6 +1157,15 @@ function ThreadContent(props: { readonly inspectorPreview?: ThreadInspectorPrevi
 
   const openedBy = openedCount(people, commons?.people.me);
   // apps/mobile shows these beside its floating working control; here they are header buttons.
+  const showsShare =
+    inspectorPreview === undefined && !isInvited && (commons !== null || people.length > 0);
+  // On a phone, the share and files buttons together leave no room for the title.
+  const filesInMenu =
+    showsShare && cwd !== null && Platform.OS === "ios" && contentSides.contentWidth < 500;
+  const openFiles = () => {
+    if (canUseInspector) toggleInspectorMode("files");
+    else navigation.push("ThreadFiles", { environmentId, threadId });
+  };
   const headerActions = [
     ...(inspectorPreview?.onBackToAgents === undefined
       ? []
@@ -1207,7 +1216,7 @@ function ThreadContent(props: { readonly inspectorPreview?: ThreadInspectorPrevi
           },
         ]
       : []),
-    ...(inspectorPreview !== undefined || isInvited || (commons === null && people.length === 0)
+    ...(!showsShare
       ? []
       : [
           {
@@ -1224,7 +1233,7 @@ function ThreadContent(props: { readonly inspectorPreview?: ThreadInspectorPrevi
     ...(cwd === null || inspectorPreview !== undefined
       ? []
       : [
-          { id: "files", title: m(msg("Files")), systemImage: "folder" },
+          ...(filesInMenu ? [] : [{ id: "files", title: m(msg("Files")), systemImage: "folder" }]),
           ...(Platform.OS === "android"
             ? [
                 {
@@ -1290,9 +1299,7 @@ function ThreadContent(props: { readonly inspectorPreview?: ThreadInspectorPrevi
     gitMenu.busy ??
     (syncingMessages
       ? m(msg("Syncing messages…"))
-      : environmentLabel !== undefined
-        ? `${projectTitle} · ${environmentLabel}`
-        : projectTitle);
+      : [projectTitle, environmentLabel].filter(Boolean).join(" · "));
   const header =
     titleMenu && Platform.OS === "ios" && !posture.startsWith("duo")
       ? iosThreadMenuTitle(
@@ -1434,7 +1441,20 @@ function ThreadContent(props: { readonly inspectorPreview?: ThreadInspectorPrevi
                       id: "git",
                       title: gitMenu.title,
                       icon: "point.topleft.down.curvedto.point.bottomright.up",
-                      items: [...gitMenu.items, ...threadMenuItems],
+                      items: [
+                        ...(filesInMenu
+                          ? [
+                              {
+                                id: "files",
+                                title: m(msg("Files")),
+                                icon: "folder",
+                                onPress: openFiles,
+                              },
+                            ]
+                          : []),
+                        ...gitMenu.items,
+                        ...threadMenuItems,
+                      ],
                     },
                     ...(terminalMenuItems.length === 0
                       ? []
@@ -1475,8 +1495,7 @@ function ThreadContent(props: { readonly inspectorPreview?: ThreadInspectorPrevi
                     } else if (id === "inspector") {
                       toggleInspectorMode(activeInspectorMode);
                     } else if (id === "files") {
-                      if (canUseInspector) toggleInspectorMode("files");
-                      else navigation.push("ThreadFiles", { environmentId, threadId });
+                      openFiles();
                     }
                   },
                 },

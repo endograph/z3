@@ -33,6 +33,7 @@ import { environmentThreadDetails } from "../../state/threads.ts";
 import { readInviteAddress, useIsFollowing, useThreadPeople } from "../../state/threadSharing.ts";
 import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import { Icon } from "../../ui/Icon.tsx";
+import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { alert, copyText, shareUrl } from "../../ui/uikit.ts";
@@ -55,7 +56,8 @@ export function ShareThreadScreen() {
   const invited = people.filter(({ kind }) => kind !== "member");
   const isFollowing = useIsFollowing(threadRef);
   return (
-    <View layout={{ flex: 1 }}>
+    <View layout={{ flex: 1 }} style={{ background: theme.sheetSolid }}>
+      <NavigationBar title={{ text: m(msg("Share thread")) }} />
       <ScrollPage
         gap={24}
         paddingTop={16}
