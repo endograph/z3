@@ -86,8 +86,6 @@ export function SettingsPairingLinkRouteScreen({
         ref={scroll}
         contentInsetAdjustmentBehavior="automatic"
         automaticallyAdjustKeyboardInsets
-        // Lets the first section scroll clear of the bar.
-        scrollToOverflowEnabled
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         className="flex-1"
@@ -234,7 +232,7 @@ function PairingLinkForm({
         problem={form.error ?? undefined}
         footer={
           isShared
-            ? gt`Only for your own devices: whoever uses this link acts as you here. To let someone else in, add them on the web, in Settings under People.`
+            ? gt`Only for your own devices: whoever uses this link acts as you here. To let someone else in, add them under People.`
             : gt`Works once, for one device.`
         }
       >

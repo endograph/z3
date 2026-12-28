@@ -101,6 +101,7 @@
     "./link-batch": "./src/linkBatch.ts",
     "./link-request": "./src/linkRequest.ts",
     "./member-link": "./src/memberLink.ts",
+    "./member-people": "./src/memberPeople.ts",
     "./member-enrollment": "./src/memberEnrollment.ts",
     "./scheduled-task-destination": "./src/scheduledTaskDestination.ts",
     "./linked-thread": "./src/linkedThread.ts",

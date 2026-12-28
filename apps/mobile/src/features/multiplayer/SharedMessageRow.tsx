@@ -10,6 +10,7 @@ import { Button } from "../../components/ui/Button";
 import { useEnvironmentScope } from "../../state/session";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { MemberAvatar } from "./MemberAvatar";
 
 /** What was said in a followed thread, in place in this feed. */
 export function SharedMessageRow(props: {
@@ -43,15 +44,7 @@ export function SharedMessageRow(props: {
               : props.time;
   return (
     <View className="mb-1 flex-row gap-2.5 px-1 pb-4">
-      <View
-        accessibilityElementsHidden
-        importantForAccessibility="no-hide-descendants"
-        className="size-6 items-center justify-center rounded-full bg-fuchsia-500/14"
-      >
-        <Text className="font-t3-medium text-2xs text-adaptive-fuchsia-600-300">
-          {[...name][0]?.toUpperCase()}
-        </Text>
-      </View>
+      <MemberAvatar name={name} />
       <View className="min-w-0 flex-1 gap-1">
         <View className="min-h-6 flex-row items-center gap-2">
           <Text numberOfLines={1} className="max-w-[60%] font-t3-medium text-sm text-foreground">

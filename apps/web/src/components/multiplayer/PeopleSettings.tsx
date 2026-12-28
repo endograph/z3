@@ -1,9 +1,17 @@
 import { useAtomValue } from "@effect/atom-react";
-import { getPairingTokenFromUrl } from "@t3tools/shared/remote";
 import { memberInvitation } from "@t3tools/client-runtime/member-enrollment";
 import { memberDevice } from "../../cloud/memberDevice";
 import { Checkbox } from "../ui/checkbox";
 import { memberPairingUrl } from "@t3tools/client-runtime/member-link";
+import {
+  invitationNeedsLink,
+  isMemberLinkUsed,
+  isSignInLink,
+  listedMembers,
+  memberActions,
+  newMemberLink,
+  type NewMemberLink,
+} from "@t3tools/client-runtime/member-people";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   ENVIRONMENT_INSTRUCTIONS_MAX_LENGTH,
@@ -62,11 +70,7 @@ export function PeopleSettings({
   const gt = useGT();
   const people = useAtomValue(multiplayerEnvironment.peopleAtom(environmentId));
   const run = useMultiplayerAction(environmentId);
-  const [link, setLink] = useState<{
-    readonly name: string;
-    readonly url: string;
-    readonly devices: number;
-  } | null>(null);
+  const [link, setLink] = useState<NewMemberLink | null>(null);
   const [email, setEmail] = useState("");
   const [keys, setKeys] = useState("");
   const [secret, setSecret] = useState(false);
@@ -75,20 +79,11 @@ export function PeopleSettings({
   const [editsName, setEditsName] = useState(false);
   if (people === null || (!people.shared && !people.canManage)) return null;
 
-  const devicesOf = (name: string) =>
-    people.members.reduce((sum, member) => sum + (member.name === name ? member.devices : 0), 0);
   const createLink = async (name: string, action: MultiplayerAction) => {
     const result = await run(action);
-    if (!result) return false;
-    const token =
-      result.token ??
-      (action.type === "member.invite" ? (action.email ? "z3m_email" : "z3m_key") : undefined);
-    if (!token) return false;
-    setLink({
-      name,
-      url: sharedPairingUrl(memberPairingUrl(baseUrl, token)),
-      devices: devicesOf(name),
-    });
+    const created = result && newMemberLink(people, name, action, result);
+    if (!created) return false;
+    setLink(created);
     return true;
   };
 
@@ -125,37 +120,38 @@ export function PeopleSettings({
       )}
       {people.shared ? (
         <>
-          {people.members
-            .filter((member) => !member.removed)
-            .map((member) => (
-              <MemberRow
-                key={member.id}
-                member={member}
-                people={people}
-                onEditName={() => setEditsName(!editsName)}
-                onLink={() => createLink(member.name, { type: "device.link", memberId: member.id })}
-                onRemoveKey={async (keyId) => {
-                  if (
-                    await requestConfirmDialog(gt`Remove this key and sign out its devices?`, {
-                      variant: "destructive",
-                    })
-                  )
-                    await run({ type: "member.key.remove", memberId: member.id, keyId });
-                }}
-                onRemove={async () => {
-                  const confirmed = await requestConfirmDialog(
-                    gt`Remove ${{ name: member.name }}?\nTheir devices are signed out, their agents stop, and their coding agent accounts are signed out here. Their messages stay, and so do other logins they added.`,
-                    { variant: "destructive" },
-                  );
-                  if (!confirmed) return;
-                  setLink(null);
-                  await run({ type: "member.remove", memberId: member.id });
-                }}
-              />
-            ))}
-          {/* It works once, so it goes when that person has one more device. */}
-          {link === null || devicesOf(link.name) > link.devices ? null : (
-            <LinkRow key={link.url} name={link.name} url={link.url} />
+          {listedMembers(people).map((member) => (
+            <MemberRow
+              key={member.id}
+              member={member}
+              people={people}
+              onEditName={() => setEditsName(!editsName)}
+              onLink={() => createLink(member.name, { type: "device.link", memberId: member.id })}
+              onRemoveKey={async (keyId) => {
+                if (
+                  await requestConfirmDialog(gt`Remove this key and sign out its devices?`, {
+                    variant: "destructive",
+                  })
+                )
+                  await run({ type: "member.key.remove", memberId: member.id, keyId });
+              }}
+              onRemove={async () => {
+                const confirmed = await requestConfirmDialog(
+                  gt`Remove ${{ name: member.name }}?\nTheir devices are signed out, their agents stop, and their coding agent accounts are signed out here. Their messages stay, and so do other logins they added.`,
+                  { variant: "destructive" },
+                );
+                if (!confirmed) return;
+                setLink(null);
+                await run({ type: "member.remove", memberId: member.id });
+              }}
+            />
+          ))}
+          {link === null || isMemberLinkUsed(people, link) ? null : (
+            <LinkRow
+              key={link.token}
+              link={link}
+              url={sharedPairingUrl(memberPairingUrl(baseUrl, link.token))}
+            />
           )}
           {editsName && people.canManage && me !== undefined ? (
             <NameForm
@@ -178,7 +174,7 @@ export function PeopleSettings({
                   name,
                   email,
                   keys,
-                  secret || (!email.trim() && !keys.trim()),
+                  secret || invitationNeedsLink(email, keys),
                 );
                 setError(!action);
                 if (!action || !(await createLink(name, action))) return false;
@@ -207,8 +203,8 @@ export function PeopleSettings({
               </Label>
               <Label>
                 <Checkbox
-                  checked={secret || (!email.trim() && !keys.trim())}
-                  disabled={!email.trim() && !keys.trim()}
+                  checked={secret || invitationNeedsLink(email, keys)}
+                  disabled={invitationNeedsLink(email, keys)}
                   onCheckedChange={setSecret}
                 />
                 <T>Require a one-time invite link</T>
@@ -233,15 +229,15 @@ export function PeopleSettings({
   );
 }
 
-function LinkRow({ name, url }: { readonly name: string; readonly url: string }) {
+function LinkRow({ link, url }: { readonly link: NewMemberLink; readonly url: string }) {
   const gt = useGT();
-  const label = gt`Link for ${{ name }}`;
+  const label = gt`Link for ${{ name: link.name }}`;
   const { copyToClipboard, isCopied } = useCopyToClipboard();
   return (
     <MultiplayerItemRow
       title={label}
       description={
-        getPairingTokenFromUrl(new URL(url))?.startsWith("z3m_") ? (
+        isSignInLink(link.token) ? (
           <T>Sign in with the invited email or public key.</T>
         ) : (
           <T>It pairs one device, once. Send it to that person only.</T>
@@ -334,7 +330,10 @@ function MemberRow({
 }) {
   const gt = useGT();
   const [busy, during] = useBusy();
-  const isMe = member.id === people.me;
+  const { isMe, canRename, canLinkDevice, canRemove, removableKeys } = memberActions(
+    people,
+    member,
+  );
   const isNew = member.devices === 0;
   const devices = gt`${plural(
     { count: member.devices },
@@ -359,17 +358,17 @@ function MemberRow({
         }
         description={isNew ? <T>Not connected yet</T> : devices}
       >
-        {people.canManage && isMe ? (
+        {canRename ? (
           <Button size="xs" variant="ghost-muted" onClick={onEditName}>
             <T>Change name</T>
           </Button>
         ) : null}
-        {isMe || people.canManage ? (
+        {canLinkDevice ? (
           <Button size="xs" variant="outline" disabled={busy} onClick={() => void during(onLink)}>
             {isNew ? <T>New link</T> : <T>Link a device</T>}
           </Button>
         ) : null}
-        {people.canManage && !isMe ? (
+        {canRemove ? (
           <Button
             size="xs"
             variant="destructive-outline"
@@ -380,7 +379,7 @@ function MemberRow({
           </Button>
         ) : null}
       </MultiplayerItemRow>
-      {member.removableKeys?.map((key) => (
+      {removableKeys.map((key) => (
         <MultiplayerItemRow
           key={key}
           description={null}

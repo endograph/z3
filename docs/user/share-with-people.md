@@ -56,12 +56,12 @@ Send the host's `/pair#token=z3m_key&shared=1` URL to the owner and key holders,
 
 ## Add people
 
-Open **Settings → Sharing & access → People** of the commons.
+Open **Settings → Sharing & access → People** of the commons. On the phone, **People** is also in **Settings** itself as soon as you are connected to a commons, and you tap a person for what you can do with them. Everything in this section works there too.
 
-1. Choose **Change name** beside your own entry, so that others see who you are.
+1. Choose **Change name** for yourself, so that others see who you are.
 2. Under **Instructions for agents here**, write what every agent should know or avoid. It guides agents and does not restrict them.
 3. Enter the person's name. You can require an email, a list of allowed public keys, or both. Each new device must meet those requirements. For an extra secret, select **Require a one-time invite link**. With no other requirements the link itself grants admission.
-4. Choose **Add person** and send them the link. A secret invitation works once for a day. Send it privately. Without a secret the link only opens sign-in.
+4. Choose **Add person** and send them the link. The phone also shows it as a QR code and can share it with another app. A secret invitation works once for a day. Send it privately. Without a secret the link only opens sign-in.
 
 Until they use it, they show as **Not connected yet**. **New link** replaces a link that got lost.
 
@@ -82,7 +82,7 @@ Once the commons is in your own T3 Code app, open its page from the row above th
 
 The link goes one way: nothing in the commons can reach your computer through T3 Code. A commons cannot link to others at all, and only its people's own links can connect to it; other apps cannot.
 
-The same choice is in **Settings → Sharing & access → People** of the commons, where you can also unlink.
+The same choice is in **Settings → Sharing & access → People** of the commons, where you can also unlink. The phone app does not have it.
 
 ## Work beside each other
 
