@@ -1,6 +1,6 @@
 import type { AuthSessionState } from "@t3tools/contracts/auth";
 import { EnvironmentId, MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { MemberId, OWNER_MEMBER_ID } from "@t3tools/contracts/multiplayer";
+import { MemberId, OWNER_MEMBER_ID, type ThreadWatchAction } from "@t3tools/contracts/multiplayer";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -23,6 +23,7 @@ import {
 import { presentThreadShell } from "./models.ts";
 import {
   applyMultiplayerEvent,
+  applyWatchEvent,
   type MultiplayerState,
   recallMultiplayer,
   rememberMultiplayer,
@@ -329,7 +330,7 @@ it("keeps watches and unread marks private to the viewer and accessible environm
       sessionStateAtom: () => access,
       configValueAtom: (id) =>
         Atom.make({ environment: { label: id, capabilities: { multiplayer: true } } }),
-      quietThreadShellAtom: ({ environmentId: id }) => (id === second ? otherSource : source),
+      watchedThreadShellAtom: ({ environmentId: id }) => (id === second ? otherSource : source),
     });
   registry.set(create().status(ref), "watch");
   const json = await stored.promise;
@@ -389,6 +390,85 @@ it("keeps watches and unread marks private to the viewer and accessible environm
   expect(rows()).toEqual([]);
   registry.set(connected, [environmentId, second]);
   expect(rows()).toEqual([[environmentId, true]]);
+  unmount();
+  registry.dispose();
+});
+
+it("uses the signed-in member's snapshot on a fresh device and never replays a stale watch", () => {
+  const registry = AtomRegistry.make();
+  const ref = { environmentId, threadId: root };
+  const people = Atom.make(state.people);
+  const snapshot = {
+    type: "snapshot",
+    people: state.people,
+    threads: [],
+    watches: [{ threadId: root, seen: 0 }],
+  } as const;
+  const remote = Atom.make(applyWatchEvent(null, snapshot));
+  const viewing = Atom.make(false);
+  const actions: ThreadWatchAction[] = [];
+  const watches = createThreadWatches({
+    read: () => JSON.stringify([{ environmentId, threadId: bobs, memberId: bob, seen: 0 }]),
+    write: () => {
+      throw new Error("Should not write local preferences");
+    },
+    connectedEnvironmentIdsAtom: Atom.make([environmentId]),
+    peopleAtom: () => people,
+    sessionStateAtom: () =>
+      Atom.make(
+        AsyncResult.success<AuthSessionState>({
+          authenticated: true,
+          auth: {
+            policy: "remote-reachable",
+            bootstrapMethods: [],
+            sessionMethods: [],
+            sessionCookieName: "t3_session",
+          },
+          scopes: ["orchestration:read", "orchestration:operate"],
+        }),
+      ),
+    configValueAtom: () =>
+      Atom.make({ environment: { label: "Commons", capabilities: { multiplayer: true } } }),
+    watchedThreadShellAtom: ({ threadId }) =>
+      Atom.make(presentThreadShell(environmentId, shell(threadId))),
+    watchSync: {
+      watchesAtom: () => remote,
+      permissionAtom: () => Atom.make(true),
+      change: (_, id, action) => {
+        expect(id).toBe(environmentId);
+        actions.push(action);
+        return Promise.resolve(AsyncResult.success({}));
+      },
+    },
+  });
+  const unmount = registry.mount(watches.createReader(viewing)(ref));
+  const rows = () =>
+    registry.get(watches.rowsAtom).map(({ ref, unread }) => [ref.threadId, unread]);
+  expect(rows()).toEqual([[root, true]]);
+  registry.set(viewing, true);
+  expect(actions).toEqual([
+    { type: "thread.watch", threadId: root, action: "read", through: at(2).epochMilliseconds },
+  ]);
+  registry.set(
+    remote,
+    applyWatchEvent(registry.get(remote), {
+      type: "watch",
+      threadId: root,
+      seen: at(2).epochMilliseconds,
+    }),
+  );
+  expect(rows()).toEqual([[root, false]]);
+  registry.set(people, { ...state.people, me: OWNER_MEMBER_ID });
+  expect(rows()).toEqual([]);
+  registry.set(people, state.people);
+  registry.set(
+    remote,
+    applyWatchEvent(registry.get(remote), { type: "watch", threadId: root, seen: null }),
+  );
+  expect(rows()).toEqual([]);
+  registry.set(remote, applyWatchEvent(registry.get(remote), { ...snapshot, watches: [] }));
+  expect(rows()).toEqual([]);
+  expect(actions).toHaveLength(1);
   unmount();
   registry.dispose();
 });

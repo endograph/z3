@@ -2,7 +2,7 @@ import type { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSche
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { Member } from "@t3tools/contracts/multiplayer";
 import {
-  latestResultCompletedAt,
+  spokeAt,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2TurnItem,
@@ -301,15 +301,6 @@ const later = <A extends { readonly epochMilliseconds: number }>(
   left == null || (right != null && right.epochMilliseconds > left.epochMilliseconds)
     ? (right ?? undefined)
     : left;
-
-/** When this thread's person or agent last said something. A stopped agent said nothing new. */
-export const spokeAt = (thread: OrchestrationV2ThreadShell): DateTime.Utc | undefined =>
-  later(
-    thread.latestUserAuthoredMessageAt ?? thread.latestUserMessageAt,
-    thread.status === "interrupted" || thread.status === "cancelled"
-      ? null
-      : latestResultCompletedAt(thread),
-  );
 
 const unmarked = (threads: ThreadShells) => threads;
 

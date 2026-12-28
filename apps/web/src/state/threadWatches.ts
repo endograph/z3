@@ -23,7 +23,8 @@ export const threadWatches = createThreadWatches({
   sessionStateAtom: environmentSession.sessionStateAtom,
   configValueAtom: serverEnvironment.configValueAtom,
   peopleAtom: multiplayerEnvironment.peopleAtom,
-  quietThreadShellAtom: environmentThreadShells.quietThreadShellAtom,
+  watchSync: multiplayerEnvironment.watchSync,
+  watchedThreadShellAtom: environmentThreadShells.watchedThreadShellAtom,
 });
 
 export const readWatching = (ref: ScopedThreadRef) =>

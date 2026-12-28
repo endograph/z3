@@ -6,6 +6,7 @@ import {
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { MemberId, type MultiplayerPeople, OWNER_MEMBER_ID } from "@t3tools/contracts/multiplayer";
+import { spokeAt } from "@t3tools/contracts/orchestrationV2";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -13,13 +14,13 @@ import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-i18n";
 
 import { parseThreadKey, threadKey } from "./entities.ts";
-import { spokeAt } from "./follows.ts";
+import type { createMultiplayerAtoms } from "./multiplayer.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
 
 export const watchLabel = (watching: boolean) =>
   watching ? msg("Unwatch thread") : msg("Watch thread");
-export const watchingLabel = msg({ context: "list of threads watched on this device" })`Watching`;
-export const watchHint = msg("See new activity on this device without involving your agent.");
+export const watchingLabel = msg({ context: "list of threads watched by the viewer" })`Watching`;
+export const watchHint = msg("See new activity without involving your agent.");
 
 const Watch = Schema.Struct({
   environmentId: EnvironmentId,
@@ -36,7 +37,7 @@ type Watches = ReadonlyMap<string, typeof Watch.Type>;
 const idle = Atom.make(undefined);
 const unavailable = Atom.make(null);
 
-/** Device preferences only. Neither a thread detail subscription nor a server command belongs here. */
+/** Older servers keep using local preferences. Never upload a stale list on reconnect. */
 export function createThreadWatches(input: {
   readonly read: () => string | null | undefined;
   readonly subscribe?: (refresh: () => void) => () => void;
@@ -51,8 +52,11 @@ export function createThreadWatches(input: {
       readonly capabilities: { readonly multiplayer?: boolean | undefined };
     };
   } | null>;
+  readonly watchSync?: ReturnType<typeof createMultiplayerAtoms>["watchSync"];
   readonly peopleAtom: (id: EnvironmentId) => Atom.Atom<MultiplayerPeople | null>;
-  readonly quietThreadShellAtom: (ref: ScopedThreadRef) => Atom.Atom<EnvironmentThreadShell | null>;
+  readonly watchedThreadShellAtom: (
+    ref: ScopedThreadRef,
+  ) => Atom.Atom<EnvironmentThreadShell | null>;
 }) {
   let writes = Promise.resolve();
   const watches = Atom.writable(
@@ -100,16 +104,47 @@ export function createThreadWatches(input: {
     }),
   );
 
+  const byEnvironment = Atom.family((id: EnvironmentId) =>
+    Atom.make((get) => {
+      const memberId = get(viewer(id));
+      if (!memberId) return null;
+      const sync = input.watchSync;
+      const remote =
+        sync && get(input.configValueAtom(id))?.environment.capabilities.multiplayer
+          ? get(sync.watchesAtom(id))
+          : null;
+      if (sync && remote) {
+        if (remote.memberId !== memberId || !get(sync.permissionAtom(id))) return null;
+        return { memberId, seen: remote.seen, sync };
+      }
+      const seen = new Map<ThreadId, number>();
+      for (const item of get(watches).values()) {
+        if (item.environmentId === id && item.memberId === memberId)
+          seen.set(item.threadId, item.seen);
+      }
+      return { memberId, seen, sync: null };
+    }),
+  );
+
   const current = Atom.family((key: string) => {
     const ref = parseThreadKey(key);
     return Atom.make((get) => {
-      const memberId = get(viewer(ref.environmentId));
-      if (memberId === null) return null;
-      const thread = get(input.quietThreadShellAtom(ref));
+      const list = get(byEnvironment(ref.environmentId));
+      if (list === null) return null;
+      const thread = get(input.watchedThreadShellAtom(ref));
       if (!thread || thread.archivedAt != null || thread.source.deletedAt != null) return null;
-      const watch = get(watches).get(watchKey(ref, memberId));
+      const seen = list.seen.get(ref.threadId);
       const at = spokeAt(thread.source)?.epochMilliseconds ?? 0;
-      return { ref, thread, memberId, watch, at, unread: watch !== undefined && at > watch.seen };
+      return {
+        ref,
+        thread,
+        memberId: list.memberId,
+        sync: list.sync,
+        registry: get.registry,
+        watching: seen !== undefined,
+        at,
+        unread: seen !== undefined && at > seen,
+      };
     });
   });
 
@@ -117,17 +152,26 @@ export function createThreadWatches(input: {
     Atom.writable(
       (get) => {
         const value = get(current(key));
-        return value === null ? null : value.watch !== undefined;
+        return value === null ? null : value.watching;
       },
       (ctx, action: "watch" | "unwatch" | "read") => {
         const value = ctx.get(current(key));
         if (
           !value ||
           (action === "read" && !value.unread) ||
-          (action === "watch" && value.watch) ||
-          (action === "unwatch" && !value.watch)
+          (action === "watch" && value.watching) ||
+          (action === "unwatch" && !value.watching)
         )
           return;
+        if (value.sync) {
+          void value.sync.change(value.registry, value.ref.environmentId, {
+            type: "thread.watch",
+            threadId: value.ref.threadId,
+            action,
+            through: value.at,
+          });
+          return;
+        }
         const next = new Map(ctx.get(watches));
         const id = watchKey(value.ref, value.memberId);
         if (action === "unwatch") next.delete(id);
@@ -138,14 +182,24 @@ export function createThreadWatches(input: {
   );
 
   const rowsAtom = Atom.make((get) => {
-    const rows = [...get(watches).values()].flatMap((item) => {
-      if (get(viewer(item.environmentId)) !== item.memberId) return [];
-      const value = get(current(threadKey(item)));
-      const environment = get(environmentLabel(item.environmentId));
-      if (!value || !environment) return [];
-      return [
-        { thread: value.thread, ref: value.ref, environment, unread: value.unread, at: value.at },
-      ];
+    const rows = get(input.connectedEnvironmentIdsAtom).flatMap((environmentId) => {
+      const list = get(byEnvironment(environmentId));
+      const environment = get(environmentLabel(environmentId));
+      if (!list || !environment) return [];
+      return [...list.seen.keys()].flatMap((threadId) => {
+        const value = get(current(threadKey({ environmentId, threadId })));
+        return value
+          ? [
+              {
+                thread: value.thread,
+                ref: value.ref,
+                environment,
+                unread: value.unread,
+                at: value.at,
+              },
+            ]
+          : [];
+      });
     });
     return rows.sort((a, b) => b.at - a.at);
   });

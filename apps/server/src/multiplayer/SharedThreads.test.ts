@@ -9,6 +9,7 @@ import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
@@ -246,4 +247,31 @@ it.effect("nobody can claim a thread that is there already by naming it as new",
     }
     expect(store.threadsOf(bob).map(({ threadId }) => threadId)).toEqual([own]);
   }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect(
+  "watching someone else's thread advances only your own read position and never starts work",
+  () =>
+    Effect.gen(function* () {
+      const { store, write, follows, as } = yield* setUp;
+      const change = (action: "watch" | "read" | "unwatch", through: number) =>
+        store.changeWatch(bob, { type: "thread.watch", threadId: plan, action, through });
+      yield* change("watch", 0);
+      expect(yield* store.watches(alice)).toEqual([]);
+      expect(yield* store.watches(bob)).toEqual([{ threadId: plan, seen: 0 }]);
+      expect(yield* follows.all).toEqual([]);
+      expect(store.threadsOf(bob)).toEqual([]);
+      yield* TestClock.adjust("1 minute");
+      yield* write(alice, plan);
+      yield* change("read", 90_000);
+      yield* change("read", 100);
+      expect(yield* store.watches(bob)).toEqual([{ threadId: plan, seen: 60_000 }]);
+      yield* change("unwatch", 0);
+      yield* change("read", 60_000);
+      expect(yield* store.watches(bob)).toEqual([]);
+      yield* change("watch", 60_000);
+      yield* as(alice, { type: "thread.delete", threadId: plan });
+      expect(yield* store.watches(bob)).toEqual([]);
+      yield* Effect.flip(change("watch", 0));
+    }).pipe(Effect.provide(layerTest)),
 );

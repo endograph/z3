@@ -149,11 +149,17 @@ export const layer = Layer.effect(
       Stream.unwrap(
         Effect.gen(function* () {
           const live = yield* PubSub.subscribe(store.changes);
-          const snapshot = Effect.map(peopleFor(caller), (value): MultiplayerEvent => ({
-            type: "snapshot",
-            people: value,
-            threads: store.allThreads(),
-          }));
+          const syncWatches =
+            caller.memberId !== MultiplayerStore.NOBODY &&
+            caller.scopes.includes(AuthOrchestrationOperateScope);
+          const snapshot = Effect.gen(function* () {
+            return {
+              type: "snapshot",
+              people: yield* peopleFor(caller),
+              threads: store.allThreads(),
+              ...(syncWatches ? { watches: yield* store.watches(caller.memberId) } : {}),
+            } satisfies MultiplayerEvent;
+          });
           const people = Effect.map(peopleFor(caller), (value): MultiplayerEvent => ({
             type: "people",
             people: value,
@@ -164,9 +170,23 @@ export const layer = Layer.effect(
             Stream.mapEffect(() => people),
           );
           const changes = Stream.fromSubscription(live).pipe(
-            Stream.mapEffect((change) =>
-              change.type === "people" ? people : Effect.succeed<MultiplayerEvent>(change),
+            Stream.filter(
+              (change) =>
+                change.type !== "watch" || (syncWatches && change.memberId === caller.memberId),
             ),
+            Stream.mapEffect((change) => {
+              if (change.type === "people") return people;
+              if (change.type === "thread") return Effect.succeed<MultiplayerEvent>(change);
+              // Read after subscribing so a queued change cannot roll back the snapshot.
+              return Effect.map(
+                store.watches(caller.memberId, change.threadId),
+                (rows): MultiplayerEvent => ({
+                  type: "watch",
+                  threadId: change.threadId,
+                  seen: rows[0]?.seen ?? null,
+                }),
+              );
+            }),
           );
           return Stream.concat(Stream.fromEffect(snapshot), Stream.merge(changes, devices));
         }),
@@ -417,6 +437,9 @@ export const layer = Layer.effect(
             );
             return { token: issued.credential, expiresAt: DateTime.formatIso(issued.expiresAt) };
           }
+          case "thread.watch":
+            yield* store.changeWatch(me, action);
+            return {};
           case "thread.join": {
             if (!store.isShared()) return { threadId: action.threadId };
             const threadId = yield* joins

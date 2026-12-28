@@ -9,6 +9,7 @@ import {
   type MemberThread,
   MultiplayerEvent,
   type MultiplayerPeople,
+  type ThreadWatchAction,
   OWNER_MEMBER_ID,
 } from "@t3tools/contracts/multiplayer";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
@@ -17,11 +18,13 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcSubscriptionAtomFamily,
+  runAtomCommand,
 } from "./runtime.ts";
 
 /** Who shares an environment, and whose each thread is. */
@@ -42,6 +45,8 @@ export function applyMultiplayerEvent(
         people: event.people,
         threads: new Map(event.threads.map((thread) => [thread.threadId, thread])),
       };
+    case "watch":
+      return state;
     case "people":
       return state && { ...state, people: event.people };
     case "thread":
@@ -102,6 +107,32 @@ export function recallMultiplayer(text: string | null): MultiplayerState | null 
   return snapshot === null ? null : applyMultiplayerEvent(null, snapshot);
 }
 
+export interface MemberWatches {
+  readonly memberId: MemberId;
+  readonly seen: ReadonlyMap<ThreadId, number>;
+}
+
+export function applyWatchEvent(
+  previous: MemberWatches | null,
+  event: MultiplayerEvent,
+): MemberWatches | null {
+  if (isUnknownUnionMember(event)) return previous;
+  if (event.type === "snapshot") {
+    return event.watches === undefined
+      ? null
+      : {
+          memberId: event.people.me,
+          seen: new Map(event.watches.map(({ threadId, seen }) => [threadId, seen])),
+        };
+  }
+  if (event.type !== "watch" || !previous) return previous;
+  if ((previous.seen.get(event.threadId) ?? null) === event.seen) return previous;
+  const seen = new Map(previous.seen);
+  if (event.seen === null) seen.delete(event.threadId);
+  else seen.set(event.threadId, event.seen);
+  return { memberId: previous.memberId, seen };
+}
+
 export function createMultiplayerAtoms<R, ER>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, ER>,
   memory?: MultiplayerMemory,
@@ -111,10 +142,24 @@ export function createMultiplayerAtoms<R, ER>(
     tag: WS_METHODS.multiplayerSubscribe,
     transform: (events) =>
       events.pipe(
-        Stream.scan((): MultiplayerState | null => null, applyMultiplayerEvent),
+        Stream.scan(
+          (): { state: MultiplayerState | null; watches: MemberWatches | null } => ({
+            state: null,
+            watches: null,
+          }),
+          (previous, event) => ({
+            state: applyMultiplayerEvent(previous.state, event),
+            watches: applyWatchEvent(previous.watches, event),
+          }),
+        ),
         Stream.drop(1),
       ),
   });
+  const liveAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) =>
+      Option.getOrNull(AsyncResult.value(get(subscription({ environmentId, input: {} })))),
+    ),
+  );
   /**
    * Null for a personal environment, one still loading, and a server without sharing. Until the
    * server answers, what this device remembers keeps other people's threads recognizable.
@@ -122,9 +167,7 @@ export function createMultiplayerAtoms<R, ER>(
   const stateAtom = Atom.family((environmentId: EnvironmentId) => {
     let saved: MultiplayerState | null = null;
     return Atom.make((get) => {
-      const live = Option.getOrNull(
-        AsyncResult.value(get(subscription({ environmentId, input: {} }))),
-      );
+      const live = get(liveAtom(environmentId))?.state ?? null;
       if (live === null) return recallMultiplayer(memory?.read(environmentId) ?? null);
       const state = live.people.shared ? live : null;
       if (
@@ -139,19 +182,29 @@ export function createMultiplayerAtoms<R, ER>(
     }).pipe(Atom.withLabel(`environment-multiplayer:${environmentId}`));
   });
   const peopleAtom = Atom.family((environmentId: EnvironmentId) =>
-    Atom.make(
-      (get) =>
-        Option.getOrNull(AsyncResult.value(get(subscription({ environmentId, input: {} }))))
-          ?.people ?? null,
-    ).pipe(Atom.withLabel(`environment-multiplayer-people:${environmentId}`)),
+    Atom.make((get) => get(liveAtom(environmentId))?.state?.people ?? null).pipe(
+      Atom.withLabel(`environment-multiplayer-people:${environmentId}`),
+    ),
   );
+  const run = createEnvironmentRpcCommand(runtime, {
+    label: "environment-data:multiplayer:run",
+    tag: WS_METHODS.multiplayerRun,
+  });
   return {
     stateAtom,
     /** Also set in a personal environment. */
     peopleAtom,
-    run: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:multiplayer:run",
-      tag: WS_METHODS.multiplayerRun,
-    }),
+    run,
+    watchSync: {
+      watchesAtom: Atom.family((environmentId: EnvironmentId) =>
+        Atom.make((get) => get(liveAtom(environmentId))?.watches ?? null),
+      ),
+      permissionAtom: run.permissionAtom,
+      change: (
+        registry: AtomRegistry.AtomRegistry,
+        environmentId: EnvironmentId,
+        input: ThreadWatchAction,
+      ) => runAtomCommand(registry, run, { environmentId, input }),
+    },
   };
 }

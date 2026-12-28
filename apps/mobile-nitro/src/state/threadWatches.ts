@@ -7,6 +7,7 @@ import { environmentSession, serverEnvironment } from "./server.ts";
 import { connectedEnvironmentIdsAtom } from "./threadList.ts";
 import { environmentThreadShells } from "./threads.ts";
 
+const multiplayerEnvironment = createMultiplayerAtoms(connectionAtomRuntime);
 const file = "thread-watches.json";
 export const threadWatches = createThreadWatches({
   read: () => t3Platform().readCacheFileSync(file),
@@ -14,7 +15,8 @@ export const threadWatches = createThreadWatches({
   connectedEnvironmentIdsAtom,
   sessionStateAtom: environmentSession.sessionStateAtom,
   configValueAtom: serverEnvironment.configValueAtom,
-  peopleAtom: createMultiplayerAtoms(connectionAtomRuntime).peopleAtom,
-  quietThreadShellAtom: environmentThreadShells.quietThreadShellAtom,
+  peopleAtom: multiplayerEnvironment.peopleAtom,
+  watchSync: multiplayerEnvironment.watchSync,
+  watchedThreadShellAtom: environmentThreadShells.watchedThreadShellAtom,
 });
 export const watchReader = threadWatches.createReader();
