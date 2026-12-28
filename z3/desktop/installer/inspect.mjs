@@ -35,6 +35,21 @@ function privateValues(repo) {
   return values;
 }
 
+/** Whether `value` is still in a file once its own code signature is gone. */
+function outsideSignature(file, value) {
+  if (file.endsWith("_CodeSignature/CodeResources")) return false;
+  const folder = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "z3-unsigned-"));
+  try {
+    const copy = NodePath.join(folder, "file");
+    NodeFS.copyFileSync(file, copy);
+    // On a file that is not code this fails and leaves the copy whole.
+    NodeChildProcess.spawnSync("codesign", ["--remove-signature", copy]);
+    return NodeFS.readFileSync(copy).includes(value);
+  } finally {
+    NodeFS.rmSync(folder, { recursive: true, force: true });
+  }
+}
+
 export function inspect(zip, { repo, version, signed, notarized }) {
   const folder = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "z3-inspect-"));
   try {
@@ -57,13 +72,21 @@ export function inspect(zip, { repo, version, signed, notarized }) {
     if (!feed.includes("updaterCacheDirName: z3-updater")) problems.push("wrong update cache");
     if (/pingdotgg/u.test(feed)) problems.push("updates come from T3 Code's releases");
 
+    // Every signature names its Apple team, so that value may be there and nowhere else.
+    const team = signed
+      ? /^TeamIdentifier=(\w{10})$/mu.exec(
+          NodeChildProcess.spawnSync("codesign", ["-dvv", app], { encoding: "utf8" }).stderr,
+        )?.[1]
+      : undefined;
     // app.asar is not compressed, so its files can be searched in place.
     for (const entry of NodeFS.readdirSync(app, { recursive: true, withFileTypes: true })) {
       if (!entry.isFile()) continue;
       const file = NodePath.join(entry.parentPath, entry.name);
       const contents = NodeFS.readFileSync(file);
       for (const [name, value] of values) {
-        if (contents.includes(value)) problems.push(`${name} in ${NodePath.relative(app, file)}`);
+        if (!contents.includes(value)) continue;
+        if (value === team && !outsideSignature(file, value)) continue;
+        problems.push(`${name} in ${NodePath.relative(app, file)}`);
       }
     }
     if (signed) {
