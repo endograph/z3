@@ -20,7 +20,7 @@ on `archive/tools-main`. The original build switches and focused tests are in
 | `snooze-random`       | server  | "Random" in every snooze menu, and a `thread.snoozeRandom` shortcut (⌘G). Wakes the thread at a random minute between the soonest and latest timed options, preferring 08:00–20:00. Stored as its own setting, `snoozeRandomOption`, so stock clients still decode the settings |
 | `thread-avatars`      | server  | An avatar per thread: emoji, Lucide icon, monogram, or an image. Kept as an `avatar:*` thread tag, so it syncs; images are stored by the server. Agents can set one with `t3_thread_organize`                                                                                   |
 | `bots`                | server  | Threads marked as bots get their own section, never auto-settle, and show a status summary. Also Tide, the small strip that shows which threads are running, asking or need attention. Kept as a `bot` thread tag                                                               |
-| `multiplayer`         | server  | Several people share one environment on a Linux machine. Each works as their own Linux account, with their own agents, sign-ins and links, and opens each other's conversations. Off until someone sets sharing up. The branch's `docs/user/share-with-people.md` describes it  |
+| `multiplayer`         | server  | Several people share one environment on a Linux machine, each as their own Linux account with their own agents and sign-ins, and read each other's threads. Off until someone sets sharing up. Also lets any thread follow another. See `docs/user/share-with-people.md`        |
 | `invitation-links`    | web     | Invitations use a link host that opens Z3 when tapped on an iPhone, and the invitation page offers **Open in Z3** beside joining in the browser. Off without the two hosts in `z3/.env` ("Invitation link hosts")                                                               |
 | `reup-button`         | desktop | The sidebar's update button runs a scheduled task named "foxnet reup", which asks an agent to do the update, instead of T3's updater                                                                                                                                            |
 | `quiet-update`        | desktop | That button keeps its idle look while an update waits                                                                                                                                                                                                                           |
@@ -28,7 +28,7 @@ on `archive/tools-main`. The original build switches and focused tests are in
 | `mobile-build`        | mobile  | Builds the iOS app as Z3: name, icon, `z3` URL scheme, Personal Team signing                                                                                                                                                                                                    |
 | `mobile-header`       | mobile  | "z3" title, and the filter chips become two header menus                                                                                                                                                                                                                        |
 | `mobile-swipe-snooze` | mobile  | Swipe a thread right for its first snooze option                                                                                                                                                                                                                                |
-| `mobile-multiplayer`  | mobile  | Joining a shared environment from an invitation, who takes part in a thread, My threads / All threads, and requests that only their own person can answer. Setting up sharing stays on web and desktop                                                                          |
+| `mobile-multiplayer`  | mobile  | Joining a shared environment from an invitation, joining someone's thread, My threads / All threads, and requests that only their own person can answer. Setting up sharing stays on web and desktop                                                                            |
 
 The server build includes the server components. Both clients add the web
 components. Only the desktop build adds the desktop components. Mobile builds
@@ -146,8 +146,8 @@ upstream's diff for:
   for a list. Give it a row in `RpcInstrumentation.ts` too.
 - **New MCP tools.** One that changes the environment is for its owner
   (`McpToolAccess.writesEnvironment`).
-- **New orchestration commands.** `SharedThreads.isSharedCommand` lists what anyone
-  may send to someone else's thread; everything else is refused.
+- **New orchestration commands.** `SharedThreads.dispatch` lists what anyone may send
+  to someone else's thread; everything else is refused.
 - **Child processes, terminals and temporary files.** They must go through the Effect
   services `ExecutionIdentity.ts` wraps. A direct `node:child_process` call runs as
   the server.

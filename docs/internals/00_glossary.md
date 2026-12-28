@@ -17,7 +17,7 @@ Shared vocabulary across T3 Code. Architecture and lifecycle constraints belong 
 | Identity       | A verified person who can hold independent grants in different environments.                      |
 | Member         | A grant in one shared environment, tied to a local Linux account. The owner is a member too.      |
 | Guest          | Someone with a link to one thread. Guest access requires no environment membership.               |
-| Conversation   | In a shared environment, one ordinary thread per person who wrote in it, shown as one.            |
+| Follow         | One-way link between threads: before each turn, the follower gets what is new in the other.       |
 | T3 home        | The base data directory. Runtime state normally lives under its `userdata` directory.             |
 
 ## Orchestration

@@ -1,8 +1,8 @@
 # Work with other people
 
-Share one environment with people you trust. Everyone sees the same projects and conversations, and each person's messages run their own agent, signed in with their own accounts.
+Share one environment with people you trust. Everyone sees the same projects and threads, and each person works in threads of their own, with their own agent and accounts.
 
-The shared environment runs on a Linux machine. People use it in the web app that machine hosts, or add it to their own T3 Code web or desktop app. Sharing covers the whole environment: everyone in it can read every conversation, including those from before you turned on sharing, and change the shared checkouts. To show someone a single thread, use a [guest link](./guest-links.md).
+The shared environment runs on a Linux machine. People use it in the web app that machine hosts, or add it to their own T3 Code web or desktop app. Sharing covers the whole environment: everyone in it can read every thread, including those from before you turned on sharing, and change the shared checkouts. To show someone a single thread, use a [guest link](./guest-links.md).
 
 Share a machine you set up for it rather than your own. Your own environment stays personal, and an environment that is [linked](./remote-access.md) to others cannot be shared until you unlink it.
 
@@ -61,16 +61,18 @@ The link goes one way: nothing in the shared environment can reach your computer
 
 Linking never decides whether you are in. If it fails, or you left it out, use **Settings → Sharing & access → People** of the shared environment to link, try again or unlink.
 
-## Conversations
+## Work beside each other
 
-- The sidebar shows the conversations you take part in. For everyone's, open the environment from the row above the sidebar's search. Its page lists every conversation there, with who takes part, and you can filter by person or search. Offline, it shows the list from when it was last in sync.
+Every thread belongs to one person and runs their agent. You work in your own threads and can read everyone's.
+
+- The sidebar and its search show your threads. For everyone's, open the environment from the row above the sidebar's search. Its page lists every thread there with its person, and you can filter by person or search. Threads that follow each other stand together. Offline, it shows the list from when it was last in sync.
 - On the phone, switch between **My threads** and **All threads** instead.
-- Reading is quiet, and you cannot write until you choose **Join**. That gives you your own thread in the conversation, with your own agent. Leave from the menu on people's pictures. If you wrote something, your history is still there when you come back.
-- Your message runs your agent, even while someone else's is working. Each agent keeps its own context and hears what the others said the next time you write to it.
-- Choose **Inspect** next to someone's agent to see its work, or **Stop** to end what it is doing now.
-- Everyone's agents work in the same folder. Once a second person has written in a conversation it stays in that folder and cannot be deleted; to work in a new worktree, fork the conversation or start another one.
-- Settling, snoozing and pinning are yours alone: your list does not change when someone else settles or writes. Others see a small line that you settled your thread. Archiving a conversation still does it for everyone.
-- A conversation shows as unread when anyone's agent finishes there, until you open it.
+- Someone else's thread is read-only, and reading it is quiet. You can **Stop** what its agent is doing now, or fork it.
+- To work on the same thing, choose **Join**. You get a thread of your own in the same folder and branch, with your own agent, and the two threads [follow each other](./thread-sidebar.md#follow-another-thread): each shows what is said in the other, and each agent hears it the next time it starts to work. From then on the button says **Open your thread**.
+- To only hear what happens in someone's thread, choose **Follow a thread…** from its menu and pick which of yours should follow it.
+- Your thread shows as unread when something new is said in a thread of someone else that it follows, until you open it.
+- Titles, settling, snoozing, pinning, archiving and deleting are each thread's own. When someone settles a thread that yours follows, you see a small line and yours stays open. To stop working beside someone, unfollow their thread, or settle or delete yours.
+- Threads in the same folder share its files. Nobody can switch its branch while another thread's agent works in it, restore its files to an earlier point, or remove a worktree that someone's thread still uses.
 - Questions and approvals notify only the person whose agent asks, and only they can answer. Others see that the agent waits for them.
 
 ## Shared and personal
@@ -78,7 +80,7 @@ Linking never decides whether you are in. If it fails, or you left it out, use *
 | Shared by everyone                        | Yours alone                            |
 | ----------------------------------------- | -------------------------------------- |
 | Projects, checkouts and worktrees         | Agents, their logins and their context |
-| Conversations                             | Terminals                              |
+| Every thread, to read                     | Your threads, to work in; terminals    |
 | Project servers under **Shared services** | Git author, Git and GitHub sign-in     |
 | Instructions for agents                   | MCP servers set up in your own agent   |
 
