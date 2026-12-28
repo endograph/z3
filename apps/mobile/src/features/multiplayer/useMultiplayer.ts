@@ -20,7 +20,11 @@ import {
 } from "@t3tools/client-runtime/state/shell";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import type { Member } from "@t3tools/contracts/multiplayer";
+import type {
+  Member,
+  MultiplayerAction,
+  MultiplayerActionResult,
+} from "@t3tools/contracts/multiplayer";
 import * as Atom from "effect/reactivity/Atom";
 import { useGT, useMessages } from "gt-react-native";
 
@@ -116,6 +120,24 @@ const joinedThreadAtom = createJoinedThreadAtom({
 /** This person's thread beside someone else's, once they joined it. */
 export const useJoinedThread = (ref: ScopedThreadRef | null) =>
   useAtomValue(ref === null ? NOTHING : joinedThreadAtom(ref));
+
+/** Runs a sharing action and tells the person when the server refuses it. */
+export function useMultiplayerAction(environmentId: EnvironmentId) {
+  const gt = useGT();
+  const m = useMessages();
+  const run = useAtomCommand(multiplayerEnvironment.run, { reportFailure: false });
+  return async (input: MultiplayerAction): Promise<MultiplayerActionResult | null> => {
+    const result = await run({ environmentId, input });
+    if (result._tag === "Success") return result.value;
+    if (!isAtomCommandInterrupted(result)) {
+      Dialog.alert(
+        gt`That did not work`,
+        errorDisplayMessage(squashAtomCommandFailure(result), m) ?? gt`Try again.`,
+      );
+    }
+    return null;
+  };
+}
 
 /** Makes this person's own thread beside someone else's. The server says why it refused. */
 export function useJoinThread({ environmentId, threadId }: ScopedThreadRef) {

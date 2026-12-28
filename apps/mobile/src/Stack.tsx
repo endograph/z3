@@ -123,6 +123,12 @@ import {
   SettingsAccessPermissionsRouteScreen,
   SettingsAccessRouteScreen,
 } from "./features/settings/access/SettingsAccessRouteScreen";
+import {
+  SettingsAddPersonRouteScreen,
+  SettingsAgentInstructionsRouteScreen,
+  SettingsPeopleRouteScreen,
+  SettingsPersonRouteScreen,
+} from "./features/settings/access/SettingsPeopleRouteScreens";
 import { SettingsPairingLinkRouteScreen } from "./features/settings/access/SettingsPairingLinkRouteScreen";
 import { SettingsEnvironmentDetailRouteScreen } from "./features/settings/SettingsEnvironmentDetailRouteScreen";
 import {
@@ -202,6 +208,10 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsAccessClient: msg("Client"),
   SettingsAccessPermissions: msg("Your permissions"),
   SettingsPairingLink: msg("New pairing link"),
+  SettingsPeople: msg("People"),
+  SettingsPerson: msg("Person"),
+  SettingsAddPerson: msg("Add person"),
+  SettingsAgentInstructions: msg("Instructions for agents here"),
   SettingsEnvironmentNewThreads: msg("Threads"),
   SettingsEnvironmentSourceControl: msg("Source control & issues"),
   SettingsSourceControlProvider: msg({
@@ -313,6 +323,23 @@ const SETTINGS_SCREENS = {
   }),
   SettingsPairingLink: createNativeStackScreen({
     screen: SettingsPairingLinkRouteScreen,
+    options: settingsPage(),
+  }),
+  SettingsPeople: createNativeStackScreen({
+    screen: SettingsPeopleRouteScreen,
+    linking: "settings/people",
+    options: settingsPage(),
+  }),
+  SettingsPerson: createNativeStackScreen({
+    screen: SettingsPersonRouteScreen,
+    options: settingsPage(),
+  }),
+  SettingsAddPerson: createNativeStackScreen({
+    screen: SettingsAddPersonRouteScreen,
+    options: settingsPage(),
+  }),
+  SettingsAgentInstructions: createNativeStackScreen({
+    screen: SettingsAgentInstructionsRouteScreen,
     options: settingsPage(),
   }),
   // Old links to New threads and Agent behavior open Threads, which absorbed them.

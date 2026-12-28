@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { CommonActions, type StaticScreenProps, useNavigation } from "@react-navigation/native";
 import {
   type AccessClientRow,
@@ -27,6 +28,7 @@ import { ListRow } from "../../../components/ui/ListRow";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { Menu } from "../../../components/ui/Menu";
 import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
+import { sharedEnvironmentsAtom } from "../../multiplayer/useMultiplayer";
 import { EnvironmentMatrix, MatrixListRow } from "../components/EnvironmentMatrix";
 import { useSettingsEnvironmentMenu } from "../components/SettingsEnvironmentFilterHeader";
 import { SettingsScreen } from "../components/SettingsScreen";
@@ -97,6 +99,7 @@ export function SettingsAccessRouteScreen({
       ) : (
         <>
           <UnreadAccess environments={environments} />
+          <PeopleRow environments={online} />
           <Clients {...access} />
           <AccessSettingsSection environments={online}>
             <ListRow
@@ -198,6 +201,28 @@ function Clients({ environments, rows }: ReturnType<typeof useAccessClients>) {
         environments={environments.filter(({ online, canCreateLink }) => online && canCreateLink)}
       />
     </EnvironmentMatrix>
+  );
+}
+
+/** Leads to the people of each commons in view; other environments have only their owner. */
+function PeopleRow(props: { readonly environments: ReadonlyArray<AccessEnvironment> }) {
+  const gt = useGT();
+  const navigation = useNavigation();
+  const shared = useAtomValue(sharedEnvironmentsAtom);
+  const commons = props.environments.filter(({ environmentId }) => shared.has(environmentId));
+  if (commons.length === 0) return null;
+  return (
+    <SettingsSection>
+      {commons.map(({ environmentId, label }) => (
+        <ListRow
+          key={environmentId}
+          icon="person.badge.plus"
+          label={gt`People`}
+          detail={label}
+          onPress={() => pushSettingsPage(navigation, "SettingsPeople", { environmentId })}
+        />
+      ))}
+    </SettingsSection>
   );
 }
 
