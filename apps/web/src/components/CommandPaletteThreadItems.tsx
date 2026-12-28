@@ -27,6 +27,7 @@ import {
   type ProviderInstanceEntry,
 } from "../providerInstances";
 import { readThreadShell, usePaletteThreadShells } from "../state/entities";
+import { useMyThreads } from "../state/multiplayer";
 import { useEnvironments } from "../state/environments";
 import { environmentPresentations } from "../state/presentation";
 import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
@@ -154,7 +155,7 @@ function useThreadActionItems(input: {
   const { activeThread, runThread } = input;
   const messages = useMessages();
   const gt = useGT();
-  const threads = usePaletteThreadShells();
+  const threads = useMyThreads(usePaletteThreadShells());
   const { projectEnvironmentLocationById } = useEnvironmentLookups();
   const providerEntryByEnvironmentAndInstanceId = useAtomValue(
     providerEntryByEnvironmentAndInstanceIdAtom,

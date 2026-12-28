@@ -1,5 +1,6 @@
 import { SERVER_EXIT_CODE_INCOMPATIBLE_DATABASE } from "@t3tools/contracts/desktopBootstrap";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -7,6 +8,7 @@ import * as References from "effect/References";
 import * as Runtime from "effect/Runtime";
 import * as Schema from "effect/Schema";
 import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
 import * as GlobalFlag from "effect/cli/GlobalFlag";
 import * as CliError from "effect/cli/CliError";
 
@@ -44,6 +46,7 @@ const runServerCommand = Effect.fnUntraced(
       readonly startupPresentation?: ServerConfig.StartupPresentation;
       readonly forceAutoBootstrapProjectFromCwd?: boolean;
       readonly rejectRunningServer?: boolean;
+      readonly shared?: boolean;
     },
   ) {
     // First: a supervisor can also stop the server while it is still starting.
@@ -67,6 +70,10 @@ const runServerCommand = Effect.fnUntraced(
         cause:
           "Project paths cannot end in whitespace. Rename the folder or start T3 Code from another directory.",
       });
+    }
+    if (options?.shared === true) {
+      const { startShared } = yield* Effect.promise(() => import("../multiplayer/startShared.ts"));
+      yield* startShared(config);
     }
     const run = Effect.raceFirst(
       DatabaseMaintenance.withReclaimOnExit(
@@ -116,15 +123,29 @@ export const startCommand = Command.make("start", { ...sharedServerCommandFlags 
 // Serve never bootstraps a project, so it does not offer the flag that asks for one.
 const { autoBootstrapProjectFromCwd: _, ...serveCommandFlags } = sharedServerCommandFlags;
 
-export const serveCommand = Command.make("serve", serveCommandFlags).pipe(
+const commonsFlag = Flag.Boolean("commons").pipe(
+  // Servers set up before the rename still start with it.
+  Flag.withAlias("shared"),
+  Flag.withFallbackConfig(Config.Boolean("T3CODE_SHARED")),
+  Flag.withDescription(
+    "On the first start, make this a commons: an environment you share with people you invite (equivalent to T3CODE_SHARED).",
+  ),
+  Flag.withDefault(false),
+);
+
+export const serveCommand = Command.make("serve", {
+  ...serveCommandFlags,
+  shared: commonsFlag,
+}).pipe(
   Command.withShortDescription("Run T3 Code in this terminal, with no browser."),
   Command.withDescription(
     "Run T3 Code in this terminal without opening a browser, and print pairing details. The background service runs this too, without printing them: pair with `t3 pair`. To set up access from your other devices, run `t3 up`.",
   ),
-  Command.withHandler((flags) =>
+  Command.withHandler(({ shared, ...flags }) =>
     runServerCommand(
       { ...flags, autoBootstrapProjectFromCwd: Option.none() },
       {
+        shared,
         startupPresentation: "headless",
         forceAutoBootstrapProjectFromCwd: false,
       },

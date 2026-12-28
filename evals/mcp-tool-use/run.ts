@@ -88,6 +88,7 @@ import {
 } from "../../apps/server/src/feedback/FeedbackReport.ts";
 import { scrubFeedback } from "@t3tools/shared/telemetryScrub";
 import { EnvironmentToolkit } from "../../apps/server/src/mcp/toolkits/environment/tools.ts";
+import { FollowToolkit } from "../../apps/server/src/mcp/toolkits/follow/tools.ts";
 import { HtmlToolkit } from "../../apps/server/src/mcp/toolkits/html/tools.ts";
 import { IssuesToolkit } from "../../apps/server/src/mcp/toolkits/issues/tools.ts";
 import { MessageToolkit } from "../../apps/server/src/mcp/toolkits/message/tools.ts";
@@ -101,6 +102,7 @@ import {
   PullRequestsToolkit,
   UNLINKED_PULL_REQUEST_NEXT,
 } from "../../apps/server/src/mcp/toolkits/pullRequests/tools.ts";
+import { SharingToolkit } from "../../apps/server/src/mcp/toolkits/sharing/tools.ts";
 import { ThemeToolkit } from "../../apps/server/src/mcp/toolkits/theme/tools.ts";
 import { HomeWidgetToolkit } from "../../apps/server/src/mcp/toolkits/homeWidgets/tools.ts";
 import { ThreadToolkit } from "../../apps/server/src/mcp/toolkits/thread/tools.ts";
@@ -582,9 +584,11 @@ export const normalizeToolInput = (name: string, input: unknown) => {
 const t3SourceTools: ReadonlyArray<Tool.Any> = [
   OrchestratorToolkit,
   ThreadToolkit,
+  FollowToolkit,
   AttachmentToolkit,
   ProjectToolkit,
   EnvironmentToolkit,
+  SharingToolkit,
   ThemeToolkit,
   HomeWidgetToolkit,
   FeedbackToolkit,

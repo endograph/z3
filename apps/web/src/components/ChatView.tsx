@@ -371,6 +371,7 @@ import {
   useReopenedRemoteTasks,
   useThreadCheckpointSummaries,
 } from "../state/entities";
+import { useOtherPersonsThread } from "../state/multiplayer";
 import { useEnvironmentShellHasSnapshot } from "../state/shell";
 import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
 import {
@@ -396,6 +397,7 @@ import type {
 import { ThreadTimeline } from "./chat/ThreadTimeline";
 import { NativeChildWorkDialog } from "./chat/NativeChildWorkDialog";
 import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
+import { JoinBar } from "./multiplayer/JoinBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveScrollToEndClearance } from "./composerFooterLayout";
 import { ChatHeader } from "./chat/ChatHeader";
@@ -642,11 +644,15 @@ export default function ChatView(props: ChatViewProps) {
     parentPanel?.hostRef ?? null,
     selectShellWorktreePath,
   );
-  const canOperateThread = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
-  const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
   const draftId = routeKind === "draft" ? props.draftId : null;
   const handleNewThread = useNewThreadHandler();
   const routeThreadRef = scopeThreadRef(environmentId, threadId);
+  // Someone else's thread is read here, and only its person steers its agent.
+  const otherPerson = useOtherPersonsThread(routeKind === "server" ? routeThreadRef : null);
+  const canOperateEnvironment = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const canOperateThread = canOperateEnvironment && otherPerson === null;
+  const canOperateTerminal =
+    useEnvironmentScope(environmentId, AuthTerminalOperateScope) && otherPerson === null;
   const routeThreadKey = scopedThreadKey(routeThreadRef);
   const currentRouteThreadKeyRef = useRef<string | null>(routeThreadKey);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes the committed route thread key to a ref that async handlers check before applying results
@@ -729,7 +735,7 @@ export default function ChatView(props: ChatViewProps) {
           ...fallbackRowCounts,
         });
   const serverPendingRequests = useThreadStructureValue(
-    routeThreadDetailRef,
+    otherPerson === null ? routeThreadDetailRef : null,
     selectPendingRequests,
   );
   const promptRef = useRef("");
@@ -1144,6 +1150,7 @@ export default function ChatView(props: ChatViewProps) {
       true;
   const resumableRunId = isServerThread ? (serverRunState?.resumableRunId ?? null) : null;
   const canResume =
+    otherPerson === null &&
     serverProjection !== null &&
     canResumeThread(serverProjection, resumableRunId, hasHeldQueuedRuns);
   // Workflow threads open with a script; their replacement plan lives on the parent's coordinator row.
@@ -1239,7 +1246,7 @@ export default function ChatView(props: ChatViewProps) {
     threadId: activeThreadId,
   });
   const activeThreadKnownSessions = (() => {
-    if (activeThreadId === null || activeThreadKnownSessionsRaw === null) {
+    if (activeThreadId === null || activeThreadKnownSessionsRaw === null || otherPerson !== null) {
       return [];
     }
     return activeThreadKnownSessionsRaw.filter(
@@ -1832,11 +1839,13 @@ export default function ChatView(props: ChatViewProps) {
     steerableUnlessStopped ? routeThreadDetailRef : null,
     selectStopRequestedRunIds,
   );
-  const canSteer = threadCanSteer(serverProjection, {
-    ...steerInput,
-    stopRequested:
-      steerInput.activeRunId != null && stopRequestedRunIds.includes(steerInput.activeRunId),
-  });
+  const canSteer =
+    otherPerson === null &&
+    threadCanSteer(serverProjection, {
+      ...steerInput,
+      stopRequested:
+        steerInput.activeRunId != null && stopRequestedRunIds.includes(steerInput.activeRunId),
+    });
   const isWorking = deriveTimelineWorking({
     phase,
     isSendBusy,
@@ -2158,7 +2167,9 @@ export default function ChatView(props: ChatViewProps) {
     turnDiffSummaries.some((summary) => summary.repositories !== undefined);
   // Provider-native subagents cannot take messages; approvals and questions go to the top-level parent.
   const showProviderSubagentBar = isProviderSubagent;
-  const composerMounted = !showProviderSubagentBar;
+  const showJoinBar = otherPerson !== null && !embedded && !showProviderSubagentBar;
+  const composerMounted =
+    !showProviderSubagentBar && !showJoinBar && !(embedded && otherPerson !== null);
   const providerSubagentModels = selectedProviderEntry?.models ?? EMPTY_PROVIDER_MODELS;
   // Providers can report dated model ids or aliases.
   const providerSubagentModelSlug = selectedProviderEntry
@@ -2334,7 +2345,7 @@ export default function ChatView(props: ChatViewProps) {
     activeThreadRef,
     activeProject,
     activeRightPanelSurface,
-    runningTerminalIds,
+    runningTerminalIds: otherPerson === null ? runningTerminalIds : [],
     activeServerOrderedTerminalIds,
     activeTerminalLabelsById,
     panelTerminalIds,
@@ -2470,7 +2481,7 @@ export default function ChatView(props: ChatViewProps) {
     linkedKey: linkedThreadPullRequestKey,
     hasDetail: hasLinkedPullRequestDetail,
   } = useThreadLinkedPullRequest({
-    serverThreadRef: isServerThread ? activeThreadRef : null,
+    serverThreadRef: isServerThread && otherPerson === null ? activeThreadRef : null,
     environmentId: activeThreadRef?.environmentId ?? null,
     persisted: isServerThread
       ? (activeThreadShell?.linkedPullRequest ?? activeThread?.linkedPullRequest ?? null)
@@ -2753,7 +2764,7 @@ export default function ChatView(props: ChatViewProps) {
     shouldShowComposerContextStrip({
       isDraftHeroState,
       persistInActiveThreads: settings.persistComposerContextStrip,
-      hasActiveProject: activeProject !== null && !showProviderSubagentBar,
+      hasActiveProject: activeProject !== null && !showProviderSubagentBar && !showJoinBar,
       workspaceModesOffered,
       showEnvironmentIndicator: showComposerEnvironmentIndicator,
     });
@@ -3596,7 +3607,7 @@ export default function ChatView(props: ChatViewProps) {
   const forkEnabled = Boolean(
     activeThread &&
     canRunThreadCommand &&
-    canOperateThread &&
+    canOperateEnvironment &&
     canForkInView &&
     !activeEnvironmentUnavailable,
   );
@@ -4147,7 +4158,7 @@ export default function ChatView(props: ChatViewProps) {
     />
   ) : null;
   const panelToggleControlProps = {
-    terminalAvailable: activeProject !== null,
+    terminalAvailable: activeProject !== null && otherPerson === null,
     terminalOpen: terminalUiState.terminalOpen,
     terminalShortcutLabel: shortcutLabelForCommand(keybindings, "terminal.toggle"),
     threadPanelOpen,
@@ -4341,6 +4352,7 @@ export default function ChatView(props: ChatViewProps) {
                   activeThreadKey={activeThreadKey}
                   syncing={threadSyncPhase !== null}
                   detailLoading={threadDetailLoading}
+                  showsFollowed={!embedded && isServerThread}
                   citationRequest={citationRequest}
                   citationHistory={citationHistory}
                   onCiteAssistantText={citeAssistantTextStable}
@@ -4544,6 +4556,13 @@ export default function ChatView(props: ChatViewProps) {
                                     />
                                   ) : null
                                 }
+                              />
+                            ) : null}
+                            {showJoinBar ? (
+                              <JoinBar
+                                threadRef={routeThreadRef}
+                                activeRunId={activeRunningTurnId}
+                                name={otherPerson.name}
                               />
                             ) : null}
                             {!composerMounted ? null : (
@@ -4849,7 +4868,9 @@ export default function ChatView(props: ChatViewProps) {
                   {...(draftId ? { draftId } : {})}
                   composerDraftTarget={composerDraftTarget}
                   activeProjectName={activeProject?.title}
-                  activeProjectScripts={activeProject ? activeProjectScripts : undefined}
+                  activeProjectScripts={
+                    activeProject && otherPerson === null ? activeProjectScripts : undefined
+                  }
                   preferredScriptId={
                     activeProject ? (lastInvokedScriptByProjectId[activeProject.id] ?? null) : null
                   }

@@ -17,4 +17,5 @@ Choose **Stop sharing** in the thread anytime to revoke immediately. To see ever
 
 - **Visible**: Thread messages, files, agent replies, images, reasoning, plans, questions, and command output. Anything the agent printed is visible—only share threads you're comfortable exposing.
 - **Restricted**: No diffs, file browser, model switching, forking, reverting, or answering approvals/questions.
+- **Followed threads**: Guests see nothing of the threads this one [follows](./thread-sidebar.md#follow-another-thread). While the link is open, its agent hears nothing new from them either.
 - **Attachments**: Up to 4 files (10 MB total) per message (PNG, JPEG, GIF, WebP images + other files), up to 20 MB total across pending unapproved messages. Dismissing or ending the link deletes pending files.

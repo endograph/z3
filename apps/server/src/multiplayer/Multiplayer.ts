@@ -1,0 +1,340 @@
+// oxlint-disable effecttsgo/node-builtin-import -- a person's id is part of their credential.
+import * as NodeCrypto from "node:crypto";
+
+import {
+  AuthAccessWriteScope,
+  type AuthEnvironmentScope,
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+  AuthPreviewOperateScope,
+  AuthDiagnosticsReadScope,
+  AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
+  AuthSourceControlWriteScope,
+  AuthStandardClientScopes,
+  AuthTerminalOperateScope,
+  AuthTerminalReadScope,
+  mcpClientScopes,
+} from "@t3tools/contracts/auth";
+import { CommandId } from "@t3tools/contracts/baseSchemas";
+import {
+  MemberId,
+  type MultiplayerAction,
+  type MultiplayerActionResult,
+  MultiplayerError,
+  type MultiplayerEvent,
+  type MultiplayerPeople,
+  OWNER_MEMBER_ID,
+} from "@t3tools/contracts/multiplayer";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as PubSub from "effect/PubSub";
+import * as Stream from "effect/Stream";
+
+import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as SessionStore from "../auth/SessionStore.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as TerminalManager from "../terminal/Manager.ts";
+import { runAs } from "./CurrentPerson.ts";
+import * as MultiplayerStore from "./MultiplayerStore.ts";
+import * as SharedThreads from "./SharedThreads.ts";
+
+/** Everything needed to work together, and nothing that configures or shares the environment. */
+export const MEMBER_SCOPES: ReadonlyArray<AuthEnvironmentScope> = [
+  AuthOrchestrationReadScope,
+  AuthOrchestrationOperateScope,
+  AuthPreviewOperateScope,
+  AuthDiagnosticsReadScope,
+  AuthTerminalReadScope,
+  AuthTerminalOperateScope,
+  AuthSourceControlWriteScope,
+  AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
+];
+
+const DEVICE_LINK_TTL = Duration.minutes(15);
+/** Someone else has to get this one first. */
+const NEW_PERSON_LINK_TTL = Duration.days(1);
+/** The person's own environment redeems it as soon as it has it. */
+const LINK_CODE_TTL = Duration.minutes(3);
+
+type Caller = { readonly memberId: MemberId; readonly scopes: ReadonlyArray<AuthEnvironmentScope> };
+
+export class Multiplayer extends Context.Service<
+  Multiplayer,
+  {
+    /** Who is in this environment, as `caller` may see it. */
+    readonly people: (caller: Caller) => Effect.Effect<MultiplayerPeople, MultiplayerError>;
+    readonly events: (caller: Caller) => Stream.Stream<MultiplayerEvent, MultiplayerError>;
+    readonly run: (
+      caller: Caller,
+      action: MultiplayerAction,
+    ) => Effect.Effect<MultiplayerActionResult, MultiplayerError>;
+  }
+>()("t3/multiplayer/Multiplayer") {}
+
+const fail = (detail: string) => new MultiplayerError({ detail });
+
+export const layer = Layer.effect(
+  Multiplayer,
+  Effect.gen(function* () {
+    const store = yield* MultiplayerStore.MultiplayerStore;
+    const auth = yield* EnvironmentAuth.EnvironmentAuth;
+    const sessionStore = yield* SessionStore.SessionStore;
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const joins = yield* SharedThreads.SharedThreadJoins;
+    const terminals = yield* TerminalManager.TerminalManager;
+    const environment = yield* ServerEnvironment.ServerEnvironment;
+
+    const isManager = (caller: Caller) =>
+      caller.memberId === OWNER_MEMBER_ID && caller.scopes.includes(AuthAccessWriteScope);
+
+    const peopleFor = Effect.fn("Multiplayer.peopleFor")(function* (caller: Caller) {
+      const canManage = isManager(caller);
+      const sessions = store.isShared()
+        ? yield* auth.listSessions().pipe(Effect.mapError(() => fail("Could not list devices.")))
+        : [];
+      const me = caller.memberId;
+      return {
+        shared: store.isShared(),
+        me,
+        canManage,
+        members: store.members().map((member) => ({
+          ...member,
+          devices: sessions.filter(
+            (session) => MultiplayerStore.memberOfSession(session) === member.id,
+          ).length,
+        })),
+        instructions: store.instructions(),
+        links: sessions.flatMap((session) => {
+          const link = store.linkSession(session.sessionId);
+          if (link?.memberId !== me) return [];
+          const { environmentId, label, access } = link;
+          return [{ environmentId, label, access, sessionId: session.sessionId }];
+        }),
+      } satisfies MultiplayerPeople;
+    });
+
+    const events: Multiplayer["Service"]["events"] = (caller) =>
+      Stream.unwrap(
+        Effect.gen(function* () {
+          const live = yield* PubSub.subscribe(store.changes);
+          const snapshot = Effect.map(peopleFor(caller), (value): MultiplayerEvent => ({
+            type: "snapshot",
+            people: value,
+            threads: store.allThreads(),
+          }));
+          const people = Effect.map(peopleFor(caller), (value): MultiplayerEvent => ({
+            type: "people",
+            people: value,
+          }));
+          const devices = sessionStore.streamChanges.pipe(
+            Stream.filter(() => store.isShared()),
+            Stream.debounce("200 millis"),
+            Stream.mapEffect(() => people),
+          );
+          const changes = Stream.fromSubscription(live).pipe(
+            Stream.mapEffect((change) =>
+              change.type === "people" ? people : Effect.succeed<MultiplayerEvent>(change),
+            ),
+          );
+          return Stream.concat(Stream.fromEffect(snapshot), Stream.merge(changes, devices));
+        }),
+      );
+
+    const sessionsOf = (memberId: MemberId) =>
+      Effect.map(auth.listSessions(), (sessions) =>
+        sessions.filter((session) => session.subject === MultiplayerStore.memberSubject(memberId)),
+      );
+
+    const endPairingLinks = Effect.fn("Multiplayer.endPairingLinks")(function* (
+      memberId: MemberId,
+    ) {
+      const subject = MultiplayerStore.memberSubject(memberId);
+      yield* Effect.forEach(
+        (yield* auth.listPairingLinks()).filter((link) => link.subject === subject),
+        (link) => auth.revokePairingLink(link.id),
+        { discard: true },
+      );
+    });
+
+    /** An ordinary pairing link for one more device of this person, or for their first. */
+    const pairingFor = Effect.fn("Multiplayer.pairingFor")(
+      function* (memberId: MemberId) {
+        if (memberId === OWNER_MEMBER_ID) {
+          return yield* auth.createPairingLink({
+            scopes: AuthStandardClientScopes,
+            ttl: DEVICE_LINK_TTL,
+          });
+        }
+        const member = store.member(memberId);
+        if (member === undefined || member.removed) {
+          return yield* fail("That person is not a member.");
+        }
+        const isNew = (yield* sessionsOf(memberId)).length === 0;
+        // One link per newcomer, so a lost one is worth nothing once they have another.
+        if (isNew) yield* endPairingLinks(memberId);
+        return yield* auth.createPairingLink({
+          subject: MultiplayerStore.memberSubject(memberId),
+          scopes: MEMBER_SCOPES,
+          label: member.name,
+          ttl: isNew ? NEW_PERSON_LINK_TTL : DEVICE_LINK_TTL,
+        });
+      },
+      Effect.mapError((error) => (error._tag === "MultiplayerError" ? error : fail(error.message))),
+      Effect.map((issued) => ({
+        token: issued.credential,
+        expiresAt: DateTime.formatIso(issued.expiresAt),
+      })),
+    );
+
+    const cutOff = Effect.fn("Multiplayer.cutOff")(function* (memberId: MemberId) {
+      const subject = MultiplayerStore.memberSubject(memberId);
+      yield* store.dropLinkCodes(memberId);
+      yield* endPairingLinks(memberId);
+      const sessions = yield* auth.listSessions();
+      yield* Effect.forEach(
+        sessions.filter(
+          (session) =>
+            session.subject === subject ||
+            store.linkSession(session.sessionId)?.memberId === memberId,
+        ),
+        (session) => auth.revokeSession(session.sessionId),
+        { discard: true },
+      );
+    });
+
+    /** Stops one person's threads and terminals, as they could themselves. */
+    const stopWork = Effect.fn("Multiplayer.stopWork")(function* (memberId: MemberId) {
+      const own = new Set<string>(store.threadsOf(memberId).map((thread) => thread.threadId));
+      const quietly = Effect.catchCause((cause) =>
+        Effect.logWarning("Could not stop part of someone's work.", { memberId, cause }),
+      );
+      yield* Effect.forEach(
+        store.threadsOf(memberId),
+        ({ threadId }) =>
+          orchestrator
+            .dispatch({
+              type: "thread.stop",
+              commandId: CommandId.make(`member-removed:${memberId}:${threadId}`),
+              threadId,
+              reason: "This person was removed from the environment.",
+            })
+            .pipe(quietly),
+        { discard: true },
+      );
+      yield* Effect.forEach(
+        (yield* terminals.listMetadata).filter(({ threadId }) => own.has(threadId)),
+        ({ threadId, terminalId }) => terminals.close({ threadId, terminalId }).pipe(quietly),
+        { discard: true },
+      );
+    });
+
+    const remove = Effect.fn("Multiplayer.remove")(function* (memberId: MemberId) {
+      const member = store.member(memberId);
+      if (member === undefined || memberId === OWNER_MEMBER_ID) {
+        return yield* fail("That person is not a member.");
+      }
+      // First, so nothing new can start while the rest is stopped.
+      yield* store.saveMember({ ...member, removed: true });
+      const notRevoked = Effect.mapError(() =>
+        fail(`Could not sign out ${member.name}'s devices. Remove them again.`),
+      );
+      yield* cutOff(memberId).pipe(notRevoked);
+      yield* stopWork(memberId).pipe(runAs(store.personOf(memberId)));
+      // A pairing link redeemed during the first pass has a session by now.
+      yield* cutOff(memberId).pipe(notRevoked);
+    });
+
+    const manage = Effect.fn("Multiplayer.manage")(function* (
+      action: Extract<
+        MultiplayerAction,
+        { type: "name.set" | "instructions.set" | "member.add" | "member.remove" }
+      >,
+    ) {
+      switch (action.type) {
+        case "name.set":
+          yield* store.saveMember({ id: OWNER_MEMBER_ID, name: action.name, removed: false });
+          return {};
+        case "instructions.set":
+          yield* store.setInstructions(action.text.trim());
+          return {};
+        case "member.add": {
+          const id = MemberId.make(`m${NodeCrypto.randomBytes(5).toString("hex")}`);
+          yield* store.saveMember({ id, name: action.name, removed: false });
+          return yield* pairingFor(id);
+        }
+        case "member.remove":
+          yield* remove(action.memberId);
+          return {};
+      }
+    });
+
+    const run: Multiplayer["Service"]["run"] = Effect.fn("Multiplayer.run")(
+      function* (caller, action) {
+        const me = caller.memberId;
+        if (me !== OWNER_MEMBER_ID && store.member(me)?.removed !== false) {
+          return yield* fail("You no longer have access to this environment.");
+        }
+        switch (action.type) {
+          case "name.set":
+          case "instructions.set":
+          case "member.add":
+          case "member.remove":
+            if (!isManager(caller)) return yield* fail("Only the owner can do that.");
+            if (!store.isShared()) return yield* fail("This environment is not a commons.");
+            return yield* manage(action);
+          case "device.link": {
+            const memberId = action.memberId ?? me;
+            // The owner's own link is as good as the owner, so it takes a device that may share.
+            if ((memberId !== me || me === OWNER_MEMBER_ID) && !isManager(caller)) {
+              return yield* fail("You can only link your own devices.");
+            }
+            return yield* pairingFor(memberId);
+          }
+          case "link.begin": {
+            if (!store.isShared()) return yield* fail("This environment is not a commons.");
+            // A link is one more way to use what this session may do.
+            if (!mcpClientScopes(action.access).every((scope) => caller.scopes.includes(scope))) {
+              return yield* fail("This device cannot start work here, so a link cannot either.");
+            }
+            if (action.environmentId === (yield* environment.getDescriptor).environmentId) {
+              return yield* fail("An environment cannot link to itself.");
+            }
+            const issued = yield* auth
+              .issuePairingCredential({
+                access: action.access,
+                purpose: "peer-link",
+                label: `Link · ${action.label}`,
+              })
+              .pipe(Effect.mapError((error) => fail(error.message)));
+            yield* store.bindLinkCode(
+              MultiplayerStore.hashLinkCode(issued.credential),
+              {
+                memberId: me,
+                environmentId: action.environmentId,
+                label: action.label,
+                access: action.access,
+              },
+              LINK_CODE_TTL,
+            );
+            return { token: issued.credential, expiresAt: DateTime.formatIso(issued.expiresAt) };
+          }
+          case "thread.join": {
+            if (!store.isShared()) return { threadId: action.threadId };
+            const threadId = yield* joins
+              .join(action.threadId, me, { createdBy: "user", creationSource: "web" })
+              .pipe(Effect.mapError(({ detail }) => fail(detail)));
+            return { threadId };
+          }
+        }
+      },
+    );
+
+    return Multiplayer.of({ people: peopleFor, events, run });
+  }),
+);

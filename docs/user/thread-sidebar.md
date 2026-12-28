@@ -124,6 +124,17 @@ An agent can also designate a PR for review when it launches a dedicated thread.
 - **Running dev servers** (web/desktop): The thread details card lists local servers started by the thread's terminals or Claude agent with their ports. Click one to open it in the browser panel, or **Stop** to end it (macOS/Linux only).
 - **Customize thread details**: Right-click the thread details card or open **Settings → Appearance → Thread details** to show or hide rows. [Git actions](./source-control.md#show-git-actions) is hidden by default on web and desktop.
 
+## Follow another thread
+
+Let one thread keep up with another in the same environment. Choose **Follow a thread…** from the thread's menu or the command palette on web and desktop, and pick the thread. The same dialog also works the other way: choose which of your threads should follow this one. You can also ask an agent to do it.
+
+- What is asked in the followed thread and what its agent answers appear between your messages, marked with that thread's title. Select the title to open it.
+- Your agent reads what is new there each time you send it a message, as background and not as a request. A followed thread never starts your agent, so two threads can follow each other.
+- The link button at the top of the thread lists what it follows and what follows it. Open or unfollow a thread there. Deleting either thread also ends it.
+- You cannot follow a thread on another machine. On mobile you see what happens in followed threads, but choose them on web or desktop.
+
+In a [commons](./share-with-people.md) you can follow anyone's thread with one of yours.
+
 ## Open a thread beside the one you are in
 
 On web and desktop, subagents, side chats, and [threads on linked machines](./remote-access.md#read-a-linked-machines-threads) open as a tab in the right panel by default so your main thread stays visible.

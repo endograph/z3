@@ -12,6 +12,7 @@ import {
 import { asLaunchingThread, isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
 import { resolveSubagentMetadata } from "@t3tools/client-runtime/state/subagent-display";
 import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
+import { useMyThreads } from "../../state/multiplayer";
 import {
   hasUnseenCompletion,
   resolveThreadListRowStatus,
@@ -28,7 +29,6 @@ import {
 } from "lucide-react";
 import {
   createContext,
-  memo,
   type ReactNode,
   use,
   useEffect,
@@ -205,7 +205,7 @@ export function SidebarStatusDialogs({ children }: { children: ReactNode }) {
   const gt = useGT();
   const { isMobile } = useSidebarMobile();
   const expanded = useSidebarVisibility() && !isMobile;
-  const allThreads = useQuietThreadShells();
+  const allThreads = useMyThreads(useQuietThreadShells());
   const serverConfigs = useServerConfigEnvironmentIds();
   const { botThreadKeys } = useSidebarBots();
   const delegatedUnderParent = useDelegatedUnderParent();
@@ -310,13 +310,18 @@ export function SidebarStatusDialogs({ children }: { children: ReactNode }) {
           handle={attentionHandle}
           aria-label={triggerTooltip}
           data-testid="sidebar-tide"
-          className={cn(
-            "flex shrink-0 cursor-pointer items-center rounded-md focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [-webkit-app-region:no-drag]",
-            expanded
-              ? // Halfway between the middles of the title bar above and the 2rem search row below.
-                "absolute top-[calc((var(--sidebar-content-inset)+1rem)/2-var(--workspace-topbar-height)/4)] left-1/2 h-[18px] w-[92px] -translate-1/2 justify-center [--tide-edge:10px]"
-              : "absolute top-1/2 left-0 h-[92px] w-[18px] -translate-y-1/2 pl-[2px] [--tide-edge:-10px]",
-          )}
+          render={
+            <button
+              type="button"
+              className={cn(
+                "flex shrink-0 cursor-pointer items-center rounded-md focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [-webkit-app-region:no-drag]",
+                expanded
+                  ? // Halfway between the middles of the title bar above and the 2rem search row below.
+                    "absolute top-[calc((var(--sidebar-content-inset)+1rem)/2-var(--workspace-topbar-height)/4)] left-1/2 h-[18px] w-[92px] -translate-1/2 justify-center [--tide-edge:10px]"
+                  : "absolute top-1/2 left-0 h-[92px] w-[18px] -translate-y-1/2 pl-0.5 [--tide-edge:-10px]",
+              )}
+            />
+          }
         >
           <span
             aria-hidden
@@ -512,9 +517,7 @@ function StatusDialogBody({
                     className={cn("size-4 shrink-0", attention.running && "text-info-foreground")}
                   />
                 ) : null}
-                <DialogTitle className="text-sm font-medium">
-                  {attention ? <T>Attention</T> : <T>Bots</T>}
-                </DialogTitle>
+                <DialogTitle size="sm">{attention ? <T>Attention</T> : <T>Bots</T>}</DialogTitle>
                 <span className="text-xs text-muted-foreground tabular-nums">{rows.length}</span>
               </div>
               <div className="flex items-center gap-1.5">

@@ -1,4 +1,3 @@
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { contextMenuSourceOf } from "~/contextMenuSource";
@@ -39,7 +38,7 @@ import { shortcutLabelForCommand } from "../../keybindings";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { useAtomValue } from "@effect/atom-react";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
-import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
+import { readCanOperateThread, useCanOperateThread } from "../../state/multiplayer";
 import { ProjectFavicon } from "../ProjectFavicon";
 import {
   WorkspaceBreadcrumb,
@@ -52,6 +51,7 @@ import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
+import { FollowControls } from "./FollowControls";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 interface ChatHeaderProps {
@@ -117,10 +117,7 @@ export const ChatHeader = memo(function ChatHeader({
   const breadcrumbContainerRef = useRef<HTMLDivElement>(null);
   const [collapseParentTitle, setCollapseParentTitle] = useState(false);
   const activeThreadRef = scopeThreadRef(activeThreadEnvironmentId, activeThreadId);
-  const canOperateThread = useEnvironmentScope(
-    activeThreadEnvironmentId,
-    AuthOrchestrationOperateScope,
-  );
+  const canOperateThread = useCanOperateThread(activeThreadRef);
   const canShareWithGuest = useAtomValue(canShareWithGuestAtom(activeThreadEnvironmentId));
   const originThreadRef =
     originThreadEnvironmentId !== undefined && originThreadId !== undefined
@@ -196,11 +193,7 @@ export const ChatHeader = memo(function ChatHeader({
   const renameCommittedRef = useRef(false);
   const titleButtonRef = useRef<HTMLButtonElement>(null);
   const startRename = () => {
-    if (
-      !isServerThread ||
-      !readEnvironmentScope(activeThreadEnvironmentId, AuthOrchestrationOperateScope)
-    )
-      return;
+    if (!isServerThread || !readCanOperateThread(activeThreadRef)) return;
     renameCommittedRef.current = false;
     setRenaming({
       environmentId: activeThreadEnvironmentId,
@@ -214,7 +207,7 @@ export const ChatHeader = memo(function ChatHeader({
   };
   const commitRename = (title: string) => {
     setRenaming(null);
-    if (!readEnvironmentScope(activeThreadEnvironmentId, AuthOrchestrationOperateScope)) return;
+    if (!readCanOperateThread(activeThreadRef)) return;
     const resolution = resolveRenameCommit({
       title,
       originalTitle: renamingTitle ?? activeThreadTitle,
@@ -486,6 +479,7 @@ export const ChatHeader = memo(function ChatHeader({
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
+      {isServerThread ? <FollowControls threadRef={activeThreadRef} /> : null}
     </div>
   );
 });

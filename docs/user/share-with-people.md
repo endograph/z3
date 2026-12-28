@@ -1,0 +1,142 @@
+# Work with other people
+
+Work on one machine with people you trust, in a **commons**: a separate machine you share only with the people you invite. Everyone sees the same projects and threads, and each person works in threads of their own, with their own agent.
+
+**Everyone in a commons can see and change everything there, and use every login saved there.** T3 Code keeps track of whose thread is whose, which prevents mix-ups. It does not keep people apart.
+
+A commons is a machine of its own, for as long as you need it. Your own environment stays yours alone and cannot be turned into a commons. People open the commons in a browser, or add it to their own T3 Code app beside what they have. To show someone a single thread, use a [guest link](./guest-links.md) instead.
+
+## Set up the machine
+
+To have an agent do this, open **Settings → Sharing & access → People** and choose **Set up with an agent**. That writes a message for you to read, change and send.
+
+Any machine with Linux or macOS works, such as a virtual machine or a server. Use an account on it that nobody uses for themselves, never someone's own computer account: whoever you add can do what that account can. On Linux:
+
+1. Create the account:
+
+   ```sh
+   sudo useradd --create-home --shell /bin/bash t3code
+   ```
+
+2. As that account, install T3 Code, your agents and `gh`, and put the projects in its home. Use the same build of T3 Code that your own environment runs. If `t3 serve --help` does not list `--commons`, that build cannot start one.
+3. Start T3 Code:
+
+   ```sh
+   sudo -iu t3code t3 serve --commons
+   ```
+
+   Have the machine run `t3 serve --commons` whenever it starts, for example from a systemd service with `User=t3code`.
+
+4. Make it reachable for everyone who takes part, over [T3 Connect, Tailscale or HTTPS](./remote-access.md). Then pair your own device, with T3 Connect or with a link from this command:
+
+   ```sh
+   sudo -iu t3code t3 pair --ttl 15m
+   ```
+
+5. Sign in to your agents under **Settings → Providers**. Sign in to Git and `gh` in a terminal there.
+
+Whoever pairs this way owns the commons.
+
+Sign in with accounts made for this commons, not with anyone's personal ones, and give them access to only what the work needs. One sign-in serves everybody: every agent, terminal, commit and pull request here uses it.
+
+`--commons` only takes an environment nobody has worked in, and it stays a commons from then on. `--shared`, its earlier name, still works. If something is in the way, the command ends and says what to do.
+
+## Add people
+
+Open **Settings → Sharing & access → People** of the commons.
+
+1. Choose **Change name** beside your own entry, so that others see who you are.
+2. Under **Instructions for agents here**, write what every agent should know or avoid. It guides agents and does not restrict them.
+3. Enter the other person's name and choose **Add person**.
+4. Send them the link. It works once, for a day.
+
+Until they use it, they show as **Not connected yet**. **New link** replaces a link that got lost.
+
+When you get such a link, open it in a browser, or paste it into **Settings → Environments → Add environment** in your own T3 Code app. On iPhone, tap the link to open it in Z3, or choose **Open in Z3** on the page.
+
+There is nothing else to set up: your agents use the logins that are there. Anyone can sign in or out for everybody under **Settings → Providers**.
+
+**Link a device** gives someone a link for their next browser or phone.
+
+**Remove** signs out all of a person's devices, ends their links, stops their threads and closes their terminals. What they wrote stays. So do:
+
+- Programs their agents or terminals left running in the background. End them in a terminal, or restart the machine.
+- Logins they added. Sign those out, and change what they could have copied.
+- Their scheduled tasks. These no longer start an agent, but a check script you gave one still runs. Delete them.
+
+## Start work there from your own computer
+
+Once the commons is in your own T3 Code app, open its page from the row above the sidebar's search. **Let _your computer_ start work here as _you_** links the two, with the access level you choose. Your agents can then send tasks to the commons, as you. You still answer their questions and approvals there.
+
+The link goes one way: nothing in the commons can reach your computer through T3 Code. A commons cannot link to others at all, and only its people's own links can connect to it; other apps cannot.
+
+The same choice is in **Settings → Sharing & access → People** of the commons, where you can also unlink.
+
+## Work beside each other
+
+Every thread belongs to one person and runs their agent. You work in your own threads and can read everyone's.
+
+- The sidebar and its search show your threads. For everyone's, open the environment from the row above the sidebar's search. Its page lists every thread there with its person, and you can filter by person or search. Threads that follow each other stand together. Offline, it shows the list from when it was last in sync.
+- On the phone, switch between **My threads** and **All threads** instead.
+- Someone else's thread is read-only, and reading it is quiet. You can **Stop** what its agent is doing now, or fork it.
+- To work on the same thing, choose **Join**. You get a thread of your own in the same folder and branch, with your own agent, and the two threads [follow each other](./thread-sidebar.md#follow-another-thread): each shows what is said in the other, and each agent hears it the next time it starts to work. While your thread and theirs follow each other in the same folder, however that came about, the button says **Open your thread** instead. A thread of yours that only follows theirs does not count. If either stops following, **Join** gives you a new one.
+- To only hear what happens in someone's thread, choose **Follow a thread…** from its menu and pick which of yours should follow it.
+- Your thread shows as unread when something new is said in a thread of someone else that it follows, until you open it.
+- Titles, settling, snoozing, pinning, archiving and deleting are each thread's own. When someone settles a thread that yours follows, you see a small line and yours stays open. To stop working beside someone, unfollow their thread, or settle or delete yours.
+- Threads in the same folder share its files. Nobody can switch its branch while another thread's agent works in it, restore its files to an earlier point, or remove a worktree that someone's thread still uses.
+- Questions and approvals notify only the person whose agent asks, and only they can answer. Others see that the agent waits for them.
+
+## Shared and personal
+
+| Shared by everyone                     | Yours alone                                |
+| -------------------------------------- | ------------------------------------------ |
+| Projects, checkouts and worktrees      | Your threads, to work in, and their agents |
+| Every thread, to read                  | Terminals in your threads                  |
+| Logins, MCP servers and the Git author | Your scheduled tasks                       |
+| Instructions for agents                | The link to your own computer              |
+
+Start a project's servers with its actions, or in a terminal. Others can open them too.
+
+Only the owner can change the environment's settings and MCP servers, install or update agents, and add and remove people.
+
+## Start agents through your own launcher
+
+If you want more than this, such as a separate home folder for each person, put a program of your own in front of every agent and terminal. You can ask an agent to write it for you. This also works in an environment that is yours alone.
+
+Save it as `launcher` in T3 Code's data folder, usually `~/.t3/launcher`, and make it executable with `chmod +x`. From then on T3 Code runs `launcher <command> <arguments…>` instead of the command, in the same folder and with the same environment. The launcher does what it needs to and then has to `exec` the command. This one gives each person a home of their own:
+
+```sh
+#!/bin/sh
+if [ -n "$T3_PERSON" ]; then
+  export HOME="$HOME/homes/$T3_PERSON"
+  mkdir -p "$HOME" || exit 1
+fi
+exec "$@"
+```
+
+These variables are set for it, and for every agent and terminal even without a launcher:
+
+| Variable           | Value                                                                  |
+| ------------------ | ---------------------------------------------------------------------- |
+| `T3_PERSON`        | An ID that stays the same for a person. Only in a commons              |
+| `T3_PERSON_NAME`   | The name shown for them. Only in a commons                             |
+| `T3CODE_THREAD_ID` | The thread. Not set for an agent that works on several threads at once |
+
+If the file is there but cannot run, agents and terminals do not start, and the thread says why. Without the file nothing changes.
+
+It is used for:
+
+- Agents that work on a thread, and the MCP servers T3 Code starts for them.
+- Terminals, and project actions, which run in one.
+
+It is not used for what T3 Code runs itself, which keeps the ordinary home: its own Git and `gh` commands, such as the commit and pull request buttons, checking and signing in to providers in Settings, writing titles and commit messages, check scripts of scheduled tasks, and the built-in browser. So with a home for each person, keep one login in the ordinary home, and have each person sign in from their own terminal.
+
+What it cannot tell apart:
+
+- **OpenCode and Cursor** use one process for everybody. The launcher starts it without a person or a thread.
+- **Codex** uses one process for all threads of a person, so the launcher gets no thread.
+- An agent that has T3 Code run its shell commands, as some from the ACP registry do, starts through the launcher, but those commands do not.
+- Claude does not use it if its command in Settings is a script such as `cli.js`.
+- An agent whose own folder is set in Settings, or that T3 Code installed, keeps using that folder whatever `HOME` says.
+
+A launcher prevents mistakes. Everything still runs as one account, so people can reach each other's files. Rewinding or forking a Claude thread may not find its history in another home.

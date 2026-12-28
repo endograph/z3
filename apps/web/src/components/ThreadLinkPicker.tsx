@@ -96,15 +96,25 @@ const threadLinkPickerThreadsAtomFamily = Atom.family((environmentId: Environmen
   ),
 );
 
-/** Search over an environment's unarchived threads, to link one to a pull request or an issue. */
+const anyThread = () => true;
+
+/** Search over an environment's unarchived threads, to link one to something. */
 export function ThreadLinkPicker({
   environmentId,
   pending,
+  linkedLabel,
+  canPick = anyThread,
+  personOf,
   isLinked,
   onSelect,
 }: {
   environmentId: EnvironmentId;
   pending: boolean;
+  /** Marks threads that are linked already; "Linked" when left out. */
+  linkedLabel?: string;
+  canPick?: (thread: EnvironmentThreadShell) => boolean;
+  /** Whose thread it is, where several people work. */
+  personOf?: (thread: EnvironmentThreadShell) => string | undefined;
   isLinked: (thread: EnvironmentThreadShell) => boolean;
   onSelect: (threadId: ThreadId) => void;
 }) {
@@ -127,7 +137,9 @@ export function ThreadLinkPicker({
     projectNames.get(scopedProjectKey(scopeProjectRef(thread.environmentId, thread.projectId)));
   const matches = threadLinkMatcher(query);
   const { candidates, matchesElsewhere } = threadLinkCandidates(threads, environmentId, (thread) =>
-    matches(`${thread.title} ${projectNameFor(thread) ?? ""}`),
+    canPick(thread)
+      ? matches(`${thread.title} ${projectNameFor(thread) ?? ""} ${personOf?.(thread) ?? ""}`)
+      : 0,
   );
   const notice = threadLinkPickerNotice({
     localPending: localSearch.isPending,
@@ -164,7 +176,9 @@ export function ThreadLinkPicker({
         ) : (
           candidates.map((thread) => {
             const linked = isLinked(thread);
-            const projectName = projectNameFor(thread);
+            const details = [personOf?.(thread), projectNameFor(thread)]
+              .filter(Boolean)
+              .join(" · ");
             return (
               <CommandItem
                 key={thread.id}
@@ -180,12 +194,12 @@ export function ThreadLinkPicker({
                     </span>
                   }
                   description={
-                    projectName ? (
+                    details ? (
                       <span
                         className="truncate text-xs text-muted-foreground"
-                        dir={textDirection(projectName)}
+                        dir={textDirection(details)}
                       >
-                        {projectName}
+                        {details}
                       </span>
                     ) : null
                   }
@@ -194,7 +208,7 @@ export function ThreadLinkPicker({
                   <>
                     <CheckIcon aria-hidden className="size-3.5" />
                     <span className="text-xs text-muted-foreground">
-                      <T context="thread is linked">Linked</T>
+                      {linkedLabel ?? <T context="thread is linked">Linked</T>}
                     </span>
                   </>
                 ) : null}

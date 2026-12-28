@@ -1,0 +1,201 @@
+import { EnvironmentId, MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { MemberId, OWNER_MEMBER_ID } from "@t3tools/contracts/multiplayer";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import * as DateTime from "effect/DateTime";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  applyThreadFollowsEvent,
+  createFollowedActivityAtom,
+  followersOf,
+  joinedThreadOf,
+  sharedTimelineEntries,
+  sourcesOf,
+} from "./follows.ts";
+import { presentThreadShell } from "./models.ts";
+import {
+  applyMultiplayerEvent,
+  type MultiplayerState,
+  recallMultiplayer,
+  rememberMultiplayer,
+} from "./multiplayer.ts";
+import { v2Projection, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
+import { hasUnseenCompletion } from "./threadStatus.ts";
+
+const environmentId = EnvironmentId.make("shared");
+const bob = MemberId.make("bob");
+const root = ThreadId.make("plan");
+const bobs = ThreadId.make("plan:bob");
+const other = ThreadId.make("bob-too");
+const at = (minute: number) => DateTime.makeUnsafe(`2026-01-01T10:0${minute}:00.000Z`);
+
+const member = (id: MemberId, name: string) => ({
+  id,
+  name,
+  removed: false,
+  devices: 1,
+});
+
+/** Bob's view: his thread and Alice's plan follow each other. */
+const state: MultiplayerState = applyMultiplayerEvent(null, {
+  type: "snapshot",
+  people: {
+    shared: true,
+    me: bob,
+    canManage: true,
+    members: [member(OWNER_MEMBER_ID, "Alice"), member(bob, "Bob")],
+    instructions: "Be kind.",
+    problem: null,
+    links: [],
+  },
+  threads: [
+    { threadId: root, memberId: OWNER_MEMBER_ID },
+    { threadId: bobs, memberId: bob },
+    { threadId: other, memberId: bob },
+  ],
+})!;
+const follow = (threadId: ThreadId, sourceThreadId: ThreadId) => ({ threadId, sourceThreadId });
+const graph = applyThreadFollowsEvent(null, {
+  type: "snapshot",
+  follows: [follow(bobs, root), follow(root, bobs), follow(other, bobs)],
+})!;
+
+const shell = (
+  id: ThreadId,
+  fields: Partial<OrchestrationV2ThreadShell> = {},
+): OrchestrationV2ThreadShell => ({
+  ...v2ThreadShell,
+  id,
+  itemCount: 2,
+  latestUserMessageAt: at(1),
+  latestUserAuthoredMessageAt: at(1),
+  latestRunId: RunId.make(`run:${id}`),
+  latestRunRequestedAt: at(1),
+  latestRunCompletedAt: at(2),
+  status: "idle",
+  settledOverride: null,
+  settledAt: null,
+  lastVisitedAt: at(3),
+  ...fields,
+});
+const present = (threads: ReadonlyArray<OrchestrationV2ThreadShell>) =>
+  threads.map((thread) => presentThreadShell(environmentId, thread));
+
+describe("unread state of a thread that follows someone else's", () => {
+  const activityAtom = createFollowedActivityAtom(
+    () => Atom.make(state),
+    () => Atom.make(graph),
+  );
+  const mark = AtomRegistry.make().get(activityAtom(environmentId));
+  const isUnread = (alices: Partial<OrchestrationV2ThreadShell>) => {
+    const [hers, his] = present(mark([shell(root, alices), shell(bobs)]));
+    expect(hasUnseenCompletion(hers!)).toBe(false);
+    return hasUnseenCompletion(his!);
+  };
+
+  it("turns unread when someone else writes or their agent finishes, and not for a stopped one", () => {
+    expect(isUnread({})).toBe(false);
+    expect(isUnread({ lastVisitedAt: at(9), latestRunCompletedAt: at(4) })).toBe(true);
+    expect(isUnread({ latestUserAuthoredMessageAt: at(4) })).toBe(true);
+    expect(isUnread({ status: "running", latestRunCompletedAt: null })).toBe(false);
+    expect(
+      isUnread({ lastVisitedAt: at(9), status: "interrupted", latestRunCompletedAt: at(4) }),
+    ).toBe(false);
+  });
+
+  it("keeps a row's identity until others say something new", () => {
+    const [hers, his] = [shell(root), shell(bobs)];
+    const first = mark([hers, his]);
+    expect(mark([{ ...hers, title: "Renamed" }, his])[1]).toBe(first[1]);
+    expect(mark([{ ...hers, latestRunCompletedAt: at(5) }, his])[1]).not.toBe(first[1]);
+  });
+
+  it("leaves out what this person's own followed threads did", () => {
+    const [, his] = mark([shell(bobs, { latestRunCompletedAt: at(9) }), shell(other)]);
+    expect(hasUnseenCompletion(present([his!])[0]!)).toBe(false);
+  });
+});
+
+it("adds and removes follows as they come", () => {
+  const without = applyThreadFollowsEvent(graph, {
+    type: "unfollowed",
+    follow: follow(bobs, root),
+  });
+  expect([sourcesOf(without, bobs), followersOf(without, root)]).toEqual([[], []]);
+  expect(sourcesOf(without, root)).toEqual([bobs]);
+  const again = applyThreadFollowsEvent(without, { type: "followed", follow: follow(bobs, root) });
+  expect(applyThreadFollowsEvent(again, { type: "followed", follow: follow(bobs, root) })).toEqual(
+    again,
+  );
+  expect(followersOf(again, root)).toEqual([bobs]);
+});
+
+it("finds this person's thread beside someone else's while both follow each other in one checkout", () => {
+  const find = (worktreePath: string | null) => (id: ThreadId) => ({ ...place, id, worktreePath });
+  const place = { projectId: v2ThreadShell.projectId, worktreePath: "/work/plan" };
+  expect(joinedThreadOf(state, graph, { ...place, id: root }, find("/work/plan"))).toBe(bobs);
+  expect(joinedThreadOf(state, graph, { ...place, id: root }, find(null))).toBeNull();
+  expect(joinedThreadOf(state, graph, { ...place, id: bobs }, find("/work/plan"))).toBeNull();
+
+  const joined = (...follows: ReadonlyArray<ReturnType<typeof follow>>) =>
+    joinedThreadOf(
+      state,
+      applyThreadFollowsEvent(null, { type: "snapshot", follows }),
+      { ...place, worktreePath: null, id: root },
+      find(null),
+    );
+  expect(joined(follow(other, root))).toBeNull();
+  expect(joined(follow(root, other))).toBeNull();
+  expect(joined(follow(other, root), follow(bobs, root), follow(root, bobs))).toBe(bobs);
+});
+
+it("remembers whose threads are whose, and nothing that needs a connection", () => {
+  const remembered = rememberMultiplayer(state);
+  expect(remembered).not.toContain("Be kind.");
+  const recalled = recallMultiplayer(remembered)!;
+  expect(recalled.threads).toEqual(state.threads);
+  expect(recalled.people).toMatchObject({ me: bob, canManage: false });
+  expect(recallMultiplayer("{}")).toBeNull();
+  expect(recallMultiplayer(null)).toBeNull();
+});
+
+it("says that someone else settled their thread, unless they never wrote in it", () => {
+  const alice = { id: OWNER_MEMBER_ID, name: "Alice" };
+  const written: typeof v2Projection = {
+    ...v2Projection,
+    messages: [
+      {
+        id: MessageId.make("hello"),
+        threadId: v2Projection.thread.id,
+        runId: null,
+        nodeId: null,
+        createdBy: "user",
+        creationSource: "web",
+        role: "user",
+        text: "Hello",
+        attachments: [],
+        streaming: false,
+        createdAt: at(1),
+        updatedAt: at(1),
+      },
+    ],
+  };
+  const settle = (projection: typeof v2Projection, member: typeof alice | null = alice) =>
+    sharedTimelineEntries(
+      {
+        ...projection,
+        thread: { ...projection.thread, settledOverride: "settled", settledAt: at(7) },
+      },
+      member,
+    ).filter(({ activity }) => activity.type === "settled");
+  expect(settle(written)).toMatchObject([
+    { createdAt: "2026-01-01T10:07:00.000Z", author: "person", text: "" },
+  ]);
+  expect(settle(v2Projection)).toEqual([]);
+  expect(settle(written, null)).toEqual([]);
+  expect(
+    sharedTimelineEntries(written, alice).some(({ activity }) => activity.type === "settled"),
+  ).toBe(false);
+});

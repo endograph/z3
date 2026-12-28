@@ -776,6 +776,29 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "sharing-read": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Checked who works in a commons ${{ count }} time`,
+                other: part`Checked who works in a commons ${{ count }} times`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to check who works in a commons ${{ count }} time`,
+                other: part`Tried to check who works in a commons ${{ count }} times`,
+              },
+            )}`,
+          );
+      break;
+    }
     case "environment-unlink": {
       const count = countEntities(entityIds("environmentId"));
       label = done

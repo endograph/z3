@@ -11,6 +11,7 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 
 import { EnvironmentAuth } from "../auth/EnvironmentAuth.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
+import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import type { McpCapability, McpInvocationScope } from "./McpInvocationContext.ts";
@@ -31,6 +32,11 @@ export const makeExternalMcpResolver = Effect.gen(function* () {
     const threadId = headers["x-t3-thread-id"];
     const session = yield* auth.authenticateHttpRequest(request);
     if (!session.scopes.includes(AuthOrchestrationOperateScope)) return undefined;
+    // The tools then act as the thread's owner.
+    const ownsThread = yield* MultiplayerStore.ownsThread(
+      MultiplayerStore.memberOfSession(session),
+    );
+    if (ownsThread !== undefined && !(yield* ownsThread(threadId))) return undefined;
     const thread = yield* threads.getThreadShell(threadId);
     if (thread === null || thread.deletedAt !== null) return undefined;
     const settings = resolveProjectSettings(

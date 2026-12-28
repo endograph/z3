@@ -44,6 +44,7 @@ import { isLocalLoopbackHost, isTailnetHost } from "@t3tools/shared/hostClassifi
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as PeerNameLookup from "./PeerNameLookup.ts";
@@ -693,9 +694,9 @@ const make = Effect.gen(function* () {
       .set(secretName, new TextEncoder().encode(issued.access_token))
       .pipe(Effect.catch(failStorage));
     // A token no row names could never be removed.
-    const previous = yield* Effect.gen(function* () {
+    const { previous, landed, written } = yield* Effect.gen(function* () {
       const urlsJson = yield* encodeUrls(origins).pipe(Effect.catch(failStorage));
-      const { previous, landed } = yield* sql
+      const { previous, landed, written } = yield* sql
         .withTransaction(
           Effect.gen(function* () {
             const previous = yield* readRow(peer.environmentId);
@@ -706,8 +707,8 @@ const make = Effect.gen(function* () {
                   ({ secret_name }) => Option.isNone(row) || secret_name !== row.value.secret_name,
                 )
               : Option.none();
-            if (Option.isNone(landed)) {
-              yield* sql`
+            if (Option.isSome(landed)) return { previous, landed, written: false };
+            const written = yield* sql`
                 INSERT INTO peer_environment_links (
                   environment_id, secret_name, label, urls_json, access, linked_at, expires_at,
                   last_reached_at, last_error, fenced
@@ -726,22 +727,40 @@ const make = Effect.gen(function* () {
                   expires_at = excluded.expires_at,
                   last_reached_at = excluded.last_reached_at,
                   last_error = NULL
+                WHERE ${keepLinked ? 0 : 1} = 1
+                  OR peer_environment_links.expires_at <= ${DateTime.formatIso(now)}
+                RETURNING environment_id
               `;
-            }
-            return { previous, landed };
+            return { previous, landed, written: written.length > 0 };
           }),
         )
         .pipe(Effect.catchTags({ SqlError: failStorage }));
-      if (Option.isSome(landed)) {
-        // It may be encrypted, and this link's other addresses never saw the token.
-        yield* revokeAtPeer(peer.environmentId, landed.value.urls_json, issued.access_token);
+      return { previous, landed, written };
+    }).pipe(Effect.onError(() => secrets.remove(secretName).pipe(Effect.ignore)));
+    // Someone else linked during the sign-in. Theirs stays, and this one's session ends unused.
+    if (!written) {
+      yield* secrets.remove(secretName).pipe(Effect.ignore);
+      yield* revokeAtPeer(
+        peer.environmentId,
+        // Theirs may be encrypted, and this link's other addresses never saw the token.
+        Option.isSome(landed)
+          ? landed.value.urls_json
+          : yield* encodeUrls([primary]).pipe(Effect.catch(failStorage)),
+        issued.access_token,
+      );
+      if (Option.isSome(landed) && !keepLinked) {
         return yield* new PeerLinkError({
           reason: "pairing_rejected",
           message: `${peer.label} was linked again while this link was being made, so plain http (${primary}) did not replace it.`,
         });
       }
-      return previous;
-    }).pipe(Effect.onError(() => secrets.remove(secretName).pipe(Effect.ignore)));
+      const kept = yield* readRow(peer.environmentId);
+      if (Option.isSome(kept)) return { link: yield* toLink(kept.value), alreadyLinked: true };
+      return yield* new PeerLinkError({
+        reason: "storage",
+        message: `The link to ${peer.label} changed while this one was being made. Try again.`,
+      });
+    }
     // Linking again replaces the old token and ends its session there, through the address that
     // just signed in: the old ones may be offline or plain http, and new alternates are unproven.
     // A racing link may leave its own behind; it is unused either way.
@@ -762,12 +781,23 @@ const make = Effect.gen(function* () {
   });
 
   const link: PeerLinks["Service"]["link"] = (input) =>
-    linkWith(input, false).pipe(Effect.map((result) => result.link));
+    linkWith(input, input.keepExisting === true).pipe(
+      Effect.flatMap((result) =>
+        result.alreadyLinked
+          ? Effect.fail(
+              new PeerLinkError({
+                reason: "already_linked",
+                message: `This environment already has a link to ${result.link.label}. Nothing changed.`,
+              }),
+            )
+          : Effect.succeed(result.link),
+      ),
+    );
   const linkUnlessLinked: PeerLinks["Service"]["linkUnlessLinked"] = (input) =>
     linkWith(input, true);
 
   /** A peer's label follows its machine name, so the link takes the one its own address answers with. */
-  const withLabel = (link: PeerLink, label: string) =>
+  const withLabel = <Link extends PeerLink>(link: Link, label: string) =>
     label === link.label
       ? Effect.succeed(link)
       : sql`
@@ -776,7 +806,7 @@ const make = Effect.gen(function* () {
         `.pipe(Effect.ignoreCause({ log: true }), Effect.as({ ...link, label }));
 
   const statusOf = Effect.fn("PeerLinks.statusOf")(function* (
-    link: PeerLink,
+    link: Omit<PeerLinkSummary, "status">,
     now: DateTime.Utc,
   ): Effect.fn.Return<PeerLinkSummary> {
     if (DateTime.isLessThanOrEqualTo(link.expiresAt, now)) return { ...link, status: "expired" };
@@ -793,8 +823,20 @@ const make = Effect.gen(function* () {
     return { ...(yield* withLabel(link, answered.value.label)), status: "reachable" };
   });
 
+  const withSession = Effect.fn("PeerLinks.withSession")(function* (
+    row: PeerLinkRow,
+  ): Effect.fn.Return<Omit<PeerLinkSummary, "status">, PeerLinkError> {
+    const link = yield* toLink(row);
+    const sessionId = yield* secrets.get(row.secret_name).pipe(
+      Effect.flatMap(Effect.fromOption),
+      Effect.flatMap((token) => SessionStore.sessionIdOfToken(new TextDecoder().decode(token))),
+      Effect.orElseSucceed(Option.none),
+    );
+    return Option.isSome(sessionId) ? { ...link, sessionId: sessionId.value } : link;
+  });
+
   const list: PeerLinks["Service"]["list"] = Effect.gen(function* () {
-    const links = yield* Effect.forEach(yield* readRows, toLink);
+    const links = yield* Effect.forEach(yield* readRows, withSession);
     const now = yield* DateTime.now;
     if (disabled !== undefined) {
       return links.map((link) => ({

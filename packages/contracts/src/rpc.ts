@@ -264,6 +264,13 @@ import {
   GuestShareCreateResult,
   GuestShareListResult,
 } from "./guestShare.ts";
+import {
+  MultiplayerAction,
+  MultiplayerActionResult,
+  MultiplayerError,
+  MultiplayerEvent,
+} from "./multiplayer.ts";
+import { ThreadFollowError, ThreadFollowSetInput, ThreadFollowsEvent } from "./threadFollows.ts";
 import { PullRequestReviewGuideResult } from "./pullRequestReviewGuide.ts";
 import {
   PullRequestActionInput,
@@ -749,6 +756,10 @@ export const WS_METHODS = {
   agentFeedbackAnswerRequest: "agentFeedback.answerRequest",
   guestShareCreate: "guestShare.create",
   guestShareList: "guestShare.list",
+  multiplayerSubscribe: "multiplayer.subscribe",
+  multiplayerRun: "multiplayer.run",
+  threadFollowsSubscribe: "threadFollows.subscribe",
+  threadFollowsSet: "threadFollows.set",
   scheduledTasksListWebhookDeliveries: "scheduledTasks.listWebhookDeliveries",
   scheduledTasksGetWebhookDelivery: "scheduledTasks.getWebhookDelivery",
 
@@ -2782,6 +2793,31 @@ const WsGuestShareListRpc = Rpc.make(WS_METHODS.guestShareList, {
   error: Schema.Union([OrchestrationV2GetShellSnapshotError, EnvironmentAuthorizationError]),
 });
 
+const WsMultiplayerSubscribeRpc = Rpc.make(WS_METHODS.multiplayerSubscribe, {
+  payload: Schema.Struct({}),
+  success: MultiplayerEvent,
+  error: Schema.Union([MultiplayerError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsMultiplayerRunRpc = Rpc.make(WS_METHODS.multiplayerRun, {
+  payload: MultiplayerAction,
+  success: MultiplayerActionResult,
+  error: Schema.Union([MultiplayerError, EnvironmentAuthorizationError]),
+});
+
+const WsThreadFollowsSubscribeRpc = Rpc.make(WS_METHODS.threadFollowsSubscribe, {
+  payload: Schema.Struct({}),
+  success: ThreadFollowsEvent,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsThreadFollowsSetRpc = Rpc.make(WS_METHODS.threadFollowsSet, {
+  payload: ThreadFollowSetInput,
+  error: Schema.Union([ThreadFollowError, EnvironmentAuthorizationError]),
+});
+
 const WsSecretsAnswerRequestRpc = Rpc.make(WS_METHODS.secretsAnswerRequest, {
   payload: SecretRequestAnswerInput,
   error: Schema.Union([SecretRequestError, EnvironmentAuthorizationError]),
@@ -2853,6 +2889,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsIssueTrackersBindProjectRpc,
   WsGuestShareCreateRpc,
   WsGuestShareListRpc,
+  WsMultiplayerSubscribeRpc,
+  WsMultiplayerRunRpc,
+  WsThreadFollowsSubscribeRpc,
+  WsThreadFollowsSetRpc,
   WsServerProbeRpc,
   WsServerGetConfigRpc,
   WsServerRefreshProvidersRpc,

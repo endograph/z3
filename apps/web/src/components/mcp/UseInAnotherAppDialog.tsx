@@ -43,6 +43,7 @@ import {
   usePrimaryEnvironmentId,
 } from "~/state/environments";
 import { useManagedPolicy } from "~/state/managedPolicy";
+import { useMultiplayer } from "~/state/multiplayer";
 import { mintMcpApprovalCodeOn } from "~/state/peerPairingCode";
 import { peerLinkEnvironment } from "~/state/peerLinks";
 import { useEnvironmentQuery } from "~/state/query";
@@ -65,12 +66,13 @@ import { closeUseInAnotherApp } from "./useInAnotherAppDialogStore";
 
 export function UseInAnotherAppDialog({ requested }: { readonly requested: EnvironmentId | null }) {
   const { environment, label } = useAccessEnvironment(requested);
+  const isShared = useMultiplayer(environment?.environmentId ?? null) !== null;
   const gt = useGT();
   const title = `${gt`Use T3 Code in another app (MCP)`} · ${label ?? "T3 Code"}`;
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : closeUseInAnotherApp())}>
       <WizardPopup>
-        {environment !== null && hasCloudPublicConfig() ? (
+        {environment !== null && !isShared && hasCloudPublicConfig() ? (
           <Wizard key={environment.environmentId} environment={environment} title={title} />
         ) : (
           <>
@@ -80,7 +82,9 @@ export function UseInAnotherAppDialog({ requested }: { readonly requested: Envir
                 title={
                   environment === null
                     ? gt`Connect to an environment first.`
-                    : gt`T3 Connect is not available in this build.`
+                    : isShared
+                      ? gt`Other apps cannot connect to a commons.`
+                      : gt`T3 Connect is not available in this build.`
                 }
               />
             </WizardPanel>

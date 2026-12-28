@@ -30,6 +30,7 @@ export type ThreadActionMenuId =
   | "mark-unread"
   | "organize"
   | "hand-off"
+  | "follow"
   | "share-guest"
   | "move-workspace"
   | "continue-elsewhere"
@@ -139,6 +140,10 @@ export interface ThreadActionMenuState {
     readonly titleRegeneration: boolean;
   };
   readonly snoozePresets: ReadonlyArray<SnoozePreset>;
+  /** Threads of this environment can follow each other. */
+  readonly canFollow?: boolean;
+  /** Someone else's thread: it can be read, copied and followed, and only its person changes it. */
+  readonly isSomeoneElses?: boolean;
   /** Guest links need their own grant, so the caller checks it instead of `canOperate`. */
   readonly canShareWithGuest?: boolean;
   /** The thread's machine offers links, this client may move threads, and no move is under way. */
@@ -158,7 +163,7 @@ export interface ThreadActionMenuState {
  */
 export type SidebarThreadMenuState = Omit<
   ThreadActionMenuState,
-  "canFind" | "autoSettleEnabled" | "groups" | "supports"
+  "canFind" | "autoSettleEnabled" | "groups" | "isSomeoneElses" | "supports"
 > & {
   readonly supports: Omit<ThreadActionMenuState["supports"], "autoSettleOptOut">;
   /** Delete asks first only while the confirm setting is on, so only then does it read Delete…. */
@@ -485,7 +490,9 @@ export function buildSidebarThreadMenuItems(
         ? [
             {
               id: "avatar:set" as const,
-              label: state.hasCustomAvatar ? "Change avatar…" : "Set avatar…",
+              label: state.hasCustomAvatar
+                ? resolve(msg("Change avatar…"))
+                : resolve(msg("Set avatar…")),
             },
           ]
         : []),
@@ -534,6 +541,9 @@ export function buildSidebarThreadMenuItems(
         },
         handOff,
       ),
+      ...(state.canFollow
+        ? [{ id: "follow" as const, label: resolve(msg("Follow a thread…")) }]
+        : []),
       { id: "copy-thread", label: resolve(msg("Copy link")) },
       {
         id: "copy",
@@ -559,6 +569,16 @@ export function buildSidebarThreadMenuItems(
   const items = withShortcutDetails(groupedItems, state.shortcutLabel);
   return state.canOperate ? items : lockForReadOnly(items, state.canTriage === true);
 }
+
+const READER_ACTIONS: ReadonlySet<ThreadActionMenuId> = new Set([
+  "find",
+  "popout",
+  "new-thread-on-branch",
+  "follow",
+  "copy-thread",
+  "copy",
+  "project-settings",
+]);
 
 export function buildThreadActionMenuItems(
   state: ThreadActionMenuState,
@@ -649,7 +669,9 @@ export function buildThreadActionMenuItems(
       ? [
           {
             id: "avatar:set" as const,
-            label: state.hasCustomAvatar ? "Change avatar…" : "Set avatar…",
+            label: state.hasCustomAvatar
+              ? resolve(msg("Change avatar…"))
+              : resolve(msg("Set avatar…")),
           },
         ]
       : []),
@@ -667,6 +689,9 @@ export function buildThreadActionMenuItems(
       : []),
     ...(state.hasCompletedRun && !state.isRunning
       ? [{ id: "mark-unread" as const, label: resolve(msg("Mark unread")), icon: "mail-open" }]
+      : []),
+    ...(state.canFollow
+      ? [{ id: "follow" as const, label: resolve(msg("Follow a thread…")), icon: "link" }]
       : []),
     ...(state.canShareWithGuest
       ? [{ id: "share-guest" as const, label: resolve(msg("Share with guest")), icon: "user-plus" }]
@@ -750,6 +775,9 @@ export function buildThreadActionMenuItems(
       icon: "trash",
     },
   ];
-  const items = withShortcutDetails(menuItems, state.shortcutLabel);
+  const items = withShortcutDetails(
+    state.isSomeoneElses ? menuItems.filter(({ id }) => READER_ACTIONS.has(id)) : menuItems,
+    state.shortcutLabel,
+  );
   return state.canOperate ? items : lockForReadOnly(items, state.canTriage === true);
 }

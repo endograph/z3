@@ -116,6 +116,7 @@ import { Switch } from "../ui/switch";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { AddProviderInstanceDialog } from "./AddProviderInstanceDialog";
 import { useManagedPolicy } from "~/state/managedPolicy";
+import { useMultiplayer } from "~/state/multiplayer";
 import { ExpandableText } from "./ExpandableText";
 import { IntervalSecondsField } from "./IntervalSecondsField";
 import { ProviderInstanceDetail } from "./ProviderInstanceDetail";
@@ -995,6 +996,7 @@ function ProviderInstanceEntry({
 }) {
   const gt = useGT();
   const m = useMessages();
+  const isShared = useMultiplayer(environmentId) !== null;
   const allProjects = useProjects();
   const secretSources = useSecretSources(environmentId);
   const acpProjects =
@@ -1098,7 +1100,18 @@ function ProviderInstanceEntry({
         onModeChange={(setupMode) => onUpdate(withCodexSetupMode(instance, setupMode))}
       />
     ) : readOnly ? (
-      keyRow
+      isShared && liveProvider?.setup?.canAuthenticate ? (
+        <ProviderAuthenticationSection
+          key={`${environmentId}:${instanceId}`}
+          environmentId={environmentId}
+          environmentLabel={environmentLabel}
+          instanceId={instanceId}
+          provider={liveProvider}
+          readOnly={false}
+        />
+      ) : (
+        keyRow
+      )
     ) : liveProvider?.setup?.canInstall ? (
       // The server offers install only for the default command, so no binary path is custom here.
       <ProviderSetupSection {...setupProps} signInKey={signInKey} keyRow={keyRow} />

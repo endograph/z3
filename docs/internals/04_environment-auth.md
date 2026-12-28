@@ -144,6 +144,44 @@ model.
   than an MCP tool. The same route mints a code that links another environment at a chosen access
   level, and the linking side's RPC requires the caller to hold that level's scopes.
 
+### Identity and access
+
+A person can be a guest on one thread in a personal environment and a member of a
+commons. Each grant has its own lifetime. Closing the guest link leaves the membership
+alone. Removing the member leaves the guest link alone. Neither grant changes the other
+environment's policy, tools or credentials.
+
+These links prove possession alone. Neither flow stores a verified identity today.
+When sign-in is available, record the issuing authority together with its identifier for
+the person. Verify that pair with the issuer. Never infer it from a name, Linux account,
+device or session subject, or trust an identity reported by another environment.
+
+By default, only the server and the environment owner should see that pair. Use it to
+recognize someone returning or being added. Access still comes from a guest
+link or membership. Even a verified guest must stay on the guest routes. Issuing an
+environment session for that guest would give them the permissions of a paired device.
+
+### Members of a commons
+
+A [commons](../user/share-with-people.md) is an environment for several people who trust each other, usually on a machine that lives as long as their work. T3 Code runs as one ordinary account and everyone's agents use the same logins. It prevents mistakes, such as writing in someone else's thread, and contains nobody: any member's agent can read and change all there is. Do not add rules that only look like isolation. An owner who wants something stricter builds it in the [launcher](../../apps/server/src/process/agentLaunch.ts).
+
+- **An environment session selects a local membership.** `member:<id>` names a `MemberId` on this host. Ordinary device, relay and CLI sessions keep the owner's membership, including custom CLI subjects. An MCP client has no person: in a commons it works only through a link that a member asked for, which `MemberLinks` ties to that member and the linking environment before the credential is released, and rechecks on every use. Names and origin IDs tell links apart and grant nothing. Handlers do not check people one by one: `MultiplayerStore.runAsMember` and `runAsThreadOwner` put the person in the fiber as `CurrentPerson`, and commands, permissions and process starts read it there.
+- **A person joins with an ordinary pairing link.** `member.add` makes the person first and binds the link's subject to them, so every rule for pairing links holds for theirs. An agent never sees one.
+- **An environment is a commons from its first start and for good.** `t3 serve --commons` (or `--shared`, the flag that running servers were set up with) records it before the server runs, and only where nobody has worked yet. Turning sharing on later would hand someone's own threads, files and logins to everyone they add.
+- **Nothing goes out.** In a commons `PeerLinks` refuses to create, read or use an outgoing link, whichever client, tool or cached connection asks. Otherwise anyone here could act on another person's computer. It is not a managed policy, because that would also refuse incoming links.
+- **Settings are the owner's, whatever an agent's access level.** Full access decides what an agent does without asking, not whose environment it is. What is saved there, MCP servers included, then works for everyone.
+- **Signing in to a provider is everyone's.** The login is common, and any member's terminal could change it. Those RPCs therefore skip the providers scope for a known person in a commons. Granting the scope instead would also let members install and update providers.
+- **`AgentScope.wrap` is where agents and terminals start.** `AgentLaunch` decorates it to name the person and to put the owner's launcher in front, so providers need no knowledge of either. It cannot reach a process that a provider starts without `wrap`. One process may also serve several threads or, like OpenCode's, everyone. Codex would serve everyone too, so `MultiplayerStore.sharedSessionId` gives each person their own. A launcher that cannot run stops the start; running without it would silently drop what the owner relies on.
+- **Fail closed.** A session or thread whose person is unknown or removed starts nothing. Guessing would let work run that nobody here answers for.
+- **Removal is T3's normal stop.** It ends sessions, links, runs and terminals, but does not hunt for processes that detached themselves, and leaves shared logins alone.
+- **Work outlives its request.** Effects, scheduled tasks and wakeups carry no session, so they run for the thread's or task's owner.
+- **A thread has one person, and only they work in it.** `SharedThreads` refuses every command on someone else's thread except stopping its run, before it reaches the orchestrator. Do not redirect a refused command to the caller's own thread: which thread, model and folder a message ends up in must be what the person saw. Working together is two ordinary threads in one worktree that [follow each other](../../apps/server/src/orchestration-v2/ThreadFollows.ts), which Join creates. Following knows nothing about people, and the orchestrator, scheduler and compaction know nothing about either.
+- **Following delivers and never starts.** What is new goes in front of the next turn that something else started. If it could start one, two threads that follow each other would run forever.
+- **Guests get nothing from followed threads.** A guest link covers one thread, but its agent's replies could repeat what it was told about others, so deliveries wait while a link is open.
+- **Worktree safety is T3's own.** The checks on switching branches, restoring files and removing worktrees look at every thread in the folder, whoever's it is. Add no rule of our own beside them.
+- **State lives in `shared_*` and `thread_follow*` tables created on start**, outside the numbered migrations, so a stock server opens the same database and shows ordinary threads. Never reuse the names `multiplayer_*`: the first builds with sharing left tables of another layout under them.
+- **The people list stays readable across releases.** Apps and servers one release apart have to understand each other, so a field in `MultiplayerPeople` keeps its name and form, a new one has a default, only one with a default may go, and an event or link an app does not know is skipped.
+
 ### Desktop frontend selection
 
 The [native picker](../../apps/desktop/src/window/DesktopFrontendPicker.ts) authorizes code and future edits to run with the desktop bridge and the existing app origin. Keep this decision outside renderer IPC, synced settings, deep links and agent tools. The desktop preference pins a canonical build folder or a development server origin and worktree public key. A URL alone cannot establish which checkout now owns a port.
