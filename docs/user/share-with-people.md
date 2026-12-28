@@ -114,7 +114,7 @@ Only the owner can change the environment's settings and MCP servers, install or
 
 ## Coding agent accounts
 
-A coding agent account is for the person who has it, so everyone uses their own. Sign in once under **Settings → Providers**, as in any T3 Code. Your threads, tasks, titles and commit messages then use your account, and so do `claude` and `codex` in your terminals. You only see your own account and usage. Someone who has not signed in cannot work with an agent yet; T3 Code never falls back to another person's account.
+A coding agent account is for the person who has it, so everyone uses their own. Sign in once under **Settings → Providers**, as in any T3 Code. The phone app has the same page, so you do not need a computer. A new chat there also offers the sign-in while you still need it. Your threads, tasks, titles and commit messages then use your account, and so do `claude` and `codex` in your terminals. You only see your own account and usage. Someone who has not signed in cannot work with an agent yet; T3 Code never falls back to another person's account.
 
 [Workflows](./workflows.md) cannot use agents in a commons. Everyone there can change a workflow, so it would be unclear whose account it may use. Use a scheduled task instead.
 

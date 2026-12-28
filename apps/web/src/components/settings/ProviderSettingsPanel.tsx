@@ -42,6 +42,8 @@ import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime
 import {
   buildProviderInstanceOverridePatch,
   canManageProviderAccount,
+  maySignInToProvider,
+  providerReadOnlyNote,
   canWriteProviderOverride,
   classifyProviderEnvironmentAccess,
   deriveProviderInstanceRows,
@@ -116,7 +118,6 @@ import { Switch } from "../ui/switch";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { AddProviderInstanceDialog } from "./AddProviderInstanceDialog";
 import { useManagedPolicy } from "~/state/managedPolicy";
-import { useMultiplayer } from "~/state/multiplayer";
 import { ExpandableText } from "./ExpandableText";
 import { IntervalSecondsField } from "./IntervalSecondsField";
 import { ProviderInstanceDetail } from "./ProviderInstanceDetail";
@@ -716,7 +717,12 @@ export function EnvironmentProviderSettings({
         <T>Limited permissions</T>
       </AlertTitle>
       <AlertDescription>
-        {gt`This session can view ${{ environment: environmentLabel }}'s providers but can't change their settings.`}
+        {resolveNow(
+          providerReadOnlyNote(
+            environmentLabel,
+            serverProviders.some((provider) => maySignInToProvider(provider, false)),
+          ),
+        )}
       </AlertDescription>
     </Alert>
   ) : null;
@@ -996,7 +1002,6 @@ function ProviderInstanceEntry({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const isShared = useMultiplayer(environmentId) !== null;
   const allProjects = useProjects();
   const secretSources = useSecretSources(environmentId);
   const acpProjects =
@@ -1087,7 +1092,17 @@ function ProviderInstanceEntry({
     signInKey,
     keyRow,
   }) =>
-    driver === "antigravity" ? (
+    readOnly && liveProvider && maySignInToProvider(liveProvider, false) ? (
+      <ProviderAuthenticationSection
+        key={`${environmentId}:${instanceId}`}
+        environmentId={environmentId}
+        environmentLabel={environmentLabel}
+        instanceId={instanceId}
+        provider={liveProvider}
+        readOnly={false}
+        canInstall={false}
+      />
+    ) : driver === "antigravity" ? (
       <ProviderSetupSection {...setupProps} />
     ) : codexSetupMode === "managed" ? (
       <CodexSetupSection
@@ -1100,18 +1115,7 @@ function ProviderInstanceEntry({
         onModeChange={(setupMode) => onUpdate(withCodexSetupMode(instance, setupMode))}
       />
     ) : readOnly ? (
-      isShared && liveProvider?.setup?.canAuthenticate ? (
-        <ProviderAuthenticationSection
-          key={`${environmentId}:${instanceId}`}
-          environmentId={environmentId}
-          environmentLabel={environmentLabel}
-          instanceId={instanceId}
-          provider={liveProvider}
-          readOnly={false}
-        />
-      ) : (
-        keyRow
-      )
+      keyRow
     ) : liveProvider?.setup?.canInstall ? (
       // The server offers install only for the default command, so no binary path is custom here.
       <ProviderSetupSection {...setupProps} signInKey={signInKey} keyRow={keyRow} />
