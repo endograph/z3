@@ -98,10 +98,13 @@ public address and send the code only on **Join**.
 
 ## A commons on Linux
 
-`z3/scripts/t3-mcp-build.py linux-prepare V` makes the build that several people can share
-(arm64 only): the validated server bundle, upstream's Linux native modules and Node's
-Linux release, both checked against their published checksums, and a web client built
-from the patched source. The published client has no People settings. It prints a self-contained folder in `~/.t3/foxnet-linux/`; its `manifest.json`
+`z3/scripts/t3-mcp-build.py linux-prepare V` builds a shared server for arm64 Linux.
+For x86-64, append `--linux-arch x64`. Both builds combine the validated server bundle
+and patched web client with upstream's native Linux modules and Node's Linux release.
+The builder checks both downloads against their published checksums. The patched client
+includes People settings, which the published client lacks.
+
+The command prints the path to a self-contained folder in `~/.t3/foxnet-linux/`. Its `manifest.json`
 has the commit of the patch stack, the archives' checksums and one for the whole tree.
 
 Copy the folder to a place on the Linux machine that is owned by root, and run the smoke

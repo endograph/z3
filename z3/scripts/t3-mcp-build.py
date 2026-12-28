@@ -658,22 +658,22 @@ def desktop_prepare(version):
 
 
 # The shared, multi-person server runs on Linux, so this turns the validated
-# server build into one for linux-arm64. The bundle is plain JavaScript; its native
+# server build into one for Linux. The bundle is plain JavaScript; its native
 # modules and Node come from upstream's and Node's own Linux archives. Its web client
 # is built from the patched source, because the published one lacks what the server
 # patches add (joining, People).
 LINUX_CACHE = Path(os.environ.get('T3_LINUX_CACHE', str(Path.home() / '.t3/foxnet-linux')))
 LINUX_RECIPE = 1
-LINUX_PLATFORM = 'linux-arm64'
+LINUX_ELF_MACHINE = {'arm64': 0xB7, 'x64': 0x3E}
 LAUNCHER = """#!/bin/sh
 here=$(dirname "$(dirname "$(readlink -f "$0")")")
 exec "$here/node/bin/node" "$here/runtime/bin.mjs" "$@"
 """
 
 
-def linux_identity(version):
+def linux_identity(version, arch='arm64'):
     inputs = f'recipe {LINUX_RECIPE}\n{identity(version)}\n{web_identity(version)}\n'
-    return f'{version}-{LINUX_PLATFORM}-{hashlib.sha256(inputs.encode()).hexdigest()[:20]}'
+    return f'{version}-linux-{arch}-{hashlib.sha256(inputs.encode()).hexdigest()[:20]}'
 
 
 def linux_ready(path):
@@ -685,17 +685,18 @@ def linux_ready(path):
         return False
 
 
-def foreign_binaries(root):
+def foreign_binaries(root, arch='arm64'):
     """Files under root with macOS code, or Linux code for another processor. Upstream's own
     Linux archive has a few Windows files in node-pty that nothing opens; those are let be."""
     macho = {bytes.fromhex(magic) for magic in ('cffaedfe', 'cefaedfe', 'feedfacf', 'feedface', 'cafebabe', 'cafebabf')}
+    machine = LINUX_ELF_MACHINE[arch]
     found = []
     for path in sorted(root.rglob('*')):
         if path.is_symlink() or not path.is_file():
             continue
         with path.open('rb') as file:
             head = file.read(20)
-        if head[:4] in macho or head[:4] == b'\x7fELF' and int.from_bytes(head[18:20], 'little') != 0xB7:
+        if head[:4] in macho or head[:4] == b'\x7fELF' and int.from_bytes(head[18:20], 'little') != machine:
             found.append(path)
     return found
 
@@ -713,12 +714,12 @@ def tree_digest(root):
     return digest.hexdigest()
 
 
-def linux_prepare(version):
-    """A self-contained server directory for arm64 Linux: bin/t3, its Node, runtime/. The
+def linux_prepare(version, arch='arm64'):
+    """A self-contained server directory for Linux: bin/t3, its Node, runtime/. The
     smoke test can't run here; run it on the Linux machine (docs/patches.md)."""
     server = prepare(version)
     client = web_prepare(version, server) / 'client'
-    destination = LINUX_CACHE / linux_identity(version)
+    destination = LINUX_CACHE / linux_identity(version, arch)
     with locked(LINUX_CACHE):
         if linux_ready(destination):
             return destination
@@ -730,12 +731,12 @@ def linux_prepare(version):
             stamp(f't3-linux: assembling {version}; work: {work}')
             archives = {}
             release = work / 'release'
-            name = f't3-{version}-{LINUX_PLATFORM}.tar.gz'
+            name = f't3-{version}-linux-{arch}.tar.gz'
             archives[name] = verified_archive(f'{RELEASES}/v{version}', name, 'SHA256SUMS', release)
             artifact = work / 'artifact'
             artifact.mkdir()
             node_version = run([built['node'], '--version'], capture=True).strip()
-            name = f'node-{node_version}-{LINUX_PLATFORM}.tar.gz'
+            name = f'node-{node_version}-linux-{arch}.tar.gz'
             archives[name] = verified_archive(f'https://nodejs.org/dist/{node_version}', name, 'SHASUMS256.txt',
                                               artifact / 'node')
             shutil.rmtree(artifact / 'node/include')
@@ -751,16 +752,16 @@ def linux_prepare(version):
             (artifact / 'bin').mkdir()
             (artifact / 'bin/t3').write_text(LAUNCHER)
             (artifact / 'bin/t3').chmod(0o755)
-            foreign = foreign_binaries(artifact)
+            foreign = foreign_binaries(artifact, arch)
             if foreign:
-                raise RuntimeError('not arm64 Linux: ' + ', '.join(str(p.relative_to(artifact)) for p in foreign))
+                raise RuntimeError(f'not {arch} Linux: ' + ', '.join(str(p.relative_to(artifact)) for p in foreign))
             checksum = tree_digest(artifact)
             (artifact / 'manifest.json').write_text(json.dumps({
                 'version': version, 'source': built['source'], 'stack': PATCH_DIR.name, 'patches': built['patches'],
                 'identity': destination.name, 'server': server.name, 'web': client.parent.name,
                 'node': node_version, 'archives': archives, 'tree': checksum,
             }, indent=2) + '\n')
-            if destination.name != linux_identity(version):
+            if destination.name != linux_identity(version, arch):
                 raise RuntimeError('Build inputs changed during preparation; rerun it')
             artifact.rename(destination)
             stamp(f't3-linux: assembled {destination}')
@@ -880,6 +881,8 @@ def main():
                                            'latest-nightly', 'web-patches', 'desktop-cached', 'linux-prepare'])
     parser.add_argument('args', nargs='*')
     parser.add_argument('--published', action='store_true', help='web-sync: serve the published client')
+    parser.add_argument('--linux-arch', choices=LINUX_ELF_MACHINE, default='arm64',
+                        help='linux-prepare: target CPU (default: arm64)')
     args = parser.parse_args()
     if args.action == 'web-sync':
         web_sync(args.published)
@@ -922,7 +925,7 @@ def main():
         print(desktop_prepare(version) / 'client')
         return
     if args.action == 'linux-prepare':
-        print(linux_prepare(version))
+        print(linux_prepare(version, args.linux_arch))
         return
     destination = CACHE / identity(version)
     if args.action == 'running':

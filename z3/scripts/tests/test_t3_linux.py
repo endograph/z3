@@ -20,13 +20,14 @@ class LinuxTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
 
-    def test_only_arm64_linux_code_is_accepted(self):
+    def test_only_target_linux_code_is_accepted(self):
         (self.root / 'ours.node').write_bytes(elf(0xB7))
         (self.root / 'bin.mjs').write_text('#!/usr/bin/env node\n')
         self.assertEqual(builder.foreign_binaries(self.root), [])
         (self.root / 'mac.node').write_bytes(bytes.fromhex('cffaedfe') + bytes(16))
         (self.root / 'intel.node').write_bytes(elf(0x3E))
         self.assertEqual([p.name for p in builder.foreign_binaries(self.root)], ['intel.node', 'mac.node'])
+        self.assertEqual([p.name for p in builder.foreign_binaries(self.root, 'x64')], ['mac.node', 'ours.node'])
 
     def test_tree_digest_covers_contents_names_and_modes(self):
         file = self.root / 'a'
@@ -44,6 +45,7 @@ class LinuxTests(unittest.TestCase):
     def test_linux_builds_have_their_own_identity(self):
         version = '0.0.46-nightly.20261014.3132'
         self.assertTrue(builder.linux_identity(version).startswith(version + '-linux-arm64-'))
+        self.assertTrue(builder.linux_identity(version, 'x64').startswith(version + '-linux-x64-'))
 
 
 if __name__ == '__main__':
