@@ -223,6 +223,10 @@ function PairingForm({
     );
   };
 
+  // A route to a saved environment is not something to join.
+  const isInvitation = (pairingUrl: string) =>
+    routeFor === undefined && invitationUrl(pairingUrl) !== null;
+
   const handleQrScan = ({ data }: { readonly data: string }) => {
     if (scannerLocked) {
       return;
@@ -232,8 +236,7 @@ function PairingForm({
 
     try {
       const pairingUrl = serverPairingUrl(extractPairingUrlFromQrPayload(data));
-      // A route to a saved environment is not something to join.
-      if (routeFor === undefined && invitationUrl(pairingUrl) !== null) {
+      if (isInvitation(pairingUrl)) {
         onInvitation(pairingUrl);
         return;
       }
