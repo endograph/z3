@@ -664,4 +664,5 @@ it("a followed thread is read without where it runs or what it belongs to", () =
   const told = JSON.stringify(forFollower(read));
   expect(told).toContain("Hello");
   expect(told).not.toMatch(/secret|home/);
+  expect(forFollower(read)).not.toHaveProperty("thread.readOnly");
 });

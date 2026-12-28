@@ -65,7 +65,8 @@ export const forFollower = (result: unknown): unknown => {
       worktreePath: null,
       parentThreadId: null,
       relationshipToParent: null,
-      readOnly: thread.readOnly,
+      // Present but unset, it goes out as null, which the other side refuses.
+      ...(thread.readOnly === undefined ? {} : { readOnly: thread.readOnly }),
       runCount: thread.runCount,
       itemCount: thread.itemCount,
       pendingRequestCount: thread.pendingRequestCount,
