@@ -3607,7 +3607,7 @@ export default function ChatView(props: ChatViewProps) {
       composerDraftTarget,
       setThreadError,
     });
-  const canForkInView = !embedded || sideThreadKind === "side-chat";
+  const canForkInView = !isInvited && (!embedded || sideThreadKind === "side-chat");
   const forkEnabled = Boolean(
     activeThread &&
     canRunThreadCommand &&
@@ -4364,7 +4364,7 @@ export default function ChatView(props: ChatViewProps) {
                   {...(sideChat.available && sideChatDisabledReason === null
                     ? { onAskAssistantTextInSideChat: askInSideChatStable }
                     : {})}
-                  onReplyToResponse={replyToResponseStable}
+                  {...(onlyReads ? {} : { onReplyToResponse: replyToResponseStable })}
                   {...(activeProject && !runsOutsideHostCheckout
                     ? { onRunShellCommand: parentPanel?.runShellCommand ?? runShellCommandStable }
                     : {})}
