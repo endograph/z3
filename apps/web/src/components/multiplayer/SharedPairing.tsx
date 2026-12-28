@@ -7,7 +7,7 @@ import {
 import type { ClientOs } from "@t3tools/contracts/baseSchemas";
 import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import { T, useGT, useMessages, Var } from "gt-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { browserEnroll, browserReturn, memberDevice } from "../../cloud/memberDevice";
 import {
@@ -146,7 +146,19 @@ export function SharedPairing({
                 <T>Get the app</T>
               </Button>
               <div aria-live="polite">
-                {help === null ? null : <GetTheApp os={os} stuck={help === "stuck"} />}
+                {help === null ? null : (
+                  <GetTheApp os={os} stuck={help === "stuck"}>
+                    <T>
+                      Then open this same link again. Looking at this page does not use it up. If it
+                      has expired by then, ask for a new one.
+                    </T>
+                    {help === "stuck" ? null : (
+                      <span className="mt-2 block">
+                        <T>Already have it? Choose “Open the app”.</T>
+                      </span>
+                    )}
+                  </GetTheApp>
+                )}
               </div>
             </>
           )}
@@ -194,7 +206,16 @@ export function SharedPairing({
   );
 }
 
-function GetTheApp({ os, stuck }: { readonly os: ClientOs; readonly stuck: boolean }) {
+export function GetTheApp({
+  os,
+  stuck,
+  children,
+}: {
+  readonly os: ClientOs;
+  readonly stuck: boolean;
+  /** What to do once they have it. */
+  readonly children: ReactNode;
+}) {
   return (
     <Alert>
       <AlertDescription>
@@ -219,17 +240,7 @@ function GetTheApp({ os, stuck }: { readonly os: ClientOs; readonly stuck: boole
             </T>
           )}
         </p>
-        <p>
-          <T>
-            Then open this same link again. Looking at this page does not use it up. If it has
-            expired by then, ask for a new one.
-          </T>
-        </p>
-        {stuck ? null : (
-          <p>
-            <T>Already have it? Choose “Open the app”.</T>
-          </p>
-        )}
+        <p>{children}</p>
       </AlertDescription>
     </Alert>
   );

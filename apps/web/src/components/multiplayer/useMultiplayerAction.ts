@@ -11,8 +11,11 @@ import { multiplayerEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 
-/** Runs a sharing action and tells the person when the server refuses it. */
-export function useMultiplayerAction(environmentId: EnvironmentId) {
+/** Runs a sharing action and tells the person when the server refuses it, or `onRefused` instead. */
+export function useMultiplayerAction(
+  environmentId: EnvironmentId,
+  onRefused?: (reason: string) => void,
+) {
   const gt = useGT();
   const m = useMessages();
   const run = useAtomCommand(multiplayerEnvironment.run, { reportFailure: false });
@@ -21,14 +24,13 @@ export function useMultiplayerAction(environmentId: EnvironmentId) {
     if (result._tag === "Success") return result.value;
     if (!isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
-      toastManager.add(
-        stackedThreadToast({
-          type: "error",
-          title: gt`That did not work`,
-          description:
-            error instanceof Error ? (thrownErrorMessage(error, m) ?? error.message) : undefined,
-        }),
-      );
+      const title = gt`That did not work`;
+      const reason =
+        error instanceof Error ? (thrownErrorMessage(error, m) ?? error.message) : undefined;
+      if (onRefused) onRefused(reason ?? title);
+      else {
+        toastManager.add(stackedThreadToast({ type: "error", title, description: reason }));
+      }
     }
     return null;
   };

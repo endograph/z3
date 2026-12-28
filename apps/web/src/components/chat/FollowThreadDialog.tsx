@@ -20,7 +20,7 @@ import {
   useEnvironment,
   useEnvironmentLabel,
 } from "~/state/environments";
-import { useMultiplayer, useMyThreads, useOtherPersonsThread } from "~/state/multiplayer";
+import { useMultiplayer, useMyThreads, useIsSomeoneElses } from "~/state/multiplayer";
 import {
   followThreadDialog,
   readFollowNeedsAcceptance,
@@ -64,7 +64,7 @@ function FollowThreadDialog({
   const gt = useGT();
   const navigate = useNavigate();
   const { environmentId, threadId } = threadRef;
-  const isOthers = useOtherPersonsThread(threadRef) !== null;
+  const isOthers = useIsSomeoneElses(threadRef);
   const title = useThreadShell(threadRef)?.title || gt`Untitled thread`;
   const rows = useThreadFollows(threadRef);
   const canFollow = useFollowEnvironments(threadRef, "follows");

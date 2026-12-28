@@ -14,15 +14,19 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as HttpClientError from "effect/http/HttpClientError";
 
+import { recallInvited } from "@t3tools/client-runtime/state/multiplayer";
 import {
+  buildThreadInviteUrl,
   getPairingTokenFromUrl,
   isMarkedCommonsLink,
+  isThreadInviteToken,
   stripPairingTokenFromUrl as stripPairingTokenUrl,
 } from "@t3tools/shared/remote";
 
 import { PrimaryEnvironmentHttpClient } from "./httpClient";
 import { readDesktopPrimaryBearerToken } from "./desktopAuth";
 import { runPrimaryHttp } from "../../lib/runtime";
+import { multiplayerMemory } from "../../multiplayerMemory";
 import { getMessages, msg } from "gt-react";
 
 const PrimaryEnvironmentRequestOperation = Schema.Literals([
@@ -145,6 +149,10 @@ type ServerAuthGateState =
       errorMessage?: string;
       /** This page's link leads into a commons, and waits until its person says where to use it. */
       commons?: CommonsLink;
+      /** This page's link invites someone to one thread, and waits in the same way. */
+      threadInvite?: CommonsLink;
+      /** All this browser had here was such an invitation, and it no longer works. */
+      accessEnded?: boolean;
     };
 
 let bootstrapPromise: Promise<ServerAuthGateState> | null = null;
@@ -337,11 +345,8 @@ function isTransportError(error: unknown): boolean {
   return HttpClientError.isHttpClientError(error) && error.reason._tag === "TransportError";
 }
 
-async function readCommonsLink(): Promise<Omit<CommonsLink, "joined"> | null> {
-  const url = new URL(window.location.href);
-  const token = getPairingTokenFromUrl(url);
-  if (token === null) return null;
-  const environment = await retryTransientBootstrap(async () => {
+const fetchEnvironmentDescriptor = () =>
+  retryTransientBootstrap(async () => {
     try {
       return await runPrimaryHttp(
         PrimaryEnvironmentHttpClient.pipe(Effect.flatMap((client) => client.metadata.descriptor())),
@@ -353,10 +358,32 @@ async function readCommonsLink(): Promise<Omit<CommonsLink, "joined"> | null> {
       });
     }
   });
+
+type WaitingLink = Omit<CommonsLink, "joined">;
+
+/** A link that only its person may use up, by saying where. */
+async function readWaitingLink(): Promise<{
+  readonly commons?: WaitingLink;
+  readonly threadInvite?: WaitingLink;
+} | null> {
+  const url = new URL(window.location.href);
+  const token = getPairingTokenFromUrl(url);
+  if (token === null) return null;
+  const { commons, label: name } = await fetchEnvironmentDescriptor();
+  if (isThreadInviteToken(token)) {
+    return { threadInvite: { name, token, url: buildThreadInviteUrl(url.origin, token) } };
+  }
   // The link says so itself where the server is from before `commons`.
-  if (environment.commons !== true && !isMarkedCommonsLink(url)) return null;
-  return { name: environment.label, token, url: memberPairingUrl(url.origin, token) };
+  return commons === true || isMarkedCommonsLink(url)
+    ? { commons: { name, token, url: memberPairingUrl(url.origin, token) } }
+    : null;
 }
+
+const hadOnlyInvitations = () =>
+  fetchEnvironmentDescriptor().then(
+    ({ environmentId }) => recallInvited(multiplayerMemory.read(environmentId)) !== null,
+    () => false,
+  );
 
 async function bootstrapServerAuth(urlCredential: string | null): Promise<ServerAuthGateState> {
   const currentSession = await fetchSessionState();
@@ -369,6 +396,7 @@ async function bootstrapServerAuth(urlCredential: string | null): Promise<Server
     return {
       status: "requires-auth",
       auth: currentSession.auth,
+      ...((await hadOnlyInvitations()) ? { accessEnded: true } : {}),
     };
   }
 
@@ -404,10 +432,16 @@ export async function submitServerAuthCredential(credential: string): Promise<vo
 }
 
 export async function resolveInitialServerAuthGateState(): Promise<ServerAuthGateState> {
-  const commons = await readCommonsLink();
-  if (commons !== null) {
-    const { auth, authenticated } = await fetchSessionState();
-    return { status: "requires-auth", auth, commons: { ...commons, joined: authenticated } };
+  const waiting = await readWaitingLink();
+  if (waiting !== null) {
+    const { auth, authenticated: joined } = await fetchSessionState();
+    const { commons, threadInvite } = waiting;
+    return {
+      status: "requires-auth",
+      auth,
+      ...(commons === undefined ? {} : { commons: { ...commons, joined } }),
+      ...(threadInvite === undefined ? {} : { threadInvite: { ...threadInvite, joined } }),
+    };
   }
 
   // Preserve explicit grant replacement across the auth-gate reload triggered by token removal.

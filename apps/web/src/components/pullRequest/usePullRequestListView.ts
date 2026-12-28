@@ -22,7 +22,7 @@ import type {
 import { useEffect, useState } from "react";
 
 import { useAllEnvironmentShellsBootstrapped, useProjects } from "~/state/entities";
-import { useEnvironments } from "~/state/environments";
+import { useOwnEnvironments } from "~/state/multiplayer";
 import {
   applyPullRequestOverrides,
   findProjectForRepository,
@@ -72,7 +72,7 @@ export function usePullRequestScope(
   search: PullRequestsSearch,
   hostAvailability: PullRequestHostAvailability,
 ) {
-  const { environments } = useEnvironments();
+  const { environments } = useOwnEnvironments();
   const allProjects = useProjects();
   const projectsKnown = useAllEnvironmentShellsBootstrapped();
   const capableEnvironments = environments

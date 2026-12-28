@@ -2,6 +2,8 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { ChevronsLeftRightEllipsisIcon, PlusIcon, TerminalIcon } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
+import { useNavigate } from "@tanstack/react-router";
+import { buildThreadRouteParams } from "../../threadRoutes";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { T, useGT, useMessages, Var } from "gt-react";
 import type { DesktopDiscoveredSshHost, DesktopSshEnvironmentTarget } from "@t3tools/contracts/ipc";
@@ -93,6 +95,7 @@ export function AddEnvironmentDialog({
 }) {
   const m = useMessages();
   const gt = useGT();
+  const navigate = useNavigate();
   const desktopBridge = window.desktopBridge;
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const connectPairing = useAtomCommand(connectPairingAtom, { reportFailure: false });
@@ -284,6 +287,17 @@ export function AddEnvironmentDialog({
       return;
     }
     handleOpenChange(false);
+    if (result.value?.threadId !== undefined) {
+      setIsAddingSavedBackend(false);
+      void navigate({
+        to: "/$environmentId/$threadId",
+        params: buildThreadRouteParams({
+          environmentId: result.value.environmentId,
+          threadId: result.value.threadId,
+        }),
+      });
+      return;
+    }
     toastManager.add(
       routeTarget
         ? {

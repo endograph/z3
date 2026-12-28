@@ -7,6 +7,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { DesktopSshEnvironmentTarget } from "@t3tools/contracts/ipc";
 import * as Effect from "effect/Effect";
 
+import { readOwnEnvironmentIds } from "../state/multiplayer";
 import { connectionAtomRuntime } from "./runtime";
 
 const onboardingScheduler = createAtomCommandScheduler();
@@ -20,7 +21,9 @@ export const connectPairing = createRuntimeCommand(connectionAtomRuntime, {
   },
   execute: (input: ConnectionOnboarding.PairingConnectionInput) =>
     ConnectionOnboarding.ConnectionOnboarding.pipe(
-      Effect.flatMap((onboarding) => onboarding.registerPairing(input)),
+      Effect.flatMap((onboarding) =>
+        onboarding.registerPairing({ ...input, ownEnvironmentIds: readOwnEnvironmentIds() }),
+      ),
     ),
 });
 

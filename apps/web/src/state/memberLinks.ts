@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { linkBatchFailureLabel, linkWithMintedCode } from "@t3tools/client-runtime/link-batch";
+import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import { linkableMachines, offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import { type MemberLinkStanding, memberLinkStanding } from "@t3tools/client-runtime/member-link";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -10,11 +11,13 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Atom from "effect/reactivity/Atom";
 import { msg, useMessages } from "gt-react";
+import { shallow } from "zustand/shallow";
 
+import { environmentCatalog } from "../connection/catalog";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { readEnvironment, useEnvironment } from "./environments";
-import { useMultiplayer } from "./multiplayer";
+import { readEnvironment } from "./environments";
 import { peerLinkEnvironment } from "./peerLinks";
+import { environmentPresentations } from "./presentation";
 import { localEnvironmentIdAtom } from "./primaryEnvironment";
 import { useEnvironmentQuery } from "./query";
 import { relayEnvironmentDiscovery } from "./relay";
@@ -24,7 +27,7 @@ import { useAtomCommand } from "./use-atom-command";
 const isPeerLinkError = Schema.is(PeerLinkError);
 
 /** Addresses other machines may reach `sharedId` at, most preferred first. */
-function reachableMachine(sharedId: EnvironmentId) {
+export function reachableMachine(sharedId: EnvironmentId) {
   const shared = readEnvironment(sharedId);
   return linkableMachines({
     environments: shared === null ? [] : [shared],
@@ -48,26 +51,47 @@ export interface MemberLinkSource {
   readonly label: string;
 }
 
+const linkSourceAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get): MemberLinkSource | null => {
+    const own = get(environmentPresentations.presentationsAtom).get(environmentId);
+    return own !== undefined &&
+      own.connection.phase === "connected" &&
+      offersLinkedEnvironments(own.serverConfig) &&
+      // An older server ignores `keepExisting` and would replace a link it was told to keep.
+      own.serverConfig?.environment.capabilities.multiplayer === true &&
+      get(peerLinkEnvironment.link.permissionAtom(environmentId)) &&
+      get(multiplayerEnvironment.stateAtom(environmentId)) === null
+      ? { environmentId, label: own.entry.target.label }
+      : null;
+  }).pipe(
+    Atom.withEquality(shallow<MemberLinkSource | null>),
+    Atom.withLabel(`member-link-source:${environmentId}`),
+  ),
+);
+const NO_SOURCE = Atom.make((): MemberLinkSource | null => null);
+
+const ownLinkSourceAtom = Atom.make((get) => {
+  const localId = get(localEnvironmentIdAtom);
+  const ids = enabledEnvironmentIds(get(environmentCatalog.catalogValueAtom));
+  for (const id of localId === null ? ids : [localId, ...ids]) {
+    const source = get(linkSourceAtom(id));
+    if (source !== null) return source;
+  }
+  return null;
+}).pipe(Atom.withLabel("member-link-source:own"));
+
 /**
  * This person's own environment whose agents could work in a commons: the one of the computer
  * this app runs on, by name. Null when there is none to name, and no other machine stands in.
  */
 export function useMemberLinkSource(sharedId: EnvironmentId | null): MemberLinkSource | null {
   const localId = useAtomValue(localEnvironmentIdAtom);
-  const local = useEnvironment(localId);
-  const mayLink = useAtomValue(peerLinkEnvironment.link.permissionAtom(localId));
-  const isShared = useMultiplayer(localId) !== null;
-  return local !== null &&
-    local.environmentId !== sharedId &&
-    local.connection.phase === "connected" &&
-    offersLinkedEnvironments(local.serverConfig) &&
-    // An older server ignores `keepExisting` and would replace a link it was told to keep.
-    local.serverConfig?.environment.capabilities.multiplayer === true &&
-    mayLink &&
-    !isShared
-    ? { environmentId: local.environmentId, label: local.label }
-    : null;
+  const source = useAtomValue(localId === null ? NO_SOURCE : linkSourceAtom(localId));
+  return localId === sharedId ? null : source;
 }
+
+/** The environment from which this person could follow what they were invited to, this computer's first. */
+export const useOwnLinkSource = () => useAtomValue(ownLinkSourceAtom);
 
 /** What both sides know of the link from `source`. */
 export function useMemberLinkStanding(

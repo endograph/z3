@@ -11,7 +11,11 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { promptLinkAppPath } from "@t3tools/shared/promptLinks";
-import { readPairingAppLink, resolveRemotePairingTarget } from "@t3tools/shared/remote";
+import {
+  readPairingAppLink,
+  resolveRemotePairingTarget,
+  isThreadInviteToken,
+} from "@t3tools/shared/remote";
 import { useRouter } from "@tanstack/react-router";
 import * as Effect from "effect/Effect";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
@@ -38,6 +42,7 @@ import { useEnvironmentHttpBaseUrl, usePrimaryEnvironment } from "../../state/en
 import { previewEnvironment } from "../../state/preview";
 import { allReachableShellsLiveAtom } from "../../state/shell";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { buildThreadRouteParams } from "../../threadRoutes";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 
@@ -119,11 +124,11 @@ export function DesktopWebLinkCoordinator() {
       stackedThreadToast({ type: "error", title: gt`Could not open the link`, description }),
     );
 
-  const reportPairingFailure = (error: unknown) =>
+  const reportPairingFailure = (error: unknown, isInvite = false) =>
     toastManager.add(
       stackedThreadToast({
         type: "error",
-        title: gt`Could not add backend`,
+        title: isInvite ? gt`Could not open the thread` : gt`Could not add backend`,
         description: thrownErrorMessage(error, m) ?? gt`Failed to add backend.`,
       }),
     );
@@ -134,22 +139,37 @@ export function DesktopWebLinkCoordinator() {
     if (pairedUrlsRef.current.has(pairingUrl)) return;
     // The origin keeps the scheme visible, so a plain HTTP backend is not mistaken for HTTPS.
     let origin: string;
+    let isInvite: boolean;
     try {
-      origin = new URL(resolveRemotePairingTarget({ pairingUrl }).httpBaseUrl).origin;
+      const target = resolveRemotePairingTarget({ pairingUrl });
+      origin = new URL(target.httpBaseUrl).origin;
+      isInvite = isThreadInviteToken(target.credential);
     } catch (error) {
       reportPairingFailure(error);
       return;
     }
     const confirmed =
       (await requestConfirmDialog(
-        isMemberPairingUrl(pairingUrl)
-          ? gt`Join the commons at ${{ origin }}?`
-          : gt`Add the backend at ${{ origin }}?`,
+        isInvite
+          ? gt`Open the thread shared with you at ${{ origin }}? You sign in with the email you were invited with.`
+          : isMemberPairingUrl(pairingUrl)
+            ? gt`Join the commons at ${{ origin }}?`
+            : gt`Add the backend at ${{ origin }}?`,
       )) ?? false;
     if (!confirmed) return;
     const result = await connectPairingEnvironment({ pairingUrl });
     if (result._tag === "Failure") {
-      if (!isAtomCommandInterrupted(result)) reportPairingFailure(squashAtomCommandFailure(result));
+      if (!isAtomCommandInterrupted(result))
+        reportPairingFailure(squashAtomCommandFailure(result), isInvite);
+      return;
+    }
+    if (isInvite) {
+      const { environmentId, threadId } = result.value;
+      if (threadId === undefined) return;
+      void router.navigate({
+        to: "/$environmentId/$threadId",
+        params: buildThreadRouteParams({ environmentId, threadId }),
+      });
       return;
     }
     pairedUrlsRef.current.add(pairingUrl);

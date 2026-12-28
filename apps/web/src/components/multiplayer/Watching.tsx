@@ -3,9 +3,10 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { watchingLabel, watchHint, watchLabel } from "@t3tools/client-runtime/state/thread-watches";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useGT, useMessages } from "gt-react";
-import { ChevronRightIcon, EyeIcon, EyeOffIcon } from "lucide-react";
+import { ChevronRightIcon, EyeIcon, EyeOffIcon, type LucideIcon, UsersIcon } from "lucide-react";
 import { useState } from "react";
 
+import { sharedWithYouAtom } from "~/state/sharedWithYou";
 import { changeWatch, threadWatches } from "~/state/threadWatches";
 import { textDirection } from "~/textDirection";
 import { Button } from "../ui/button";
@@ -51,10 +52,47 @@ export function WatchButton({
 
 export function Watching({ onOpen }: { readonly onOpen: (ref: ScopedThreadRef) => void }) {
   const m = useMessages();
-  const gt = useGT();
-  const [open, setOpen] = useState(false);
   const rows = useAtomValue(threadWatches.rowsAtom);
   if (!rows.length) return null;
+  return <ReadThreads icon={EyeIcon} label={m(watchingLabel)} rows={rows} onOpen={onOpen} />;
+}
+
+/** The threads other people let this person into, which stand in none of their own lists. */
+export function SharedWithYou({ onOpen }: { readonly onOpen: (ref: ScopedThreadRef) => void }) {
+  const gt = useGT();
+  const rows = useAtomValue(sharedWithYouAtom);
+  if (!rows.length) return null;
+  return (
+    <ReadThreads
+      icon={UsersIcon}
+      label={gt`Shared with you`}
+      rows={rows}
+      initiallyOpen
+      onOpen={onOpen}
+    />
+  );
+}
+
+function ReadThreads({
+  icon: Icon,
+  label,
+  rows,
+  initiallyOpen = false,
+  onOpen,
+}: {
+  readonly icon: LucideIcon;
+  readonly label: string;
+  readonly rows: ReadonlyArray<{
+    readonly ref: ScopedThreadRef;
+    readonly thread: { readonly title: string };
+    readonly environment: string;
+    readonly unread: boolean;
+  }>;
+  readonly initiallyOpen?: boolean;
+  readonly onOpen: (ref: ScopedThreadRef) => void;
+}) {
+  const gt = useGT();
+  const [open, setOpen] = useState(initiallyOpen);
   const unread = rows.filter((row) => row.unread).length;
   return (
     <div className="mb-1">
@@ -64,8 +102,8 @@ export function Watching({ onOpen }: { readonly onOpen: (ref: ScopedThreadRef) =
         onClick={() => setOpen(!open)}
         className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-xs font-medium text-muted-foreground hover:bg-accent/60"
       >
-        <EyeIcon aria-hidden className="size-3.5" />
-        {m(watchingLabel)}
+        <Icon aria-hidden className="size-3.5" />
+        {label}
         {unread > 0 ? <span className="text-success">{unread}</span> : null}
         <ChevronRightIcon
           aria-hidden

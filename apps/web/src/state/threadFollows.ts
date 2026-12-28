@@ -74,6 +74,7 @@ export const readFollowNeedsAcceptance = (source: EnvironmentId, follower: Envir
   followNeedsAcceptance(
     appAtomRegistry.get(multiplayerEnvironment.stateAtom(source)),
     appAtomRegistry.get(multiplayerEnvironment.stateAtom(follower)),
+    appAtomRegistry.get(multiplayerEnvironment.invitedThreadsAtom(source)) !== null,
   );
 
 export const useFollowedTimeline = (threadRef: ScopedThreadRef | null) =>

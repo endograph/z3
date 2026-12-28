@@ -6,6 +6,7 @@ import {
   PairingRouteSurface,
 } from "../components/auth/PairingRouteSurface";
 import { SharedPairing } from "../components/multiplayer/SharedPairing";
+import { AccessEndedPage, ThreadInvitePage } from "../components/multiplayer/ThreadInvitePage";
 
 export const Route = createFileRoute("/pair")({
   beforeLoad: async ({ context }) => {
@@ -53,6 +54,12 @@ function PairRouteView() {
   if (authGateState.commons !== undefined) {
     return <SharedPairing commons={authGateState.commons} onJoined={onAuthenticated} />;
   }
+
+  if (authGateState.threadInvite !== undefined) {
+    return <ThreadInvitePage invite={authGateState.threadInvite} onOpen={onAuthenticated} />;
+  }
+
+  if (authGateState.accessEnded === true) return <AccessEndedPage />;
 
   return (
     <PairingRouteSurface

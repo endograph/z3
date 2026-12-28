@@ -14,11 +14,8 @@ import { getMessages, msg } from "gt-react";
 import { useContext } from "react";
 
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
-import {
-  type EnvironmentPresentation,
-  useEnvironments,
-  usePrimaryEnvironmentId,
-} from "~/state/environments";
+import { type EnvironmentPresentation, usePrimaryEnvironmentId } from "~/state/environments";
+import { useOwnEnvironments } from "~/state/multiplayer";
 import { projectEnvironment } from "~/state/projects";
 import { type NewThreadHandler, useNewThreadHandler } from "./useHandleNewThread";
 
@@ -93,7 +90,7 @@ export function createScratchProjectActions(input: {
 }
 
 export function useScratchProject() {
-  const { environments } = useEnvironments();
+  const { environments } = useOwnEnvironments();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const registry = useContext(RegistryContext);
   const handleNewThread = useNewThreadHandler();

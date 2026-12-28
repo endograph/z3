@@ -1,10 +1,11 @@
 import type { EnvironmentPageRow } from "@t3tools/client-runtime/state/environment-page";
 import { memberOf } from "@t3tools/client-runtime/state/multiplayer";
+import { ACCESS_ENDED } from "@t3tools/client-runtime/state/thread-access";
 import { settledShelfFrontier } from "@t3tools/client-runtime/state/threads";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { foldSearchText } from "@t3tools/shared/path";
 import { Link } from "@tanstack/react-router";
-import { T, useGT, Var } from "gt-react";
+import { T, useGT, useMessages, Var } from "gt-react";
 import { MessagesSquareIcon, UnplugIcon, UserIcon, UsersIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -12,7 +13,7 @@ import { isElectron } from "~/env";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
 import { useEnvironmentAvailability, useEnvironmentPageRows } from "~/state/environmentPage";
 import { useEnvironmentLabel, useEnvironmentMachine } from "~/state/environments";
-import { useMultiplayer } from "~/state/multiplayer";
+import { useIsInvited, useMultiplayer } from "~/state/multiplayer";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "~/state/olderSettledShelf";
 import { useThreadSearch } from "~/state/queries";
 import { useEnvironmentShellHasSnapshot } from "~/state/shell";
@@ -54,11 +55,13 @@ export function EnvironmentPage({
   readonly onSearch: (search: EnvironmentPageSearch) => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const label = useEnvironmentLabel(environmentId);
   const machine = useEnvironmentMachine(environmentId);
   const availability = useEnvironmentAvailability(environmentId);
   const hasSnapshot = useEnvironmentShellHasSnapshot(environmentId);
   const state = useMultiplayer(environmentId);
+  const isInvited = useIsInvited(environmentId);
   const me = state === null ? undefined : memberOf(state, state.people.me);
   const rows = useEnvironmentPageRows(environmentId);
   const query = search.q ?? "";
@@ -73,7 +76,7 @@ export function EnvironmentPage({
   const ofPerson = person === undefined ? rows : rows.filter(({ member }) => member?.id === person);
 
   const shelf = useOlderSettledShelf({
-    scopes: [{ environmentId, projectIds: null }],
+    scopes: isInvited ? [] : [{ environmentId, projectIds: null }],
     expanded: settledOpen && query === "",
     visibleCount: settledCount,
   });
@@ -109,6 +112,15 @@ export function EnvironmentPage({
         </PageEmptyState>
       );
     }
+    if (availability === "ended") {
+      return (
+        <PageEmptyState
+          icon={<UnplugIcon />}
+          title={m(ACCESS_ENDED)}
+          description={<T>What was shared with you here is no longer open to you.</T>}
+        />
+      );
+    }
     if (!hasSnapshot) {
       return availability === "offline" ? (
         <PageEmptyState
@@ -136,7 +148,13 @@ export function EnvironmentPage({
         <PageEmptyState
           icon={<MessagesSquareIcon />}
           title={<T>No threads yet</T>}
-          description={<T>What anyone starts in this environment shows here.</T>}
+          description={
+            isInvited ? (
+              <T>Nothing is shared with you here right now.</T>
+            ) : (
+              <T>What anyone starts in this environment shows here.</T>
+            )
+          }
         />
       );
     }
@@ -208,7 +226,7 @@ export function EnvironmentPage({
         </WorkspacePageHeader>
         <div className="topbar-scroll-fade scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
           <WorkspacePageContainer width="expanded" className="min-h-full gap-4">
-            {availability === undefined || !hasSnapshot ? null : (
+            {availability === undefined || !hasSnapshot || isInvited ? null : (
               <div className="flex flex-wrap items-center gap-2">
                 <div className="min-w-0 flex-1">
                   <PullRequestSearchInput
