@@ -17,3 +17,12 @@ Run the Worker separately from the relay. Key-only enrollment and open invitatio
 The Worker signs for 60 seconds after an explicit confirmation POST. Each proof names one environment, nonce and DPoP thumbprint. The host alone decides membership. A compromised attester can impersonate email identities, so require a device key too for sensitive environments.
 
 Member keys default to ML-DSA-65. Node 26.15.0 WebCrypto generated, signed, exported, imported and verified both ML-DSA-65 and ML-DSA-87 in the protocol tests. Web clients use nonextractable origin keys and fall back to P-384 when ML-DSA is unavailable. Mobile clients keep an independent ML-DSA seed in secure storage. Source-built Electron protects its private key with safeStorage. The repackaged macOS client retains the stock preload and uses the protected origin key in its dedicated profile. Transport DPoP keys have a separate lifecycle.
+
+## Before a wider release
+
+The fixed `TARGETS` and `CALLBACKS` lists and Cloudflare Access suit one operator with a few known machines. They are a proof of concept, and both are to be replaced before people outside that group rely on email sign-in:
+
+- **Requests signed by the machine replace the lists.** Each environment gets its own key pair, and that key is its identity. It signs the origin, return URL, nonce and device thumbprint of a request, and the Worker checks the signature instead of a list. A proof then names the environment's key, and an invitation link carries that key. The return URL has to stay inside the signed request: without that, someone could start a sign-in with their own device key, have another person confirm it, and collect the proof.
+- **The Worker emails its own codes**, or uses a public sign-in provider, instead of Access, with limits on how often codes are sent.
+
+The change needs a security review of its own.
