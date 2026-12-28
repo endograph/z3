@@ -112,6 +112,9 @@ vi.mock("../layout/account-presentation", () => ({ openAccount: vi.fn() }));
 vi.mock("./JoinCommonsScreen", () => ({
   JoinCommonsScreen: ({ pairingUrl }: { pairingUrl: string }) => <p>{pairingUrl}</p>,
 }));
+vi.mock("./ThreadInviteScreen", () => ({
+  ThreadInviteScreen: ({ pairingUrl }: { pairingUrl: string }) => <p>{`invited:${pairingUrl}`}</p>,
+}));
 vi.mock("./CloudEnvironmentRows", () => ({ CloudEnvironmentRows: () => null }));
 vi.mock("./environmentSections", () => ({
   splitEnvironmentSections: () => ({ connectedCloudEnvironments: [] }),
@@ -176,7 +179,7 @@ it("splits a pasted pairing link and preserves the code during address edits", (
   }
 });
 
-it("asks before joining a commons, and gives a store build no other link's address", () => {
+it("asks before using an invitation, and gives a store build no other link's address", () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.stubGlobal("__DEV__", false);
   const container = document.createElement("div");
@@ -190,6 +193,9 @@ it("asks before joining a commons, and gives a store build no other link's addre
     open(link);
     expect(container.querySelector("p")?.textContent).toBe(link);
     expect(address()).toBeNull();
+    const invitation = `https://own.example.com/pair#token=z3t_${"a".repeat(43)}`;
+    open(invitation);
+    expect(container.querySelector("p")?.textContent).toBe(`invited:${invitation}`);
     open("https://own.example.com/pair#token=CODE");
     expect(container.querySelector("p")).toBeNull();
     expect(address()?.value).toBe("");

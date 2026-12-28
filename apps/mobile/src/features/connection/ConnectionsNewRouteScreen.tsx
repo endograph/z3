@@ -2,7 +2,7 @@ import { memberIdentity } from "../multiplayer/memberDevice";
 import * as Clipboard from "expo-clipboard";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { COMMONS_NOTE } from "@t3tools/client-runtime/member-join";
-import { isMemberPairingUrl } from "@t3tools/client-runtime/member-link";
+import { isMemberPairingUrl, isThreadInviteUrl } from "@t3tools/client-runtime/member-link";
 import { useMessages, T, useGT } from "gt-react-native";
 import { Button } from "../../components/ui/Button";
 import { ListRow } from "../../components/ui/ListRow";
@@ -39,8 +39,9 @@ import {
   devAutoConnectAttemptAtom,
   pairingLinksAllowed,
 } from "./devAutoConnect";
-import { commonsPairingUrl, serverPairingUrl } from "../multiplayer/pairingLinks";
+import { invitationUrl, serverPairingUrl } from "../multiplayer/pairingLinks";
 import { JoinCommonsScreen } from "./JoinCommonsScreen";
+import { ThreadInviteScreen } from "./ThreadInviteScreen";
 import { linkedEnvironmentPrefillAtom } from "./linkedEnvironmentPrefill";
 import { splitEnvironmentSections } from "./environmentSections";
 import { leaveSettingsPage } from "../settings/settings-navigation";
@@ -61,10 +62,10 @@ export function ConnectionsNewRouteScreen({
 }: StaticScreenProps<ConnectionsNewRouteParams | undefined>) {
   const params = route.params ?? {};
   // Store builds ignore the prefill so a link can never supply an attacker-chosen host and token.
-  // Z3 lets a link into a commons through, on a screen that shows the address and asks first.
+  // Z3 lets an invitation through, on a screen that shows the address and asks first.
   const givenPairingUrl = params.pairingUrl?.trim() ?? "";
-  const commonsUrl = commonsPairingUrl(givenPairingUrl);
-  const routePairingUrl = commonsUrl ?? (pairingLinksAllowed() ? givenPairingUrl : "");
+  const invitedUrl = invitationUrl(givenPairingUrl);
+  const routePairingUrl = invitedUrl ?? (pairingLinksAllowed() ? givenPairingUrl : "");
   const known = useAtomValue(linkedEnvironmentPrefillAtom);
   const linked = known !== null && known.environmentId === params.linked ? known : null;
   // A new prefill link replaces whatever the form held.
@@ -72,7 +73,7 @@ export function ConnectionsNewRouteScreen({
     <Pairing
       key={`${routePairingUrl}:${linked?.environmentId ?? ""}`}
       cloud={hasCloudPublicConfig() && params.mode !== "direct"}
-      asksToJoin={commonsUrl !== null}
+      isInvitation={invitedUrl !== null}
       routePairingUrl={routePairingUrl}
       routeFor={params.routeFor ?? linked?.environmentId}
       linked={linked}
@@ -80,26 +81,30 @@ export function ConnectionsNewRouteScreen({
   );
 }
 
-/** The form, or for a link into a commons a plain question with the form behind it. */
+/** The form, or for an invitation a plain question with the form behind it. */
 function Pairing({
   cloud,
-  asksToJoin,
+  isInvitation,
   ...props
-}: Omit<PairingFormProps, "onCommonsScanned"> & {
+}: Omit<PairingFormProps, "onInvitation"> & {
   readonly cloud: boolean;
-  readonly asksToJoin: boolean;
+  readonly isInvitation: boolean;
 }) {
-  const [joining, setJoining] = useState(asksToJoin);
+  const [joining, setJoining] = useState(isInvitation);
   const [pairingUrl, setPairingUrl] = useState(props.routePairingUrl);
   if (joining) {
-    return <JoinCommonsScreen pairingUrl={pairingUrl} onEnterDetails={() => setJoining(false)} />;
+    return isThreadInviteUrl(pairingUrl) ? (
+      <ThreadInviteScreen pairingUrl={pairingUrl} />
+    ) : (
+      <JoinCommonsScreen pairingUrl={pairingUrl} onEnterDetails={() => setJoining(false)} />
+    );
   }
   const Form = cloud ? CloudPairingForm : PairingForm;
   return (
     <Form
       {...props}
       routePairingUrl={pairingUrl}
-      onCommonsScanned={(scanned) => {
+      onInvitation={(scanned) => {
         setPairingUrl(scanned);
         setJoining(true);
       }}
@@ -111,7 +116,7 @@ type PairingFormProps = {
   readonly routePairingUrl: string;
   readonly routeFor: EnvironmentId | undefined;
   readonly linked: { readonly label: string; readonly host: string | null } | null;
-  readonly onCommonsScanned: (pairingUrl: string) => void;
+  readonly onInvitation: (pairingUrl: string) => void;
 };
 
 function CloudPairingForm(props: PairingFormProps) {
@@ -128,7 +133,7 @@ function PairingForm({
   routePairingUrl,
   routeFor,
   linked,
-  onCommonsScanned,
+  onInvitation,
   account,
 }: PairingFormProps & { readonly account?: "loading" | "signed-in" | "signed-out" }) {
   const m = useMessages();
@@ -179,7 +184,13 @@ function PairingForm({
   };
 
   const handleHostChange = (value: string) => {
-    const pairing = parsePairingUrl(serverPairingUrl(value));
+    const pairingUrl = serverPairingUrl(value);
+    // Its code opens the email sign-in only, which the form has no place for.
+    if (routeFor === undefined && isThreadInviteUrl(pairingUrl)) {
+      onInvitation(pairingUrl);
+      return;
+    }
+    const pairing = parsePairingUrl(pairingUrl);
     if (pairing.code) {
       setForShared(isMemberPairingUrl(value));
       setHostInput(pairing.host);
@@ -222,8 +233,8 @@ function PairingForm({
     try {
       const pairingUrl = serverPairingUrl(extractPairingUrlFromQrPayload(data));
       // A route to a saved environment is not something to join.
-      if (routeFor === undefined && isMemberPairingUrl(pairingUrl)) {
-        onCommonsScanned(pairingUrl);
+      if (routeFor === undefined && invitationUrl(pairingUrl) !== null) {
+        onInvitation(pairingUrl);
         return;
       }
       const { host, code } = parsePairingUrl(pairingUrl);

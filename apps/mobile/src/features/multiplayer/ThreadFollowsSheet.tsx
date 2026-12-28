@@ -43,12 +43,14 @@ import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { useNowMinuteMs } from "../../lib/clock";
 import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
 import { useDestinationThreadShells, useProjects, useQuietThreadShell } from "../../state/entities";
+import { readIsInvited } from "../../state/invitations";
 import { environmentIdentitiesAtom } from "../../state/presentation";
 import { followReach, writableFollowersAtom } from "../../state/threadFollows";
 import { multiplayerEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
   sharedEnvironmentsAtom,
+  useIsSomeoneElses,
   useMultiplayer,
   useMyThreads,
   useOtherPersonsThread,
@@ -230,6 +232,7 @@ function PickThread({
         followNeedsAcceptance(
           shared.get(source.environmentId) ?? null,
           shared.get(follower.environmentId) ?? null,
+          readIsInvited(source.environmentId),
         ),
       onClose,
     );
@@ -407,7 +410,7 @@ export function ThreadFollowsSheet({ route }: StaticScreenProps<ScopedThreadRef>
   const [page, setPage] = useState<FollowDirection | "budget" | null>(null);
   const rows = useAtomValue(followReach.rowsAtom(current));
   const title = useQuietThreadShell(current)?.title || gt`Untitled thread`;
-  const mine = useOtherPersonsThread(current) === null;
+  const mine = !useIsSomeoneElses(current);
   const canEdit = useAtomValue(follows.set.permissionAtom(current.environmentId));
   const canBudget = useAtomValue(follows.setLimits.permissionAtom(current.environmentId));
   const ownGraph = useAtomValue(follows.graphAtom(current.environmentId));

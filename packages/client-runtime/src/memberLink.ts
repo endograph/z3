@@ -5,6 +5,7 @@ import {
   COMMONS_LINK_PATH,
   getPairingTokenFromUrl,
   isMarkedCommonsLink,
+  isThreadInviteToken,
   markCommonsLink,
   readPairingAppLink,
   setPairingTokenOnUrl,
@@ -22,6 +23,15 @@ export function isMemberPairingUrl(value: string): boolean {
   const url = parseUrl(value.trim());
   return url !== null && getPairingTokenFromUrl(url) !== null && isMarkedCommonsLink(url);
 }
+
+/** A link that lets one invited person read one thread. */
+export function isThreadInviteUrl(value: string): boolean {
+  const url = parseUrl(value.trim());
+  return url !== null && isThreadInviteToken(getPairingTokenFromUrl(url) ?? "");
+}
+
+/** A link that names a person's way in, which an app asks about first instead of pairing. */
+const isInvitationUrl = (value: string) => isMemberPairingUrl(value) || isThreadInviteUrl(value);
 
 /**
  * The public link host opens the phone app when its links are tapped, and serves nothing else. It
@@ -42,10 +52,13 @@ export function memberLinkHosts(linkHost?: string, sharedHost?: string) {
     forSharing: (value: string) => move(value, sharedHost, linkHost, COMMONS_LINK_PATH),
     /** The environment's own address, from a link someone was sent. */
     forServer,
-    /** The same for a link into a commons, also inside an app link, or null for any other link. */
-    intoCommons: (value: string): string | null => {
+    /**
+     * The same for a link into a commons or to a thread, also inside an app link, or null for any
+     * other link.
+     */
+    invitation: (value: string): string | null => {
       const pairingUrl = forServer(readPairingAppLink(value) ?? value);
-      return isMemberPairingUrl(pairingUrl) ? pairingUrl : null;
+      return isInvitationUrl(pairingUrl) ? pairingUrl : null;
     },
   };
 }
