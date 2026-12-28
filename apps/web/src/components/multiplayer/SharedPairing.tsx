@@ -1,8 +1,12 @@
 import { isEnrollmentCode } from "@t3tools/client-runtime/member-enrollment";
-import { isSignInLink } from "@t3tools/client-runtime/member-people";
+import {
+  enrollmentRefusal,
+  JOIN_LINK_SPENT,
+  JOIN_UNREACHABLE,
+} from "@t3tools/client-runtime/member-join";
 import type { ClientOs } from "@t3tools/contracts/baseSchemas";
 import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
-import { T, useGT, Var } from "gt-react";
+import { T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
 
 import { browserEnroll, browserReturn, memberDevice } from "../../cloud/memberDevice";
@@ -39,6 +43,7 @@ export function SharedPairing({
   readonly onJoined: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const [resume] = useState(browserReturn);
   const [os] = useState(readClientOs);
   const [help, setHelp] = useState<"get" | "stuck" | null>(null);
@@ -63,11 +68,13 @@ export function SharedPairing({
     void joinHere().catch((error: unknown) => {
       setBusy(false);
       setFailure(
-        isSignInLink(code) || code.startsWith("z3e_")
-          ? gt`Could not verify your invitation. Check the email and public key with the owner.`
-          : isEnrollmentCode(code) || isPairingCredentialRejected(error)
-            ? gt`This link was already used or has expired. Ask for a new one.`
-            : gt`Could not reach the commons. Check your connection and try again.`,
+        m(
+          isEnrollmentCode(code)
+            ? enrollmentRefusal(code)
+            : isPairingCredentialRejected(error)
+              ? JOIN_LINK_SPENT
+              : JOIN_UNREACHABLE,
+        ),
       );
     });
   };

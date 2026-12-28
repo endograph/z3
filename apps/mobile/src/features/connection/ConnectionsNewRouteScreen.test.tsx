@@ -109,6 +109,9 @@ vi.mock("../layout/workspace/workspace-selection-store", () => ({
 }));
 vi.mock("../cloud/publicConfig", () => ({ hasCloudPublicConfig: () => false }));
 vi.mock("../layout/account-presentation", () => ({ openAccount: vi.fn() }));
+vi.mock("./JoinCommonsScreen", () => ({
+  JoinCommonsScreen: ({ pairingUrl }: { pairingUrl: string }) => <p>{pairingUrl}</p>,
+}));
 vi.mock("./CloudEnvironmentRows", () => ({ CloudEnvironmentRows: () => null }));
 vi.mock("./environmentSections", () => ({
   splitEnvironmentSections: () => ({ connectedCloudEnvironments: [] }),
@@ -168,6 +171,29 @@ it("splits a pasted pairing link and preserves the code during address edits", (
       expect(address.value).toBe(value);
       expect(code.value).toBe("replacement-code");
     }
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+it("asks before joining a commons, and gives a store build no other link's address", () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  vi.stubGlobal("__DEV__", false);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const open = (pairingUrl: string) =>
+    act(() => root.render(<ConnectionsNewRouteScreen route={{ params: { pairingUrl } }} />));
+  const address = () => container.querySelector<HTMLInputElement>('input[aria-label="Address"]');
+
+  try {
+    const link = "https://shared.example.com/pair#token=CODE&shared=1";
+    open(link);
+    expect(container.querySelector("p")?.textContent).toBe(link);
+    expect(address()).toBeNull();
+    open("https://own.example.com/pair#token=CODE");
+    expect(container.querySelector("p")).toBeNull();
+    expect(address()?.value).toBe("");
+    expect(harness.connectPress).not.toHaveBeenCalled();
   } finally {
     act(() => root.unmount());
   }

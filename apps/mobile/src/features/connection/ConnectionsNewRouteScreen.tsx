@@ -1,6 +1,7 @@
 import { memberIdentity } from "../multiplayer/memberDevice";
 import * as Clipboard from "expo-clipboard";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { COMMONS_NOTE } from "@t3tools/client-runtime/member-join";
 import { isMemberPairingUrl } from "@t3tools/client-runtime/member-link";
 import { useMessages, T, useGT } from "gt-react-native";
 import { Button } from "../../components/ui/Button";
@@ -38,7 +39,8 @@ import {
   devAutoConnectAttemptAtom,
   pairingLinksAllowed,
 } from "./devAutoConnect";
-import { serverPairingUrl } from "../multiplayer/pairingLinks";
+import { commonsPairingUrl, serverPairingUrl } from "../multiplayer/pairingLinks";
+import { JoinCommonsScreen } from "./JoinCommonsScreen";
 import { linkedEnvironmentPrefillAtom } from "./linkedEnvironmentPrefill";
 import { splitEnvironmentSections } from "./environmentSections";
 import { leaveSettingsPage } from "../settings/settings-navigation";
@@ -59,21 +61,48 @@ export function ConnectionsNewRouteScreen({
 }: StaticScreenProps<ConnectionsNewRouteParams | undefined>) {
   const params = route.params ?? {};
   // Store builds ignore the prefill so a link can never supply an attacker-chosen host and token.
-  // Z3 lets a link into a commons fill the form, which shows the address and says what
-  // it is for; nothing is sent until the person confirms.
+  // Z3 lets a link into a commons through, on a screen that shows the address and asks first.
   const givenPairingUrl = params.pairingUrl?.trim() ?? "";
-  const routePairingUrl =
-    pairingLinksAllowed() || isMemberPairingUrl(givenPairingUrl) ? givenPairingUrl : "";
+  const commonsUrl = commonsPairingUrl(givenPairingUrl);
+  const routePairingUrl = commonsUrl ?? (pairingLinksAllowed() ? givenPairingUrl : "");
   const known = useAtomValue(linkedEnvironmentPrefillAtom);
   const linked = known !== null && known.environmentId === params.linked ? known : null;
-  const Form = hasCloudPublicConfig() && params.mode !== "direct" ? CloudPairingForm : PairingForm;
   // A new prefill link replaces whatever the form held.
   return (
-    <Form
+    <Pairing
       key={`${routePairingUrl}:${linked?.environmentId ?? ""}`}
+      cloud={hasCloudPublicConfig() && params.mode !== "direct"}
+      asksToJoin={commonsUrl !== null}
       routePairingUrl={routePairingUrl}
       routeFor={params.routeFor ?? linked?.environmentId}
       linked={linked}
+    />
+  );
+}
+
+/** The form, or for a link into a commons a plain question with the form behind it. */
+function Pairing({
+  cloud,
+  asksToJoin,
+  ...props
+}: Omit<PairingFormProps, "onCommonsScanned"> & {
+  readonly cloud: boolean;
+  readonly asksToJoin: boolean;
+}) {
+  const [joining, setJoining] = useState(asksToJoin);
+  const [pairingUrl, setPairingUrl] = useState(props.routePairingUrl);
+  if (joining) {
+    return <JoinCommonsScreen pairingUrl={pairingUrl} onEnterDetails={() => setJoining(false)} />;
+  }
+  const Form = cloud ? CloudPairingForm : PairingForm;
+  return (
+    <Form
+      {...props}
+      routePairingUrl={pairingUrl}
+      onCommonsScanned={(scanned) => {
+        setPairingUrl(scanned);
+        setJoining(true);
+      }}
     />
   );
 }
@@ -82,6 +111,7 @@ type PairingFormProps = {
   readonly routePairingUrl: string;
   readonly routeFor: EnvironmentId | undefined;
   readonly linked: { readonly label: string; readonly host: string | null } | null;
+  readonly onCommonsScanned: (pairingUrl: string) => void;
 };
 
 function CloudPairingForm(props: PairingFormProps) {
@@ -98,6 +128,7 @@ function PairingForm({
   routePairingUrl,
   routeFor,
   linked,
+  onCommonsScanned,
   account,
 }: PairingFormProps & { readonly account?: "loading" | "signed-in" | "signed-out" }) {
   const m = useMessages();
@@ -190,6 +221,11 @@ function PairingForm({
 
     try {
       const pairingUrl = serverPairingUrl(extractPairingUrlFromQrPayload(data));
+      // A route to a saved environment is not something to join.
+      if (routeFor === undefined && isMemberPairingUrl(pairingUrl)) {
+        onCommonsScanned(pairingUrl);
+        return;
+      }
       const { host, code } = parsePairingUrl(pairingUrl);
       setHostInput(host);
       setCodeInput(code);
@@ -334,7 +370,7 @@ function PairingForm({
                 (linked
                   ? gt`Create a pairing code on ${{ environment: linked.label }}, in its Settings → Sharing & access or with \`t3 auth pairing create\`, and enter it here.`
                   : forShared
-                    ? gt`A commons is a separate machine you share with people who were invited. Everyone in it can see and change everything there, and could reach each other's logins.`
+                    ? m(COMMONS_NOTE)
                     : gt`For machines on your local network or tailnet. The machine keeps its own provider credentials.`)}
             </Text>
           </View>

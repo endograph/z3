@@ -1,3 +1,4 @@
+import { enrollmentRefusal } from "../memberJoin.ts";
 import { MemberDevice, enrollMember, isEnrollmentCode } from "../memberEnrollment.ts";
 import { msg } from "gt-i18n";
 import { detailFromError, translatableDetail } from "../errors/translatable.ts";
@@ -110,6 +111,8 @@ export class ConnectionOnboarding extends Context.Service<
     readonly updateBearer: (
       input: BearerConnectionUpdateInput,
     ) => Effect.Effect<void, ConnectionAttemptError | Persistence.ConnectionPersistenceError>;
+    /** What answers at `host`, or null if nothing does. Nothing is sent but the question. */
+    readonly describe: (host: string) => Effect.Effect<ExecutionEnvironmentDescriptor | null>;
     /** Whether `host` answers this device as `environmentId`. Nothing is sent but the question. */
     readonly reaches: (input: {
       readonly host: string;
@@ -191,13 +194,12 @@ const preparePairingRegistration = Effect.fn(
   const signer = yield* Effect.serviceOption(ManagedRelay.ManagedRelayDpopSigner);
   let credential = target.credential;
   if (isEnrollmentCode(credential)) {
+    const refusal = enrollmentRefusal(credential);
     const device = yield* Effect.serviceOption(MemberDevice);
     const refused = () =>
       new ConnectionBlockedError({
         reason: "configuration",
-        ...translatableDetail(
-          msg("Could not verify your invitation. Check the email and public key with the owner."),
-        ),
+        ...translatableDetail(refusal),
       });
     if (Option.isNone(device) || Option.isNone(signer)) return yield* refused();
     const result = yield* enrollMember({
@@ -391,23 +393,22 @@ const pairDirectlyConnection = Effect.fn("clientRuntime.connection.onboarding.pa
 
 const REACHABILITY_TIMEOUT_MS = 6_000;
 
-const reachesEnvironment = Effect.fn("clientRuntime.connection.onboarding.reachesEnvironment")(
-  function* (input: { readonly host: string; readonly environmentId: EnvironmentId }) {
+const describeEnvironment = Effect.fn("clientRuntime.connection.onboarding.describeEnvironment")(
+  function* (host: string) {
     const httpBaseUrl = yield* Effect.try({
-      try: () => normalizeHttpBaseUrl(input.host),
+      try: () => normalizeHttpBaseUrl(host),
       catch: () =>
         new ConnectionBlockedError({
           reason: "configuration",
           ...translatableDetail(msg("The environment URL is invalid.")),
         }),
     });
-    const descriptor = yield* fetchRemoteEnvironmentDescriptor({
+    return yield* fetchRemoteEnvironmentDescriptor({
       httpBaseUrl,
       timeoutMs: REACHABILITY_TIMEOUT_MS,
     });
-    return descriptor.environmentId === input.environmentId;
   },
-  Effect.orElseSucceed(() => false),
+  Effect.orElseSucceed(() => null),
 );
 
 const isBearerProfile = Schema.is(BearerConnectionProfile);
@@ -606,9 +607,15 @@ export const make = Effect.gen(function* () {
       Effect.provideService(EnvironmentRegistry.EnvironmentRegistry, registry),
       Effect.provideService(ConnectionCredentialStore.ConnectionCredentialStore, credentials),
     ),
+    describe: Effect.fnUntraced(
+      function* (host) {
+        return yield* describeEnvironment(host);
+      },
+      Effect.provideService(HttpClient.HttpClient, httpClient),
+    ),
     reaches: Effect.fnUntraced(
       function* (input) {
-        return yield* reachesEnvironment(input);
+        return (yield* describeEnvironment(input.host))?.environmentId === input.environmentId;
       },
       Effect.provideService(HttpClient.HttpClient, httpClient),
     ),

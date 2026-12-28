@@ -1,0 +1,38 @@
+import * as Schema from "effect/Schema";
+import { msg } from "gt-i18n";
+
+import { ConnectionBlockedError, ConnectionTransientError } from "./connection/model.ts";
+import { isSignInLink } from "./memberPeople.ts";
+
+/** Said wherever someone lets a person into a commons, or is let in. */
+export const COMMONS_NOTE = msg(
+  "A commons is a separate machine you share with people who were invited. Everyone in it can see and change everything there. Each person signs in to their own coding agents. All other logins saved there, such as GitHub, are for everyone.",
+);
+
+export const JOIN_LINK_SPENT = msg("This link was already used or has expired. Ask for a new one.");
+export const JOIN_UNREACHABLE = msg(
+  "Could not reach the commons. Check your connection and try again.",
+);
+const JOIN_NOT_VERIFIED = msg(
+  "Could not verify your invitation. Check the email and public key with the owner.",
+);
+
+/** Whether a link lets in only someone whose email or public key the owner gave. */
+export const isPersonalInvitation = (code: string) => isSignInLink(code) || code.startsWith("z3e_");
+
+/** Why a commons turned down an enrollment code. It never says which part was wrong. */
+export const enrollmentRefusal = (code: string) =>
+  isPersonalInvitation(code) ? JOIN_NOT_VERIFIED : JOIN_LINK_SPENT;
+
+const isBlocked = Schema.is(ConnectionBlockedError);
+const isTransient = Schema.is(ConnectionTransientError);
+
+/** What to tell someone whose join failed, or null when the error's own words say more. */
+export function joinFailure(error: unknown): string | null {
+  if (isBlocked(error)) {
+    return error.reason === "authentication" && error.failureCause === undefined
+      ? JOIN_LINK_SPENT
+      : null;
+  }
+  return isTransient(error) && error.reason !== "approval-pending" ? JOIN_UNREACHABLE : null;
+}

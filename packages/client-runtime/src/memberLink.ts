@@ -6,6 +6,7 @@ import {
   getPairingTokenFromUrl,
   isMarkedCommonsLink,
   markCommonsLink,
+  readPairingAppLink,
   setPairingTokenOnUrl,
 } from "@t3tools/shared/remote";
 import { parseUrl } from "@t3tools/shared/url";
@@ -34,12 +35,18 @@ export function memberLinkHosts(linkHost?: string, sharedHost?: string) {
     if (![COMMONS_LINK_PATH, PAIR_PATH].includes(url.pathname.replace(/\/$/, ""))) return value;
     return getPairingTokenFromUrl(url) === null ? value : `https://${to}${path}${url.hash}`;
   };
+  const forServer = (value: string) =>
+    move(move(value, linkHost, sharedHost, PAIR_PATH), sharedHost, sharedHost, PAIR_PATH);
   return {
     /** The link to send. */
     forSharing: (value: string) => move(value, sharedHost, linkHost, COMMONS_LINK_PATH),
     /** The environment's own address, from a link someone was sent. */
-    forServer: (value: string) =>
-      move(move(value, linkHost, sharedHost, PAIR_PATH), sharedHost, sharedHost, PAIR_PATH),
+    forServer,
+    /** The same for a link into a commons, also inside an app link, or null for any other link. */
+    intoCommons: (value: string): string | null => {
+      const pairingUrl = forServer(readPairingAppLink(value) ?? value);
+      return isMemberPairingUrl(pairingUrl) ? pairingUrl : null;
+    },
   };
 }
 
