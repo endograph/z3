@@ -9,15 +9,11 @@ import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 
-import {
-  conversationThreadId,
-  hasJoined,
-  sharedTimelineEntries,
-} from "../../packages/client-runtime/src/state/multiplayer.ts";
+import { sharedTimelineEntries } from "../../packages/client-runtime/src/state/follows.ts";
 import { CommandId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { OWNER_MEMBER_ID } from "@t3tools/contracts/multiplayer";
 
-import { check, finish, known, refused, section, sharing, stopped } from "./checks.ts";
+import { check, finish, following, known, refused, section, sharing, stopped } from "./checks.ts";
 import { accounts, agentLog, as, Device, ghLog, Lab, people, sleep, until } from "./lab.ts";
 
 const { values: options } = NodeUtil.parseArgs({
@@ -36,6 +32,10 @@ const launches = async (user: string) =>
 const hold = (name: string) => NodePath.join(lab.dir, `release-${name}`);
 const release = (name: string) => as(bob.user, `touch '${hold(name)}'`);
 const commandId = () => CommandId.make(NodeCrypto.randomUUID());
+const follow = (device: Device, threadId: ThreadId, sourceThreadId: ThreadId, on = true) =>
+  device.call((client) => client["threadFollows.set"]({ threadId, sourceThreadId, following: on }));
+const UPDATES = "<followed_thread_updates>";
+const alicesThread = { id: OWNER_MEMBER_ID, name: "Alice" };
 
 try {
   await lab.prepare();
@@ -52,6 +52,74 @@ try {
     "an ordinary turn runs as the server's own account",
     (await a.settled(personal)).includes(process.env.USER ?? "runner"),
   );
+
+  section("Following in a personal environment");
+  const self = process.env.USER ?? "runner";
+  let aFollows = following(a);
+  const research = await a.newThread(project, "Research");
+  const writing = await a.newThread(project, "Writing");
+  await a.send(research, "SAY The deadline is Friday.");
+  await a.settled(research);
+  await follow(a, writing, research);
+  await until("the follow", () => aFollows(writing).includes(research));
+  await sleep(500);
+  check("following starts nothing", (await a.projection(writing)).runs.length === 0);
+  await a.send(writing, "SAY noted");
+  await a.settled(writing);
+  const informed = await lastPrompt(self);
+  check(
+    "the next turn's agent reads what was asked and answered there",
+    informed.includes(`"Research": ${research}`) &&
+      informed.includes('[Agent in "Research"') &&
+      informed.indexOf(UPDATES) < informed.indexOf("SAY noted"),
+    informed,
+  );
+  check(
+    "but the thread itself keeps only what was typed",
+    (await a.projection(writing)).messages.every((message) => !message.text.includes(UPDATES)),
+  );
+  await a.send(writing, "SAY more");
+  await a.settled(writing, 2);
+  check("nothing is delivered twice", !(await lastPrompt(self)).includes(UPDATES));
+  await follow(a, research, writing);
+  await follow(a, research, writing);
+  await a.send(research, "SAY It moved to Monday.");
+  await a.settled(research, 2);
+  await sleep(1_000);
+  check(
+    "two threads that follow each other do not wake each other",
+    (await a.projection(writing)).runs.length === 2 &&
+      (await a.projection(research)).runs.length === 2,
+  );
+  check(
+    "a thread cannot follow itself or one it cannot find here",
+    (await refused(follow(a, writing, writing)))?.includes("cannot follow itself") &&
+      (await refused(follow(a, writing, ThreadId.make("elsewhere"))))?.includes(
+        "in its own environment",
+      ),
+  );
+  await a.send(writing, 'TOOL t3_thread_follow {"action":"list"}');
+  const own = JSON.parse(await a.settled(writing, 3)) as {
+    readonly threadId: string;
+    readonly follows: ReadonlyArray<unknown>;
+    readonly followedBy: ReadonlyArray<unknown>;
+  };
+  check(
+    "an agent sees what its own thread follows",
+    own.threadId === writing &&
+      NodeUtil.isDeepStrictEqual(own.follows, [{ threadId: research, title: "Research" }]) &&
+      own.followedBy.length === 1,
+    own,
+  );
+  await a.send(
+    writing,
+    `TOOL t3_thread_follow ${JSON.stringify({ action: "unfollow", sourceThreadId: research })}`,
+  );
+  await a.settled(writing, 4);
+  await until("the end of the follow", () => aFollows(writing).length === 0);
+  await a.dispatch({ type: "thread.delete", commandId: commandId(), threadId: writing });
+  await until("the other follow to go", () => aFollows(research).length === 0);
+  check("its agent can unfollow, and deleting a thread ends its follows", true);
 
   section("Membership");
   await a.run({
@@ -78,6 +146,7 @@ try {
   await lab.start();
   a = await lab.owner("A");
   aState = sharing(a);
+  aFollows = following(a);
   await known(aState);
   check(
     "only a hash of an invitation is stored",
@@ -187,7 +256,7 @@ try {
     await refused(b.call((client) => client["server.updateSettings"]({ patch: {} }))),
   );
 
-  section("Participation");
+  section("Someone else's thread");
   const shared = await a.newThread(project, "Plan the demo", "approval-required");
   await a.send(shared, "SAY The demo starts at nine.");
   await a.settled(shared);
@@ -200,57 +269,128 @@ try {
     "B reads it",
     read.messages.some((message) => message.text.includes("nine")),
   );
-  await sleep(500);
-  check("reading does not join", !hasJoined((await known(bState))!, shared, bobId));
+  const visitedAt = async () => (await a.projection(shared)).thread.lastVisitedAt;
+  const beforeVisit = await visitedAt();
+  await b.dispatch({
+    type: "thread.visit",
+    commandId: commandId(),
+    threadId: shared,
+    visitedAt: new Date().toISOString(),
+  });
   check(
-    "reading starts no agent",
-    (await launches(bob.user)).length === 0,
-    await launches(bob.user),
+    "reading marks nothing as read for A and starts no agent",
+    NodeUtil.isDeepStrictEqual(await visitedAt(), beforeVisit) &&
+      (await launches(bob.user)).length === 0,
+    { beforeVisit, launches: await launches(bob.user) },
   );
   check(
     "B sees the thread sharing started from as A's",
     (await b.projection(personal)).messages.length > 0,
   );
-
   const settle = (device: Device, threadId: ThreadId) =>
     device.dispatch({ type: "thread.settle", commandId: commandId(), threadId });
-  const early = await refused(settle(b, shared));
+  const others = {
+    message: b.send(shared, "SAY from B"),
+    settle: settle(b, shared),
+    rename: b.dispatch({
+      type: "thread.metadata.update",
+      commandId: commandId(),
+      threadId: shared,
+      title: "B's title",
+    }),
+    delete: b.dispatch({ type: "thread.delete", commandId: commandId(), threadId: shared }),
+    follow: follow(b, shared, personal),
+    shell: b.call((client) =>
+      client["terminal.open"]({ threadId: shared, terminalId: "b", cwd: lab.project }),
+    ),
+  };
+  const refusals = Object.fromEntries(
+    await Promise.all(
+      Object.entries(others).map(async ([name, attempt]) => [name, await refused(attempt)]),
+    ),
+  ) as Record<string, string | undefined>;
   check(
-    "B cannot settle what they have not joined",
-    early?.includes("Join this conversation first."),
-    early,
+    "B cannot write in it, change it, choose what it follows or open a shell there",
+    Object.values(refusals).every((refusal) => refusal !== undefined) &&
+      (await a.projection(shared)).messages.length === read.messages.length,
+    refusals,
   );
-  const joinedAs = (await b.run({ type: "participation.set", threadId: shared, joined: true }))
-    .threadId!;
-  await until("B2 to see it", () => hasJoined(b2State()!, shared, bobId));
-  check("joining shows on B2 and starts no agent", (await launches(bob.user)).length === 0);
-  const untouched = await b.projection(joinedAs);
   check(
-    "it gives B an empty thread of their own, in the same folder",
-    joinedAs !== shared &&
-      conversationThreadId((await known(b2State))!, shared) === joinedAs &&
+    "and is told to join",
+    refusals.message?.includes("This thread belongs to Alice. Join it"),
+    refusals.message,
+  );
+  const stoppable = await a.newThread(project, "Stopped by B");
+  await a.send(stoppable, `HOLD ${hold("stopped")}`);
+  const running = await until("A's run", async () =>
+    (await a.projection(stoppable)).runs.find((run) => run.status === "running"),
+  );
+  await b.dispatch({
+    type: "run.interrupt",
+    commandId: commandId(),
+    threadId: stoppable,
+    runId: running.id,
+  });
+  await a.settled(stoppable);
+  check(
+    "B can stop the run in it",
+    (await a.projection(stoppable)).runs[0]?.status === "interrupted",
+  );
+
+  section("Joining");
+  let bFollows = following(b);
+  let b2Follows = following(b2);
+  const join = async (device: Device, threadId: ThreadId) =>
+    (await device.run({ type: "thread.join", threadId })).threadId!;
+  const [bobThread, sameThread] = await Promise.all([join(b, shared), join(b2, shared)]);
+  await until("B2 to see it", () => b2Follows(bobThread).includes(shared));
+  const untouched = await b.projection(bobThread);
+  check(
+    "joining gives B one thread of their own, in the same folder, with its title",
+    bobThread !== shared &&
+      sameThread === bobThread &&
+      bState()!.threads.get(bobThread)?.memberId === bobId &&
       untouched.messages.length === 0 &&
       untouched.thread.title === "Plan the demo" &&
       untouched.thread.worktreePath === read.thread.worktreePath,
-    { joinedAs, thread: untouched.thread },
+    { bobThread, thread: untouched.thread },
   );
   check(
-    "joining twice changes nothing",
-    (await b.run({ type: "participation.set", threadId: shared, joined: true })).threadId ===
-      joinedAs,
+    "the two follow each other, and no agent starts",
+    aFollows(shared).includes(bobThread) &&
+      aFollows(bobThread).includes(shared) &&
+      (await launches(bob.user)).length === 0,
   );
-  await b.run({ type: "participation.set", threadId: shared, joined: false });
-  await until("B2 to see it", () => !hasJoined(b2State()!, shared, bobId));
-  await until("the empty thread to go", () => !b2State()!.threads.has(joinedAs));
-  check("leaving shows on B2, and removes the thread B never wrote in", true);
+  check(
+    "joining again opens it, also from B's own side",
+    (await join(b, shared)) === bobThread && (await join(b, bobThread)) === bobThread,
+  );
+  const viaAgent = await b.newThread(project, "Joins for B");
+  await b.send(
+    viaAgent,
+    `TOOL t3_thread_follow ${JSON.stringify({ action: "join", sourceThreadId: shared })}`,
+  );
+  const agentJoined = await b.settled(viaAgent);
+  check("B's agent joins the same way", agentJoined.includes(bobThread), agentJoined);
+  await b.send(
+    viaAgent,
+    `TOOL t3_thread_follow ${JSON.stringify({ action: "unfollow", threadId: shared, sourceThreadId: bobThread })}`,
+  );
+  const meddled = await b.settled(viaAgent, 2);
+  check(
+    "but cannot choose what A's thread follows",
+    meddled.includes("belongs to someone else") && aFollows(shared).includes(bobThread),
+    meddled,
+  );
 
+  section("One checkout, two people's threads");
   const elsewhere = NodePath.join(lab.dir, "second-checkout");
   await as(
     accounts.services,
-    `cd '${lab.project}' && git worktree add -q -b second-checkout '${elsewhere}'`,
+    `cd '${lab.project}' && git worktree add -q -b second-checkout '${elsewhere}' && git branch spare`,
   );
-  const moved = await a.newThread(project, "Moved before B writes");
-  await b.run({ type: "participation.set", threadId: moved, joined: true });
+  const moved = await a.newThread(project, "In a worktree");
+  const beside = await join(b, moved);
   await a.dispatch({
     type: "thread.metadata.update",
     commandId: commandId(),
@@ -258,92 +398,109 @@ try {
     branch: "second-checkout",
     worktreePath: elsewhere,
   });
-  check("A can still move a conversation B only joined", true);
-  await b.send(moved, "RUN pwd");
-  const inMoved = await b.settled(conversationThreadId(bState()!, moved));
-  check("and B's agent starts where it is now", inMoved.trim().endsWith(elsewhere), inMoved);
-  const workedIn = await refused(
-    a.dispatch({ type: "thread.delete", commandId: commandId(), threadId: moved }),
-  );
-  check("A cannot delete it now that B wrote", workedIn?.includes("Archive it instead"), workedIn);
-  const unwritten = await a.newThread(project, "Deleted before B writes");
-  const unused = (await b.run({ type: "participation.set", threadId: unwritten, joined: true }))
-    .threadId!;
-  await a.dispatch({ type: "thread.delete", commandId: commandId(), threadId: unwritten });
-  await until("B's empty thread to go too", () => bState()?.threads.has(unused) === false);
-  check("A can delete one B only joined, and B's empty thread goes with it", true);
-  const visited = await a.newThread(project, "Visited");
-  const place = (await b.run({ type: "thread.own", threadId: visited })).threadId;
-  await until("B's place for a shell", () => conversationThreadId(bState()!, visited) === place);
+  const besideAgain = await join(b, moved);
+  await b.send(besideAgain, "RUN pwd");
+  const inMoved = await b.settled(besideAgain);
   check(
-    "opening a shell in A's conversation does not join it or start an agent",
-    place !== visited &&
-      !hasJoined(bState()!, visited, bobId) &&
-      (await launches(bob.user)).length === 0,
+    "once A's thread moved, joining gives B one where it is now",
+    besideAgain !== beside && inMoved.trim().endsWith(elsewhere),
+    inMoved,
+  );
+  await a.send(moved, "SAY here");
+  await a.settled(moved);
+  const switchBranch = (device: Device) =>
+    device.call((client) => client["vcs.switchRef"]({ cwd: elsewhere, refName: "spare" }));
+  const removeWorktree = (device: Device) =>
+    device.call((client) =>
+      client["vcs.removeWorktree"]({ cwd: lab.project, path: elsewhere, force: true }),
+    );
+  const restore = async (device: Device, threadId: ThreadId) => {
+    const { checkpoints } = await device.projection(threadId);
+    const checkpoint = checkpoints[0];
+    if (checkpoint === undefined) throw new Error("No checkpoint to restore");
+    return device.dispatch({
+      type: "checkpoint.rollback",
+      commandId: commandId(),
+      threadId,
+      scopeId: checkpoint.scopeId,
+      checkpointId: checkpoint.id,
+      restoreFiles: true,
+    });
+  };
+  for (const [name, busy, busyThread, other, otherThread] of [
+    ["B", a, moved, b, besideAgain],
+    ["A", b, besideAgain, a, moved],
+  ] as const) {
+    await busy.send(busyThread, `HOLD ${hold(`busy-${name}`)}`);
+    await until("the agent", async () =>
+      (await busy.projection(busyThread)).runs.some((run) => run.status === "running"),
+    );
+    const switched = await refused(switchBranch(other));
+    check(
+      `${name} cannot switch the branch under the other's running agent`,
+      switched?.includes("still working in this checkout"),
+      switched,
+    );
+    await release(`busy-${name}`);
+    await busy.settled(busyThread, 2);
+    const restored = await refused(restore(other, otherThread));
+    check(
+      `${name} cannot restore files the other works on`,
+      restored?.includes("another thread"),
+      restored,
+    );
+  }
+  await b.dispatch({ type: "thread.delete", commandId: commandId(), threadId: besideAgain });
+  const removedByB = await refused(removeWorktree(b));
+  const last = await join(b, moved);
+  await a.dispatch({ type: "thread.delete", commandId: commandId(), threadId: moved });
+  const removedByA = await refused(removeWorktree(a));
+  check(
+    "neither can remove a worktree the other's thread still uses",
+    [removedByA, removedByB].every((refusal) => refusal?.includes("still used by a thread")),
+    { removedByA, removedByB },
+  );
+  await until("the follow to go", () => bFollows(last).length === 0);
+  check(
+    "A can delete their thread, and B's stays",
+    (await b.projection(last)).thread.deletedAt === null,
+  );
+  await b.dispatch({ type: "thread.delete", commandId: commandId(), threadId: last });
+  // Deleting the folder can still fail: T3 leaves it whole when another account owns files in it.
+  const unused = await refused(removeWorktree(a));
+  check(
+    "once nobody uses it, no thread keeps it",
+    !unused?.includes("still used by a thread"),
+    unused,
   );
 
   section("Each person's own list");
   const listed = await a.newThread(project, "Settled apart");
   await a.send(listed, "SAY one");
   await a.settled(listed);
-  const bListed = (await b.run({ type: "participation.set", threadId: listed, joined: true }))
-    .threadId!;
+  const bListed = await join(b, listed);
   const isSettled = async (threadId: ThreadId) =>
     (await a.projection(threadId)).thread.settledAt !== null;
-  const isSnoozed = async (threadId: ThreadId) =>
-    (await a.projection(threadId)).thread.snoozedUntil !== null;
-  await settle(b, listed);
+  await settle(b, bListed);
   check(
-    "settling A's thread settles B's own, not A's",
+    "settling B's own thread leaves A's alone",
     (await isSettled(bListed)) && !(await isSettled(listed)),
   );
   await a.send(listed, "SAY two");
   await a.settled(listed, 2);
   check("A's new turn does not reopen it for B", await isSettled(bListed));
-  await b.send(listed, "SAY three");
-  await b.settled(bListed);
-  check("B writing again does", !(await isSettled(bListed)));
   await settle(a, listed);
-  await b.send(listed, "SAY four");
-  await b.settled(bListed, 2);
-  check("and leaves A's settled", (await isSettled(listed)) && !(await isSettled(bListed)));
-  const quiet = sharedTimelineEntries(await b.projection(listed), {
-    id: OWNER_MEMBER_ID,
-    name: "Alice",
-  });
+  const quiet = sharedTimelineEntries(await b.projection(listed), alicesThread);
   check(
     "B's timeline says that A settled",
     quiet.filter((entry) => entry.activity.type === "settled").length === 1,
     quiet,
   );
-  await b.dispatch({
-    type: "thread.snooze",
-    commandId: commandId(),
-    threadId: listed,
-    snoozedUntil: new Date(Date.now() + 3_600_000).toISOString(),
-  });
-  await a.send(listed, "SAY five");
-  await a.settled(listed, 3);
-  check(
-    "snoozing is B's alone, and A's next turn does not wake it",
-    (await isSnoozed(bListed)) && !(await isSnoozed(listed)) && !(await isSettled(listed)),
-  );
-  await b.dispatch({
-    type: "thread.unsnooze",
-    commandId: commandId(),
-    threadId: listed,
-    reason: "user",
-  });
-  check("B wakes it", !(await isSnoozed(bListed)));
 
-  section("One conversation, two agents at once");
+  section("Two agents at once");
   await a.send(shared, `HOLD ${hold("a")}\nSAY Alice's agent finished.`);
   await until("A's agent", async () => (await lastPrompt(alice.user)).includes("HOLD"));
-  await b.send(shared, "RUN id -un\nCONTEXT");
-  const bobThread = await until("B's own thread", () => {
-    const own = conversationThreadId(bState()!, shared);
-    return own !== shared && own;
-  });
+  await b.send(bobThread, "RUN id -un\nCONTEXT");
   const bobAnswer = await b.settled(bobThread);
   check("B's agent runs as B", bobAnswer.startsWith(bob.user), bobAnswer);
   check(
@@ -352,25 +509,12 @@ try {
   );
   check(
     "B's agent got A's earlier message and answer",
-    /shared_conversation_updates[\s\S]*nine/.test(await lastPrompt(bob.user)),
+    /followed_thread_updates[\s\S]*Alice's agent in "Plan the demo"[\s\S]*nine/.test(
+      await lastPrompt(bob.user),
+    ),
     await lastPrompt(bob.user),
   );
-  check("sending joined B", hasJoined(bState()!, shared, bobId));
-  check(
-    "B2 opens the same thread",
-    (await until("B2", () => conversationThreadId(b2State()!, shared) === bobThread)) === true,
-  );
-  check(
-    "A keeps their own thread",
-    conversationThreadId(
-      (await until("A", () => aState()?.threads.has(bobThread) && aState()))!,
-      bobThread,
-    ) === shared,
-  );
-  const activity = sharedTimelineEntries(await b.projection(shared), {
-    id: OWNER_MEMBER_ID,
-    name: "Alice",
-  });
+  const activity = sharedTimelineEntries(await b.projection(shared), alicesThread);
   check("B sees A's agent working", activity.at(-1)?.activity.type === "working", activity.at(-1));
   await release("a");
   check("A's turn then ends", (await a.settled(shared, 2)).includes("finished"));
@@ -403,35 +547,33 @@ try {
   const aContext = await a.settled(shared, 3);
   check(
     "A's agent hears about B's turn next time",
-    /shared_conversation_updates[\s\S]*Bob/.test(await lastPrompt(alice.user)),
+    /followed_thread_updates[\s\S]*Bob in /.test(await lastPrompt(alice.user)),
     await lastPrompt(alice.user),
   );
   await a.send(shared, "SAY again");
   await a.settled(shared, 4);
   check(
     "updates are delivered once",
-    !(await lastPrompt(alice.user)).includes("shared_conversation_updates"),
+    !(await lastPrompt(alice.user)).includes("followed_thread_updates"),
     await lastPrompt(alice.user),
   );
   void aContext;
 
   const before = (await launches(bob.user)).length;
-  await b.run({ type: "participation.set", threadId: bobThread, joined: false });
-  await until("leaving", () => !hasJoined(bState()!, shared, bobId));
-  check("leaving keeps history", (await b.projection(bobThread)).messages.length >= 2);
-  await b.run({ type: "participation.set", threadId: shared, joined: true });
-  await b.send(shared, "CONTEXT");
-  const rejoined = await b.settled(bobThread, 2);
+  await follow(b, bobThread, shared, false);
+  await until("the end of the follow", () => bFollows(bobThread).length === 0);
+  await a.send(shared, "SAY while unfollowed");
+  await a.settled(shared, 5);
+  await b.send(bobThread, "CONTEXT");
+  const alone = await b.settled(bobThread, 2);
   check(
-    "rejoining continues the same session",
-    rejoined.includes("remember 1 messages") && (await launches(bob.user)).length === before,
-    { rejoined, launches: (await launches(bob.user)).length, before },
+    "unfollowing keeps the thread and its session, and ends the updates",
+    alone.includes("remember 1 messages") &&
+      (await launches(bob.user)).length === before &&
+      !(await lastPrompt(bob.user)).includes("followed_thread_updates"),
+    { alone, prompt: await lastPrompt(bob.user) },
   );
-  check(
-    "still one thread per person",
-    [...(await known(bState)).threads.values()].filter((thread) => thread.conversationId === shared)
-      .length === 2,
-  );
+  await follow(b, bobThread, shared);
 
   section("Instructions for every agent");
   const [formal, brief] = ["Reply in formal English.", "Reply in one sentence."];
@@ -456,9 +598,10 @@ try {
   section("Reconnect, restart and compaction");
   await b.disconnect();
   await a.send(shared, "SAY Said while Bob was away.");
-  await a.settled(shared, 5);
+  await a.settled(shared, 6);
   b = await Device.connect(lab, "B", bobToken);
   bState = sharing(b);
+  bFollows = following(b);
   await known(bState);
   check(
     "a reconnected device sees what it missed",
@@ -471,13 +614,15 @@ try {
   b = await Device.connect(lab, "B", bobToken);
   b2 = await Device.connect(lab, "B2", b2Token);
   [aState, bState, b2State] = [sharing(a), sharing(b), sharing(b2)];
+  [aFollows, bFollows, b2Follows] = [following(a), following(b), following(b2)];
   await Promise.all([known(aState), known(bState), known(b2State)]);
+  await until("the follows", () => bFollows(bobThread).includes(shared));
   check(
-    "sharing, threads and joins survive a restart",
-    conversationThreadId(bState()!, shared) === bobThread && hasJoined(aState()!, shared, bobId),
+    "sharing, whose threads are whose and what follows what survive a restart",
+    bState()!.threads.get(bobThread)?.memberId === bobId && (await join(b, shared)) === bobThread,
   );
   check("history survives", (await b.projection(bobThread)).messages.length >= 4);
-  await b.send(shared, "CONTEXT");
+  await b.send(bobThread, "CONTEXT");
   const afterRestart = await b.settled(bobThread, 3);
   check(
     "B's agent resumes its session",
@@ -500,8 +645,8 @@ try {
   const compacted = await b.settled(bobThread, 5);
   check("B's context is compacted", compacted.includes("remember 1 messages"), compacted);
   await a.send(shared, "CONTEXT");
-  const uncompacted = await a.settled(shared, 6);
-  check("A's is not", uncompacted.includes("remember 5 messages"), uncompacted);
+  const uncompacted = await a.settled(shared, 7);
+  check("A's is not", uncompacted.includes("remember 6 messages"), uncompacted);
 
   section("Shared services");
   const { serviceId } = await a.run({
@@ -578,20 +723,7 @@ try {
   );
   await b.run({ type: "service.dismiss", serviceId: typed.serviceId! });
 
-  section("One checkout for a conversation");
-  check(
-    "nobody moves it to another folder",
-    (
-      await refused(
-        a.dispatch({
-          type: "thread.metadata.update",
-          commandId: commandId(),
-          threadId: shared,
-          worktreePath: `${lab.dir}/elsewhere`,
-        }),
-      )
-    )?.includes("Fork the conversation"),
-  );
+  section("Forking");
   const forked = ThreadId.make(NodeCrypto.randomUUID());
   await b.dispatch({
     type: "thread.fork",
@@ -605,7 +737,7 @@ try {
   await b.send(forked, "RUN id -un");
   const fork = await b.settled(forked, (await b.projection(forked)).runs.length);
   check(
-    "B forks A's part of it into a conversation of their own, which runs as B",
+    "B forks A's thread into one of their own, which runs as B",
     fork.includes(bob.user) && (await known(bState)).threads.get(forked)?.memberId === bobId,
     { fork, thread: bState()!.threads.get(forked) },
   );
@@ -703,7 +835,7 @@ try {
   );
 
   await a.send(shared, "RUN git config user.email && gh auth token");
-  const aGit = await a.settled(shared, 7);
+  const aGit = await a.settled(shared, 8);
   check(
     "A's agent has A's Git and GitHub identity",
     aGit.includes(alice.email) && aGit.includes(`token-of-${alice.user}`),
@@ -723,12 +855,6 @@ try {
     return entry;
   }).catch(() => undefined);
   check("B's delegated task runs as B", child?.user === bob.user, delegated);
-  check(
-    "it is not an extra person thread in the conversation",
-    [...(await known(bState)).threads.values()].filter((thread) => thread.conversationId === shared)
-      .length === 2,
-  );
-
   const scheduler = await b.newThread(project, "B's schedule");
   await b.send(
     scheduler,
@@ -752,7 +878,6 @@ try {
     started,
   });
 
-  const self = process.env.USER ?? "runner";
   const helpers = async (user: string) =>
     (await agentLog(user)).filter((entry) => entry.provider.endsWith("-helper")).length;
   const helpersBefore = await helpers(self);
@@ -793,11 +918,11 @@ try {
   check("B cannot answer for A", await refused(answer(b)));
   check(
     "B's timeline shows that A's agent waits",
-    sharedTimelineEntries(await b.projection(shared), { id: OWNER_MEMBER_ID, name: "Alice" }).at(-1)
-      ?.activity.type === "waiting",
+    sharedTimelineEntries(await b.projection(shared), alicesThread).at(-1)?.activity.type ===
+      "waiting",
   );
   await answer(a);
-  check("A answers", (await a.settled(shared, 8)).includes("yes"));
+  check("A answers", (await a.settled(shared, 9)).includes("yes"));
 
   section("Missing login");
   await as(
@@ -861,9 +986,9 @@ try {
           ?.problem?.includes("sudo"),
       bState()!.people.members,
     );
-    const others = await a.newThread(project, "While B cannot work");
-    await a.send(others, "RUN id -un");
-    check("A's goes on", (await a.settled(others)).includes(alice.user));
+    const going = await a.newThread(project, "While B cannot work");
+    await a.send(going, "RUN id -un");
+    check("A's goes on", (await a.settled(going)).includes(alice.user));
   } finally {
     await as("root", `rm -f ${sudoers}`);
   }
@@ -919,7 +1044,7 @@ try {
   await refused(a.send(bobThread, "SAY as A"));
   await sleep(3_000);
   check("nobody can start B's agent again", (await agentLog(bob.user)).length === promptsBefore);
-  check("A goes on", (await a.settled(shared, 8)).length > 0);
+  check("A goes on", (await a.settled(shared, 9)).length > 0);
 
   check(
     "gh ran for each person under their own account",

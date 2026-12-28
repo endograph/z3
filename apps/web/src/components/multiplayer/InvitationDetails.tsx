@@ -22,7 +22,7 @@ export function InvitationDetails({ invitation }: { readonly invitation: JoinInv
       </dl>
       <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
         <li>
-          <T>You see every project and conversation here, and everyone here sees yours.</T>
+          <T>You see every project and thread here, and everyone here sees yours.</T>
         </li>
         <li>
           <T>

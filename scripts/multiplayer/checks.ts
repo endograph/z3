@@ -6,7 +6,14 @@ import {
   applyMultiplayerEvent,
   type MultiplayerState,
 } from "../../packages/client-runtime/src/state/multiplayer.ts";
+import {
+  applyThreadFollowsEvent,
+  type FollowGraph,
+  sourcesOf,
+} from "../../packages/client-runtime/src/state/follows.ts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { MultiplayerEvent } from "@t3tools/contracts/multiplayer";
+import type { ThreadFollowsEvent } from "@t3tools/contracts/threadFollows";
 
 import { type Device, type Lab, until } from "./lab.ts";
 
@@ -32,6 +39,14 @@ export const sharing = (device: Device) => {
     client["multiplayer.subscribe"]({}),
   );
   return () => events.reduce<MultiplayerState | null>(applyMultiplayerEvent, null);
+};
+/** Which threads follow which, folded the same way. */
+export const following = (device: Device) => {
+  const events: ReadonlyArray<ThreadFollowsEvent> = device.watch((client) =>
+    client["threadFollows.subscribe"]({}),
+  );
+  return (threadId: ThreadId) =>
+    sourcesOf(events.reduce<FollowGraph | null>(applyThreadFollowsEvent, null), threadId);
 };
 export const known = (read: () => MultiplayerState | null) => until("sharing state", read);
 

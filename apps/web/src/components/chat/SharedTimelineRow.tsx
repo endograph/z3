@@ -1,24 +1,24 @@
-import type { SharedTimelineEntry } from "@t3tools/client-runtime/state/multiplayer";
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
-import type { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { SharedTimelineEntry } from "@t3tools/client-runtime/state/follows";
 import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantInsights";
 import { plural, part, useGT } from "gt-react";
-import { CircleCheckIcon, PanelRightOpenIcon, SquareIcon } from "lucide-react";
-import { use, useState } from "react";
+import { BotIcon, CircleCheckIcon, PanelRightOpenIcon, UserIcon } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { use } from "react";
 
+import { cn } from "~/lib/utils";
 import { useRightPanelStore } from "~/rightPanelStore";
-import { useEnvironmentScope } from "~/state/session";
-import { threadEnvironment } from "~/state/threads";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { textDirection } from "~/textDirection";
+import { buildThreadRouteParams } from "~/threadRoutes";
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "~/timestampFormat";
 import ChatMarkdown from "../ChatMarkdown";
-import { MESSAGE_HEADING_LEVEL } from "../chat/TimelineRowParts";
-import { TimelineRowCtx } from "../chat/timelineRowContext";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { MemberAvatar } from "./MemberAvatar";
+import { MemberAvatar } from "../multiplayer/MemberAvatar";
+import { StopRunButton } from "../multiplayer/StopRunButton";
+import { MESSAGE_HEADING_LEVEL } from "./TimelineRowParts";
+import { TimelineRowCtx } from "./timelineRowContext";
 
-/** What another person or their agent said, in place in this person's own timeline. */
+/** What was said in a followed thread, in place in this one's timeline. */
 export function SharedTimelineRow({ entry }: { readonly entry: SharedTimelineEntry }) {
   const ctx = use(TimelineRowCtx);
   const gt = useGT();
@@ -31,14 +31,16 @@ export function SharedTimelineRow({ entry }: { readonly entry: SharedTimelineEnt
         ? gt`Working: ${{ step: activity.detail }}`
         : gt`Working`
       : activity.type === "waiting"
-        ? gt`Waiting for ${{ name: member.name }}`
+        ? member === null
+          ? gt`Waiting for you`
+          : gt`Waiting for ${{ name: member.name }}`
         : activity.type === "queued"
           ? gt`Queued`
           : activity.type === "stopped"
             ? gt`Stopped`
             : null;
 
-  if (activity.type === "settled") {
+  if (activity.type === "settled" && member !== null) {
     return (
       <p
         className="flex items-center justify-center gap-1.5 px-1 py-0.5 text-xs text-muted-foreground"
@@ -58,15 +60,42 @@ export function SharedTimelineRow({ entry }: { readonly entry: SharedTimelineEnt
       data-shared-author={author}
       data-shared-activity={activity.type}
     >
-      <MemberAvatar member={member} className="mt-0.5" />
+      {member === null ? (
+        <span
+          aria-hidden
+          className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground"
+        >
+          {isAgent ? <BotIcon className="size-3" /> : <UserIcon className="size-3" />}
+        </span>
+      ) : (
+        <MemberAvatar member={member} className="mt-0.5" />
+      )}
       <div className="min-w-0 flex-1">
         <div className="flex min-h-6 items-center gap-2 text-xs text-muted-foreground">
-          <h3 className="font-medium text-foreground">
-            {isAgent ? gt`${{ name: member.name }}'s agent` : member.name}
+          <h3 className="contents">
+            <span className="shrink-0 font-medium text-foreground">
+              {member === null
+                ? isAgent
+                  ? gt({ context: "author of a reply in a followed thread" })`Agent`
+                  : gt({ context: "author of the user's own message" })`You`
+                : isAgent
+                  ? gt`${{ name: member.name }}'s agent`
+                  : member.name}
+            </span>
+            {threadRef === null ? null : (
+              <Link
+                to="/$environmentId/$threadId"
+                params={buildThreadRouteParams({ ...threadRef, threadId: entry.threadId })}
+                dir={textDirection(entry.title)}
+                className="min-w-0 shrink-99 truncate hover:text-foreground hover:underline"
+              >
+                {entry.title}
+              </Link>
+            )}
           </h3>
           {activity.type === "message" ? (
             <SharedTooltipTrigger
-              render={<time dateTime={entry.createdAt} />}
+              render={<time dateTime={entry.createdAt} className="shrink-0" />}
               label={formatChatTimestampTooltip(entry.createdAt, ctx.timestampFormat)}
             >
               {formatDayAwareTimestamp(entry.createdAt, ctx.timestampFormat)}
@@ -79,10 +108,9 @@ export function SharedTimelineRow({ entry }: { readonly entry: SharedTimelineEnt
           {threadRef !== null && entry.activeRunId !== null ? (
             <StopRunButton
               key={entry.activeRunId}
-              environmentId={threadRef.environmentId}
-              threadId={entry.threadId}
+              threadRef={{ ...threadRef, threadId: entry.threadId }}
               runId={entry.activeRunId}
-              name={member.name}
+              name={member?.name ?? null}
             />
           ) : null}
           {isAgent && threadRef !== null ? (
@@ -92,7 +120,7 @@ export function SharedTimelineRow({ entry }: { readonly entry: SharedTimelineEnt
               onClick={() => useRightPanelStore.getState().openThread(threadRef, entry.threadId)}
             >
               <PanelRightOpenIcon aria-hidden />
-              {gt({ context: "verb, open another person's agent work" })`Inspect`}
+              {gt({ context: "verb, look at the work in a followed thread" })`Inspect`}
             </Button>
           ) : null}
         </div>
@@ -107,7 +135,12 @@ export function SharedTimelineRow({ entry }: { readonly entry: SharedTimelineEnt
             onImageExpand={ctx.onImageExpand}
           />
         ) : (
-          <p className="w-fit max-w-[80%] rounded-2xl bg-guest-surface px-3 py-2 text-sm leading-relaxed whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">
+          <p
+            className={cn(
+              "w-fit max-w-[80%] rounded-2xl px-3 py-2 text-sm leading-relaxed whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]",
+              member === null ? "bg-muted" : "bg-guest-surface",
+            )}
+          >
             {entry.text}
           </p>
         )}
@@ -124,41 +157,5 @@ export function SharedTimelineRow({ entry }: { readonly entry: SharedTimelineEnt
         ) : null}
       </div>
     </article>
-  );
-}
-
-/** Stops this one run. Their queue, thread and agent process stay theirs. */
-function StopRunButton({
-  environmentId,
-  threadId,
-  runId,
-  name,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId;
-  readonly runId: RunId;
-  readonly name: string;
-}) {
-  const gt = useGT();
-  const interrupt = useAtomCommand(threadEnvironment.interruptTurn);
-  const canStop = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
-  const [busy, setBusy] = useState(false);
-  if (!canStop) return null;
-  return (
-    <Button
-      size="xs"
-      variant="ghost-muted"
-      aria-label={gt`Stop ${{ name }}'s agent`}
-      disabled={busy}
-      onClick={async () => {
-        setBusy(true);
-        const result = await interrupt({ environmentId, input: { threadId, runId } });
-        // The row says that it stopped; only a failure lets them try again.
-        if (result._tag === "Failure") setBusy(false);
-      }}
-    >
-      <SquareIcon aria-hidden />
-      {gt({ context: "verb, stop another person's agent" })`Stop`}
-    </Button>
   );
 }

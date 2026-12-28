@@ -189,6 +189,7 @@ import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ThreadManagementService from "./orchestration-v2/ThreadManagementService.ts";
 import { getSharedThreadStatusSummarizer } from "./orchestration-v2/ThreadStatusSummaryService.ts";
 import * as TextGeneration from "./textGeneration/TextGeneration.ts";
+import * as ThreadFollows from "./orchestration-v2/ThreadFollows.ts";
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
 import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
 import * as McpAppRequests from "./mcpApps/McpAppRequests.ts";
@@ -397,6 +398,7 @@ import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import { requestUrl } from "./requestUrl.ts";
 
 const CONFIG_DISCOVERY_TIMEOUT = Duration.seconds(5);
+const isSaveThreadAvatarError = Schema.is(SaveThreadAvatarError);
 const isProviderUploadFeedbackError = Schema.is(ProviderUploadFeedbackError);
 const isOrchestratorThreadAlreadyExistsError = Schema.is(
   Orchestrator.OrchestratorThreadAlreadyExistsError,
@@ -3521,6 +3523,7 @@ const layerWsRpc = (
         const feedbackStore = yield* FeedbackStore.FeedbackStore;
         const guestShares = yield* GuestShareService.GuestShareService;
         const multiplayer = yield* Multiplayer.Multiplayer;
+        const threadFollows = yield* ThreadFollows.ThreadFollows;
         const caller = {
           memberId: MultiplayerStore.memberOfSession(currentSession),
           scopes: currentSession.scopes,
@@ -4162,6 +4165,9 @@ const layerWsRpc = (
                   }),
               ),
             ),
+          [WS_METHODS.threadFollowsSubscribe]: () => threadFollows.events,
+          [WS_METHODS.threadFollowsSet]: ({ following, ...follow }) =>
+            following ? threadFollows.follow(follow) : threadFollows.unfollow(follow),
           [WS_METHODS.multiplayerSubscribe]: () => multiplayer.events(caller),
           [WS_METHODS.multiplayerRun]: (input) => multiplayer.run(caller, input),
           [WS_METHODS.multiplayerServiceOutput]: (input) => multiplayer.serviceOutput(input),
@@ -4976,8 +4982,8 @@ const layerWsRpc = (
             }),
           [WS_METHODS.assetsPersistChatAttachments]: (input) =>
             persistChatAttachments(input).pipe(Effect.map((attachments) => ({ attachments }))),
-          [WS_METHODS.assetsSaveThreadAvatar]: (input) =>
-            Effect.gen(function* () {
+          [WS_METHODS.assetsSaveThreadAvatar]: Effect.fn("assets.saveThreadAvatar")(
+            function* (input) {
               const path = yield* Path.Path;
               const save = (
                 fn: () => import("@t3tools/contracts/threadAvatarTag").ThreadAvatarAssetId,
@@ -4985,7 +4991,7 @@ const layerWsRpc = (
                 Effect.try({
                   try: fn,
                   catch: (cause) =>
-                    cause instanceof SaveThreadAvatarError
+                    isSaveThreadAvatarError(cause)
                       ? cause
                       : new SaveThreadAvatarError({
                           message:
@@ -5004,13 +5010,13 @@ const layerWsRpc = (
                 );
                 return { assetId };
               }
-              const workspaceRoot = yield* workspacePaths
-                .normalizeWorkspaceRoot(input.cwd)
-                .pipe(
-                  Effect.mapError(
-                    () => new SaveThreadAvatarError({ message: "Invalid project workspace root." }),
-                  ),
-                );
+              const { normalizeWorkspaceRoot } = yield* WorkspacePaths.WorkspacePaths;
+              const workspaceRoot = yield* normalizeWorkspaceRoot(input.cwd).pipe(
+                Effect.tapError(Effect.logDebug),
+                Effect.mapError(
+                  () => new SaveThreadAvatarError({ message: "Invalid project workspace root." }),
+                ),
+              );
               const resolved = path.resolve(workspaceRoot, input.path);
               const rel = path.relative(workspaceRoot, resolved);
               if (rel.startsWith("..") || path.isAbsolute(rel)) {
@@ -5022,7 +5028,8 @@ const layerWsRpc = (
                 saveThreadAvatarFromFile(config.stateDir, resolved, workspaceRoot),
               );
               return { assetId };
-            }),
+            },
+          ),
           [WS_METHODS.threadSummarizeStatus]: (input) =>
             summarizeThreadStatus === null
               ? Effect.fail(

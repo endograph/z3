@@ -173,12 +173,8 @@ it.effect("a guest link is listed for the owner and whose thread it is, not for 
     expect(yield* listFor("desktop-bootstrap")).toEqual(shares);
     yield* share;
     const store = yield* MultiplayerStore.MultiplayerStore;
-    yield* store.claimThread({
-      threadId: ownerThread,
-      conversationId: ownerThread,
-      memberId: OWNER_MEMBER_ID,
-    });
-    yield* store.claimThread({ threadId: ownThread, conversationId: ownThread, memberId: alice });
+    yield* store.claimThread({ threadId: ownerThread, memberId: OWNER_MEMBER_ID });
+    yield* store.claimThread({ threadId: ownThread, memberId: alice });
     expect(yield* listFor("custom-cli-subject")).toEqual(shares);
     expect(yield* listFor(MultiplayerStore.memberSubject(alice))).toEqual([ownLink]);
     expect(yield* listFor("mcp-client")).toEqual([]);

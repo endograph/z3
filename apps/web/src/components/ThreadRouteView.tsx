@@ -24,7 +24,6 @@ import { isElectron } from "../env";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import { useThreadPopout } from "../threadPopoutStore";
 import { useAnyEnvironmentHiding, useQuietThreadShell } from "../state/entities";
-import { conversationOfLeftThread, useOwnConversationThread } from "../state/multiplayer";
 import { environmentUnreachableAtom } from "../state/presentation";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useEnvironmentShellStatus } from "../state/shell";
@@ -144,7 +143,6 @@ export function ThreadRouteView({
     unlistedThreadRef?.environmentId ?? null,
     unlistedThreadRef?.threadId ?? null,
   );
-  const ownThreadId = useOwnConversationThread(serverThreadRef);
   useOpenThreadFamily(serverThreadRef, bootstrapComplete && unlistedThreadRef !== null);
   const hiddenKeys = useAtomValue(environmentThreadShells.hiddenThreadKeysAtom);
   const unlistedThread = Option.getOrNull(Option.map(unlistedThreadDetail.data, (p) => p.thread));
@@ -192,16 +190,7 @@ export function ThreadRouteView({
       clearPendingFileDropsForThread(target.threadRef);
       // A navigation under way, such as archive opening the project's draft, is not replaced.
       if (!background && !navigating) {
-        const threadId = conversationOfLeftThread(target.threadRef);
-        void navigate(
-          threadId === undefined
-            ? { to: "/", replace: true }
-            : {
-                to: "/$environmentId/$threadId",
-                params: buildThreadRouteParams({ ...target.threadRef, threadId }),
-                replace: true,
-              },
-        );
+        void navigate({ to: "/", replace: true });
       }
     }
   }, [background, bootstrapComplete, navigate, navigating, renderState, target]);
@@ -260,16 +249,6 @@ export function ThreadRouteView({
     } else {
       redirect = <Navigate to="/" replace />;
     }
-  } else if (ownThreadId !== null) {
-    const ownThreadRef = { ...target.threadRef, threadId: ownThreadId };
-    view = <ChatView key={nextHandoffKey?.key} {...ownThreadRef} routeKind="server" />;
-    redirect = (
-      <Navigate
-        to="/$environmentId/$threadId"
-        params={buildThreadRouteParams(ownThreadRef)}
-        replace
-      />
-    );
   } else if (renderState === "unreachable" || (offShellBlocked && environmentUnreachable)) {
     view = <UnreachableEnvironmentState />;
   } else if (hiddenByTagFilter) {

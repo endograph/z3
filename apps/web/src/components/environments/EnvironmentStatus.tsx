@@ -1,4 +1,4 @@
-import type { EnvironmentAvailability } from "@t3tools/client-runtime/state/conversations";
+import type { EnvironmentAvailability } from "@t3tools/client-runtime/state/environment-page";
 import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
 import { useGT } from "gt-react";
 

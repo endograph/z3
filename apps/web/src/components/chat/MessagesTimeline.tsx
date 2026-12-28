@@ -185,9 +185,9 @@ import {
 import { useThreadFindPositionReader } from "./useThreadFindPositionReader";
 import { ThreadActivityAnnouncer } from "./ThreadActivityAnnouncer";
 import { useStableHandoffRuns, useIncrementalTimelineRows, useStableRows } from "./useTimelineRows";
-import type { SharedTimelineEntry } from "@t3tools/client-runtime/state/multiplayer";
-import { mergeSharedRows } from "../multiplayer/mergeSharedRows";
-import { SharedTimelineRow } from "../multiplayer/SharedTimelineRow";
+import type { SharedTimelineEntry } from "@t3tools/client-runtime/state/follows";
+import { mergeSharedRows } from "./mergeSharedRows";
+import { SharedTimelineRow } from "./SharedTimelineRow";
 import { useClientSettings } from "../../hooks/useSettings";
 import { useAtomValue } from "@effect/atom-react";
 import { serverEnvironment } from "../../state/server";

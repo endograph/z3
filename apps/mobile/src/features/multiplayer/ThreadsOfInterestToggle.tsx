@@ -5,7 +5,7 @@ import { View } from "react-native";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { myThreadsOnlyAtom } from "./useMultiplayer";
 
-/** Chooses between joined conversations and everything in the shared environments. */
+/** Chooses between this person's threads and everything in the shared environments. */
 export function ThreadsOfInterestToggle() {
   const gt = useGT();
   const mineOnly = useAtomValue(myThreadsOnlyAtom);

@@ -207,7 +207,7 @@ function InvitationDetails({ invitation }: { readonly invitation: JoinInvitation
       </View>
       <View className="gap-2.5 px-1">
         <Point>
-          <T>You see every project and conversation here, and everyone here sees yours.</T>
+          <T>You see every project and thread here, and everyone here sees yours.</T>
         </Point>
         <Point>
           <T>

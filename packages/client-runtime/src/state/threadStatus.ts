@@ -33,7 +33,7 @@ export type ThreadListStatusInput = Pick<
 
 export type ThreadUnseenCompletionInput = Pick<
   EnvironmentThreadShell,
-  "latestRun" | "conversationActivityAt"
+  "latestRun" | "followedActivityAt"
 > & {
   readonly lastVisitedAt?: string | null | undefined;
   readonly source?:
@@ -48,7 +48,7 @@ export type ThreadListRowStatusInput = ThreadListStatusInput &
 export function hasUnseenCompletion(thread: ThreadUnseenCompletionInput): boolean {
   if (
     thread.lastVisitedAt &&
-    Date.parse(thread.conversationActivityAt ?? "") > Date.parse(thread.lastVisitedAt)
+    Date.parse(thread.followedActivityAt ?? "") > Date.parse(thread.lastVisitedAt)
   ) {
     return true;
   }

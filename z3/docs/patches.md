@@ -129,11 +129,8 @@ code at each start, so keep its output out of the system journal.
 **Known type errors** (`.6885`): web has five in `threadAvatars.ts` and
 `ThreadAvatarDialog.tsx`, plus upstream's own in
 `packages/client-runtime/src/connection/routes.ts` and `t3ToolSummary.ts`; mobile
-has only the last two. The server has nine: three in `ws.ts` and one each in
-`AssetAccess.test.ts`, `binCli.ts` and `WorkflowStore.ts`, and three in
+has only the last two. The server has four: one in `WorkflowStore.ts` and three in
 `packages/source-control-tanstack-source`.
-Picking a project image as an avatar is broken: `ws.ts` uses an undefined
-`workspacePaths`.
 
 ## Porting multiplayer
 

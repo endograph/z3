@@ -47,21 +47,9 @@ export const MemberInvite = Schema.Struct({
 });
 export type MemberInvite = typeof MemberInvite.Type;
 
-/** A conversation links the creator's thread and one thread per other member who wrote in it. */
-export const MemberThread = Schema.Struct({
-  threadId: ThreadId,
-  /** The thread the conversation started in. */
-  conversationId: ThreadId,
-  memberId: MemberId,
-});
+/** Whose thread it is. Its agent runs as that person's Linux account. */
+export const MemberThread = Schema.Struct({ threadId: ThreadId, memberId: MemberId });
 export type MemberThread = typeof MemberThread.Type;
-
-export const Participation = Schema.Struct({
-  conversationId: ThreadId,
-  memberId: MemberId,
-  joined: Schema.Boolean,
-});
-export type Participation = typeof Participation.Type;
 
 /** A project action, or a command someone typed, that runs for everyone. */
 export const SharedService = Schema.Struct({
@@ -130,17 +118,15 @@ const People = Schema.Struct({
   links: Schema.Array(MemberLink),
 });
 
-/** The first event is a snapshot; threads and participation then arrive one by one. */
+/** The first event is a snapshot; threads then arrive one by one. */
 export const MultiplayerEvent = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("snapshot"),
     people: People,
     threads: Schema.Array(MemberThread),
-    participation: Schema.Array(Participation),
   }),
   Schema.Struct({ type: Schema.Literal("people"), people: People }),
   Schema.Struct({ type: Schema.Literal("thread"), thread: MemberThread }),
-  Schema.Struct({ type: Schema.Literal("participation"), participation: Participation }),
 ]);
 export type MultiplayerEvent = typeof MultiplayerEvent.Type;
 export type MultiplayerPeople = typeof People.Type;
@@ -193,14 +179,12 @@ export const MultiplayerAction = Schema.Union([
     access: MemberLinkAccess,
   }),
   Schema.Struct({ type: Schema.Literal("member.remove"), memberId: MemberId }),
-  Schema.Struct({
-    type: Schema.Literal("participation.set"),
-    threadId: ThreadId,
-    joined: Schema.Boolean,
-  }),
-  /** The caller's own thread in this conversation, for a personal terminal before any message. */
-  Schema.Struct({ type: Schema.Literal("thread.own"), threadId: ThreadId }),
-  /** Runs in the conversation's checkout, as the project's account. */
+  /**
+   * Gives the caller a thread of their own in this one's checkout, and has the two follow each
+   * other. One they already have there is opened instead.
+   */
+  Schema.Struct({ type: Schema.Literal("thread.join"), threadId: ThreadId }),
+  /** Runs in the thread's checkout, as the project's account. */
   Schema.Struct({
     type: Schema.Literal("service.start"),
     threadId: ThreadId,

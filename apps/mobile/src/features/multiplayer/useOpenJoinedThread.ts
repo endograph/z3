@@ -4,16 +4,16 @@ import { useEffect, useEffectEvent } from "react";
 
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { moveComposerDraftContent } from "../../state/use-composer-drafts";
-import { useOwnConversationThread } from "./useMultiplayer";
+import { useJoinedThread } from "./useMultiplayer";
 
 /**
- * A first message in another person's thread gives this person their own thread in the
- * conversation. The open screen goes on there, in place, with what is typed meanwhile.
+ * Joining someone's thread gives this person their own beside it, which shows what is said in
+ * both. The open screen goes on there, in place, with what is typed meanwhile.
  */
-export function useOpenOwnConversationThread(ref: ScopedThreadRef | null) {
+export function useOpenJoinedThread(ref: ScopedThreadRef | null) {
   const navigation = useNavigation();
   const focused = useIsFocused();
-  const own = useOwnConversationThread(ref);
+  const own = useJoinedThread(ref);
   const open = useEffectEvent(() => {
     if (ref === null || own === null) return;
     moveComposerDraftContent(

@@ -24,7 +24,7 @@ export function SharedServicesControl({
   projectId,
   scripts,
 }: {
-  /** The conversation whose checkout a new one runs in. */
+  /** The thread whose checkout a new one runs in. */
   readonly threadRef: ScopedThreadRef;
   readonly projectId: ProjectId;
   readonly scripts: ReadonlyArray<ProjectScript>;
@@ -81,7 +81,7 @@ export function SharedServicesControl({
         )}
         <div className="mt-3 flex flex-col gap-2 border-t border-border/60 pt-3">
           <p className="text-xs text-muted-foreground">
-            <T>Start in this conversation's folder</T>
+            <T>Start in this thread's folder</T>
           </p>
           {scripts.length === 0 ? null : (
             <div className="flex flex-wrap gap-1.5">

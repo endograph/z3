@@ -23,7 +23,7 @@ import {
 } from "../../state/session";
 import { useNowAfter } from "../../lib/clock";
 import { useThreadListActions } from "../home/useThreadListActions";
-import { useConversationMenu } from "../multiplayer/conversationPeople";
+import { useThreadPersonMenu } from "../multiplayer/useThreadPersonMenu";
 import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
 import { useThreadListNow } from "./use-thread-list-now";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -163,11 +163,11 @@ export function ThreadHeader(props: {
     gitMenu && props.activityMenu
       ? { ...gitMenu, items: [...props.activityMenu.items, ...gitMenu.items] }
       : (gitMenu ?? props.activityMenu);
-  const peopleMenu = useConversationMenu({
+  const personMenu = useThreadPersonMenu({
     environmentId,
     threadId: ThreadId.make(String(props.gitControls.threadId)),
   });
-  if (peopleMenu) titleMenu.push(peopleMenu);
+  if (personMenu) titleMenu.push(personMenu);
   const menus = [threadMenu, terminalMenu].filter((menu): menu is AppBarMenu => menu != null);
 
   const bar = (

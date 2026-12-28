@@ -14,7 +14,8 @@ Runs a [shared environment](../../docs/user/share-with-people.md) on one disposa
 Run them from the repository root. Each starts its own server on loopback with a new database. On a busy machine set `LAB_PATIENCE=5` to multiply the timeouts.
 
 ```sh
-# Every scenario over HTTP and WebSocket; exits 1 if a check fails.
+# Every scenario over HTTP and WebSocket, and threads that follow each other in a personal
+# environment; exits 1 if a check fails.
 node scripts/multiplayer/acceptance.ts
 
 # Whose account Codex, Claude and ACP agents run under, and what Stop and removal end.

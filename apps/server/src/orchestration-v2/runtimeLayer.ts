@@ -2,6 +2,8 @@ import * as MemberLinks from "../multiplayer/MemberLinks.ts";
 import * as MemberProviderAuth from "../multiplayer/MemberProviderAuth.ts";
 import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
 import * as SharedThreads from "../multiplayer/SharedThreads.ts";
+import * as FollowedThreadSessions from "./FollowedThreadSessions.ts";
+import * as ThreadFollows from "./ThreadFollows.ts";
 import * as WorktreeBranchSync from "./WorktreeBranchSync.ts";
 import * as GuestShareService from "../guest/GuestShareService.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
@@ -151,10 +153,14 @@ const layerContextHandoffServiceProvided = ContextHandoffService.layer.pipe(
   Layer.provide(IdAllocator.layer),
 );
 
+const layerThreadFollows = ThreadFollows.layer.pipe(Layer.provide(layerEventSink));
+
 // The server provides this same layer to PullRequestWatchReactor; memoized, they share one map.
-const layerProviderSessionManagerProvided = SharedThreads.layerSessions.pipe(
+const layerProviderSessionManagerProvided = FollowedThreadSessions.layer.pipe(
+  Layer.provide(SharedThreads.layerSessions),
   Layer.provide(ProviderSessionManager.layer),
   Layer.provide(MultiplayerStore.layer),
+  Layer.provide(layerThreadFollows),
   Layer.provide(
     Layer.mergeAll(
       AgentPullRequestEnds.layer,
@@ -245,6 +251,7 @@ const layerRunFinalizationServiceProvided = RunFinalizationService.layer.pipe(
 const layerOrchestratorProvided = SharedThreads.layerOrchestrator.pipe(
   Layer.provide(Orchestrator.layer),
   Layer.provide(MultiplayerStore.layer),
+  Layer.provide(layerThreadFollows),
   Layer.provide(
     Layer.mergeAll(
       BackgroundCompactionService.layer,
@@ -432,6 +439,7 @@ const layerMcpSignInProvided = McpSignIn.layer.pipe(
 export const layerCore = Layer.mergeAll(
   DelegateLaunches.layer,
   BackgroundCompactionService.layer,
+  layerThreadFollows,
   layerOrchestratorProvided,
   layerMcpAppRequestsProvided,
   layerMcpSignInProvided,

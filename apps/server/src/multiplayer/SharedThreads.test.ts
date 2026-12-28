@@ -10,10 +10,12 @@ import { runAs } from "@t3tools/shared/executionIdentity";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ServerConfig from "../config.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as ThreadFollows from "../orchestration-v2/ThreadFollows.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -34,15 +36,15 @@ const layerProjections = ProjectionStore.layer.pipe(
   Layer.provide(NodeCrypto.layerDigest),
   Layer.provide(layerDatabase),
 );
+const layerStore = MultiplayerStore.layer.pipe(
+  Layer.provide(layerProjections),
+  Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-shared-threads-test-" })),
+  Layer.provide(NodeServices.layer),
+);
 const layerTest = Layer.mergeAll(
   layerProjections,
   // The orchestrator's own: a layer is built once.
-  MultiplayerStore.layer.pipe(
-    Layer.provide(layerProjections),
-    Layer.provide(layerDatabase),
-    Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-shared-threads-test-" })),
-    Layer.provide(NodeServices.layer),
-  ),
+  layerStore.pipe(Layer.provide(layerDatabase)),
   ProviderReplayHarness.layerWithRegistry(
     { name: "shared-threads" },
     ProviderAdapterRegistry.layerFromAdapters([adapter]),
@@ -52,13 +54,14 @@ const layerTest = Layer.mergeAll(
 
 const alice = OWNER_MEMBER_ID;
 const bob = MemberId.make("bob");
-const conversation = ThreadId.make("conversation");
+const plan = ThreadId.make("plan");
 type WithoutId<Command> = Command extends unknown ? Omit<Command, "commandId"> : never;
 
-/** Alice's conversation in a shared environment, and what either of them does in it. */
+/** Alice's thread in a shared environment, and what either of them does in it. */
 const setUp = Effect.gen(function* () {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
-  const own = yield* SharedThreads.OwnThreads;
+  const joins = yield* SharedThreads.SharedThreadJoins;
+  const follows = yield* ThreadFollows.ThreadFollows;
   const store = yield* MultiplayerStore.MultiplayerStore;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   yield* store.share({ name: "Alice", osUser: "alice" }, "services", {
@@ -83,20 +86,13 @@ const setUp = Effect.gen(function* () {
       attachments: [],
       dispatchMode: { type: "start_immediately" },
     });
-  /** What `participation.set` does. */
-  const join = Effect.fnUntraced(function* (memberId: MemberId) {
-    const { threadId } = yield* own.open(yield* store.memberThread(conversation), memberId, {
-      commandId: nextId(),
-      creationSource: "web",
-    });
-    yield* store.setParticipation({ conversationId: conversation, memberId, joined: true });
-    return threadId;
-  });
+  const join = (memberId: MemberId) =>
+    joins.join(plan, memberId, { createdBy: "user", creationSource: "web" });
   yield* as(alice, {
     type: "thread.create",
     createdBy: "user",
     creationSource: "web",
-    threadId: conversation,
+    threadId: plan,
     projectId: ProjectId.make("project"),
     title: "Plan the demo",
     modelSelection,
@@ -109,8 +105,7 @@ const setUp = Effect.gen(function* () {
     as,
     write,
     join,
-    leave: (memberId: MemberId) =>
-      Effect.flatMap(store.memberThread(conversation), (thread) => own.leave(thread, memberId)),
+    follows,
     store,
     thread: projections.getThread,
     refusal: (effect: ReturnType<typeof as>) =>
@@ -120,38 +115,39 @@ const setUp = Effect.gen(function* () {
   };
 });
 
-it.effect("joining opens a thread of your own, and leaving before you write removes it", () =>
+it.effect("joining opens one thread of your own beside theirs, and the two follow each other", () =>
   Effect.gen(function* () {
-    const { join, leave, store, thread, write } = yield* setUp;
-    yield* write(alice, conversation);
-    const first = yield* join(bob);
-    expect(first).not.toBe(conversation);
-    expect(yield* thread(first)).toMatchObject({ title: "Plan the demo", deletedAt: null });
-    expect(yield* join(bob)).toBe(first);
+    const { as, follows, join, thread } = yield* setUp;
+    expect(yield* join(alice)).toBe(plan);
 
-    yield* leave(bob);
-    expect((yield* thread(first)).deletedAt).not.toBeNull();
-    expect(store.linkedThreads(conversation).map(({ memberId }) => memberId)).toEqual([alice]);
-    expect(store.hasJoined(conversation, bob)).toBe(false);
+    const own = yield* join(bob);
+    expect(yield* thread(own)).toMatchObject({ title: "Plan the demo", worktreePath: null });
+    expect(yield* join(bob)).toBe(own);
+    expect(yield* follows.all).toEqual([
+      { threadId: own, sourceThreadId: plan },
+      { threadId: plan, sourceThreadId: own },
+    ]);
 
-    const second = yield* join(bob);
-    expect((yield* thread(second)).deletedAt).toBeNull();
-    yield* write(bob, second);
-    yield* leave(bob);
-    expect((yield* thread(second)).deletedAt).toBeNull();
-    expect(yield* join(bob)).toBe(second);
+    // Their thread moved on to another checkout, so a new one starts there.
+    yield* as(alice, { type: "thread.metadata.update", threadId: plan, worktreePath: "/work/b" });
+    const next = yield* join(bob);
+    expect(next).not.toBe(own);
+    expect(yield* thread(next)).toMatchObject({ worktreePath: "/work/b" });
+
+    yield* as(bob, { type: "thread.delete", threadId: next });
+    expect(yield* join(bob)).not.toBe(next);
   }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect("nobody can half join a conversation whose worktree is still being set up", () =>
+it.effect("joining waits for the worktree and leaves nothing behind", () =>
   Effect.gen(function* () {
-    const { as, join, store } = yield* setUp;
+    const { as, follows, join, store } = yield* setUp;
     yield* as(alice, {
       type: "message.dispatch",
       createdBy: "user",
       creationSource: "web",
       messageId: MessageId.make("deferred"),
-      threadId: conversation,
+      threadId: plan,
       text: "Hello",
       attachments: [],
       dispatchMode: {
@@ -159,82 +155,95 @@ it.effect("nobody can half join a conversation whose worktree is still being set
         workspaceStrategy: { type: "worktree", baseRef: "main" },
       },
     });
-    const error = yield* Effect.flip(join(bob));
-    expect("cause" in error ? String(error.cause) : "").toContain("still being set up");
-    expect(store.linkedThreads(conversation).map(({ memberId }) => memberId)).toEqual([alice]);
-    expect(store.hasJoined(conversation, bob)).toBe(false);
+    expect((yield* Effect.flip(join(bob))).detail).toContain("still being set up");
+    expect(store.threadsOf(bob)).toEqual([]);
+    expect(yield* follows.all).toEqual([]);
   }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect("settling and snoozing are personal, and archiving is not", () =>
-  Effect.gen(function* () {
-    const { as, join, refusal, store, thread, write } = yield* setUp;
-    yield* write(alice, conversation);
-    const settle = { type: "thread.snooze", snoozedUntil: "2999-01-01T00:00:00.000Z" } as const;
-    expect(yield* refusal(as(bob, { ...settle, threadId: conversation }))).toContain("Join");
-
-    const own = yield* join(bob);
-    // Named by Alice's thread, it still lands in Bob's.
-    yield* as(bob, { ...settle, threadId: conversation });
-    expect((yield* thread(own)).snoozedUntil).not.toBeNull();
-    expect((yield* thread(conversation)).snoozedUntil).toBeNull();
-
-    // What Alice writes leaves it snoozed. What Bob writes wakes it.
-    yield* write(alice, conversation);
-    expect((yield* thread(own)).snoozedUntil).not.toBeNull();
-    yield* write(bob, own);
-    expect((yield* thread(own)).snoozedUntil).toBeNull();
-
-    yield* as(alice, { type: "thread.archive", threadId: conversation });
-    expect((yield* thread(own)).archivedAt).not.toBeNull();
-    expect(store.hasJoined(conversation, bob)).toBe(true);
-  }).pipe(Effect.provide(layerTest)),
-);
-
-it.effect("whoever joined before that gave them a thread gets one when they read", () =>
-  Effect.gen(function* () {
-    const { as, store, thread } = yield* setUp;
-    const visit = {
-      type: "thread.visit",
-      threadId: conversation,
-      visitedAt: "2026-01-01T00:00:00.000Z",
-    } as const;
-    yield* as(bob, visit);
-    expect(store.linkedThreads(conversation)).toHaveLength(1);
-
-    yield* store.setParticipation({ conversationId: conversation, memberId: bob, joined: true });
-    yield* as(bob, visit);
-    const own = store.linkedThreads(conversation).find(({ memberId }) => memberId === bob);
-    expect((yield* thread(own!.threadId)).deletedAt).toBeNull();
-    expect((yield* thread(conversation)).lastVisitedAt).toBeNull();
-  }).pipe(Effect.provide(layerTest)),
-);
-
-it.effect("the checkout stays from a second person's first message on", () =>
+it.effect("someone else's thread takes no commands, and reading it leaves it unread for them", () =>
   Effect.gen(function* () {
     const { as, join, refusal, thread, write } = yield* setUp;
-    yield* write(alice, conversation);
-    const own = yield* join(bob);
-    const move = (worktreePath: string) =>
-      as(alice, { type: "thread.metadata.update", threadId: conversation, worktreePath });
-    yield* move("/work/moved");
-    // Bob's empty thread follows once he writes in it.
-    yield* write(bob, own);
-    expect((yield* thread(own)).worktreePath).toBe("/work/moved");
-    expect(yield* refusal(move("/work/elsewhere"))).toContain("Several people work");
-    expect(yield* refusal(as(alice, { type: "thread.delete", threadId: conversation }))).toContain(
-      "Archive it instead",
-    );
+    const settle = { type: "thread.snooze", snoozedUntil: "2999-01-01T00:00:00.000Z" } as const;
+    yield* join(bob);
+    for (const command of [
+      write(bob, plan),
+      as(bob, { ...settle, threadId: plan }),
+      as(bob, { type: "thread.archive", threadId: plan }),
+      as(bob, { type: "thread.delete", threadId: plan }),
+    ]) {
+      expect(yield* refusal(command)).toBe(
+        "This thread belongs to Alice. Join it to work there in a thread of your own.",
+      );
+    }
+    yield* as(bob, {
+      type: "thread.visit",
+      threadId: plan,
+      visitedAt: "2026-01-01T00:00:00.000Z",
+    });
+    expect(yield* thread(plan)).toMatchObject({
+      snoozedUntil: null,
+      archivedAt: null,
+      deletedAt: null,
+      lastVisitedAt: null,
+    });
   }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect("deleting a conversation nobody else wrote in takes their empty threads along", () =>
+it.effect("conversations of an earlier build become threads that follow each other", () =>
   Effect.gen(function* () {
-    const { as, join, store, thread, write } = yield* setUp;
-    yield* write(alice, conversation);
-    const own = yield* join(bob);
-    yield* as(alice, { type: "thread.delete", threadId: conversation });
-    expect((yield* thread(own)).deletedAt).not.toBeNull();
-    expect(store.linkedThreads(conversation).map(({ memberId }) => memberId)).toEqual([alice]);
-  }).pipe(Effect.provide(layerTest)),
+    const sql = yield* SqlClient.SqlClient;
+    const converted = Effect.gen(function* () {
+      const store = yield* MultiplayerStore.MultiplayerStore;
+      return {
+        threads: store.allThreads().map(({ threadId, memberId }) => [threadId, memberId]),
+        follows: yield* sql`SELECT thread_id, source_thread_id FROM thread_follows ORDER BY 1, 2`,
+        delivered: yield* sql`SELECT thread_id, message_id FROM thread_follows_delivered`,
+      };
+    }).pipe(Effect.provide(Layer.fresh(layerStore)));
+    for (const [id, deletedAt] of [
+      ["a1", null],
+      ["b1", null],
+      ["c1", "2026-01-01T00:00:00.000Z"],
+      ["a2", null],
+    ] as const) {
+      yield* sql`INSERT INTO orchestration_v2_projection_threads ${sql.insert({
+        thread_id: id,
+        project_id: "project",
+        title: id,
+        default_provider: "codex",
+        runtime_mode: "full-access",
+        interaction_mode: "default",
+        created_at: "2026-01-01T00:00:00.000Z",
+        updated_at: "2026-01-01T00:00:00.000Z",
+        deleted_at: deletedAt,
+        payload_json: "{}",
+      })}`;
+    }
+    yield* sql`CREATE TABLE multiplayer_threads (
+      thread_id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, member_id TEXT NOT NULL)`;
+    yield* sql`INSERT INTO multiplayer_threads VALUES
+      ('a1', 'a1', 'owner'), ('b1', 'a1', 'bob'), ('c1', 'a1', 'carol'), ('a2', 'a2', 'owner')`;
+    yield* sql`CREATE TABLE multiplayer_participation (conversation_id TEXT, member_id TEXT)`;
+    yield* sql`CREATE TABLE multiplayer_delivered (thread_id TEXT, message_id TEXT)`;
+    yield* sql`INSERT INTO multiplayer_delivered VALUES ('b1', 'm1')`;
+
+    const expected = {
+      threads: [
+        ["a1", "owner"],
+        ["b1", "bob"],
+        ["c1", "carol"],
+        ["a2", "owner"],
+      ],
+      follows: [
+        { thread_id: "a1", source_thread_id: "b1" },
+        { thread_id: "b1", source_thread_id: "a1" },
+      ],
+      delivered: [{ thread_id: "b1", message_id: "m1" }],
+    };
+    expect(yield* converted).toEqual(expected);
+    // Once: an unfollow survives the next start.
+    yield* sql`DELETE FROM thread_follows`;
+    expect(yield* converted).toEqual({ ...expected, follows: [] });
+  }).pipe(Effect.provide(layerDatabase)),
 );

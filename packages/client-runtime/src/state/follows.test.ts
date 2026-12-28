@@ -6,19 +6,20 @@ import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { describe, expect, it } from "vite-plus/test";
 
-import { ConnectionTransientError } from "../connection/model.ts";
 import {
-  createConversationActivityAtom,
-  environmentAvailability,
-  environmentConversations,
-} from "./conversations.ts";
+  applyThreadFollowsEvent,
+  createFollowedActivityAtom,
+  followersOf,
+  joinedThreadOf,
+  sharedTimelineEntries,
+  sourcesOf,
+} from "./follows.ts";
 import { presentThreadShell } from "./models.ts";
 import {
   applyMultiplayerEvent,
   type MultiplayerState,
   recallMultiplayer,
   rememberMultiplayer,
-  sharedTimelineEntries,
 } from "./multiplayer.ts";
 import { v2Projection, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import { hasUnseenCompletion } from "./threadStatus.ts";
@@ -27,7 +28,7 @@ const environmentId = EnvironmentId.make("shared");
 const bob = MemberId.make("bob");
 const root = ThreadId.make("plan");
 const bobs = ThreadId.make("plan:bob");
-const unread = ThreadId.make("alice-only");
+const other = ThreadId.make("bob-too");
 const at = (minute: number) => DateTime.makeUnsafe(`2026-01-01T10:0${minute}:00.000Z`);
 
 const member = (id: MemberId, name: string) => ({
@@ -39,7 +40,7 @@ const member = (id: MemberId, name: string) => ({
   devices: 1,
 });
 
-/** Bob's view: he joined Alice's plan and not her other conversation. */
+/** Bob's view: his thread and Alice's plan follow each other. */
 const state: MultiplayerState = applyMultiplayerEvent(null, {
   type: "snapshot",
   people: {
@@ -56,11 +57,15 @@ const state: MultiplayerState = applyMultiplayerEvent(null, {
     links: [],
   },
   threads: [
-    { threadId: root, conversationId: root, memberId: OWNER_MEMBER_ID },
-    { threadId: bobs, conversationId: root, memberId: bob },
-    { threadId: unread, conversationId: unread, memberId: OWNER_MEMBER_ID },
+    { threadId: root, memberId: OWNER_MEMBER_ID },
+    { threadId: bobs, memberId: bob },
+    { threadId: other, memberId: bob },
   ],
-  participation: [{ conversationId: root, memberId: bob, joined: true }],
+})!;
+const follow = (threadId: ThreadId, sourceThreadId: ThreadId) => ({ threadId, sourceThreadId });
+const graph = applyThreadFollowsEvent(null, {
+  type: "snapshot",
+  follows: [follow(bobs, root), follow(root, bobs), follow(other, bobs)],
 })!;
 
 const shell = (
@@ -84,8 +89,11 @@ const shell = (
 const present = (threads: ReadonlyArray<OrchestrationV2ThreadShell>) =>
   threads.map((thread) => presentThreadShell(environmentId, thread));
 
-describe("unread state of a shared conversation", () => {
-  const activityAtom = createConversationActivityAtom(() => Atom.make(state));
+describe("unread state of a thread that follows someone else's", () => {
+  const activityAtom = createFollowedActivityAtom(
+    () => Atom.make(state),
+    () => Atom.make(graph),
+  );
   const mark = AtomRegistry.make().get(activityAtom(environmentId));
   const isUnread = (alices: Partial<OrchestrationV2ThreadShell>) => {
     const [hers, his] = present(mark([shell(root, alices), shell(bobs)]));
@@ -109,61 +117,46 @@ describe("unread state of a shared conversation", () => {
     expect(mark([{ ...hers, title: "Renamed" }, his])[1]).toBe(first[1]);
     expect(mark([{ ...hers, latestRunCompletedAt: at(5) }, his])[1]).not.toBe(first[1]);
   });
-});
 
-describe("an environment's conversations", () => {
-  const settled = { settledOverride: "settled", settledAt: at(5) } as const;
-
-  it("lists one row for each, in which everyone's work counts", () => {
-    const threads = [
-      shell(root, { status: "running", latestRunCompletedAt: null, ...settled }),
-      shell(bobs, { latestRunCompletedAt: at(6) }),
-      shell(unread),
-    ];
-    const [plan, other, ...rest] = environmentConversations(present(threads), state);
-    expect(rest).toEqual([]);
-    expect(plan).toMatchObject({
-      threadId: bobs,
-      joined: true,
-      settled: false,
-      statusThread: { id: root },
-      lastActivityAt: "2026-01-01T10:06:00.000Z",
-    });
-    expect(plan!.people.map(({ name }) => name)).toEqual(["Alice", "Bob"]);
-    expect(other).toMatchObject({ threadId: unread, joined: false });
-  });
-
-  it("is settled once everyone who wrote in it has settled", () => {
-    const rows = (his: Partial<OrchestrationV2ThreadShell>) =>
-      environmentConversations(present([shell(root, settled), shell(bobs, his)]), state);
-    expect(rows({})[0]!.settled).toBe(false);
-    expect(rows(settled)[0]!.settled).toBe(true);
-    // Joining and writing nothing does not hold it open for everyone.
-    expect(rows({ itemCount: 0 })[0]!.settled).toBe(true);
-  });
-
-  it("opens Bob's thread also while only Alice's is loaded, and is flat when personal", () => {
-    expect(environmentConversations(present([shell(root)]), state)[0]!.threadId).toBe(bobs);
-    const personal = environmentConversations(present([shell(root), shell(bobs)]), null);
-    expect(personal.map(({ joined, people }) => [joined, people.length])).toEqual([
-      [true, 0],
-      [true, 0],
-    ]);
+  it("leaves out what this person's own followed threads did", () => {
+    const [, his] = mark([shell(bobs, { latestRunCompletedAt: at(9) }), shell(other)]);
+    expect(hasUnseenCompletion(present([his!])[0]!)).toBe(false);
   });
 });
 
-it("remembers who takes part where, and nothing that needs a connection", () => {
+it("adds and removes follows as they come", () => {
+  const without = applyThreadFollowsEvent(graph, {
+    type: "unfollowed",
+    follow: follow(bobs, root),
+  });
+  expect([sourcesOf(without, bobs), followersOf(without, root)]).toEqual([[], []]);
+  expect(sourcesOf(without, root)).toEqual([bobs]);
+  const again = applyThreadFollowsEvent(without, { type: "followed", follow: follow(bobs, root) });
+  expect(applyThreadFollowsEvent(again, { type: "followed", follow: follow(bobs, root) })).toEqual(
+    again,
+  );
+  expect(followersOf(again, root)).toEqual([bobs]);
+});
+
+it("finds this person's thread beside someone else's while both use one checkout", () => {
+  const find = (worktreePath: string | null) => (id: ThreadId) => ({ ...place, id, worktreePath });
+  const place = { projectId: v2ThreadShell.projectId, worktreePath: "/work/plan" };
+  expect(joinedThreadOf(state, graph, { ...place, id: root }, find("/work/plan"))).toBe(bobs);
+  expect(joinedThreadOf(state, graph, { ...place, id: root }, find(null))).toBeNull();
+  expect(joinedThreadOf(state, graph, { ...place, id: bobs }, find("/work/plan"))).toBeNull();
+});
+
+it("remembers whose threads are whose, and nothing that needs a connection", () => {
   const remembered = rememberMultiplayer(state);
   expect(remembered).not.toContain("Be kind.");
   const recalled = recallMultiplayer(remembered)!;
   expect(recalled.threads).toEqual(state.threads);
-  expect(recalled.joined).toEqual(state.joined);
   expect(recalled.people).toMatchObject({ me: bob, canManage: false });
   expect(recallMultiplayer("{}")).toBeNull();
   expect(recallMultiplayer(null)).toBeNull();
 });
 
-it("says that someone settled their thread, unless they never wrote in it", () => {
+it("says that someone else settled their thread, unless they never wrote in it", () => {
   const alice = { id: OWNER_MEMBER_ID, name: "Alice" };
   const written: typeof v2Projection = {
     ...v2Projection,
@@ -184,40 +177,20 @@ it("says that someone settled their thread, unless they never wrote in it", () =
       },
     ],
   };
-  const settle = (projection: typeof v2Projection) =>
+  const settle = (projection: typeof v2Projection, member: typeof alice | null = alice) =>
     sharedTimelineEntries(
       {
         ...projection,
         thread: { ...projection.thread, settledOverride: "settled", settledAt: at(7) },
       },
-      alice,
+      member,
     ).filter(({ activity }) => activity.type === "settled");
   expect(settle(written)).toMatchObject([
     { createdAt: "2026-01-01T10:07:00.000Z", author: "person", text: "" },
   ]);
   expect(settle(v2Projection)).toEqual([]);
+  expect(settle(written, null)).toEqual([]);
   expect(
     sharedTimelineEntries(written, alice).some(({ activity }) => activity.type === "settled"),
   ).toBe(false);
-});
-
-it("calls an environment offline once it has failed to answer for a while", () => {
-  const lastFailure = new ConnectionTransientError({ reason: "network", detail: "No answer" });
-  const retrying = (attempt: number) =>
-    environmentAvailability("reconnecting", "cached", { attempt, lastFailure, stage: "opening" });
-  expect([1, 3, 4, 40].map(retrying)).toEqual(["connecting", "connecting", "offline", "offline"]);
-  expect(
-    environmentAvailability("reconnecting", "cached", {
-      attempt: 40,
-      stage: "opening",
-      lastFailure: new ConnectionTransientError({ reason: "approval-pending", detail: "Wait" }),
-    }),
-  ).toBe("connecting");
-  expect(
-    environmentAvailability("reconnecting", "cached", {
-      attempt: 40,
-      stage: "synchronizing",
-      lastFailure,
-    }),
-  ).toBe("syncing");
 });

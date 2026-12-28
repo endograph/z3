@@ -2,10 +2,10 @@ import { useAtomValue } from "@effect/atom-react";
 import { AVAILABLE_CONNECTION_STATE } from "@t3tools/client-runtime/connection";
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import {
-  createEnvironmentConversationAtoms,
+  createEnvironmentPageAtoms,
   type EnvironmentAvailability,
   environmentAvailability,
-} from "@t3tools/client-runtime/state/conversations";
+} from "@t3tools/client-runtime/state/environment-page";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -14,15 +14,16 @@ import { shallow } from "zustand/shallow";
 import { environmentCatalog } from "../connection/catalog";
 import { environmentPresentations } from "./presentation";
 import { environmentShell } from "./shell";
-import { environmentThreadShells, multiplayerEnvironment } from "./threads";
+import { environmentThreadShells, multiplayerEnvironment, threadFollows } from "./threads";
 
-const conversationsAtom = createEnvironmentConversationAtoms({
-  stateAtom: multiplayerEnvironment.stateAtom,
+const rowsAtom = createEnvironmentPageAtoms({
+  multiplayerAtom: multiplayerEnvironment.stateAtom,
+  graphAtom: threadFollows.graphAtom,
   shells: environmentThreadShells,
 });
 
-export const useEnvironmentConversations = (environmentId: EnvironmentId) =>
-  useAtomValue(conversationsAtom(environmentId));
+export const useEnvironmentPageRows = (environmentId: EnvironmentId) =>
+  useAtomValue(rowsAtom(environmentId));
 
 const availabilitiesAtom = Atom.make((get) => {
   const availabilities = new Map<EnvironmentId, EnvironmentAvailability>();

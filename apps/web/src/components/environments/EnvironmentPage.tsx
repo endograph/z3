@@ -1,18 +1,15 @@
-import type { EnvironmentConversation } from "@t3tools/client-runtime/state/conversations";
+import type { EnvironmentPageRow } from "@t3tools/client-runtime/state/environment-page";
 import { settledShelfFrontier } from "@t3tools/client-runtime/state/threads";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { foldSearchText } from "@t3tools/shared/path";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
 import { MessagesSquareIcon, UnplugIcon, UserIcon, UsersIcon } from "lucide-react";
-import { Fragment, useState } from "react";
+import { useState } from "react";
 
 import { isElectron } from "~/env";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
-import {
-  useEnvironmentAvailability,
-  useEnvironmentConversations,
-} from "~/state/environmentConversations";
+import { useEnvironmentAvailability, useEnvironmentPageRows } from "~/state/environmentPage";
 import { useEnvironmentLabel, useEnvironmentMachine } from "~/state/environments";
 import { useMultiplayer } from "~/state/multiplayer";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "~/state/olderSettledShelf";
@@ -25,14 +22,13 @@ import { PullRequestSearchInput } from "../pullRequest/PullRequestListFilters";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
-import { Separator } from "../ui/separator";
 import { SidebarInset } from "../ui/sidebar";
 import { Spinner } from "../ui/spinner";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../WorkspaceBreadcrumb";
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
-import { ConversationRow } from "./ConversationRow";
 import { EnvironmentStatus } from "./EnvironmentStatus";
+import { EnvironmentThreadRow } from "./EnvironmentThreadRow";
 
 export interface EnvironmentPageSearch {
   readonly q?: string;
@@ -40,9 +36,11 @@ export interface EnvironmentPageSearch {
 }
 
 const EVERYONE = "";
+const isSettled = ({ settledOverride }: EnvironmentPageRow["thread"]) =>
+  settledOverride === "settled";
 const SETTLED_STEP = 25;
 
-/** Every conversation of one environment: those of a shared one that this person has not joined too. */
+/** Every thread of one environment, and in a shared one everyone's. */
 export function EnvironmentPage({
   environmentId,
   search,
@@ -58,60 +56,40 @@ export function EnvironmentPage({
   const availability = useEnvironmentAvailability(environmentId);
   const hasSnapshot = useEnvironmentShellHasSnapshot(environmentId);
   const state = useMultiplayer(environmentId);
-  const conversations = useEnvironmentConversations(environmentId);
+  const rows = useEnvironmentPageRows(environmentId);
   const query = search.q ?? "";
   const messageSearch = useThreadSearch([environmentId], query);
   const [settledOpen, setSettledOpen] = useState(false);
   const [settledCount, setSettledCount] = useState(SETTLED_STEP);
 
   const people = state?.people.members.filter((member) =>
-    conversations.some((conversation) => conversation.people.some(({ id }) => id === member.id)),
+    rows.some((row) => row.member?.id === member.id),
   );
   const person = people?.some(({ id }) => id === search.person) ? search.person : undefined;
-  const ofPerson =
-    person === undefined
-      ? conversations
-      : conversations.filter((conversation) => conversation.people.some(({ id }) => id === person));
+  const ofPerson = person === undefined ? rows : rows.filter(({ member }) => member?.id === person);
 
   const shelf = useOlderSettledShelf({
     scopes: [{ environmentId, projectIds: null }],
     expanded: settledOpen && query === "",
     visibleCount: settledCount,
   });
-  const settled = ofPerson.filter(
-    (conversation) => conversation.settled && conversation.threads.some(shelf.isListed),
-  );
+  const settled = ofPerson.filter(({ thread }) => isSettled(thread) && shelf.isListed(thread));
   const settledFailed = useOlderSettledShelfGrowth(
     shelf,
     settled.map(({ thread }) => thread),
   );
-  const heldThreads = conversations.flatMap(({ threads }) => threads);
   const hasUnloaded =
     settledShelfFrontier([...shelf.environments.values()]) !== null &&
-    shelf.unloadedCount(heldThreads) > 0;
+    shelf.unloadedCount(rows.map(({ thread }) => thread)) > 0;
 
   const words = foldSearchText(query).split(/\s+/).filter(Boolean);
   const matchedIds = new Set(messageSearch.matches.map(({ threadId }) => threadId));
-  const found = ofPerson.filter((conversation) => {
-    const title = foldSearchText(conversation.thread.title);
-    return words.every((word) => title.includes(word)) || matchedIds.has(conversation.threadId);
+  const found = ofPerson.filter(({ thread }) => {
+    const title = foldSearchText(thread.title);
+    return words.every((word) => title.includes(word)) || matchedIds.has(thread.id);
   });
 
-  const list = (shown: ReadonlyArray<EnvironmentConversation>) => (
-    <div className="flex flex-col">
-      {shown.map((conversation, index) => (
-        <Fragment key={conversation.threadId}>
-          {index > 0 ? <Separator /> : null}
-          <ConversationRow
-            conversation={conversation}
-            me={state?.people.me ?? null}
-            reachable={availability === "online"}
-          />
-        </Fragment>
-      ))}
-    </div>
-  );
-  const active = ofPerson.filter((conversation) => !conversation.settled);
+  const active = ofPerson.filter(({ thread }) => !isSettled(thread));
 
   const content = (() => {
     if (availability === undefined) {
@@ -132,28 +110,28 @@ export function EnvironmentPage({
         <PageEmptyState
           icon={<UnplugIcon />}
           title={<T>Offline</T>}
-          description={<T>Its conversations show here once this app has reached it.</T>}
+          description={<T>Its threads show here once this app has reached it.</T>}
         />
       ) : (
         <div className="flex justify-center py-10">
-          <Spinner aria-label={gt`Loading conversations`} />
+          <Spinner aria-label={gt`Loading threads`} />
         </div>
       );
     }
     if (query !== "") {
       return found.length > 0 ? (
-        list(found)
+        <ThreadRows rows={found} />
       ) : (
         <p role="status" className="px-3 py-6 text-center text-sm text-muted-foreground">
-          {messageSearch.isPending ? <T>Searching…</T> : <T>No conversations match that.</T>}
+          {messageSearch.isPending ? <T>Searching…</T> : <T>No threads match that.</T>}
         </p>
       );
     }
-    if (conversations.length === 0 && !hasUnloaded) {
+    if (rows.length === 0 && !hasUnloaded) {
       return (
         <PageEmptyState
           icon={<MessagesSquareIcon />}
-          title={<T>No conversations yet</T>}
+          title={<T>No threads yet</T>}
           description={<T>What anyone starts in this environment shows here.</T>}
         />
       );
@@ -161,7 +139,7 @@ export function EnvironmentPage({
     return (
       <>
         {active.length > 0 ? (
-          list(active)
+          <ThreadRows rows={active} />
         ) : (
           <p className="px-3 py-4 text-sm text-muted-foreground">
             <T>Nothing is open here right now.</T>
@@ -177,14 +155,14 @@ export function EnvironmentPage({
             </CollapsibleSectionHeader>
             {settledOpen ? (
               <>
-                {list(settled.slice(0, settledCount))}
+                <ThreadRows rows={settled.slice(0, settledCount)} />
                 {settledFailed ? (
                   <Button size="xs" variant="ghost-muted" onClick={shelf.retry}>
                     <T>Could not load more. Retry</T>
                   </Button>
                 ) : shelf.loading ? (
                   <div className="flex justify-center py-3">
-                    <Spinner aria-label={gt`Loading conversations`} />
+                    <Spinner aria-label={gt`Loading threads`} />
                   </div>
                 ) : settled.length > settledCount || hasUnloaded ? (
                   <Button
@@ -231,8 +209,8 @@ export function EnvironmentPage({
                 <div className="min-w-0 flex-1">
                   <PullRequestSearchInput
                     value={query}
-                    label={gt`Search conversations`}
-                    placeholder={gt`Search conversations`}
+                    label={gt`Search threads`}
+                    placeholder={gt`Search threads`}
                     busy={query !== "" && messageSearch.isPending}
                     onChange={(q) => onSearch({ ...search, q })}
                     onSubmit={(q) => onSearch({ ...search, q })}
@@ -281,5 +259,36 @@ export function EnvironmentPage({
         </div>
       </div>
     </SidebarInset>
+  );
+}
+
+/** Threads that follow each other stand together, joined by a line at their start. */
+function ThreadRows({ rows }: { readonly rows: ReadonlyArray<EnvironmentPageRow> }) {
+  const gt = useGT();
+  const groups: EnvironmentPageRow[][] = [];
+  for (const row of rows) {
+    const last = groups.at(-1);
+    if (last?.[0]?.groupId === row.groupId) last.push(row);
+    else groups.push([row]);
+  }
+  return (
+    <div className="flex flex-col divide-y divide-border">
+      {groups.map((group) =>
+        group.length === 1 ? (
+          <EnvironmentThreadRow key={group[0]!.thread.id} row={group[0]!} />
+        ) : (
+          <div
+            key={group[0]!.groupId}
+            role="group"
+            aria-label={gt`Threads that follow each other`}
+            className="relative flex flex-col before:absolute before:inset-y-3 before:start-0 before:w-0.5 before:rounded-full before:bg-guest-foreground/40"
+          >
+            {group.map((row) => (
+              <EnvironmentThreadRow key={row.thread.id} row={row} />
+            ))}
+          </div>
+        ),
+      )}
+    </div>
   );
 }

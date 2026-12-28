@@ -1,11 +1,6 @@
-import type { SharedTimelineEntry } from "@t3tools/client-runtime/state/multiplayer";
-import {
-  conversationThreadId,
-  hasJoined,
-  type MultiplayerState,
-} from "@t3tools/client-runtime/state/multiplayer";
+import type { SharedTimelineEntry } from "@t3tools/client-runtime/state/follows";
+import type { MultiplayerState } from "@t3tools/client-runtime/state/multiplayer";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
 import type { EnvironmentThreadState } from "@t3tools/client-runtime/state/threads";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { type MemberId, OWNER_MEMBER_ID } from "@t3tools/contracts/multiplayer";
@@ -151,47 +146,15 @@ export function idleThreadShell(thread: OrchestrationV2ThreadShell): Orchestrati
   };
 }
 
-/** The conversations this person takes part in, and everything in their own environments. */
-export function threadsOfInterest<
-  Thread extends { readonly environmentId: EnvironmentId; readonly id: ThreadId },
->(shared: SharedEnvironments, threads: ReadonlyArray<Thread>): ReadonlyArray<Thread> {
+/** This person's threads, and everything in their own environments. */
+export function myThreads<Thread extends EnvironmentThreadShell>(
+  shared: SharedEnvironments,
+  threads: ReadonlyArray<Thread>,
+): ReadonlyArray<Thread> {
   if (shared.size === 0) return threads;
   return threads.filter((thread) => {
     const state = shared.get(thread.environmentId);
-    return state === undefined || hasJoined(state, thread.id, state.people.me);
-  });
-}
-
-/** What Attention may list: this person's threads, and others' in their conversations at work. */
-export function attentionThreads(
-  shared: SharedEnvironments,
-  threads: ReadonlyArray<EnvironmentThreadShell>,
-): ReadonlyArray<EnvironmentThreadShell> {
-  if (shared.size === 0) return threads;
-  return threadsOfInterest(shared, threads).filter((thread) => {
-    const state = shared.get(thread.environmentId);
-    return (
-      state === undefined ||
-      threadMemberId(state, thread) === state.people.me ||
-      isThreadWorking(thread)
-    );
-  });
-}
-
-/** Rewrites hits in linked threads to the one this person opens, once per conversation. */
-export function conversationMatches<
-  Match extends { readonly environmentId: EnvironmentId; readonly threadId: ThreadId },
->(shared: SharedEnvironments, matches: ReadonlyArray<Match>): ReadonlyArray<Match> {
-  if (shared.size === 0) return matches;
-  const seen = new Set<string>();
-  return matches.flatMap((match) => {
-    const state = shared.get(match.environmentId);
-    if (state === undefined) return [match];
-    const threadId = conversationThreadId(state, match.threadId);
-    const key = `${match.environmentId} ${threadId}`;
-    if (seen.has(key)) return [];
-    seen.add(key);
-    return [threadId === match.threadId ? match : { ...match, threadId }];
+    return state === undefined || threadMemberId(state, thread) === state.people.me;
   });
 }
 

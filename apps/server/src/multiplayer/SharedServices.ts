@@ -101,7 +101,7 @@ export const layer = Layer.effect(
         const fail = (detail: string) => new MultiplayerError({ detail });
         const thread = yield* threads
           .getThread(threadId)
-          .pipe(Effect.mapError(() => fail("Could not read the conversation.")));
+          .pipe(Effect.mapError(() => fail("Could not read the thread.")));
         const project = yield* projects.getById(thread.projectId).pipe(
           Effect.map(Option.getOrUndefined),
           Effect.mapError(() => fail("Could not read the project.")),

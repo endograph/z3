@@ -2,7 +2,7 @@ import { useNavigate, useParams } from "@tanstack/react-router";
 import { part, plural, T, useGT } from "gt-react";
 import { ChevronsUpDownIcon, ServerIcon, UsersIcon } from "lucide-react";
 
-import { useEnvironmentAvailabilities } from "~/state/environmentConversations";
+import { useEnvironmentAvailabilities } from "~/state/environmentPage";
 import { useEnvironmentMachines, useEnvironments } from "~/state/environments";
 import { useSharedEnvironmentIds } from "~/state/multiplayer";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
@@ -10,7 +10,7 @@ import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuTrigger } fro
 import { SidebarMenuButton, useSidebarMobile } from "../ui/sidebar";
 import { environmentAvailabilityLabel, EnvironmentStatus } from "./EnvironmentStatus";
 
-/** Opens an environment's page, where every conversation of it is, joined or not. */
+/** Opens an environment's page, where every thread of it is, whoever's. */
 export function EnvironmentsRow() {
   const gt = useGT();
   const navigate = useNavigate();

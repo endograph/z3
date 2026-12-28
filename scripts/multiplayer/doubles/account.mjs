@@ -71,7 +71,7 @@ export const run = (command, cwd, onChild = () => {}) =>
 /** The prompt's own instructions, without what it quotes from the history or from other people. */
 export const instructionsIn = (text) =>
   text
-    .replace(/<(shared_conversation_updates|environment_instructions)>.*?<\/\1>/gs, "")
+    .replace(/<(followed_thread_updates|environment_instructions)>.*?<\/\1>/gs, "")
     .replace(/^Context handoff \(.*^User message:$/gms, "")
     .split("\n")
     .filter((line) => /^(SAY|HOLD|ASK|RUN|QUESTION|DELEGATE|TOOL|CONTEXT)\b/.test(line));

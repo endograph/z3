@@ -12,7 +12,7 @@ import { CommandId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { Page } from "playwright-core";
 
 import { openBrowser } from "./browser.ts";
-import { accounts, Lab, patience } from "./lab.ts";
+import { accounts, agentLog, type Device, Lab, patience } from "./lab.ts";
 
 const { values: options } = NodeUtil.parseArgs({
   options: {
@@ -50,10 +50,22 @@ const openEnvironment = async (page: Page) => {
   await page.getByTestId("environments-row").click();
   await page.getByRole("menuitem").first().click();
   await page.waitForURL(({ pathname }) => pathname === `/environments/${environmentId}`);
-  await page.getByTestId("environment-conversation").first().waitFor();
+  await page.getByTestId("environment-thread").first().waitFor();
 };
-const conversation = (page: Page, title: string) =>
-  page.getByTestId("environment-conversation").filter({ hasText: title });
+const row = (page: Page, title: string, mine = false) =>
+  page
+    .getByTestId("environment-thread")
+    .filter({ hasText: title })
+    .and(page.locator(`[data-mine="${mine}"]`));
+const followDialog = async (page: Page) => {
+  await page.keyboard.press("Control+k");
+  await page.getByRole("dialog").getByRole("combobox").fill("Follow a thread");
+  await page
+    .getByRole("option", { name: /Follow a thread/ })
+    .first()
+    .click();
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).waitFor();
+};
 /** The sidebar's own rows, not what the main view says. */
 const sidebar = (page: Page) => page.locator('[data-slot="sidebar"]').first();
 const threadIn = (page: Page) => decodeURIComponent(new URL(page.url()).pathname.split("/")[2]!);
@@ -62,6 +74,14 @@ const send = async (page: Page, text: string) => {
   await composer(page).click();
   await composer(page).pressSequentially(text);
   await page.keyboard.press("Enter");
+};
+const settle = (device: Device, threadId: ThreadId, type: "thread.settle" | "thread.unsettle") => {
+  const commandId = CommandId.make(NodeCrypto.randomUUID());
+  return device.dispatch(
+    type === "thread.settle"
+      ? { type, commandId, threadId }
+      : { type, commandId, threadId, reason: "user" },
+  );
 };
 /** By its address: the app opens on a new thread, which can replace one picked right after. */
 const openThread = async (page: Page, threadId: ThreadId) => {
@@ -79,6 +99,11 @@ try {
   const second = await script.newThread(project, "Second topic");
   await script.send(second, "SAY Something else");
   await script.settled(second);
+  // The first is the oldest, so a list of the latest reaches it last.
+  for (let index = 30; index > 0; index -= 1) {
+    const threadId = await script.newThread(project, `Settled topic ${index}`);
+    await settle(script, threadId, "thread.settle");
+  }
 
   const alice = await open("alice");
   const link = await script.run({ type: "device.link" });
@@ -90,8 +115,33 @@ try {
     (await alice.getByTestId("environments-row").count()) === 0,
   );
   await alice.goto(`${lab.origin}/environments/${environmentId}`);
-  await conversation(alice, "Second topic").waitFor();
+  await row(alice, "Second topic", true).waitFor();
   await shot(alice, "alice-personal-environment-page");
+
+  await row(alice, "Second topic", true).click();
+  await composer(alice).waitFor();
+  await followDialog(alice);
+  await alice.getByRole("option", { name: /Plan the demo/ }).waitFor();
+  await shot(alice, "alice-follows-a-thread-of-her-own");
+  await alice.getByRole("option", { name: /Plan the demo/ }).click();
+  await alice.getByRole("button", { name: "Followed threads" }).waitFor();
+  await alice.getByText("The demo starts at nine.").last().waitFor();
+  await alice.waitForTimeout(500 * patience);
+  await alsoDarkAndNarrow(alice, "alice-sees-what-was-said-there");
+  await alice.getByRole("button", { name: "Followed threads" }).click();
+  await alice.getByRole("button", { name: "Unfollow Plan the demo" }).waitFor();
+  await alice.waitForTimeout(500 * patience);
+  await shot(alice, "alice-sees-what-it-follows");
+  await alice.keyboard.press("Escape");
+  await send(alice, "CONTEXT");
+  await alice.getByText("I remember 1 messages").waitFor();
+  const told = (await agentLog(process.env.USER ?? "runner")).findLast(
+    (entry) => entry.event === "prompt",
+  )!.text;
+  expect(
+    "in a personal environment, the agent reads what the followed thread said",
+    told.includes("<followed_thread_updates>") && told.includes("nine"),
+  );
 
   await alice.goto(`${lab.origin}/settings/access`);
   await alice.getByRole("button", { name: "Set up with an agent" }).click();
@@ -129,7 +179,7 @@ try {
   await bob.waitForTimeout(1_000 * patience);
   await shot(bob, "bob-is-in");
   expect(
-    "Bob's sidebar has nothing he did not join",
+    "Bob's sidebar has only his own threads",
     (await sidebar(bob).getByText("Plan the demo").count()) === 0,
   );
 
@@ -138,24 +188,46 @@ try {
   await shot(bob, "bob-picks-an-environment");
   await bob.keyboard.press("Escape");
   await openEnvironment(bob);
-  await conversation(bob, "Plan the demo").waitFor();
-  await shot(bob, "bob-sees-every-conversation");
-  await alsoDarkAndNarrow(bob, "bob-sees-every-conversation");
-  await bob.getByLabel("Search conversations").fill("nine");
-  await conversation(bob, "Second topic").waitFor({ state: "detached" });
-  await conversation(bob, "Plan the demo").waitFor();
+  await row(bob, "Plan the demo").waitFor();
+  await shot(bob, "bob-sees-every-thread");
+  await alsoDarkAndNarrow(bob, "bob-sees-every-thread");
+  await bob.getByRole("searchbox", { name: "Search threads" }).fill("nine");
+  await row(bob, "Second topic").waitFor({ state: "detached" });
+  await row(bob, "Plan the demo").waitFor();
   await shot(bob, "bob-searches-what-was-said");
-  await bob.getByLabel("Search conversations").fill("");
-  await conversation(bob, "Second topic").waitFor();
+  await bob.getByRole("searchbox", { name: "Search threads" }).fill("");
+  await row(bob, "Second topic").waitFor();
+  await bob.getByRole("button", { name: /Filter by person/ }).click();
+  await bob.getByRole("menuitemradio", { name: "Alice" }).waitFor();
+  await shot(bob, "bob-filters-by-person");
+  await bob.getByRole("menuitemradio", { name: "Alice" }).click();
+  await bob.waitForURL(({ search }) => search.includes("person="));
+  await bob.keyboard.press("Escape");
+  await row(bob, "Second topic").waitFor();
+  const countThreads = () => bob.getByTestId("environment-thread").count();
+  const opened = await countThreads();
+  await bob.getByRole("button", { name: "Settled", exact: true }).click();
+  await bob.getByRole("button", { name: "Show more" }).waitFor();
+  const firstPage = (await countThreads()) - opened;
+  await bob.getByRole("button", { name: "Show more" }).click();
+  await row(bob, "Settled topic 30").waitFor();
+  expect("Show more lists the rest of what is settled", firstPage === 25);
+  await bob.getByRole("button", { name: "Show more" }).waitFor({ state: "detached" });
+  expect("and then there is no more", (await countThreads()) - opened === 30);
+  await shot(bob, "bob-reads-further-back-in-settled");
+  await openEnvironment(bob);
 
-  await conversation(bob, "Plan the demo").click();
+  await row(bob, "Plan the demo").click();
   await bob.getByText("The demo starts at nine.").last().waitFor();
   await bob.getByText("Join to work here with your own agent.").waitFor();
   expect("there is nothing to write in before joining", (await composer(bob).count()) === 0);
   await shot(bob, "bob-reads-alices-thread");
   await alsoDarkAndNarrow(bob, "bob-reads-alices-thread");
-  await bob.getByRole("link", { name: /^Back to / }).click();
-  await conversation(bob, "Plan the demo").click();
+  await followDialog(bob);
+  await shot(bob, "bob-can-also-only-follow-it");
+  await bob.keyboard.press("Escape");
+  await bob.getByRole("link", { name: "Back to all threads" }).click();
+  await row(bob, "Plan the demo").click();
   await bob.getByText("Join to work here with your own agent.").waitFor();
 
   await bob.getByRole("button", { name: "Join", exact: true }).click();
@@ -166,6 +238,15 @@ try {
   await shot(bob, "bob-joined-and-has-not-written");
   await alsoDarkAndNarrow(bob, "bob-joined-and-has-not-written");
   const bobThread = ThreadId.make(threadIn(bob));
+  await openEnvironment(bob);
+  await row(bob, "Plan the demo", true).waitFor();
+  await alsoDarkAndNarrow(bob, "threads-that-follow-each-other");
+  await shot(bob, "threads-that-follow-each-other");
+  await row(bob, "Plan the demo").click();
+  await bob.getByText("You work beside it in your own thread.").waitFor();
+  await shot(bob, "bob-reads-it-again-and-has-his-own");
+  await bob.getByRole("button", { name: "Open your thread" }).click();
+  await bob.waitForURL(() => threadIn(bob) === bobThread);
 
   await openThread(alice, thread);
   await send(alice, `HOLD ${lab.dir}/release`);
@@ -186,14 +267,9 @@ try {
   await shot(bob, "alices-agent-waits-for-alice");
   await alice.getByRole("button", { name: "Approve", exact: true }).click();
   await alice.getByText("Approval answer: yes").waitFor();
+  await script.settled(thread, 3);
 
-  const settle = (threadId: ThreadId, type: "thread.settle" | "thread.unsettle") =>
-    script.dispatch(
-      type === "thread.settle"
-        ? { type, commandId: CommandId.make(NodeCrypto.randomUUID()), threadId }
-        : { type, commandId: CommandId.make(NodeCrypto.randomUUID()), threadId, reason: "user" },
-    );
-  await settle(thread, "thread.settle");
+  await settle(script, thread, "thread.settle");
   await bob.getByText("settled their thread").waitFor();
   await alice.waitForTimeout(1_000 * patience);
   await shot(bob, "alice-settled-and-bob-has-not");
@@ -202,7 +278,7 @@ try {
     "Alice settling leaves Bob's thread open",
     (await script.projection(bobThread)).thread.settledAt === null,
   );
-  await settle(thread, "thread.unsettle");
+  await settle(script, thread, "thread.unsettle");
   await bob.getByText("settled their thread").waitFor({ state: "detached" });
 
   await openEnvironment(bob);
@@ -215,7 +291,7 @@ try {
   await openEnvironment(bob);
   await bob.waitForTimeout(1_000 * patience);
   await shot(bob, "bob-has-read-it");
-  await conversation(bob, "Plan the demo").click();
+  await row(bob, "Plan the demo", true).click();
   await composer(bob).waitFor();
 
   await alice.getByRole("button", { name: /Shared services/ }).click();
@@ -234,12 +310,10 @@ try {
   await shot(alice, "bobs-command-ran-for-everyone");
   await alice.keyboard.press("Escape");
   await bob.keyboard.press("Escape");
+  // The shortcut does nothing while a popup is still closing.
+  await bob.getByLabel("Command to run for everyone").waitFor({ state: "detached" });
 
-  // A shell opened while reading someone else's conversation is the reader's own.
-  await openEnvironment(bob);
-  await shot(bob, "bob-can-join-from-the-list");
-  await conversation(bob, "Second topic").click();
-  await bob.getByText("Something else").last().waitFor();
+  await composer(bob).click();
   await bob.keyboard.press("Control+j");
   await bob.getByRole("button", { name: "Close Terminal" }).waitFor();
   await bob.waitForTimeout(3_000 * patience);
@@ -259,8 +333,8 @@ try {
   await bob.waitForTimeout(5_000 * patience);
   await shot(bob, "bob-is-out");
   await openThread(alice, thread);
-  await alice.getByText("RUN id -un").waitFor();
-  await shot(alice, "alice-keeps-the-conversation");
+  await alice.getByText("RUN id -un").first().waitFor();
+  await shot(alice, "alice-keeps-what-was-said");
   await openEnvironment(alice);
   await script.disconnect();
   await lab.stop();

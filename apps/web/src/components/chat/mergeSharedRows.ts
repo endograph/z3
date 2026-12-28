@@ -1,8 +1,8 @@
-import type { SharedTimelineEntry } from "@t3tools/client-runtime/state/multiplayer";
+import type { SharedTimelineEntry } from "@t3tools/client-runtime/state/follows";
 
-import type { MessagesTimelineRow } from "../chat/MessagesTimeline.logic";
+import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
 
-/** Places what others said by time; this person's own activity line stays below it. */
+/** Places what followed threads say by time; this thread's own activity line stays below it. */
 export function mergeSharedRows(
   rows: MessagesTimelineRow[],
   entries: ReadonlyArray<SharedTimelineEntry>,

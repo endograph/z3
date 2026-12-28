@@ -16,7 +16,10 @@ import {
   createThreadEnvironmentAtoms,
   createThreadFamilyAtoms,
 } from "@t3tools/client-runtime/state/threads";
-import { createConversationActivityAtom } from "@t3tools/client-runtime/state/conversations";
+import {
+  createFollowedActivityAtom,
+  createThreadFollowAtoms,
+} from "@t3tools/client-runtime/state/follows";
 import { createMultiplayerAtoms } from "@t3tools/client-runtime/state/multiplayer";
 import { isBranchPullRequestLinkedElsewhere } from "@t3tools/client-runtime/thread-pull-requests";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -91,9 +94,20 @@ export const startComposerTurn: typeof threadEnvironment.startTurn = {
 
 export const multiplayerEnvironment = createMultiplayerAtoms(
   connectionAtomRuntime,
-  environmentThreads.stateAtom,
   multiplayerMemory,
 );
+
+export const threadFollows = createThreadFollowAtoms(connectionAtomRuntime, {
+  isSupportedAtom: Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(
+      (get) =>
+        get(serverEnvironment.configValueAtom(environmentId))?.environment.capabilities
+          .threadFollows === true,
+    ),
+  ),
+  threadStateAtom: environmentThreads.stateAtom,
+  multiplayerAtom: multiplayerEnvironment.stateAtom,
+});
 
 export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
@@ -103,8 +117,10 @@ export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   threadFamilyAtom: threadFamilies.familyAtom,
   hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
   threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
-  duplicateThreadIdsAtom: multiplayerEnvironment.duplicatesAtom,
-  withConversationActivityAtom: createConversationActivityAtom(multiplayerEnvironment.stateAtom),
+  withFollowedActivityAtom: createFollowedActivityAtom(
+    multiplayerEnvironment.stateAtom,
+    threadFollows.graphAtom,
+  ),
 });
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,

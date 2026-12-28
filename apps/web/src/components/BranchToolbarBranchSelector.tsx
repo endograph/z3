@@ -9,10 +9,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import {
-  AuthOrchestrationOperateScope,
-  AuthSourceControlWriteScope,
-} from "@t3tools/contracts/auth";
+import { AuthSourceControlWriteScope } from "@t3tools/contracts/auth";
 import {
   trimAsciiWhitespace,
   type EnvironmentId,
@@ -46,6 +43,7 @@ import { usePaginatedBranches } from "../state/queries";
 import { useProjectClone } from "../state/projectClones";
 import { readThreadShell, useProject, useQuietThreadShell } from "../state/entities";
 import { useEnvironmentQuery } from "../state/query";
+import { readCanOperateThread, useCanOperateThread } from "~/state/multiplayer";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { threadEnvironment, useBranchPullRequestLinkedElsewhere } from "../state/threads";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -147,7 +145,6 @@ export function BranchToolbarBranchSelector({
   const messages = useMessages();
   const composerFloatingLayerProps = useComposerMenuProps();
   const canWriteSourceControl = useEnvironmentScope(environmentId, AuthSourceControlWriteScope);
-  const canOperateThread = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const updateThreadMetadata = useAtomCommand(
     threadEnvironment.updateMetadata,
     "thread metadata update",
@@ -168,6 +165,7 @@ export function BranchToolbarBranchSelector({
     reportFailure: false,
   });
   const threadRef = scopeThreadRef(environmentId, threadId);
+  const canOperateThread = useCanOperateThread(threadRef);
   const serverThread = useQuietThreadShell(threadRef);
   const serverSession = serverThread?.runtime ?? null;
   const draftThread = useComposerDraftStore((store) =>
@@ -242,11 +240,7 @@ export function BranchToolbarBranchSelector({
     automatic = false,
     remoteBase = false,
   ) => {
-    if (
-      !activeThreadId ||
-      !activeProject ||
-      (hasServerThread && !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope))
-    )
+    if (!activeThreadId || !activeProject || (hasServerThread && !readCanOperateThread(threadRef)))
       return false;
     const latest = readLatestThreadState();
     if (automatic && (latest.runtime || latest.worktreePath)) return false;
@@ -487,7 +481,7 @@ export function BranchToolbarBranchSelector({
   const runBranchAction = (action: () => Promise<void>) => {
     if (
       !readEnvironmentScope(environmentId, AuthSourceControlWriteScope) ||
-      (hasServerThread && !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope))
+      (hasServerThread && !readCanOperateThread(threadRef))
     ) {
       toastManager.add(
         stackedThreadToast({

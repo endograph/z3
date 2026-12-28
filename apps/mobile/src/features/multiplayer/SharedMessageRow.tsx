@@ -1,4 +1,4 @@
-import type { SharedTimelineEntry } from "@t3tools/client-runtime/state/multiplayer";
+import type { SharedTimelineEntry } from "@t3tools/client-runtime/state/follows";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { part, plural, useGT } from "gt-react-native";
@@ -11,7 +11,7 @@ import { useEnvironmentScope } from "../../state/session";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 
-/** What another person or their agent said, in place in this person's own feed. */
+/** What was said in a followed thread, in place in this feed. */
 export function SharedMessageRow(props: {
   readonly environmentId: EnvironmentId;
   readonly entry: SharedTimelineEntry;
@@ -23,13 +23,17 @@ export function SharedMessageRow(props: {
   const { entry } = props;
   const { activity, member } = entry;
   const isAgent = entry.author === "agent";
+  // A followed thread of this person's own goes by its title.
+  const name = member?.name ?? entry.title;
   const status =
     activity.type === "working"
       ? activity.detail
         ? gt`Working: ${{ step: activity.detail }}`
         : gt`Working`
       : activity.type === "waiting"
-        ? gt`Waiting for ${{ name: member.name }}`
+        ? member === null
+          ? gt`Waiting for you`
+          : gt`Waiting for ${{ name: member.name }}`
         : activity.type === "queued"
           ? gt`Queued`
           : activity.type === "stopped"
@@ -45,13 +49,13 @@ export function SharedMessageRow(props: {
         className="size-6 items-center justify-center rounded-full bg-fuchsia-500/14"
       >
         <Text className="font-t3-medium text-2xs text-adaptive-fuchsia-600-300">
-          {[...member.name][0]?.toUpperCase()}
+          {[...name][0]?.toUpperCase()}
         </Text>
       </View>
       <View className="min-w-0 flex-1 gap-1">
         <View className="min-h-6 flex-row items-center gap-2">
           <Text numberOfLines={1} className="max-w-[60%] font-t3-medium text-sm text-foreground">
-            {isAgent ? gt`${{ name: member.name }}'s agent` : member.name}
+            {isAgent && member !== null ? gt`${{ name: member.name }}'s agent` : name}
           </Text>
           <Text numberOfLines={1} className="min-w-0 flex-1 text-xs text-foreground-muted">
             {status}
@@ -83,7 +87,7 @@ export function SharedMessageRow(props: {
             environmentId={props.environmentId}
             threadId={entry.threadId}
             runId={entry.activeRunId}
-            name={member.name}
+            name={name}
           />
         )}
       </View>

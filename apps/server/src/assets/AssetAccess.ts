@@ -948,7 +948,12 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
       const config = yield* ServerConfig.ServerConfig;
       const avatarPath = resolveThreadAvatarAssetPath(config.stateDir, input.resource.assetId);
       const info = avatarPath
-        ? yield* ProjectFaviconResolver.optionOnNotFound(fileSystem.stat(avatarPath))
+        ? yield* ProjectFaviconResolver.optionOnNotFound(fileSystem.stat(avatarPath)).pipe(
+            Effect.mapError(
+              (cause) =>
+                new AssetProjectFaviconInspectionError({ resource: input.resource, cause }),
+            ),
+          )
         : Option.none();
       if (Option.isNone(info) || info.value.type !== "File") {
         return yield* new AssetProjectFaviconNotFoundError({ resource: input.resource });

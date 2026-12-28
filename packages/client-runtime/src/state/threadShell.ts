@@ -520,12 +520,8 @@ export function createEnvironmentThreadShellAtoms(input: {
   ) => Atom.Atom<ReadonlyArray<string> | null>;
   /** The environment's Thread groups setting. While off, its threads read as having no group. */
   readonly threadGroupsEnabledAtom: (environmentId: EnvironmentId) => Atom.Atom<boolean>;
-  /** Threads whose conversation the client lists through another thread. */
-  readonly duplicateThreadIdsAtom?: (
-    environmentId: EnvironmentId,
-  ) => Atom.Atom<ReadonlySet<ThreadId>>;
-  /** Marks threads with what others did in the same conversation; keeps each row's identity. */
-  readonly withConversationActivityAtom?: (
+  /** Marks threads with when someone else's they follow had news; keeps each row's identity. */
+  readonly withFollowedActivityAtom?: (
     environmentId: EnvironmentId,
   ) => Atom.Atom<
     (
@@ -630,8 +626,8 @@ export function createEnvironmentThreadShellAtoms(input: {
           return copy;
         });
       }
-      if (input.withConversationActivityAtom !== undefined) {
-        threads = get(input.withConversationActivityAtom(environmentId))(threads);
+      if (input.withFollowedActivityAtom !== undefined) {
+        threads = get(input.withFollowedActivityAtom(environmentId))(threads);
       }
       // A family changes the list and its visibility filter together. Publish inside
       // the batch so subscribers never see new children with the old hidden keys.
@@ -1254,11 +1250,6 @@ export function createEnvironmentThreadShellAtoms(input: {
     const next = new Set<string>();
     const enabled = new Set(enabledEnvironmentIds(get(input.catalogValueAtom)));
     for (const environmentId of enabled) {
-      if (input.duplicateThreadIdsAtom !== undefined) {
-        for (const threadId of get(input.duplicateThreadIdsAtom(environmentId))) {
-          next.add(threadKey({ environmentId, threadId }));
-        }
-      }
       for (const thread of get(environmentThreadsAtom(environmentId))) {
         const handoff = thread.handoff;
         if (

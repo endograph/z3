@@ -323,6 +323,7 @@ export const make = Effect.gen(function* () {
       serverBrowser: true,
       peerLinks: true,
       multiplayer: true,
+      threadFollows: true,
       threadHandoffBlocked: true,
       threadGroups: true,
       mcpModeLimitHeader: true,

@@ -1,4 +1,4 @@
-import type { SharedTimelineEntry } from "@t3tools/client-runtime/state/multiplayer";
+import type { SharedTimelineEntry } from "@t3tools/client-runtime/state/follows";
 import * as DateTime from "effect/DateTime";
 import { type M, mSource, msg, plural, part } from "gt-react";
 import {
@@ -3515,12 +3515,13 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
     }
 
     case "shared-message": {
-      // Every update of a linked thread rebuilds its entries.
+      // Every update of a followed thread rebuilds its entries.
       const other = (b as typeof a).entry;
       return (
         a.createdAt === b.createdAt &&
         a.entry.text === other.text &&
-        a.entry.member.name === other.member.name &&
+        a.entry.title === other.title &&
+        a.entry.member?.name === other.member?.name &&
         a.entry.activeRunId === other.activeRunId &&
         a.entry.activity.type === other.activity.type &&
         (a.entry.activity.type !== "working" ||

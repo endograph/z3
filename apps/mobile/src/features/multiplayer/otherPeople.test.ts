@@ -1,7 +1,7 @@
+import type { SharedTimelineEntry } from "@t3tools/client-runtime/state/follows";
 import {
   applyMultiplayerEvent,
   type MultiplayerState,
-  type SharedTimelineEntry,
 } from "@t3tools/client-runtime/state/multiplayer";
 import { presentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -15,13 +15,11 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { makeRawThreadShell } from "../../test-fixtures";
 import {
-  attentionThreads,
-  conversationMatches,
   idleThreadShell,
   mergeSharedMessages,
+  myThreads,
   quietOtherPeople,
   threadMemberId,
-  threadsOfInterest,
 } from "./otherPeople";
 
 const home = EnvironmentId.make("home");
@@ -49,14 +47,8 @@ const state = applyMultiplayerEvent(null, {
     members: [member(OWNER_MEMBER_ID, "Owner"), member(me, "Me")],
   } as unknown as MultiplayerState["people"],
   threads: [
-    { threadId: id("mine"), conversationId: id("mine"), memberId: me },
-    { threadId: id("theirs"), conversationId: id("theirs"), memberId: OWNER_MEMBER_ID },
-    { threadId: id("both"), conversationId: id("both"), memberId: OWNER_MEMBER_ID },
-    { threadId: id("both:me"), conversationId: id("both"), memberId: me },
-  ],
-  participation: [
-    { conversationId: id("mine"), memberId: me, joined: true },
-    { conversationId: id("both"), memberId: me, joined: true },
+    { threadId: id("mine"), memberId: me },
+    { threadId: id("theirs"), memberId: OWNER_MEMBER_ID },
   ],
 })!;
 const shared = new Map([[work, state]]);
@@ -124,52 +116,14 @@ describe("whose request it is", () => {
 });
 
 describe("thread filter", () => {
-  const thread = (environmentId: EnvironmentId, threadId: string, status = "idle") =>
-    presentThreadShell(environmentId, {
-      ...makeRawThreadShell({ id: id(threadId) }),
-      ...(status === "running"
-        ? {
-            status: "running",
-            latestRunId: "run",
-            activeRunId: "run",
-            activityRunStatus: "running",
-          }
-        : {}),
-    } as OrchestrationV2ThreadShell);
+  const thread = (environmentId: EnvironmentId, threadId: string) =>
+    presentThreadShell(environmentId, makeRawThreadShell({ id: id(threadId) }));
   const ids = (threads: ReadonlyArray<{ readonly id: ThreadId }>) => threads.map(({ id }) => id);
 
-  it("keeps joined conversations and every thread of a personal environment", () => {
-    const threads = [
-      thread(home, "anything"),
-      thread(work, "mine"),
-      thread(work, "theirs"),
-      thread(work, "both:me"),
-    ];
-    expect(ids(threadsOfInterest(shared, threads))).toEqual(["anything", "mine", "both:me"]);
-    expect(threadsOfInterest(new Map(), threads)).toBe(threads);
-  });
-
-  it("lists another person's thread in Attention only while it works", () => {
-    const joined = {
-      ...state,
-      joined: new Map(state.joined).set(`theirs\u0000${me}`, true),
-    };
-    const list = (status: string) =>
-      ids(attentionThreads(new Map([[work, joined]]), [thread(work, "theirs", status)]));
-    expect(list("idle")).toEqual([]);
-    expect(list("running")).toEqual(["theirs"]);
-  });
-
-  it("opens a search hit in this person's own thread, once per conversation", () => {
-    const hits = [
-      { environmentId: work, threadId: id("both") },
-      { environmentId: work, threadId: id("both:me") },
-      { environmentId: home, threadId: id("both") },
-    ];
-    expect(conversationMatches(shared, hits)).toEqual([
-      { environmentId: work, threadId: "both:me" },
-      { environmentId: home, threadId: "both" },
-    ]);
+  it("keeps this person's threads and every thread of a personal environment", () => {
+    const threads = [thread(home, "anything"), thread(work, "mine"), thread(work, "theirs")];
+    expect(ids(myThreads(shared, threads))).toEqual(["anything", "mine"]);
+    expect(myThreads(new Map(), threads)).toBe(threads);
   });
 });
 

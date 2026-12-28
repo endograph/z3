@@ -10,7 +10,6 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 
-import { conversationThreadId } from "../../packages/client-runtime/src/state/multiplayer.ts";
 import { CommandId, type RunId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 
 import type { ProviderAuthState } from "@t3tools/contracts/providerSetup";
@@ -325,16 +324,13 @@ try {
     await a.send(thread, "RUN id -un; echo $HOME");
     const first = await a.settled(thread);
     check("A's turn runs as A", first.includes(`${alice.user}\n/home/${alice.user}`), first);
-    await b.send(thread, "RUN id -un; echo $HOME");
-    const own = await until("B's own thread", () => {
-      const found = conversationThreadId(bState()!, thread);
-      return found !== thread && found;
-    });
+    const own = (await b.run({ type: "thread.join", threadId: thread })).threadId!;
+    await b.send(own, "RUN id -un; echo $HOME");
     const second = await b.settled(own);
     check("B's turn runs as B", second.includes(`${bob.user}\n/home/${bob.user}`), second);
     await a.send(thread, "SAY third");
     await a.settled(thread, 2);
-    await b.send(thread, "SAY fourth");
+    await b.send(own, "SAY fourth");
     check("they keep alternating", (await b.settled(own, 2)).includes("fourth"));
 
     const asked = async (user: string, text: string) =>
@@ -354,7 +350,7 @@ try {
 
     section(`${provider}: turns at the same time`);
     await a.send(thread, `HOLD ${hold(`${provider}-a`)}\nRUN id -un`);
-    await b.send(thread, `HOLD ${hold(`${provider}-b`)}\nRUN id -un`);
+    await b.send(own, `HOLD ${hold(`${provider}-b`)}\nRUN id -un`);
     const [aRun] = await Promise.all([runningRun(a, thread), runningRun(b, own)]);
     await Promise.all([
       prompted(alice.user, provider, `${provider}-a`),
@@ -407,7 +403,7 @@ try {
       alice: (await agentLog(alice.user)).filter((entry) => entry.event === "prompt").length,
       server: (await agentLog(process.env.USER ?? "runner")).length,
     };
-    await b.send(thread, "SAY should not run");
+    await b.send(own, "SAY should not run");
     await b.settled(own, 4);
     const failed = (await b.projection(own)).runs.at(-1);
     check("without a login B's turn fails", failed?.status === "failed", failed);
@@ -462,7 +458,8 @@ try {
   section("Removal and shutdown");
   for (const provider of PROVIDERS) {
     const thread = await a.newThread(project, `Ending ${provider}`, "full-access", provider);
-    await b.send(thread, `HOLD ${hold("removed")}`);
+    const own = (await b.run({ type: "thread.join", threadId: thread })).threadId!;
+    await b.send(own, `HOLD ${hold("removed")}`);
     await prompted(bob.user, provider, "release-removed");
     await a.send(thread, `HOLD ${hold("shutdown")}`);
     await prompted(alice.user, provider, "release-shutdown");

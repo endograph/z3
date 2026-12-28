@@ -8,7 +8,6 @@ import {
   MemberLinkAccess,
   type MemberThread,
   OWNER_MEMBER_ID,
-  type Participation,
 } from "@t3tools/contracts/multiplayer";
 import { type ExecutionAccount, ExecutionIdentity, runAs } from "@t3tools/shared/executionIdentity";
 import * as Clock from "effect/Clock";
@@ -24,6 +23,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { AuthenticatedSession } from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ThreadFollows from "../orchestration-v2/ThreadFollows.ts";
 import { shareCheckouts } from "./ExecutionIdentity.ts";
 import { checkHost, type HostProblems } from "./HostCheck.ts";
 
@@ -82,18 +82,36 @@ interface StoredInvite extends Omit<MemberInvite, "claim" | "expiresAt"> {
 
 export type StoreChange =
   | { readonly type: "people" }
-  /** One is gone, which clients learn from a new snapshot. */
-  | { readonly type: "threads" }
-  | { readonly type: "thread"; readonly thread: MemberThread }
-  | { readonly type: "participation"; readonly participation: Participation };
+  | { readonly type: "thread"; readonly thread: MemberThread };
 
-export interface SharedUpdate {
-  readonly messageId: string;
-  readonly memberId: MemberId;
-  readonly role: "user" | "assistant";
-  readonly text: string;
-  readonly createdAt: string;
-}
+/**
+ * Once: earlier builds linked one thread per person into a conversation. Those are ordinary
+ * threads that follow each other now, with what each agent was already told kept.
+ */
+const convertConversations = Effect.fn("MultiplayerStore.convertConversations")(function* (
+  sql: SqlClient.SqlClient,
+) {
+  const columns = yield* sql<{ name: string }>`
+    SELECT name FROM pragma_table_info('multiplayer_threads') WHERE name = 'conversation_id'`;
+  if (columns.length === 0) return;
+  yield* ThreadFollows.createTables(sql);
+  yield* sql`
+    INSERT OR IGNORE INTO thread_follows (thread_id, source_thread_id)
+    SELECT a.thread_id, b.thread_id
+    FROM multiplayer_threads a
+    JOIN multiplayer_threads b
+      ON b.conversation_id = a.conversation_id AND b.thread_id <> a.thread_id
+    JOIN orchestration_v2_projection_threads ta
+      ON ta.thread_id = a.thread_id AND ta.deleted_at IS NULL
+    JOIN orchestration_v2_projection_threads tb
+      ON tb.thread_id = b.thread_id AND tb.deleted_at IS NULL`;
+  yield* sql`
+    INSERT OR IGNORE INTO thread_follows_delivered (thread_id, message_id)
+    SELECT thread_id, message_id FROM multiplayer_delivered`;
+  yield* sql`DROP TABLE multiplayer_delivered`;
+  yield* sql`DROP TABLE IF EXISTS multiplayer_participation`;
+  yield* sql`ALTER TABLE multiplayer_threads DROP COLUMN conversation_id`;
+});
 
 export const hashToken = (token: string) =>
   NodeCrypto.createHash("sha256").update(token).digest("hex");
@@ -123,12 +141,7 @@ const make = Effect.gen(function* () {
         requires_approval INTEGER NOT NULL, expires_at INTEGER NOT NULL, claim_hash TEXT, code TEXT,
         device TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT 'open')`,
       `CREATE TABLE IF NOT EXISTS multiplayer_threads (
-        thread_id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, member_id TEXT NOT NULL)`,
-      `CREATE TABLE IF NOT EXISTS multiplayer_participation (
-        conversation_id TEXT NOT NULL, member_id TEXT NOT NULL, joined INTEGER NOT NULL,
-        PRIMARY KEY (conversation_id, member_id))`,
-      `CREATE TABLE IF NOT EXISTS multiplayer_delivered (
-        thread_id TEXT NOT NULL, message_id TEXT NOT NULL, PRIMARY KEY (thread_id, message_id))`,
+        thread_id TEXT PRIMARY KEY, member_id TEXT NOT NULL)`,
       `CREATE TABLE IF NOT EXISTS multiplayer_tasks (task_id TEXT PRIMARY KEY, member_id TEXT NOT NULL)`,
       `CREATE TABLE IF NOT EXISTS multiplayer_link_codes (
         code_hash TEXT PRIMARY KEY, member_id TEXT NOT NULL, environment_id TEXT NOT NULL,
@@ -140,6 +153,7 @@ const make = Effect.gen(function* () {
     (statement) => sql.unsafe(statement),
     { discard: true },
   );
+  yield* sql.withTransaction(convertConversations(sql));
 
   const environment = (yield* sql<{
     shared_at: number;
@@ -194,30 +208,10 @@ const make = Effect.gen(function* () {
   }
 
   const threads = new Map<ThreadId, MemberThread>();
-  const conversations = new Map<ThreadId, Map<MemberId, MemberThread>>();
-  const index = (thread: MemberThread) => {
-    threads.set(thread.threadId, thread);
-    const linked = conversations.get(thread.conversationId) ?? new Map();
-    // A person's fork or subtask starts a conversation of its own, so one thread each.
-    if (!linked.has(thread.memberId)) linked.set(thread.memberId, thread);
-    conversations.set(thread.conversationId, linked);
-  };
-  for (const row of yield* sql<{ thread_id: string; conversation_id: string; member_id: string }>`
-    SELECT thread_id, conversation_id, member_id FROM multiplayer_threads ORDER BY rowid`) {
-    index({
-      threadId: ThreadId.make(row.thread_id),
-      conversationId: ThreadId.make(row.conversation_id),
-      memberId: MemberId.make(row.member_id),
-    });
-  }
-
-  const participation = new Map<ThreadId, Map<MemberId, boolean>>();
-  for (const row of yield* sql<{ conversation_id: string; member_id: string; joined: number }>`
-    SELECT conversation_id, member_id, joined FROM multiplayer_participation`) {
-    const conversationId = ThreadId.make(row.conversation_id);
-    const entries = participation.get(conversationId) ?? new Map();
-    entries.set(MemberId.make(row.member_id), row.joined !== 0);
-    participation.set(conversationId, entries);
+  for (const row of yield* sql<{ thread_id: string; member_id: string }>`
+    SELECT thread_id, member_id FROM multiplayer_threads`) {
+    const threadId = ThreadId.make(row.thread_id);
+    threads.set(threadId, { threadId, memberId: MemberId.make(row.member_id) });
   }
 
   const invites = new Map<string, StoredInvite>();
@@ -307,10 +301,10 @@ const make = Effect.gen(function* () {
 
   const claimThread = Effect.fn("MultiplayerStore.claimThread")(function* (thread: MemberThread) {
     if (sharedAt === null || threads.has(thread.threadId) || thread.memberId === NOBODY) return;
-    index(thread);
+    threads.set(thread.threadId, thread);
     yield* sql`
-      INSERT INTO multiplayer_threads (thread_id, conversation_id, member_id)
-      VALUES (${thread.threadId}, ${thread.conversationId}, ${thread.memberId})
+      INSERT INTO multiplayer_threads (thread_id, member_id)
+      VALUES (${thread.threadId}, ${thread.memberId})
       ON CONFLICT(thread_id) DO NOTHING`;
     yield* publish({ type: "thread", thread });
   }, Effect.orDie);
@@ -353,7 +347,6 @@ const make = Effect.gen(function* () {
     }
     const thread: MemberThread = {
       threadId,
-      conversationId: threadId,
       memberId: memberId ?? (sharedAt === null ? OWNER_MEMBER_ID : NOBODY),
     };
     // Inherited ownership is kept, so deleting the parent cannot orphan the child.
@@ -362,28 +355,6 @@ const make = Effect.gen(function* () {
     }
     return thread;
   });
-
-  const forgetThread = Effect.fn("MultiplayerStore.forgetThread")(function* (thread: MemberThread) {
-    threads.delete(thread.threadId);
-    const linked = conversations.get(thread.conversationId);
-    if (linked?.get(thread.memberId)?.threadId === thread.threadId) linked.delete(thread.memberId);
-    yield* sql`DELETE FROM multiplayer_threads WHERE thread_id = ${thread.threadId}`;
-    yield* publish({ type: "threads" });
-  }, Effect.orDie);
-
-  const setParticipation = Effect.fn("MultiplayerStore.setParticipation")(function* (
-    entry: Participation,
-  ) {
-    const entries = participation.get(entry.conversationId) ?? new Map<MemberId, boolean>();
-    if (entries.get(entry.memberId) === entry.joined) return;
-    entries.set(entry.memberId, entry.joined);
-    participation.set(entry.conversationId, entries);
-    yield* sql`
-      INSERT INTO multiplayer_participation (conversation_id, member_id, joined)
-      VALUES (${entry.conversationId}, ${entry.memberId}, ${entry.joined ? 1 : 0})
-      ON CONFLICT(conversation_id, member_id) DO UPDATE SET joined = excluded.joined`;
-    yield* publish({ type: "participation", participation: entry });
-  }, Effect.orDie);
 
   const saveMember = Effect.fn("MultiplayerStore.saveMember")(function* (member: StoredMember) {
     members.set(member.id, member);
@@ -453,22 +424,11 @@ const make = Effect.gen(function* () {
     }),
     saveMember,
     allThreads: () => [...threads.values()],
-    allParticipation: () =>
-      [...participation].flatMap(([conversationId, entries]) =>
-        [...entries].map(([memberId, joined]) => ({ conversationId, memberId, joined })),
-      ),
-    hasJoined: (conversationId, memberId) =>
-      participation.get(conversationId)?.get(memberId) ??
-      threads.get(conversationId)?.memberId === memberId,
     isClaimed: (threadId) => threads.has(threadId),
     memberThread,
     claimThread,
-    forgetThread,
     openSessions: new Map(),
-    /** Each person's thread in a conversation; the creator's is the conversation itself. */
-    linkedThreads: (conversationId) => [...(conversations.get(conversationId)?.values() ?? [])],
     threadsOf: (memberId) => [...threads.values()].filter((entry) => entry.memberId === memberId),
-    setParticipation,
     invites: () => [...invites.values()],
     saveInvite,
     deleteInvite: Effect.fn("MultiplayerStore.deleteInvite")(function* (id) {
@@ -524,56 +484,6 @@ const make = Effect.gen(function* () {
         WHERE thread_id = ${threadId} AND type = 'compaction'`;
       return row?.count ?? 0;
     }, Effect.orDie),
-    pendingUpdates: Effect.fn("MultiplayerStore.pendingUpdates")(function* (threadId, siblings) {
-      if (siblings.length === 0) return [];
-      const memberByThread = new Map(siblings.map((entry) => [entry.threadId, entry.memberId]));
-      // What a person asked, and the last thing their agent said in each finished run.
-      const rows = yield* sql<{
-        message_id: string;
-        thread_id: string;
-        role: string;
-        text: string;
-        created_at: string;
-      }>`
-        SELECT m.message_id, m.thread_id, m.role, m.created_at,
-          json_extract(m.payload_json, '$.text') AS text
-        FROM orchestration_v2_projection_messages m
-        LEFT JOIN orchestration_v2_projection_runs r ON r.run_id = m.run_id
-        WHERE ${sql.in("m.thread_id", [...memberByThread.keys()])}
-          AND m.streaming = 0
-          AND NOT EXISTS (SELECT 1 FROM multiplayer_delivered d
-            WHERE d.thread_id = ${threadId} AND d.message_id = m.message_id)
-          AND ((m.role = 'user' AND json_extract(m.payload_json, '$.createdBy') = 'user')
-            OR (m.role = 'assistant' AND r.status IN ('completed', 'failed', 'interrupted')
-              AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_messages later
-                WHERE later.run_id = m.run_id AND later.thread_id = m.thread_id
-                  AND later.role = 'assistant'
-                  AND (later.created_at, later.message_id) > (m.created_at, m.message_id))))
-        ORDER BY m.created_at, m.message_id`;
-      return rows.flatMap((row): SharedUpdate[] => {
-        const memberId = memberByThread.get(ThreadId.make(row.thread_id));
-        return memberId === undefined || !row.text?.trim()
-          ? []
-          : [
-              {
-                messageId: row.message_id,
-                memberId,
-                role: row.role === "user" ? "user" : "assistant",
-                text: row.text,
-                createdAt: row.created_at,
-              },
-            ];
-      });
-    }, Effect.orDie),
-    markDelivered: Effect.fn("MultiplayerStore.markDelivered")(function* (threadId, messageIds) {
-      yield* Effect.forEach(
-        messageIds,
-        (messageId) => sql`
-          INSERT INTO multiplayer_delivered (thread_id, message_id) VALUES (${threadId}, ${messageId})
-          ON CONFLICT DO NOTHING`,
-        { discard: true },
-      );
-    }, Effect.orDie),
   });
 });
 
@@ -610,19 +520,12 @@ export class MultiplayerStore extends Context.Service<
     ) => Effect.Effect<void>;
     readonly saveMember: (member: StoredMember) => Effect.Effect<void>;
     readonly allThreads: () => ReadonlyArray<MemberThread>;
-    readonly allParticipation: () => ReadonlyArray<Participation>;
-    /** Whoever started a conversation takes part until they leave. */
-    readonly hasJoined: (conversationId: ThreadId, memberId: MemberId) => boolean;
     readonly isClaimed: (threadId: ThreadId) => boolean;
     readonly memberThread: (threadId: ThreadId) => Effect.Effect<MemberThread>;
     readonly claimThread: (thread: MemberThread) => Effect.Effect<void>;
-    /** Undoes a claim whose thread could not be created, or was removed without work in it. */
-    readonly forgetThread: (thread: MemberThread) => Effect.Effect<void>;
     /** Provider sessions opened for each person, so removing them ends their agents. */
     readonly openSessions: Map<ProviderSessionId, MemberId>;
-    readonly linkedThreads: (conversationId: ThreadId) => ReadonlyArray<MemberThread>;
     readonly threadsOf: (memberId: MemberId) => ReadonlyArray<MemberThread>;
-    readonly setParticipation: (entry: Participation) => Effect.Effect<void>;
     readonly invites: () => ReadonlyArray<StoredInvite>;
     readonly saveInvite: (invite: StoredInvite) => Effect.Effect<void>;
     readonly deleteInvite: (id: string) => Effect.Effect<void>;
@@ -642,15 +545,6 @@ export class MultiplayerStore extends Context.Service<
     readonly isActive: (memberId: MemberId) => boolean;
     /** How often a thread's agent has replaced its context with a summary. */
     readonly compactions: (threadId: ThreadId) => Effect.Effect<number>;
-    /** What others said that `threadId`'s agent has not been told, oldest first. */
-    readonly pendingUpdates: (
-      threadId: ThreadId,
-      siblings: ReadonlyArray<MemberThread>,
-    ) => Effect.Effect<ReadonlyArray<SharedUpdate>>;
-    readonly markDelivered: (
-      threadId: ThreadId,
-      messageIds: ReadonlyArray<string>,
-    ) => Effect.Effect<void>;
   }
 >()("t3/multiplayer/MultiplayerStore") {}
 
@@ -704,6 +598,15 @@ export const runAsMcpClient =
 export const sharedNow = Effect.map(
   Effect.serviceOption(MultiplayerStore),
   (store) => () => Option.isSome(store) && store.value.isShared(),
+);
+
+/** Who a thread belongs to, by name; null in a personal environment. */
+export const personOfThread = Effect.map(
+  Effect.serviceOption(MultiplayerStore),
+  (store) => (threadId: ThreadId) =>
+    Option.isNone(store) || !store.value.isShared()
+      ? Effect.succeed(null)
+      : Effect.map(store.value.accountOfThread(threadId), (account) => account.label),
 );
 
 /** Whether a session may act inside a thread; undefined where every session is the owner's. */

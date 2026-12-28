@@ -35,7 +35,7 @@ const wakeAwareVisitShell = Atom.family((key: string) => {
       get.addFinalizer(() => clearTimeout(timer));
     }
     // What others said can be newer than this thread's own last update, and seeing it counts too.
-    const seenAt = [wokeAt, shell.conversationActivityAt].reduce<string | null>(
+    const seenAt = [wokeAt, shell.followedActivityAt].reduce<string | null>(
       (latest, at) => (at != null && (latest === null || at > latest) ? at : latest),
       null,
     );

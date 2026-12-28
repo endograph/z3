@@ -244,7 +244,8 @@ try {
     await alice.settled(thread);
   }
   const row = bob.getByTestId("environments-row");
-  const listed = bob.getByTestId("environment-conversation");
+  const listed = bob.getByTestId("environment-thread");
+  const mine = bob.locator('[data-testid="environment-thread"][data-mine="true"]');
   const openShared = async () => {
     await row.click();
     await bob.getByRole("menuitem", { name: "Team machine" }).click();
@@ -265,10 +266,11 @@ try {
   await both("bob-picks-one-of-two-environments");
   await bob.keyboard.press("Escape");
   await openShared();
-  await bob.getByRole("button", { name: "Join Plan the demo" }).click();
+  await listed.filter({ hasText: "Plan the demo" }).click();
+  await bob.getByRole("button", { name: "Join", exact: true }).click();
   await bob.locator('[contenteditable="true"]').last().waitFor();
   check(
-    "joining from the list gives Bob a thread",
+    "joining gives Bob a thread",
     await until(
       "Bob's thread",
       () => [...(people()?.threads.values() ?? [])].some((thread) => thread.memberId === own.id),
@@ -276,24 +278,26 @@ try {
     ),
   );
   await openShared();
-  await listed.filter({ hasText: "Plan the demo" }).waitFor();
-  await bob.getByText("Joined", { exact: true }).waitFor();
+  await mine.waitFor();
   await both("bob-has-joined-one-of-three");
 
   setNetwork("down");
   await row.getByText("Reconnecting").waitFor();
   await shot(bob, "the-shared-one-is-reconnecting");
   await row.getByText("1 offline").waitFor();
-  check(
-    "offline keeps the list, without a way to join",
-    (await listed.count()) === 3 &&
-      (await bob.getByRole("button", { name: "Join Check the numbers" }).isDisabled()),
-  );
+  check("offline keeps the list", (await listed.count()) === 4);
   await both("the-shared-one-is-offline");
   await bob.reload();
   await bob.getByText("This is the list from when it was last in sync").waitFor();
-  await bob.getByText("Joined", { exact: true }).waitFor();
-  check("a restarted app still has the list", (await listed.count()) === 3);
+  await mine.waitFor();
+  check("a restarted app still has the list", (await listed.count()) === 4);
+  await listed.filter({ hasText: "Check the numbers" }).click();
+  check(
+    "someone else's thread cannot be joined while offline",
+    await bob.getByRole("button", { name: "Join", exact: true }).isDisabled(),
+  );
+  await shot(bob, "offline-there-is-no-joining");
+  await openShared();
   await row.click();
   await bob.getByRole("menuitem", { name: "Team machine" }).waitFor();
   await shot(bob, "the-picker-says-which-is-offline");

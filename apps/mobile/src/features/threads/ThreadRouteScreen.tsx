@@ -96,9 +96,8 @@ import {
   useSelectedThreadDetailStatus,
 } from "../../state/use-thread-detail";
 import { useThreadSelection } from "../../state/use-thread-selection";
-import { useConversationPeople } from "../multiplayer/conversationPeople";
-import { useIsOthersThread } from "../multiplayer/useMultiplayer";
-import { useOpenOwnConversationThread } from "../multiplayer/useOpenOwnConversationThread";
+import { useOtherPersonsThread } from "../multiplayer/useMultiplayer";
+import { useOpenJoinedThread } from "../multiplayer/useOpenJoinedThread";
 import { GitActionProgressOverlay } from "./GitActionProgressOverlay";
 import {
   buildTerminalMenuSessions,
@@ -506,7 +505,7 @@ function LiveThreadRouteController(props: ThreadRouteScreenProps) {
   useAndroidWorkspaceBack();
   const connectionsReady = useConnectionsReady();
   const { selectedThread, selectedThreadListed, selectedThreadRef } = useThreadSelection();
-  useOpenOwnConversationThread(props.inspectorPresentation ? null : selectedThreadRef);
+  useOpenJoinedThread(props.inspectorPresentation ? null : selectedThreadRef);
   const params = props.route.params ?? {};
   const environmentIdRaw = firstRouteParam(params.environmentId);
   const threadIdRaw = firstRouteParam(params.threadId);
@@ -718,7 +717,7 @@ function ThreadRouteHeader(
     readonly statusAccent: boolean;
     readonly environmentLabel: string | null;
     readonly originLabel: string | null;
-    readonly peopleLabel: string | null;
+    readonly personName: string | null;
   },
 ) {
   const m = useMessages();
@@ -730,7 +729,7 @@ function ThreadRouteHeader(
     statusAccent,
     environmentLabel,
     originLabel,
-    peopleLabel,
+    personName,
     ...headerProps
   } = props;
   const projectTitle = project
@@ -739,7 +738,7 @@ function ThreadRouteHeader(
     : null;
   const subtitle =
     statusLabel ??
-    [peopleLabel, projectTitle, environmentLabel, originLabel].filter(Boolean).join(" · ");
+    [personName, projectTitle, environmentLabel, originLabel].filter(Boolean).join(" · ");
   return (
     <ThreadHeader
       {...headerProps}
@@ -768,8 +767,7 @@ function ThreadRouteContent(
     selectedEnvironmentConnection,
   } = useThreadSelection();
   useRememberThreadProject(selectedThreadProject);
-  const peopleLabel = useConversationPeople(selectedThreadDetailRef);
-  const othersThread = useIsOthersThread(selectedThreadDetailRef);
+  const otherPerson = useOtherPersonsThread(selectedThreadDetailRef);
   const canOperateThread = useEnvironmentScope(
     selectedThread?.environmentId ?? null,
     AuthOrchestrationOperateScope,
@@ -1302,7 +1300,7 @@ function ThreadRouteContent(
     gitStatus: gitStatus.data,
     gitOperationLabel: gitState.gitOperationLabel,
     canOpenTerminal:
-      !othersThread &&
+      otherPerson === null &&
       Boolean(selectedThreadProject?.workspaceRoot) &&
       (canReadTerminal || canOperateTerminal),
     canOperateTerminal,
@@ -1692,7 +1690,7 @@ function ThreadRouteContent(
               statusAccent={syncingMessages}
               environmentLabel={selectedEnvironmentConnection?.environmentLabel ?? null}
               originLabel={headerOriginLabel}
-              peopleLabel={peopleLabel}
+              personName={otherPerson?.name ?? null}
               gitControls={threadGitControlProps}
               activityMenu={activityMenu}
               hasThreadCwd={selectedThreadCwd !== null}

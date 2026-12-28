@@ -69,9 +69,9 @@ export function PeopleSettings({
       title={title}
       description={
         people.shared
-          ? gt`Everyone here sees every conversation. Agents, terminals and logins stay each person's own.`
+          ? gt`Everyone here sees every thread. Agents, terminals and logins stay each person's own.`
           : isLinux
-            ? gt`Work with people you trust on this Linux machine. Everyone will see all conversations here, including earlier ones. Each of you needs a Linux account here, and shared services need one too.`
+            ? gt`Work with people you trust on this Linux machine. Everyone will see all threads here, including earlier ones. Each of you needs a Linux account here, and shared services need one too.`
             : gt`Work with people you trust in one environment. It has to run on Linux, where each of you has an account.`
       }
     >

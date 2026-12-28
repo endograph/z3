@@ -272,6 +272,7 @@ import {
   SharedServiceOutput,
   SharedServiceOutputInput,
 } from "./multiplayer.ts";
+import { ThreadFollowError, ThreadFollowSetInput, ThreadFollowsEvent } from "./threadFollows.ts";
 import { PullRequestReviewGuideResult } from "./pullRequestReviewGuide.ts";
 import {
   PullRequestActionInput,
@@ -760,6 +761,8 @@ export const WS_METHODS = {
   multiplayerSubscribe: "multiplayer.subscribe",
   multiplayerRun: "multiplayer.run",
   multiplayerServiceOutput: "multiplayer.serviceOutput",
+  threadFollowsSubscribe: "threadFollows.subscribe",
+  threadFollowsSet: "threadFollows.set",
   scheduledTasksListWebhookDeliveries: "scheduledTasks.listWebhookDeliveries",
   scheduledTasksGetWebhookDelivery: "scheduledTasks.getWebhookDelivery",
 
@@ -2813,6 +2816,18 @@ const WsMultiplayerServiceOutputRpc = Rpc.make(WS_METHODS.multiplayerServiceOutp
   stream: true,
 });
 
+const WsThreadFollowsSubscribeRpc = Rpc.make(WS_METHODS.threadFollowsSubscribe, {
+  payload: Schema.Struct({}),
+  success: ThreadFollowsEvent,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsThreadFollowsSetRpc = Rpc.make(WS_METHODS.threadFollowsSet, {
+  payload: ThreadFollowSetInput,
+  error: Schema.Union([ThreadFollowError, EnvironmentAuthorizationError]),
+});
+
 const WsSecretsAnswerRequestRpc = Rpc.make(WS_METHODS.secretsAnswerRequest, {
   payload: SecretRequestAnswerInput,
   error: Schema.Union([SecretRequestError, EnvironmentAuthorizationError]),
@@ -2887,6 +2902,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsMultiplayerSubscribeRpc,
   WsMultiplayerRunRpc,
   WsMultiplayerServiceOutputRpc,
+  WsThreadFollowsSubscribeRpc,
+  WsThreadFollowsSetRpc,
   WsServerProbeRpc,
   WsServerGetConfigRpc,
   WsServerRefreshProvidersRpc,

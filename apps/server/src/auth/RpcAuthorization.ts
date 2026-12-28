@@ -74,6 +74,7 @@ export const RPC_REQUIRED_SCOPES = {
   [ORCHESTRATION_V2_WS_METHODS.subscribePromptSuggestion]: AuthOrchestrationReadScope,
   [WS_METHODS.multiplayerSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.multiplayerServiceOutput]: AuthOrchestrationReadScope,
+  [WS_METHODS.threadFollowsSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.projectsMutate]: AuthOrchestrationOperateScope,
   [WS_METHODS.serverProbe]: AuthOrchestrationReadScope,
   [WS_METHODS.serverGetConfig]: AuthOrchestrationReadScope,
@@ -448,6 +449,7 @@ const OWN_THREAD_METHODS: ReadonlySet<string> = new Set([
   WS_METHODS.terminalClose,
   WS_METHODS.secretsAnswerRequest,
   WS_METHODS.secretsStorePasted,
+  WS_METHODS.threadFollowsSet,
   ORCHESTRATION_V2_WS_METHODS.forceStopThread,
 ]);
 
@@ -469,7 +471,8 @@ export const onlyOwnThreads = <Other, E, R>(
                 ? authorize(effect, options)
                 : Effect.fail(
                     new EnvironmentAuthorizationError({
-                      message: "This belongs to another person in this conversation.",
+                      message:
+                        "This thread belongs to someone else. Join it to work there in a thread of your own.",
                       ...authScopeRequiredResponse(AuthOrchestrationOperateScope),
                     }),
                   ),

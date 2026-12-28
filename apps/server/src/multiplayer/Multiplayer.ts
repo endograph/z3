@@ -23,7 +23,6 @@ import {
   MemberId,
   type MultiplayerAction,
   type MultiplayerActionResult,
-  type MemberThread,
   MultiplayerError,
   type MultiplayerEvent,
   type MultiplayerPeople,
@@ -103,7 +102,7 @@ export const layer = Layer.effect(
     const auth = yield* EnvironmentAuth.EnvironmentAuth;
     const sessionStore = yield* SessionStore.SessionStore;
     const orchestrator = yield* Orchestrator.OrchestratorV2;
-    const ownThreads = yield* SharedThreads.OwnThreads;
+    const joins = yield* SharedThreads.SharedThreadJoins;
     const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
     const terminals = yield* TerminalManager.TerminalManager;
     const services = yield* SharedServices.SharedServices;
@@ -176,7 +175,6 @@ export const layer = Layer.effect(
             type: "snapshot",
             people: value,
             threads: store.allThreads(),
-            participation: store.allParticipation(),
           }));
           const people = Effect.map(peopleFor(caller), (value): MultiplayerEvent => ({
             type: "people",
@@ -189,11 +187,7 @@ export const layer = Layer.effect(
           );
           const changes = Stream.fromSubscription(live).pipe(
             Stream.mapEffect((change) =>
-              change.type === "people"
-                ? people
-                : change.type === "threads"
-                  ? snapshot
-                  : Effect.succeed<MultiplayerEvent>(change),
+              change.type === "people" ? people : Effect.succeed<MultiplayerEvent>(change),
             ),
           );
           return Stream.concat(Stream.fromEffect(snapshot), Stream.merge(changes, devices));
@@ -498,24 +492,6 @@ export const layer = Layer.effect(
       }
     });
 
-    const openOwnThread = (thread: MemberThread, me: MemberId) =>
-      ownThreads
-        .open(thread, me, {
-          commandId: CommandId.make(`own-thread:${NodeCrypto.randomUUID()}`),
-          creationSource: "web",
-        })
-        .pipe(
-          Effect.map((own) => own.threadId),
-          Effect.mapError((error) =>
-            fail(
-              // Our own refusal says why; its wrapper only names the command.
-              error._tag === "OrchestratorCommandRejectedError" && error.cause instanceof Error
-                ? error.cause.message
-                : error.message,
-            ),
-          ),
-        );
-
     const run: Multiplayer["Service"]["run"] = Effect.fn("Multiplayer.run")(
       function* (caller, action) {
         const me = caller.memberId;
@@ -583,30 +559,12 @@ export const layer = Layer.effect(
             );
             return { token: issued.credential, expiresAt: DateTime.formatIso(issued.expiresAt) };
           }
-          case "participation.set": {
-            if (!store.isShared()) return {};
-            const thread = yield* store.memberThread(action.threadId);
-            yield* store.claimThread(thread);
-            if (!action.joined) {
-              yield* ownThreads
-                .leave(thread, me)
-                .pipe(Effect.mapError((error) => fail(error.message)));
-              return {};
-            }
-            // First, so that whoever cannot have a thread yet has not joined either.
-            const threadId = yield* openOwnThread(thread, me);
-            yield* store.setParticipation({
-              conversationId: thread.conversationId,
-              memberId: me,
-              joined: true,
-            });
-            return { threadId };
-          }
-          case "thread.own": {
+          case "thread.join": {
             if (!store.isShared()) return { threadId: action.threadId };
-            const thread = yield* store.memberThread(action.threadId);
-            if (thread.memberId === me) return { threadId: action.threadId };
-            return { threadId: yield* openOwnThread(thread, me) };
+            const threadId = yield* joins
+              .join(action.threadId, me, { createdBy: "user", creationSource: "web" })
+              .pipe(Effect.mapError(({ detail }) => fail(detail)));
+            return { threadId };
           }
           case "service.start":
             if (!store.isShared()) return yield* fail("Turn on sharing first.");

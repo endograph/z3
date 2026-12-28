@@ -102,6 +102,7 @@ import {
 } from "../state/sourceControlActions";
 import { useQuietThreadProjection, useQuietThreadShell } from "~/state/entities";
 import { useProjectClone } from "~/state/projectClones";
+import { readCanOperateThread } from "~/state/multiplayer";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { useEnvironmentQuery } from "~/state/query";
 import { useFilesystemReadAccess } from "~/state/filesystem";
@@ -2278,10 +2279,7 @@ export default function ThreadGitActionsControl({
     }
 
     if (activeServerThread) {
-      if (
-        !readEnvironmentScope(activeThreadRef.environmentId, AuthOrchestrationOperateScope) ||
-        activeServerThread.branch === branch
-      ) {
+      if (!readCanOperateThread(activeThreadRef) || activeServerThread.branch === branch) {
         return;
       }
 
@@ -2373,9 +2371,7 @@ export default function ThreadGitActionsControl({
       }}
       branchFollower={{
         canFollow: () =>
-          isLocalDraftThread ||
-          (activeEnvironmentId !== null &&
-            readEnvironmentScope(activeEnvironmentId, AuthOrchestrationOperateScope)),
+          isLocalDraftThread || (activeThreadRef !== null && readCanOperateThread(activeThreadRef)),
         follow: (branch) => persistThreadBranchSync(branch, true),
       }}
       quietUntilWork={draftId !== undefined || activeServerThreadShell?.latestRun === null}

@@ -401,13 +401,14 @@ try {
   const delegate = (task: string, target: object = {}) =>
     tool("delegate_task", {
       task,
-      target: { environmentId: sharedId, projectId: project, ...target },
+      target: { environmentId: sharedId, projectId: project, model: "default", ...target },
     });
   /** The thread the last delegation started over there. */
   const remoteThread = async (): Promise<ThreadId> => {
     const { messages } = await home.projection(work);
     const answer = messages.findLast((message) => message.text.includes('"remoteChild":{'));
-    return JSON.parse(answer!.text).remoteChild.threadId;
+    if (answer === undefined) throw new Error(`Not delegated: ${messages.at(-1)?.text}`);
+    return JSON.parse(answer.text).remoteChild.threadId;
   };
   const started = await ask(delegate("RUN id -un # marker-one"));
   const child = await remoteThread();

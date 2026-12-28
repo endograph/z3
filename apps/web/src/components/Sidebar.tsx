@@ -202,6 +202,7 @@ import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { canMoveThreadWorkspace, openThreadWorkspaceDialog } from "../state/threadWorkspace";
+import { followThreadDialog, readCanFollow } from "../state/threadFollows";
 import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHandoff";
 import {
   buildThreadRouteParams,
@@ -296,7 +297,7 @@ import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { EnvironmentsRow } from "./environments/EnvironmentsRow";
-import { useThreadsOfInterest } from "../state/multiplayer";
+import { useMyThreads } from "../state/multiplayer";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
 import {
   composerDraftHasUserContent,
@@ -1381,7 +1382,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const isSearchingThreads = threadSearchQuery.trim().length > 0;
   const showRecentSearches = searchFocused && !isSearchingThreads && recentSearches.length > 0;
   const showThreadList = !isSearchingThreads && !showRecentSearches;
-  const allThreads = useThreadsOfInterest(useQuietThreadShells(isSearchingThreads));
+  const allThreads = useMyThreads(useQuietThreadShells(isSearchingThreads));
   const threads =
     excludedEnvironmentIds.size === 0
       ? allThreads
@@ -3612,6 +3613,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       if (thread.autoSettleDisabledAt == null) toDisable.push(thread);
     }
     if (toDisable.length > 0) disableAutoSettleForThreads(toDisable);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- a server that connects later says only then what it supports
   }, [botThreads, disableAutoSettleForThreads, serverConfigs]);
   const handleToggleBotsCollapsed = useStableCallback(() => {
     if (!botsCollapsed) dismissBotsStatus();
@@ -3738,6 +3740,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 canShareWithGuest: appAtomRegistry.get(
                   canShareWithGuestAtom(threadRef.environmentId),
                 ),
+                canFollow: readCanFollow(threadRef),
                 canMoveWorkspace: canMoveThreadWorkspace(thread),
                 canContinueElsewhere:
                   threadCanStartHandoff(thread.handoff) &&
@@ -3877,6 +3880,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             }
             return;
           }
+          case "follow":
+            followThreadDialog.open(threadRef);
+            return;
           case "share-guest":
             openGuestShareDialog(threadRef);
             return;

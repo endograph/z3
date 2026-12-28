@@ -1,7 +1,7 @@
+import { createThreadFollowAtoms } from "@t3tools/client-runtime/state/follows";
 import {
   createMultiplayerAtoms,
   type MultiplayerState,
-  type SharedTimelineEntry,
 } from "@t3tools/client-runtime/state/multiplayer";
 import type { EnvironmentThreadState } from "@t3tools/client-runtime/state/threads";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -21,9 +21,6 @@ type ThreadStateAtom<E> = (
   threadId: ThreadId,
 ) => Atom.Atom<AsyncResult.AsyncResult<EnvironmentThreadState, E>>;
 
-const NO_ENTRIES: ReadonlyArray<SharedTimelineEntry> = [];
-const NO_DUPLICATES: ReadonlySet<ThreadId> = new Set();
-
 const keyOf = (environmentId: EnvironmentId, threadId: ThreadId) =>
   JSON.stringify([environmentId, threadId]);
 const refOf = (key: string): ScopedThreadRef => {
@@ -33,7 +30,7 @@ const refOf = (key: string): ScopedThreadRef => {
 
 /** Who shares each environment, asked only of servers that say they can share. */
 export function createMobileMultiplayer<E>(threadStateAtom: ThreadStateAtom<E>) {
-  const server = createMultiplayerAtoms(connectionAtomRuntime, threadStateAtom);
+  const server = createMultiplayerAtoms(connectionAtomRuntime);
   const stateAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get): MultiplayerState | null =>
       get(serverEnvironment.configValueAtom(environmentId))?.environment.capabilities
@@ -42,13 +39,17 @@ export function createMobileMultiplayer<E>(threadStateAtom: ThreadStateAtom<E>) 
         : null,
     ).pipe(Atom.withLabel(`mobile-multiplayer:${environmentId}`)),
   );
-  const duplicatesAtom = Atom.family((environmentId: EnvironmentId) =>
-    Atom.make((get) =>
-      get(stateAtom(environmentId)) === null
-        ? NO_DUPLICATES
-        : get(server.duplicatesAtom(environmentId)),
-    ).pipe(Atom.withLabel(`mobile-multiplayer-duplicates:${environmentId}`)),
-  );
+  const follows = createThreadFollowAtoms(connectionAtomRuntime, {
+    isSupportedAtom: Atom.family((environmentId: EnvironmentId) =>
+      Atom.make(
+        (get) =>
+          get(serverEnvironment.configValueAtom(environmentId))?.environment.capabilities
+            .threadFollows === true,
+      ),
+    ),
+    threadStateAtom,
+    multiplayerAtom: stateAtom,
+  });
   const readableThreadStates = Atom.family((key: string) => {
     const { environmentId, threadId } = refOf(key);
     return Atom.make((get) => {
@@ -83,22 +84,24 @@ export function createMobileMultiplayer<E>(threadStateAtom: ThreadStateAtom<E>) 
   const timelines = Atom.family((key: string) => {
     const ref = refOf(key);
     return Atom.make((get) => {
-      const state = get(stateAtom(ref.environmentId));
-      if (state === null) return NO_ENTRIES;
-      // Without a record the shared timeline would read this person's own subagent as the owner's.
-      if (!state.threads.has(ref.threadId) && get(otherMemberIds(key)) === null) return NO_ENTRIES;
-      return get(server.timelineAtom(ref));
+      const followed = get(follows.timelineAtom(ref));
+      // Another person's own feed reads as empty here, so what was said in it joins the rest.
+      if (get(otherMemberIds(key)) === null) return followed;
+      return [...get(follows.entriesAtom(ref)), ...followed].sort((left, right) =>
+        left.createdAt < right.createdAt ? -1 : left.createdAt > right.createdAt ? 1 : 0,
+      );
     }).pipe(Atom.setIdleTTL(0), Atom.withLabel(`mobile-shared-timeline:${key}`));
   });
 
   return {
     stateAtom,
-    duplicatesAtom,
+    followsAtom: follows.graphAtom,
     /** A thread as this person's screens may use it; see `readOnlyThreadState`. */
     threadStateAtom: (environmentId: EnvironmentId, threadId: ThreadId) =>
       readableThreadStates(keyOf(environmentId, threadId)),
     otherMemberIdAtom: (ref: ScopedThreadRef) =>
       otherMemberIds(keyOf(ref.environmentId, ref.threadId)),
+    /** What was said in the threads this one follows, and in it when it is someone else's. */
     timelineAtom: (ref: ScopedThreadRef) => timelines(keyOf(ref.environmentId, ref.threadId)),
     /** `snapshotAtom` with other people's requests left out; see `quietOtherPeople`. */
     quietSnapshotAtom: (

@@ -51,7 +51,8 @@ import {
   readProjects,
   readThreadShell,
 } from "../state/entities";
-import { readIsUnjoined } from "../state/multiplayer";
+import { readIsSomeoneElses } from "../state/multiplayer";
+import { followThreadDialog, readCanFollow } from "../state/threadFollows";
 import { usePrimaryEnvironmentId } from "../state/environments";
 import { readLocalApi } from "../localApi";
 import { settleAndAdvance, snoozeAndAdvance } from "../settleAndAdvance";
@@ -144,14 +145,12 @@ export function useThreadActionMenu(input: {
     if (!thread) return null;
     const now = new Date();
     const configLoaded = readEnvironmentServerConfigLoaded(threadRef.environmentId);
-    // Settling, snoozing and pinning act on a person's own thread, which joining gives them.
-    const ownsPlace = configLoaded && !readIsUnjoined(threadRef);
     const supports = {
-      settlement: ownsPlace,
+      settlement: configLoaded,
       autoSettleOptOut:
-        ownsPlace && readEnvironmentSupportsAutoSettleOptOut(threadRef.environmentId),
-      snooze: ownsPlace,
-      pinning: ownsPlace,
+        configLoaded && readEnvironmentSupportsAutoSettleOptOut(threadRef.environmentId),
+      snooze: configLoaded,
+      pinning: configLoaded,
       titleRegeneration: configLoaded,
     };
     const isRegeneratingTitle = thread.titleRegeneration != null;
@@ -184,6 +183,8 @@ export function useThreadActionMenu(input: {
         supports,
         snoozePresets,
         canShareWithGuest,
+        canFollow: readCanFollow(threadRef),
+        isSomeoneElses: readIsSomeoneElses(threadRef),
         canMoveWorkspace: canMoveThreadWorkspace(thread),
         canContinueElsewhere:
           threadCanStartHandoff(thread.handoff) && readCanMoveThreads(threadRef.environmentId),
@@ -412,6 +413,9 @@ export function useThreadActionMenu(input: {
           return;
         case "continue-elsewhere":
           openThreadHandoffDialog(threadRef);
+          return;
+        case "follow":
+          followThreadDialog.open(threadRef);
           return;
         case "share-guest":
           openGuestShareDialog(threadRef);

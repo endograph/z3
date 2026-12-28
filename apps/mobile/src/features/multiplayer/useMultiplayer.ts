@@ -2,10 +2,13 @@ import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import {
-  conversationThreadId,
+  createJoinedThreadAtom,
+  type SharedTimelineEntry,
+} from "@t3tools/client-runtime/state/follows";
+import {
+  memberOf,
   memberThreadOf,
   type MultiplayerState,
-  type SharedTimelineEntry,
 } from "@t3tools/client-runtime/state/multiplayer";
 import {
   isAtomCommandInterrupted,
@@ -17,7 +20,7 @@ import {
 } from "@t3tools/client-runtime/state/shell";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import type { MultiplayerAction } from "@t3tools/contracts/multiplayer";
+import type { Member } from "@t3tools/contracts/multiplayer";
 import * as Atom from "effect/reactivity/Atom";
 import { useGT, useMessages } from "gt-react-native";
 
@@ -26,13 +29,7 @@ import { environmentCatalog } from "../../connection/catalog";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { environmentThreadShells, multiplayerEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
-import {
-  attentionThreads,
-  conversationMatches,
-  idleThreadShell,
-  type SharedEnvironments,
-  threadsOfInterest,
-} from "./otherPeople";
+import { idleThreadShell, myThreads, type SharedEnvironments } from "./otherPeople";
 
 const NOTHING = Atom.make(null);
 const NO_ENTRIES = Atom.make((): ReadonlyArray<SharedTimelineEntry> => []);
@@ -46,7 +43,7 @@ export const sharedEnvironmentsAtom = Atom.make((get): SharedEnvironments => {
   return shared;
 }).pipe(Atom.withLabel("mobile-shared-environments"));
 
-/** Whether the thread list shows only conversations this person takes part in. */
+/** Whether the thread list shows only this person's threads. */
 export const myThreadsOnlyAtom = Atom.make(true).pipe(
   Atom.keepAlive,
   Atom.withLabel("mobile-my-threads-only"),
@@ -59,31 +56,29 @@ export const useHasSharedEnvironment = () => useAtomValue(sharedEnvironmentsAtom
 export const useMultiplayer = (environmentId: EnvironmentId | null) =>
   useAtomValue(environmentId === null ? NOTHING : multiplayerEnvironment.stateAtom(environmentId));
 
-/** A search looks through every conversation, so it passes `showEverything`. */
+/** A search looks through every thread, so it passes `showEverything`. */
 export function useThreadsOfInterest(
   threads: ReadonlyArray<EnvironmentThreadShell>,
   showEverything: boolean,
 ) {
   const shared = useAtomValue(sharedEnvironmentsAtom);
   const mineOnly = useAtomValue(myThreadsOnlyAtom);
-  return showEverything || !mineOnly ? threads : threadsOfInterest(shared, threads);
+  return showEverything || !mineOnly ? threads : myThreads(shared, threads);
 }
 
-export const useAttentionThreads = (threads: ReadonlyArray<EnvironmentThreadShell>) =>
-  attentionThreads(useAtomValue(sharedEnvironmentsAtom), threads);
-
-export const useConversationMatches = <
-  Match extends { readonly environmentId: EnvironmentId; readonly threadId: ThreadId },
->(
-  matches: ReadonlyArray<Match>,
-) => conversationMatches(useAtomValue(sharedEnvironmentsAtom), matches);
+/** Only this person's own agents wait on them. */
+export const useMyThreads = (threads: ReadonlyArray<EnvironmentThreadShell>) =>
+  myThreads(useAtomValue(sharedEnvironmentsAtom), threads);
 
 export const useSharedTimeline = (ref: ScopedThreadRef | null) =>
   useAtomValue(ref === null ? NO_ENTRIES : multiplayerEnvironment.timelineAtom(ref));
 
-/** Whether another person's agent works in the thread, so only they control it. */
-export const useIsOthersThread = (ref: ScopedThreadRef | null) =>
-  useAtomValue(ref === null ? NOTHING : multiplayerEnvironment.otherMemberIdAtom(ref)) !== null;
+/** Whose thread it is, when it is not this person's own. Only they control it. */
+export function useOtherPersonsThread(ref: ScopedThreadRef | null): Member | null {
+  const state = useMultiplayer(ref?.environmentId ?? null);
+  const id = useAtomValue(ref === null ? NOTHING : multiplayerEnvironment.otherMemberIdAtom(ref));
+  return state === null || id === null ? null : (memberOf(state, id) ?? null);
+}
 
 /** The same for a notification's link, `/threads/<environment>/<thread>`. */
 export function isOthersThreadLink(link: string): boolean {
@@ -102,7 +97,7 @@ export function useControllableThread(
   ref: ScopedThreadRef | null,
   thread: EnvironmentThreadShell | null,
 ): EnvironmentThreadShell | null {
-  const others = useIsOthersThread(ref);
+  const others = useOtherPersonsThread(ref) !== null;
   if (!others || thread === null) return thread;
   let idle = idleShells.get(thread);
   if (idle === undefined) {
@@ -112,35 +107,26 @@ export function useControllableThread(
   return idle;
 }
 
-/**
- * This person's own thread in the conversation, when `ref` names another one. A first message
- * makes it, and it counts once the list has it.
- */
-export function useOwnConversationThread(ref: ScopedThreadRef | null): ThreadId | null {
-  const state = useMultiplayer(ref?.environmentId ?? null);
-  const own = state === null || ref === null ? null : conversationThreadId(state, ref.threadId);
-  const other = own === null || own === ref?.threadId ? null : own;
-  const listed = useAtomValue(
-    ref === null || other === null
-      ? NOTHING
-      : environmentThreadShells.quietThreadShellAtom({
-          environmentId: ref.environmentId,
-          threadId: other,
-        }),
-  );
-  return listed === null ? null : other;
-}
+const joinedThreadAtom = createJoinedThreadAtom({
+  multiplayerAtom: multiplayerEnvironment.stateAtom,
+  graphAtom: multiplayerEnvironment.followsAtom,
+  threadShellAtom: environmentThreadShells.quietThreadShellAtom,
+});
 
-/** Changes sharing in an environment. The server decides, and says why it refused. */
-export function useMultiplayerAction(environmentId: EnvironmentId) {
+/** This person's thread beside someone else's, once they joined it. */
+export const useJoinedThread = (ref: ScopedThreadRef | null) =>
+  useAtomValue(ref === null ? NOTHING : joinedThreadAtom(ref));
+
+/** Makes this person's own thread beside someone else's. The server says why it refused. */
+export function useJoinThread({ environmentId, threadId }: ScopedThreadRef) {
   const gt = useGT();
   const m = useMessages();
   const run = useAtomCommand(multiplayerEnvironment.run, { reportFailure: false });
-  return async (action: MultiplayerAction) => {
-    const result = await run({ environmentId, input: action });
+  return async () => {
+    const result = await run({ environmentId, input: { type: "thread.join", threadId } });
     if (result._tag === "Success" || isAtomCommandInterrupted(result)) return;
     Dialog.alert(
-      gt`Could not change this conversation`,
+      gt`Could not join the thread`,
       errorDisplayMessage(squashAtomCommandFailure(result), m) ?? gt`Try again.`,
     );
   };

@@ -1,8 +1,9 @@
+import type { RunId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { T, useGT } from "gt-react";
 import { EyeIcon } from "lucide-react";
 
-import { useEnvironmentAvailability } from "~/state/environmentConversations";
+import { useEnvironmentAvailability } from "~/state/environmentPage";
 import {
   ReadOnlyComposerBar,
   ReadOnlyComposerLead,
@@ -10,20 +11,46 @@ import {
 } from "../chat/ReadOnlyComposerBar";
 import { environmentAvailabilityLabel } from "../environments/EnvironmentStatus";
 import { Button } from "../ui/button";
-import { useParticipation } from "./useParticipation";
+import { StopRunButton } from "./StopRunButton";
+import { useJoinThread } from "./useJoinThread";
 
-/** Stands where the composer would in a conversation this person only reads. */
-export function JoinBar({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+/** Stands where the composer would in someone else's thread, which this person only reads. */
+export function JoinBar({
+  threadRef,
+  activeRunId,
+  name,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly activeRunId: RunId | null;
+  readonly name: string;
+}) {
   const gt = useGT();
   const availability = useEnvironmentAvailability(threadRef.environmentId) ?? "offline";
-  const { busy, join } = useParticipation(threadRef);
+  const { busy, hasJoined, join } = useJoinThread(threadRef);
   const reachable = availability === "online";
   return (
     <ReadOnlyComposerBar
       actions={
-        <Button size="sm" disabled={busy || !reachable} onClick={() => void join()}>
-          {gt({ context: "verb, take part in this conversation" })`Join`}
-        </Button>
+        <>
+          {reachable && activeRunId !== null ? (
+            <StopRunButton
+              key={activeRunId}
+              threadRef={threadRef}
+              runId={activeRunId}
+              name={name}
+              size="sm"
+            />
+          ) : null}
+          <Button
+            size="sm"
+            disabled={busy || (!reachable && !hasJoined)}
+            onClick={() => void join()}
+          >
+            {hasJoined
+              ? gt`Open your thread`
+              : gt({ context: "verb, start working beside this person" })`Join`}
+          </Button>
+        </>
       }
     >
       <ReadOnlyComposerLead>
@@ -33,7 +60,9 @@ export function JoinBar({ threadRef }: { readonly threadRef: ScopedThreadRef }) 
         </span>
       </ReadOnlyComposerLead>
       <ReadOnlyComposerStatus>
-        {reachable ? (
+        {hasJoined ? (
+          <T>You work beside it in your own thread.</T>
+        ) : reachable ? (
           <T>Join to work here with your own agent.</T>
         ) : (
           environmentAvailabilityLabel(gt, availability)
