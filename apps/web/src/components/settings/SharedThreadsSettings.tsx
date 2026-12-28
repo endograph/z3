@@ -23,7 +23,7 @@ export function SharedThreadsSettings({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const now = Date.parse(useNowMinute());
+  const now = Date.parse(`${useNowMinute()}:00Z`);
   const searchableSetting = useSearchableSetting();
   const access = useAtomValue(multiplayerEnvironment.accessAtom(environmentId));
   const supported = useAtomValue(

@@ -418,7 +418,7 @@ function InvitedRow({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const now = Date.parse(useNowMinute());
+  const now = Date.parse(`${useNowMinute()}:00Z`);
   const run = useMultiplayerAction(threadRef.environmentId);
   const [busy, setBusy] = useState(false);
   const [link, setLink] = useState<{ readonly url: string; readonly isLocalOnly: boolean } | null>(

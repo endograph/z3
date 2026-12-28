@@ -50,7 +50,7 @@ export function FollowControls({ threadRef }: { readonly threadRef: ScopedThread
   const rows = useThreadFollows(threadRef);
   const otherPerson = useOtherPersonsThread(threadRef);
   const environment = useEnvironmentLabel(threadRef.environmentId);
-  const nowMs = Date.parse(useNowMinute());
+  const nowMs = Date.parse(`${useNowMinute()}:00Z`);
   const [open, setOpen] = useState(false);
   const [review, setReview] = useState<FollowRow | null>(null);
   const follows = rows?.follows ?? [];
