@@ -22,8 +22,6 @@ For a link without a name, choose **Create anonymous link**. You can make severa
 
 In a commons, everyone there can read every thread, so the window lists them too. Only the owner can invite someone from outside.
 
-The phone apps have the anonymous link only, as **Share with guest**.
-
 ## What they can see
 
 - **Visible**: Messages, files in the thread, agent replies, images, reasoning, plans, questions and command output, including everything from before you shared it. Only share threads you are comfortable showing.
@@ -38,10 +36,10 @@ If your thread [follows](./thread-sidebar.md#follow-another-thread) others:
 
 Open the link. The page says where you can open the thread:
 
-- **Open in Z3** opens the app on an iPhone, iPad or Mac. You can also paste the link into **Settings → Environments → Add environment**.
+- **Open in Z3** opens the app on an iPhone, iPad or Mac. You can also paste the link into **Settings → Environments → Add environment**, or scan it there as a QR code on a phone.
 - **Continue in browser** works everywhere else.
 
-Sign in with the email address you were invited with. The thread then stands under **Shared with you** in the sidebar. To read it on another device, open the same link there.
+Sign in with the email address you were invited with. The thread then stands under **Shared with you** in the sidebar, or in the list of threads on a phone. To read it on another device, open the same link there.
 
 What you can do with it:
 
