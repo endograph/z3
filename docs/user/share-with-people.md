@@ -39,7 +39,7 @@ Whoever pairs this way owns the commons.
 
 For Git, GitHub and everything else that is not a coding agent, one login serves everybody: every agent, terminal, commit and pull request here uses it. Take accounts made for this commons, not anyone's personal ones, and give them access to only what the work needs.
 
-To provision the owner without printing an administrative pairing secret, use **Copy my public key** on each owner device and pass the comma-separated identifiers to `--owner` on every start. On the web, copy the key from the sign-in page of the commons, using the browser profile you will keep. On phones, use **Add environment**. To preauthorize people, repeat `--allow` or supply a JSON array of the same strings with `--allow-file`.
+To provision the owner without printing an administrative pairing secret, use **Copy my public key** on each owner device and pass the comma-separated identifiers to `--owner` on every start. On the web, copy the key from the bottom of the sign-in page of the commons, using the browser profile you will keep. On phones, use **Add environment**. To preauthorize people, repeat `--allow` or supply a JSON array of the same strings with `--allow-file`.
 
 ```sh
 t3 serve --commons --owner "key:mldsa65:<owner-fingerprint>" \
@@ -65,7 +65,15 @@ Open **Settings → Sharing & access → People** of the commons. On the phone, 
 
 Until they use it, they show as **Not connected yet**. **New link** replaces a link that got lost.
 
-When you get such a link, open it in a browser, or paste it into **Settings → Environments → Add environment** in your own T3 Code app. On iPhone, tap the link to open it in Z3, or choose **Open in Z3** on the page.
+When you get such a link, open it. If the app doesn't open by itself, a page says which commons it is and asks where you want to use it. Nothing joins until you choose:
+
+- **Open the app** opens Z3 on an iPhone, iPad or Mac.
+- **Get the app** says how to get Z3 if you don't have it: ask the person who invited you. Then open the same link again. Looking at the page does not use it up.
+- **Use the browser instead** joins right there. On Windows, Linux and Android this is the way in.
+
+On a computer, the page also has a code to scan with your phone. You can paste the link into **Settings → Environments → Add environment** in your own T3 Code app too.
+
+After joining in a browser, choose **Add your phone** (on a phone, **Add another device**) to get a link for your next device. The offer appears once. Later, use **Link a device** in the People list.
 
 Before your first message, [sign in to your own coding agents](#coding-agent-accounts). Nothing else needs setting up.
 
