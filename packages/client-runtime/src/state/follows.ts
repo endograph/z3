@@ -72,7 +72,10 @@ export const followersOf = (graph: FollowGraph | null, threadId: ThreadId) =>
 
 type JoinableThread = Pick<EnvironmentThreadShell, "id" | "projectId" | "worktreePath">;
 
-/** This person's thread beside someone else's: the one that Join opens again. */
+/**
+ * This person's thread beside someone else's: the two follow each other from one checkout, however
+ * that came about. Join opens it again.
+ */
 export function joinedThreadOf(
   state: MultiplayerState | null,
   graph: FollowGraph | null,
@@ -80,7 +83,9 @@ export function joinedThreadOf(
   find: (threadId: ThreadId) => JoinableThread | null | undefined,
 ): ThreadId | null {
   if (state === null || otherMemberOf(state, source.id) === undefined) return null;
+  const followed = sourcesOf(graph, source.id);
   const own = followersOf(graph, source.id).find((threadId) => {
+    if (!followed.includes(threadId)) return false;
     if (memberThreadOf(state, threadId).memberId !== state.people.me) return false;
     const thread = find(threadId);
     return (

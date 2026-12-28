@@ -148,6 +148,35 @@ it.effect("joining opens one thread of your own beside theirs, and the two follo
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("only a thread that follows theirs and is followed back counts as joined", () =>
+  Effect.gen(function* () {
+    const { as, follows, join, thread } = yield* setUp;
+    const [reader, beside, away] = ["reader", "beside", "away"].map((id) => ThreadId.make(id));
+    const start = (threadId: ThreadId, worktreePath: string | null = null) =>
+      as(bob, { ...createPlan, threadId, title: threadId, worktreePath });
+    const followEachOther = (threadId: ThreadId) =>
+      Effect.andThen(
+        follows.follow({ threadId, sourceThreadId: plan }),
+        follows.follow({ threadId: plan, sourceThreadId: threadId }),
+      );
+    yield* start(reader!);
+    yield* follows.follow({ threadId: reader!, sourceThreadId: plan });
+    yield* start(away!, "/work/b");
+    yield* followEachOther(away!);
+    const made = yield* join(bob);
+    expect([reader, away]).not.toContain(made);
+    expect(yield* thread(reader!)).toMatchObject({ title: "reader", deletedAt: null });
+    yield* as(bob, { type: "thread.delete", threadId: made });
+
+    // By hand, and with the one-way follow still first.
+    yield* start(beside!);
+    yield* followEachOther(beside!);
+    expect(yield* join(bob)).toBe(beside);
+    yield* follows.unfollow({ threadId: plan, sourceThreadId: beside! });
+    expect(yield* join(bob)).not.toBe(beside);
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("joining waits for the worktree and leaves nothing behind", () =>
   Effect.gen(function* () {
     const { as, follows, join, store } = yield* setUp;

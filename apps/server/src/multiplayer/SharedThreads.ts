@@ -67,13 +67,17 @@ export const layerOrchestrator = Layer.effectContext(
 
     const refuse = (detail: string) => new ThreadFollowError({ detail });
 
-    /** The person's thread that already follows this one from the same checkout. */
+    /** The person's thread that follows this one from the same checkout, and is followed by it. */
     const joinedThread = Effect.fnUntraced(function* (
       source: OrchestrationV2AppThread,
       memberId: MemberId,
     ) {
-      for (const { threadId, sourceThreadId } of yield* follows.all) {
-        if (sourceThreadId !== source.id) continue;
+      const all = yield* follows.all;
+      const followed = new Set(
+        all.flatMap((follow) => (follow.threadId === source.id ? [follow.sourceThreadId] : [])),
+      );
+      for (const { threadId, sourceThreadId } of all) {
+        if (sourceThreadId !== source.id || !followed.has(threadId)) continue;
         if ((yield* store.memberThread(threadId)).memberId !== memberId) continue;
         const own = yield* projections.findThread(threadId);
         if (

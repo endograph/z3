@@ -132,12 +132,23 @@ it("adds and removes follows as they come", () => {
   expect(followersOf(again, root)).toEqual([bobs]);
 });
 
-it("finds this person's thread beside someone else's while both use one checkout", () => {
+it("finds this person's thread beside someone else's while both follow each other in one checkout", () => {
   const find = (worktreePath: string | null) => (id: ThreadId) => ({ ...place, id, worktreePath });
   const place = { projectId: v2ThreadShell.projectId, worktreePath: "/work/plan" };
   expect(joinedThreadOf(state, graph, { ...place, id: root }, find("/work/plan"))).toBe(bobs);
   expect(joinedThreadOf(state, graph, { ...place, id: root }, find(null))).toBeNull();
   expect(joinedThreadOf(state, graph, { ...place, id: bobs }, find("/work/plan"))).toBeNull();
+
+  const joined = (...follows: ReadonlyArray<ReturnType<typeof follow>>) =>
+    joinedThreadOf(
+      state,
+      applyThreadFollowsEvent(null, { type: "snapshot", follows }),
+      { ...place, worktreePath: null, id: root },
+      find(null),
+    );
+  expect(joined(follow(other, root))).toBeNull();
+  expect(joined(follow(root, other))).toBeNull();
+  expect(joined(follow(other, root), follow(bobs, root), follow(root, bobs))).toBe(bobs);
 });
 
 it("remembers whose threads are whose, and nothing that needs a connection", () => {
