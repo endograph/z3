@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import { anonymousLinkDenial, threadPeople } from "@t3tools/client-runtime/state/thread-access";
+import { threadPeople } from "@t3tools/client-runtime/state/thread-access";
+import { createCanShareThreadAtom } from "@t3tools/client-runtime/state/thread-sharing";
 import type { EnvironmentThreadStructure } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -10,7 +11,6 @@ import * as Atom from "effect/reactivity/Atom";
 import { useNowAfterDeadlines } from "../hooks/useDeadline";
 import { readEnvironment, readPrimaryEnvironmentId } from "./environments";
 import { reachableMachine } from "./memberLinks";
-import { environmentPresentations } from "./presentation";
 import { serverEnvironment } from "./server";
 import { environmentThreadDetails, multiplayerEnvironment } from "./threads";
 
@@ -25,22 +25,11 @@ export function useThreadGuestShare(threadRef: ScopedThreadRef | null): ThreadGu
   );
 }
 
-/** Whether "Share…" has anything to show: someone can be let in, or a commons already is. */
-export const canShareThreadAtom = Atom.family((environmentId: EnvironmentId | null) =>
-  Atom.make((get) => {
-    if (environmentId === null) return false;
-    if (get(multiplayerEnvironment.stateAtom(environmentId)) !== null) return true;
-    const access = get(multiplayerEnvironment.accessAtom(environmentId));
-    if (access !== null) return access.canShare;
-    // An older server has one anonymous link per thread and nothing else.
-    const config = get(environmentPresentations.serverConfigsAtom).get(environmentId);
-    return (
-      get(serverEnvironment.createGuestShare.permissionAtom(environmentId)) &&
-      config !== undefined &&
-      anonymousLinkDenial(config) === null
-    );
-  }).pipe(Atom.withLabel(`thread-sharing:available:${environmentId}`)),
-);
+export const canShareThreadAtom = createCanShareThreadAtom({
+  multiplayer: multiplayerEnvironment,
+  configAtom: serverEnvironment.configValueAtom,
+  guestSharePermissionAtom: serverEnvironment.createGuestShare.permissionAtom,
+});
 
 /** Who can open a thread besides the viewer. */
 export function useThreadPeople(threadRef: ScopedThreadRef) {

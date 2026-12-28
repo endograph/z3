@@ -4,15 +4,13 @@ import {
   type MultiplayerState,
   otherMemberOf,
 } from "@t3tools/client-runtime/state/multiplayer";
-import { AVAILABLE_CONNECTION_STATE } from "@t3tools/client-runtime/connection";
-import { hasAccessEnded } from "@t3tools/client-runtime/state/thread-access";
+import { createInvitationAtoms } from "@t3tools/client-runtime/state/thread-sharing";
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import type { OlderSettledShelfEnvironment } from "@t3tools/client-runtime/state/threads";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { Member } from "@t3tools/contracts/multiplayer";
-import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 
 import { environmentCatalog } from "../connection/catalog";
@@ -32,17 +30,15 @@ const sharedEnvironmentsAtom = Atom.make((get) => {
   return shared;
 }).pipe(Atom.withLabel("web-shared-environments"));
 
-const NO_INVITATIONS: ReadonlyMap<EnvironmentId, ReadonlyArray<ThreadId>> = new Map();
+export const invitations = createInvitationAtoms({
+  label: "web",
+  catalogValueAtom: environmentCatalog.catalogValueAtom,
+  connectionStateAtom: environmentCatalog.stateAtom,
+  invitedThreadsAtom: multiplayerEnvironment.invitedThreadsAtom,
+});
 
 /** Environments where this person has nothing but the threads they were invited to. */
-export const invitedEnvironmentsAtom = Atom.make((get) => {
-  const invited = new Map<EnvironmentId, ReadonlyArray<ThreadId>>();
-  for (const environmentId of enabledEnvironmentIds(get(environmentCatalog.catalogValueAtom))) {
-    const threadIds = get(multiplayerEnvironment.invitedThreadsAtom(environmentId));
-    if (threadIds !== null) invited.set(environmentId, threadIds);
-  }
-  return invited.size === 0 ? NO_INVITATIONS : invited;
-}).pipe(Atom.withLabel("web-invited-environments"));
+export const { accessEndedAtom, environmentsAtom: invitedEnvironmentsAtom } = invitations;
 
 export const useInvitedEnvironments = () => useAtomValue(invitedEnvironmentsAtom);
 
@@ -56,10 +52,7 @@ export const readIsInvited = (environmentId: EnvironmentId): boolean =>
   appAtomRegistry.get(invitedEnvironmentsAtom).has(environmentId);
 
 /** Environments this app has access of its own to. */
-export const readOwnEnvironmentIds = (): ReadonlyArray<EnvironmentId> =>
-  [...enabledEnvironmentIds(appAtomRegistry.get(environmentCatalog.catalogValueAtom))].filter(
-    (environmentId) => !readIsInvited(environmentId),
-  );
+export const readOwnEnvironmentIds = () => appAtomRegistry.get(invitations.ownEnvironmentIdsAtom);
 
 /** `useEnvironments` without those this person has only invitations to. */
 export function useOwnEnvironments() {
@@ -74,41 +67,16 @@ export function useOwnEnvironments() {
   };
 }
 
-const hasOnlyInvitationsAtom = Atom.make((get) => {
-  const invited = get(invitedEnvironmentsAtom);
-  return (
-    invited.size > 0 &&
-    [...enabledEnvironmentIds(get(environmentCatalog.catalogValueAtom))].every((id) =>
-      invited.has(id),
-    )
-  );
-});
-
 /** Whether this app has no environment to work in, only threads other people shared. */
-export const useHasOnlyInvitations = () => useAtomValue(hasOnlyInvitationsAtom);
-
-export const accessEndedAtom = Atom.family((environmentId: EnvironmentId) =>
-  Atom.make((get) =>
-    hasAccessEnded(
-      get(multiplayerEnvironment.invitedThreadsAtom(environmentId)),
-      AsyncResult.getOrElse(
-        get(environmentCatalog.stateAtom(environmentId)),
-        () => AVAILABLE_CONNECTION_STATE,
-      ),
-    ),
-  ).pipe(Atom.withLabel(`web-access-ended:${environmentId}`)),
-);
+export const useHasOnlyInvitations = () => useAtomValue(invitations.hasOnlyInvitationsAtom);
 
 /** Whether the owner took back what this person was invited to here. */
 export const useAccessEnded = (environmentId: EnvironmentId) =>
   useAtomValue(accessEndedAtom(environmentId));
 
 /** Whether this person may no longer open one thread, though others here may still be shared. */
-export function useThreadAccessEnded({ environmentId, threadId }: ScopedThreadRef): boolean {
-  const environmentEnded = useAccessEnded(environmentId);
-  const threadIds = useInvitedEnvironments().get(environmentId);
-  return environmentEnded || (threadIds !== undefined && !threadIds.includes(threadId));
-}
+export const useThreadAccessEnded = (threadRef: ScopedThreadRef) =>
+  useAtomValue(invitations.threadAccessEndedAtom(threadRef));
 
 /** Environments several people work in, by id. */
 export const useSharedEnvironmentIds = (): Pick<ReadonlySet<EnvironmentId>, "has" | "size"> =>

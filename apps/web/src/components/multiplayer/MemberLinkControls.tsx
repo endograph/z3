@@ -2,6 +2,7 @@ import {
   MEMBER_LINK_DEFAULT_ACCESS,
   type MemberLinkStanding,
 } from "@t3tools/client-runtime/member-link";
+import type { MemberLinkSource } from "@t3tools/client-runtime/state/member-links";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { MemberLinkAccess } from "@t3tools/contracts/multiplayer";
 import type { PeerLinkSummary } from "@t3tools/contracts/peerLink";
@@ -9,7 +10,6 @@ import { useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
 import {
-  type MemberLinkSource,
   useLinkAsMember,
   useMemberLinkFailure,
   useMemberLinkSource,
