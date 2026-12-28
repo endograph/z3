@@ -163,7 +163,10 @@ import {
   useSearchField,
 } from "../../ui/NavigationBar.tsx";
 import { useTheme } from "../../ui/theme.ts";
-import { impactHaptic, isListScrolling, waitForScrollIdle } from "../../ui/uikit.ts";
+import { watchingLabel } from "@t3tools/client-runtime/state/thread-watches";
+import { threadWatches } from "../../state/threadWatches.ts";
+import { appAtomRegistry } from "../../state/registry.ts";
+import { chooseOption, impactHaptic, isListScrolling, waitForScrollIdle } from "../../ui/uikit.ts";
 import { reviewPrompt } from "../appStore/reviewPrompt.ts";
 import { HostPressurePill } from "./HostPressurePill.tsx";
 import * as Actions from "./threadListActions.ts";
@@ -1241,7 +1244,40 @@ function ChatsContent() {
   }, [visibleKeys]);
 
   const hasVisibleThreads = visibleThreads.length > 0;
+  const watched = useAtomValueWhileVisible(threadWatches.rowsAtom, focused);
   const { rowChips, rowChipsKey } = useMemo(() => {
+    const unread = watched.filter((row) => row.unread).length;
+    const watchChips: ChipButton[] =
+      watched.length === 0 || searching
+        ? []
+        : [
+            {
+              id: "watching",
+              icon: "eye",
+              label: [m(watchingLabel), unread || null].filter(Boolean).join(" · "),
+              active: unread > 0,
+              onPress: async () => {
+                const rows = appAtomRegistry.get(threadWatches.rowsAtom);
+                if (rows.length === 0) return;
+                const index = await chooseOption(
+                  m(watchingLabel),
+                  rows.map(({ thread, environment, unread }) => ({
+                    title: [unread ? "●" : null, thread.title, environment]
+                      .filter(Boolean)
+                      .join(" · "),
+                    selected: false,
+                  })),
+                );
+                const row = rows[index];
+                if (!row || appAtomRegistry.get(threadWatches.status(row.ref)) !== true) return;
+                selectSplitDetail<DetailRoutes, "Thread">(stackNavigation, splitRole, "Thread", {
+                  ...row.ref,
+                  title: row.thread.title,
+                  subtitle: "",
+                });
+              },
+            },
+          ];
     const groups: ReadonlyArray<FilterGroup | ChipButton> = hasVisibleThreads
       ? [
           ...listChips,
@@ -1255,10 +1291,22 @@ function ChatsContent() {
         ]
       : listChips;
     return {
-      rowChips: groups,
-      rowChipsKey: `${chipsKey}:select=${hasVisibleThreads ? (selectionMode ? "on" : "off") : "none"}`,
+      rowChips: Platform.OS === "android" ? watchChips : [...watchChips, ...groups],
+      rowChipsKey: `${chipsKey}:watch=${watchChips[0]?.label ?? ""}:select=${hasVisibleThreads ? (selectionMode ? "on" : "off") : "none"}`,
     };
-  }, [listChips, chipsKey, hasVisibleThreads, m, selectionMode, cancelSelection, startMultiSelect]);
+  }, [
+    watched,
+    searching,
+    stackNavigation,
+    splitRole,
+    listChips,
+    chipsKey,
+    hasVisibleThreads,
+    m,
+    selectionMode,
+    cancelSelection,
+    startMultiSelect,
+  ]);
 
   const projectIconFallbacksByKey = useMemo(
     () => homeProjectIconFallbacksByKey(projectScopes),
@@ -1509,15 +1557,13 @@ function ChatsContent() {
   // a microtask, so they draw in the same frame instead of a scheduler turn later.
   useLayoutEffect(() => {
     if (!focused || !hasAnyThreads) return;
-    // Android keeps Environment/Project filters in the header's funnel menu like apps/mobile.
-    const shownChips = Platform.OS === "android" ? [] : rowChips;
     const chips =
-      environmentCount > 0 && shownChips.length > 0
+      environmentCount > 0 && rowChips.length > 0
         ? [
             {
               type: "chips" as const,
               key: `chips:${rowChipsKey}`,
-              data: { groups: shownChips },
+              data: { groups: rowChips },
             },
           ]
         : [];

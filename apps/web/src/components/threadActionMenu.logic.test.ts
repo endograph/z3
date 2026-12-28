@@ -83,15 +83,17 @@ describe("buildThreadActionMenuItems", () => {
     expect(items.find((item) => item.id === "continue-elsewhere")?.disabled).toBe(true);
   });
 
-  it("only reads, copies and follows someone else's thread", () => {
+  it("only reads, watches, copies and follows someone else's thread", () => {
     const ids = buildThreadActionMenuItems({
       ...baseState,
       branch: "main",
+      watching: false,
       canFollow: true,
       isSomeoneElses: true,
     }).map((item) => item.id);
     expect(ids).toEqual([
       "new-thread-on-branch",
+      "watch",
       "follow",
       "copy-thread",
       "copy",

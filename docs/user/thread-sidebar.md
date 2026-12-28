@@ -124,6 +124,12 @@ An agent can also designate a PR for review when it launches a dedicated thread.
 - **Running dev servers** (web/desktop): The thread details card lists local servers started by the thread's terminals or Claude agent with their ports. Click one to open it in the browser panel, or **Stop** to end it (macOS/Linux only).
 - **Customize thread details**: Right-click the thread details card or open **Settings → Appearance → Thread details** to show or hide rows. [Git actions](./source-control.md#show-git-actions) is hidden by default on web and desktop.
 
+## Watch a thread
+
+Choose **Watch thread** from the thread's menu or the command palette. On a phone, tap the thread title for the menu. This adds it to **Watching** above your threads, even if it belongs to someone else in a [commons](./share-with-people.md). You can watch threads you can already read across connected environments.
+
+A dot marks a new message or result. Open the thread to clear your dot. Your agent receives nothing, and the other person's unread marks stay their own. Each app or browser keeps its own list on that device. Choose **Unwatch thread** to stop.
+
 ## Follow another thread
 
 Let one thread keep up with another. Its agent hears what happened in the followed thread the next time it works, so you don't have to retell it. If you want, news can also start work by itself: tell a thread "when the API changes there, update the client here", and it does so when the news comes.

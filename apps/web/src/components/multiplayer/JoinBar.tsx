@@ -11,6 +11,7 @@ import {
 } from "../chat/ReadOnlyComposerBar";
 import { environmentAvailabilityLabel } from "../environments/EnvironmentStatus";
 import { Button } from "../ui/button";
+import { WatchButton } from "./Watching";
 import { StopRunButton } from "./StopRunButton";
 import { useJoinThread } from "./useJoinThread";
 
@@ -41,6 +42,7 @@ export function JoinBar({
               size="sm"
             />
           ) : null}
+          <WatchButton threadRef={threadRef} />
           <Button
             size="sm"
             disabled={busy || (!reachable && !hasJoined)}

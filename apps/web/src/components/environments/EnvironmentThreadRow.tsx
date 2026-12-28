@@ -9,6 +9,7 @@ import { useProject } from "~/state/entities";
 import { followThreadDialog, useThreadFollows } from "~/state/threadFollows";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { useUiStateStore } from "~/uiStateStore";
+import { WatchButton } from "../multiplayer/Watching";
 import { MemberAvatar } from "../multiplayer/MemberAvatar";
 import { ProjectFavicon } from "../ProjectFavicon";
 import {
@@ -85,6 +86,7 @@ export function EnvironmentThreadRow({
           layout="page"
         />
       </Link>
+      <WatchButton threadRef={threadRef} compact />
       {canFollow ? (
         <SharedTooltipTrigger
           render={

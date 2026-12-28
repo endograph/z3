@@ -138,6 +138,8 @@ import {
   useWorkspaceTabControls,
   useWorkspaceTabsSelector,
 } from "../layout/workspace/WorkspaceTabsContext";
+import { Watching } from "../multiplayer/Watching";
+import { threadWatches } from "../../state/threadWatches";
 import { ThreadsOfInterestToggle } from "../multiplayer/ThreadsOfInterestToggle";
 import { useHasSharedEnvironment } from "../multiplayer/useMultiplayer";
 import { deriveHomeEmptyState } from "./home-empty-state";
@@ -628,7 +630,9 @@ export function HomeScreen(props: HomeScreenProps) {
     });
   const homeListItems = insertThreadListShelfSpacer(threadListItems);
   const shared = useHasSharedEnvironment();
+  const hasWatches = useAtomValue(threadWatches.rowsAtom, (rows) => rows.length > 0);
   const hasAnyThreads =
+    hasWatches ||
     shared ||
     props.threads.some((thread) => thread.archivedAt === null) ||
     props.pendingTasks.length > 0 ||
@@ -1065,10 +1069,11 @@ export function HomeScreen(props: HomeScreenProps) {
   const topSpacer = Platform.OS === "ios" ? undefined : <HomeTopContentSpacer />;
 
   const listHeader =
-    shared && !hasSearchQuery ? (
+    (shared || hasWatches) && !hasSearchQuery ? (
       <>
         {topSpacer}
-        <ThreadsOfInterestToggle />
+        {shared ? <ThreadsOfInterestToggle /> : null}
+        <Watching onSelectThread={selectThread} />
       </>
     ) : (
       topSpacer
@@ -1117,7 +1122,12 @@ export function HomeScreen(props: HomeScreenProps) {
       />
     );
 
-  if (Platform.OS === "android" && threadListItems.length === 0 && !showPinnedBotsBar) {
+  if (
+    Platform.OS === "android" &&
+    threadListItems.length === 0 &&
+    !showPinnedBotsBar &&
+    !(shared || hasWatches)
+  ) {
     return (
       <View className={containerClassName}>
         <ScreenContent surface="screen">

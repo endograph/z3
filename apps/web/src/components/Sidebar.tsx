@@ -202,6 +202,8 @@ import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { canMoveThreadWorkspace, openThreadWorkspaceDialog } from "../state/threadWorkspace";
+import { Watching } from "./multiplayer/Watching";
+import { changeWatch, readWatching } from "../state/threadWatches";
 import { followThreadDialog, readCanFollow } from "../state/threadFollows";
 import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHandoff";
 import {
@@ -3748,6 +3750,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 canShareWithGuest: appAtomRegistry.get(
                   canShareWithGuestAtom(threadRef.environmentId),
                 ),
+                watching: readWatching(threadRef),
                 canFollow: readCanFollow(threadRef),
                 canMoveWorkspace: canMoveThreadWorkspace(thread),
                 canContinueElsewhere:
@@ -3888,6 +3891,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             }
             return;
           }
+          case "watch":
+          case "unwatch":
+            changeWatch(threadRef, clicked.value);
+            return;
           case "follow":
             followThreadDialog.open(threadRef);
             return;
@@ -4228,6 +4235,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         }
       >
         <SidebarGroup className="flex-1" role="presentation">
+          {!showRecentSearches && !isSearchingThreads ? (
+            <Watching onOpen={navigateToThreadStable} />
+          ) : null}
           {showRecentSearches ? (
             <>
               <SidebarRecentSearches

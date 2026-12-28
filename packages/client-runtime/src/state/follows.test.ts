@@ -1,7 +1,9 @@
+import type { AuthSessionState } from "@t3tools/contracts/auth";
 import { EnvironmentId, MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { MemberId, OWNER_MEMBER_ID } from "@t3tools/contracts/multiplayer";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { describe, expect, it } from "vite-plus/test";
@@ -26,6 +28,7 @@ import {
   rememberMultiplayer,
 } from "./multiplayer.ts";
 import { v2Projection, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
+import { createThreadWatches } from "./threadWatches.ts";
 import { hasUnseenCompletion } from "./threadStatus.ts";
 
 const environmentId = EnvironmentId.make("shared");
@@ -294,4 +297,98 @@ describe("follows across environments", () => {
     expect(followPause({ ...budget, paused: { until: null } }, until)).toEqual({ until: null });
     expect(followPause(null, until)).toBeUndefined();
   });
+});
+
+it("keeps watches and unread marks private to the viewer and accessible environment across restarts", async () => {
+  const registry = AtomRegistry.make();
+  const second = EnvironmentId.make("second");
+  const ref = { environmentId, threadId: root };
+  const connected = Atom.make<ReadonlyArray<EnvironmentId>>([environmentId, second]);
+  const people = Atom.make(state.people);
+  const session = {
+    authenticated: true,
+    auth: {
+      policy: "remote-reachable",
+      bootstrapMethods: [],
+      sessionMethods: [],
+      sessionCookieName: "t3_session",
+    },
+    scopes: ["orchestration:read"],
+  } satisfies AuthSessionState;
+  const access = Atom.make(AsyncResult.success<AuthSessionState>(session));
+  const viewing = Atom.make(false);
+  const source = Atom.make(presentThreadShell(environmentId, shell(root)));
+  const otherSource = Atom.make(presentThreadShell(second, shell(root)));
+  const stored = Promise.withResolvers<string>();
+  const create = (json?: string) =>
+    createThreadWatches({
+      read: () => json,
+      write: stored.resolve,
+      connectedEnvironmentIdsAtom: connected,
+      peopleAtom: () => people,
+      sessionStateAtom: () => access,
+      configValueAtom: (id) =>
+        Atom.make({ environment: { label: id, capabilities: { multiplayer: true } } }),
+      quietThreadShellAtom: ({ environmentId: id }) => (id === second ? otherSource : source),
+    });
+  registry.set(create().status(ref), "watch");
+  const json = await stored.promise;
+  expect(JSON.parse(json)).toEqual([{ ...ref, memberId: bob, seen: at(2).epochMilliseconds }]);
+  const watches = create(json);
+  const rows = () =>
+    registry.get(watches.rowsAtom).map(({ ref, unread }) => [ref.environmentId, unread]);
+  const unmount = registry.mount(watches.createReader(viewing)(ref));
+  registry.set(watches.status({ ...ref, environmentId: second }), "watch");
+  expect(rows()).toEqual([
+    [environmentId, false],
+    [second, false],
+  ]);
+  registry.set(
+    source,
+    presentThreadShell(
+      environmentId,
+      shell(root, { latestUserAuthoredMessageAt: at(4), lastVisitedAt: at(9) }),
+    ),
+  );
+  expect(rows()).toEqual([
+    [environmentId, true],
+    [second, false],
+  ]);
+  registry.set(viewing, true);
+  expect(rows()).toEqual([
+    [environmentId, false],
+    [second, false],
+  ]);
+  expect(registry.get(source).source.lastVisitedAt).toEqual(at(9));
+  registry.set(
+    source,
+    presentThreadShell(environmentId, shell(root, { latestRunCompletedAt: at(5) })),
+  );
+  expect(rows()[0]).toEqual([environmentId, false]);
+  registry.set(viewing, false);
+  registry.set(
+    source,
+    presentThreadShell(environmentId, shell(root, { latestRunCompletedAt: at(6) })),
+  );
+  expect(rows()[0]).toEqual([environmentId, true]);
+  registry.set(connected, [second]);
+  expect(rows()).toEqual([[second, false]]);
+  registry.set(people, { ...state.people, me: OWNER_MEMBER_ID });
+  expect(rows()).toEqual([]);
+  registry.set(people, {
+    ...state.people,
+    members: state.people.members.map((m) => ({ ...m, removed: m.id === bob })),
+  });
+  expect(rows()).toEqual([]);
+  registry.set(people, state.people);
+  registry.set(access, AsyncResult.success({ ...session, scopes: [] }));
+  expect(rows()).toEqual([]);
+  expect(registry.get(watches.status({ ...ref, environmentId: second }))).toBeNull();
+  registry.set(access, AsyncResult.success(session));
+  registry.set(watches.status({ ...ref, environmentId: second }), "unwatch");
+  expect(rows()).toEqual([]);
+  registry.set(connected, [environmentId, second]);
+  expect(rows()).toEqual([[environmentId, true]]);
+  unmount();
+  registry.dispose();
 });

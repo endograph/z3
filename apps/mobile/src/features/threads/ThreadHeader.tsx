@@ -1,3 +1,6 @@
+import { watchHint, watchLabel } from "@t3tools/client-runtime/state/thread-watches";
+import { appAtomRegistry } from "../../state/atom-registry";
+import { threadWatches } from "../../state/threadWatches";
 import { useGT, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
@@ -163,10 +166,17 @@ export function ThreadHeader(props: {
     gitMenu && props.activityMenu
       ? { ...gitMenu, items: [...props.activityMenu.items, ...gitMenu.items] }
       : (gitMenu ?? props.activityMenu);
-  const personMenu = useThreadPersonMenu({
-    environmentId,
-    threadId: ThreadId.make(String(props.gitControls.threadId)),
-  });
+  const ref = { environmentId, threadId: ThreadId.make(String(props.gitControls.threadId)) };
+  const watching = useAtomValue(threadWatches.watching(props.draft || !ref.threadId ? null : ref));
+  if (watching !== null)
+    titleMenu.push({
+      id: "thread-watch",
+      title: m(watchLabel(watching)),
+      subtitle: watching ? undefined : m(watchHint),
+      icon: watching ? "eye.slash" : "eye",
+      onPress: () => appAtomRegistry.set(threadWatches.status(ref), watching ? "unwatch" : "watch"),
+    });
+  const personMenu = useThreadPersonMenu(ref);
   if (personMenu) titleMenu.push(personMenu);
   const menus = [threadMenu, terminalMenu].filter((menu): menu is AppBarMenu => menu != null);
 

@@ -303,7 +303,7 @@ const later = <A extends { readonly epochMilliseconds: number }>(
     : left;
 
 /** When this thread's person or agent last said something. A stopped agent said nothing new. */
-const spokeAt = (thread: OrchestrationV2ThreadShell): DateTime.Utc | undefined =>
+export const spokeAt = (thread: OrchestrationV2ThreadShell): DateTime.Utc | undefined =>
   later(
     thread.latestUserAuthoredMessageAt ?? thread.latestUserMessageAt,
     thread.status === "interrupted" || thread.status === "cancelled"

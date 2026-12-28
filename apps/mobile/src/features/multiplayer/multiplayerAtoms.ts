@@ -116,6 +116,7 @@ export function createMobileMultiplayer<E>(threadStateAtom: ThreadStateAtom<E>) 
           return snapshot === null || state === null ? snapshot : quietOtherPeople(state, snapshot);
         }).pipe(Atom.withLabel(`mobile-quiet-snapshot:${environmentId}`)),
       ),
+    peopleAtom: server.peopleAtom,
     run: server.run,
   };
 }

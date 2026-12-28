@@ -55,6 +55,7 @@ import {
 import { useThreadListShelfPreferences } from "./use-thread-list-shelf-preferences";
 import { useThreadListNow } from "./use-thread-list-now";
 import { usePendingThreadOrder } from "../../state/thread-order";
+import { Watching } from "../multiplayer/Watching";
 import { ThreadsOfInterestToggle } from "../multiplayer/ThreadsOfInterestToggle";
 import { useHasSharedEnvironment, useThreadsOfInterest } from "../multiplayer/useMultiplayer";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
@@ -199,8 +200,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     ),
     searching,
   );
-  const listHeader =
-    useHasSharedEnvironment() && !searching ? <ThreadsOfInterestToggle /> : undefined;
+  const shared = useHasSharedEnvironment();
   const selectedThreadKey = useSidebarRowThreadKey(props.selectedThreadKey);
   const { environments: workspaceEnvironments, state: catalogState } = useWorkspaceState();
   const environmentLabelsById = useSavedEnvironmentLabels();
@@ -528,6 +528,12 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     onSelectThread(thread);
     openSwipeableRef.current?.close();
   };
+  const listHeader = !searching ? (
+    <>
+      {shared ? <ThreadsOfInterestToggle /> : null}
+      <Watching onSelectThread={handleSelectThread} />
+    </>
+  ) : undefined;
   const handleOpenThreadPullRequests = (
     thread: EnvironmentThreadShell,
     pr: ThreadPrPresentation,
