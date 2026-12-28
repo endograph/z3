@@ -17,6 +17,8 @@ import { cn } from "../../lib/utils";
 import { ensureLocalApi } from "../../localApi";
 import { useDesktopUpdateState } from "../../state/desktopUpdate";
 import { usePrimaryManagedPolicy } from "../../state/managedPolicy";
+import { serverEnvironment } from "../../state/server";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import {
   canCheckForUpdate,
@@ -54,6 +56,13 @@ import {
 } from "./DesktopUpdateStatusIcon";
 import { SidebarUpdateReleaseNotes } from "./SidebarUpdateReleaseNotes";
 import { SidebarUpdateCapsule } from "./SidebarUpdateCapsule";
+import {
+  foxnetReupConfirmationMessage,
+  foxnetReupTooltip,
+  shouldRequestFoxnetReup,
+  useFoxnetReupTask,
+} from "./foxnetReup";
+import { isQuietUpdateStatus, QUIET_UPDATE_HIDE, QUIET_UPDATE_SHOW } from "./foxnetQuietUpdate";
 import { UpdateEverythingDialog } from "./UpdateEverythingDialog";
 import type { UpdateEverythingRun, UpdateRunLocalState } from "./updateEverything.logic";
 import {
@@ -345,6 +354,17 @@ function SidebarUpdateControl() {
     (localUpdateVersion !== null &&
       !isDownloading &&
       everything.rows.some((row) => row.skipped !== null));
+  // foxnet: with fox's reup task present, an update means asking an agent on
+  // fox for a reup instead of running T3's updater (see ./foxnetReup).
+  const reupTask = useFoxnetReupTask();
+  const runReupTask = useAtomCommand(serverEnvironment.runScheduledTaskNow, {
+    label: "foxnet reup",
+  });
+  const requestsReup = shouldRequestFoxnetReup({
+    hasTask: reupTask !== null,
+    localUpdate: action !== "none",
+    restartingServers: everything.restarts.length,
+  });
   const run = useUpdateEverythingRun();
   const isRunningEverything = run !== null;
   const showCheckIcon = shouldShowDesktopUpdateCheckIcon({
@@ -363,20 +383,22 @@ function SidebarUpdateControl() {
     !showUpdateDetails && !showCheckIcon
       ? getDesktopUpdateIdleTooltip(state, updatesDenial, messages)
       : null;
-  const tooltip = runsEverything
-    ? showsRefusalOnly
-      ? gt`Update available`
-      : everything.summary
-    : showUpdateDetails
-      ? state
-        ? getDesktopUpdateButtonTooltip(state, messages)
-        : gt`Update available`
-      : showCheckIcon
-        ? gt`Checking for updates…`
-        : (idleTooltip?.title ?? gt`Check for updates`);
+  const tooltip = requestsReup
+    ? foxnetReupTooltip(localUpdateVersion)
+    : runsEverything
+      ? showsRefusalOnly
+        ? gt`Update available`
+        : everything.summary
+      : showUpdateDetails
+        ? state
+          ? getDesktopUpdateButtonTooltip(state, messages)
+          : gt`Update available`
+        : showCheckIcon
+          ? gt`Checking for updates…`
+          : (idleTooltip?.title ?? gt`Check for updates`);
   const disabled = showCheckIcon
     ? true
-    : runsEverything
+    : requestsReup || runsEverything
       ? false
       : showUpdateDetails
         ? isDesktopUpdateButtonDisabled(state)
@@ -395,9 +417,51 @@ function SidebarUpdateControl() {
     setReleaseNotesOpen(showReleaseNotesPopover && releaseNotesTriggerFocusVisible);
   }
 
+  const requestReup = async () => {
+    if (reupTask === null) return;
+    setIsActionPending(true);
+    try {
+      const confirmed = await ensureLocalApi().dialogs.confirm(
+        foxnetReupConfirmationMessage(localUpdateVersion),
+      );
+      if (!confirmed) return;
+      const result = await runReupTask({
+        environmentId: reupTask.environmentId,
+        input: { id: reupTask.task.id },
+      });
+      if (result._tag === "Success") {
+        toastManager.add(
+          stackedThreadToast({
+            type: "success",
+            title: "Reup requested",
+            description:
+              reupTask.task.threadId === null
+                ? "An agent picked it up in a new foxnet thread on fox."
+                : "Sent to the reup thread on fox.",
+          }),
+        );
+      }
+    } catch (error) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: "Could not request a reup",
+          description: error instanceof Error ? error.message : "An unexpected error occurred.",
+        }),
+      );
+    } finally {
+      setIsActionPending(false);
+    }
+  };
+
   const handleAction = async () => {
     const bridge = window.desktopBridge;
     if (isInteractionDisabled) return;
+
+    if (requestsReup) {
+      void requestReup();
+      return;
+    }
 
     if (confirmsEverything) {
       // A screen reader's press can move focus to the dialog without Base UI closing the popover.
@@ -593,6 +657,9 @@ function SidebarUpdateControl() {
         </SidebarMenuItem>
       );
     } else {
+      // foxnet: a waiting update looks idle until hovered (see ./foxnetQuietUpdate).
+      const quiet = !showCheckIcon && isQuietUpdateStatus(iconStatus, isActionPending);
+      const showsUpdateIconState = showUpdateIconState && !quiet;
       const updateButton = (
         <button
           type="button"
@@ -601,9 +668,11 @@ function SidebarUpdateControl() {
           }
           aria-disabled={isInteractionDisabled || undefined}
           className={cn(
-            "inline-flex size-8 items-center justify-center rounded-full outline-hidden ring-ring transition-colors focus-visible:ring-2 focus-visible:ring-inset",
+            "group/update-button inline-flex size-8 items-center justify-center rounded-full outline-hidden ring-ring transition-colors focus-visible:ring-2 focus-visible:ring-inset",
             isInteractionDisabled ? "cursor-not-allowed" : "cursor-pointer",
-            showUpdateIconState
+            quiet &&
+              "data-[popup-open]:bg-sidebar-row-hover data-[popup-open]:text-sidebar-foreground",
+            showsUpdateIconState
               ? cn(
                   "bg-sidebar-control-surface text-sidebar-foreground",
                   !isInteractionDisabled && "hover:bg-sidebar-row-hover",
@@ -639,7 +708,16 @@ function SidebarUpdateControl() {
             );
           }}
         >
-          {statusIcon}
+          {quiet ? (
+            <>
+              <span className={QUIET_UPDATE_HIDE}>
+                <DesktopUpdateStatusIcon status="idle" />
+              </span>
+              <span className={QUIET_UPDATE_SHOW}>{statusIcon}</span>
+            </>
+          ) : (
+            statusIcon
+          )}
         </button>
       );
 
