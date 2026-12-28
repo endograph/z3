@@ -5,6 +5,9 @@ set -euo pipefail
 folder="${1:?usage: publish.sh <folder from build.mjs> [--draft]}"
 [ "${2:---draft}" = --draft ] || { echo "unknown option: $2" >&2; exit 2; }
 repository=rt2zz/z3
+# gh may be signed in to several accounts, and only the owner's can publish here.
+GH_TOKEN="${GH_TOKEN:-$(gh auth token -u "${repository%/*}")}"
+export GH_TOKEN
 cd "$folder"
 shasum -a 256 --check --quiet SHA256SUMS
 version="$(sed -n 's/^version: //p' latest-mac.yml)"
