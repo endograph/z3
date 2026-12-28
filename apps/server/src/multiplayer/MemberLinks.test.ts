@@ -1,7 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { MCP_PEER_LINK_SOFTWARE_ID } from "@t3tools/contracts/auth";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { AuthSessionId, EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { MemberId, OWNER_MEMBER_ID } from "@t3tools/contracts/multiplayer";
 import { expect, it } from "@effect/vitest";
 import * as Duration from "effect/Duration";
@@ -161,12 +161,26 @@ it.effect("sharing locks out links and apps connected before it", () =>
 
 it.effect("a guest link is listed for the owner and whose thread it is, not for others", () =>
   Effect.gen(function* () {
-    const shares = [{ threadId: ThreadId.make("thread:olive") }];
-    const listFor = (memberId: MemberId) =>
-      MultiplayerStore.managedBy(MultiplayerStore.memberSubject(memberId))(shares);
-    expect(yield* listFor(alice)).toEqual(shares);
+    const ownerThread = ThreadId.make("thread:olive");
+    const ownThread = ThreadId.make("thread:alice");
+    const guestLink = { threadId: ownerThread, guestName: "Alice" };
+    const ownLink = { threadId: ownThread, guestName: "Sam" };
+    const shares = [guestLink, ownLink];
+    const listFor = (subject: string) =>
+      MultiplayerStore.managedBy(
+        MultiplayerStore.memberOfSession({ sessionId: AuthSessionId.make("device"), subject }),
+      )(shares);
+    expect(yield* listFor("desktop-bootstrap")).toEqual(shares);
     yield* share;
-    expect(yield* listFor(OWNER_MEMBER_ID)).toEqual(shares);
-    expect(yield* listFor(alice)).toEqual([]);
+    const store = yield* MultiplayerStore.MultiplayerStore;
+    yield* store.claimThread({
+      threadId: ownerThread,
+      conversationId: ownerThread,
+      memberId: OWNER_MEMBER_ID,
+    });
+    yield* store.claimThread({ threadId: ownThread, conversationId: ownThread, memberId: alice });
+    expect(yield* listFor("custom-cli-subject")).toEqual(shares);
+    expect(yield* listFor(MultiplayerStore.memberSubject(alice))).toEqual([ownLink]);
+    expect(yield* listFor("mcp-client")).toEqual([]);
   }).pipe(Effect.provide(layer)),
 );

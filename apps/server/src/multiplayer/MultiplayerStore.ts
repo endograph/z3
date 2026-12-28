@@ -21,6 +21,7 @@ import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import type { AuthenticatedSession } from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { shareCheckouts } from "./ExecutionIdentity.ts";
@@ -32,11 +33,9 @@ export const memberSubject = (id: MemberId) => `${MEMBER_SUBJECT_PREFIX}${id}`;
 /** Work nobody can be named for. It has no account, so it is refused instead of guessed at. */
 const NOBODY = MemberId.make("nobody");
 
-/**
- * Whose device a session is. Every other subject is the owner's, as before anyone was invited,
- * except an agent signed in from outside: the session it was given says whose that is.
- */
-export const memberOfSubject = (subject: string) =>
+// Only environment sessions carry this grant. A guest share or a person's ID cannot select
+// an account. Ordinary paired devices and custom CLI subjects belong to the owner.
+export const memberOfSession = ({ subject }: Pick<AuthenticatedSession, "sessionId" | "subject">) =>
   subject.startsWith(MEMBER_SUBJECT_PREFIX)
     ? MemberId.make(subject.slice(MEMBER_SUBJECT_PREFIX.length))
     : subject === "mcp-client"
@@ -673,11 +672,10 @@ const UNKNOWN_MEMBER: ExecutionAccount = {
 };
 
 /** Runs what a session asked for as the person it was paired to. */
-export const runAsSubject =
-  (subject: string) =>
+export const runAsMember =
+  (memberId: MemberId) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
     Effect.flatMap(Effect.serviceOption(MultiplayerStore), (store) => {
-      const memberId = memberOfSubject(subject);
       if (Option.isSome(store)) return runAs(store.value.accountOf(memberId))(effect);
       return memberId === OWNER_MEMBER_ID ? effect : runAs(UNKNOWN_MEMBER)(effect);
     });
@@ -688,7 +686,7 @@ export const runAsMcpClient =
   <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
     Effect.flatMap(Effect.serviceOption(MultiplayerStore), (store) => {
       if (Option.isNone(store) || !store.value.isShared()) {
-        return runAsSubject(memberSubject(OWNER_MEMBER_ID))(effect);
+        return runAsMember(OWNER_MEMBER_ID)(effect);
       }
       const link = sessionId === undefined ? undefined : store.value.linkSession(sessionId);
       return runAs(store.value.accountOf(link?.memberId ?? NOBODY))(effect);
@@ -701,7 +699,7 @@ export const sharedNow = Effect.map(
 );
 
 /** Whether a session may act inside a thread; undefined where every session is the owner's. */
-export const ownsThread = (subject: string) =>
+export const ownsThread = (memberId: MemberId) =>
   Effect.map(Effect.serviceOption(MultiplayerStore), (store) =>
     Option.isNone(store)
       ? undefined
@@ -709,17 +707,17 @@ export const ownsThread = (subject: string) =>
           store.value.isShared()
             ? Effect.map(
                 store.value.memberThread(ThreadId.make(threadId)),
-                (thread) => thread.memberId === memberOfSubject(subject),
+                (thread) => thread.memberId === memberId,
               )
             : Effect.succeed(true),
   );
 
 /** Of a list of threads, those a session may manage: all for the owner, their own for anyone else. */
 export const managedBy =
-  (subject: string) =>
+  (memberId: MemberId) =>
   <T extends { readonly threadId: ThreadId }>(rows: ReadonlyArray<T>) =>
-    Effect.flatMap(ownsThread(subject), (owns) =>
-      owns === undefined || memberOfSubject(subject) === OWNER_MEMBER_ID
+    Effect.flatMap(ownsThread(memberId), (owns) =>
+      owns === undefined || memberId === OWNER_MEMBER_ID
         ? Effect.succeed(rows)
         : Effect.filter(rows, (row) => owns(row.threadId)),
     );

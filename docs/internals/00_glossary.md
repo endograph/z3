@@ -14,7 +14,9 @@ Shared vocabulary across T3 Code. Architecture and lifecycle constraints belong 
 | Worktree       | A separate Git checkout a thread can use instead of the project's main checkout.                  |
 | Thread         | The durable conversation and work history for a project. Survives provider process exits.         |
 | Turn           | One user-to-agent cycle (a run). Provider work can end before checkpoint and diff work settles.   |
-| Member         | A person who shares an environment, tied to a Linux account. The owner is one too.                |
+| Identity       | A verified person who can hold independent grants in different environments.                      |
+| Member         | A grant in one shared environment, tied to a local Linux account. The owner is a member too.      |
+| Guest          | Someone with a link to one thread. Guest access requires no environment membership.               |
 | Conversation   | In a shared environment, one ordinary thread per person who wrote in it, shown as one.            |
 | T3 home        | The base data directory. Runtime state normally lives under its `userdata` directory.             |
 

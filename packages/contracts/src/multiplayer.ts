@@ -13,14 +13,11 @@ import {
   TurnItemId,
 } from "./baseSchemas.ts";
 
-/**
- * Sharing an environment between people. A conversation is the ordinary thread its creator started
- * plus one linked ordinary thread for each other person who sent something in it.
- */
+/** One membership in one environment, including its local execution account. */
 export const MemberId = TrimmedNonEmptyString.pipe(Schema.brand("MemberId"));
 export type MemberId = typeof MemberId.Type;
 
-/** The person who runs the environment. Every session that is not a member's is theirs. */
+/** The owner's membership in this environment. */
 export const OWNER_MEMBER_ID = MemberId.make("owner");
 
 export const MemberName = TrimmedNonEmptyString.check(Schema.isMaxLength(40));
@@ -50,6 +47,7 @@ export const MemberInvite = Schema.Struct({
 });
 export type MemberInvite = typeof MemberInvite.Type;
 
+/** A conversation links the creator's thread and one thread per other member who wrote in it. */
 export const MemberThread = Schema.Struct({
   threadId: ThreadId,
   /** The thread the conversation started in. */

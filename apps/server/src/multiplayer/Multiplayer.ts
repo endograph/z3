@@ -71,7 +71,7 @@ const JOIN_CREDENTIAL_TTL = Duration.minutes(5);
 /** The person's own environment redeems it as soon as it has it. */
 const LINK_CODE_TTL = Duration.minutes(3);
 
-type Caller = Pick<EnvironmentAuth.AuthenticatedSession, "subject" | "scopes">;
+type Caller = { readonly memberId: MemberId; readonly scopes: ReadonlyArray<AuthEnvironmentScope> };
 
 export class Multiplayer extends Context.Service<
   Multiplayer,
@@ -112,15 +112,14 @@ export const layer = Layer.effect(
     const invitations = yield* Semaphore.make(1);
 
     const isManager = (caller: Caller) =>
-      MultiplayerStore.memberOfSubject(caller.subject) === OWNER_MEMBER_ID &&
-      caller.scopes.includes(AuthAccessWriteScope);
+      caller.memberId === OWNER_MEMBER_ID && caller.scopes.includes(AuthAccessWriteScope);
 
     const peopleFor = Effect.fn("Multiplayer.peopleFor")(function* (caller: Caller) {
       const canManage = isManager(caller);
       const sessions = store.isShared()
         ? yield* auth.listSessions().pipe(Effect.mapError(() => fail("Could not list devices.")))
         : [];
-      const me = MultiplayerStore.memberOfSubject(caller.subject);
+      const me = caller.memberId;
       const now = yield* Clock.currentTimeMillis;
       return {
         shared: store.isShared(),
@@ -130,7 +129,7 @@ export const layer = Layer.effect(
           ...member,
           problem: member.removed ? null : store.problemOf(member.osUser),
           devices: sessions.filter(
-            (session) => MultiplayerStore.memberOfSubject(session.subject) === member.id,
+            (session) => MultiplayerStore.memberOfSession(session) === member.id,
           ).length,
         })),
         invites: canManage
@@ -496,7 +495,7 @@ export const layer = Layer.effect(
 
     const run: Multiplayer["Service"]["run"] = Effect.fn("Multiplayer.run")(
       function* (caller, action) {
-        const me = MultiplayerStore.memberOfSubject(caller.subject);
+        const me = caller.memberId;
         if (me !== OWNER_MEMBER_ID && store.member(me)?.removed !== false) {
           return yield* fail("You no longer have access to this environment.");
         }

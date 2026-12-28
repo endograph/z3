@@ -3521,6 +3521,10 @@ const layerWsRpc = (
         const feedbackStore = yield* FeedbackStore.FeedbackStore;
         const guestShares = yield* GuestShareService.GuestShareService;
         const multiplayer = yield* Multiplayer.Multiplayer;
+        const caller = {
+          memberId: MultiplayerStore.memberOfSession(currentSession),
+          scopes: currentSession.scopes,
+        };
         const pullRequests = yield* PullRequestService.PullRequestService;
         const issues = yield* IssueService.IssueService;
         const threadIssues = yield* ThreadIssueService.ThreadIssueService;
@@ -4148,7 +4152,7 @@ const layerWsRpc = (
             ),
           [WS_METHODS.guestShareList]: () =>
             orchestrationEngine.listGuestShares().pipe(
-              Effect.flatMap(MultiplayerStore.managedBy(currentSession.subject)),
+              Effect.flatMap(MultiplayerStore.managedBy(caller.memberId)),
               Effect.map((shares) => ({ shares })),
               Effect.mapError(
                 (cause) =>
@@ -4158,8 +4162,8 @@ const layerWsRpc = (
                   }),
               ),
             ),
-          [WS_METHODS.multiplayerSubscribe]: () => multiplayer.events(currentSession),
-          [WS_METHODS.multiplayerRun]: (input) => multiplayer.run(currentSession, input),
+          [WS_METHODS.multiplayerSubscribe]: () => multiplayer.events(caller),
+          [WS_METHODS.multiplayerRun]: (input) => multiplayer.run(caller, input),
           [WS_METHODS.multiplayerServiceOutput]: (input) => multiplayer.serviceOutput(input),
           [WS_METHODS.secretsAnswerRequest]: (input) =>
             Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
@@ -5352,6 +5356,7 @@ export const makeWsRoute = <E, R>(
           surface: clientAnalyticsProps.surface,
         }),
       );
+      const memberId = MultiplayerStore.memberOfSession(session);
       const connection: WsConnectionContext = {
         session,
         clientAnalyticsProps,
@@ -5364,13 +5369,13 @@ export const makeWsRoute = <E, R>(
           : undefined,
         middleware: RpcAuthorization.onlyOwnThreads(
           middleware,
-          yield* MultiplayerStore.ownsThread(session.subject),
+          yield* MultiplayerStore.ownsThread(memberId),
         ),
       };
       const rpcWebSocketHttpEffect = yield* Effect.gen(function* () {
         const { protocol, httpEffect } = yield* RpcServer.makeProtocolWithHttpEffectWebsocket;
         yield* startRpcServer(connection).pipe(
-          MultiplayerStore.runAsSubject(session.subject),
+          MultiplayerStore.runAsMember(memberId),
           Effect.provideService(RpcServer.Protocol, withOutputWindow(protocol, { ackWindow })),
           Effect.forkScoped,
         );

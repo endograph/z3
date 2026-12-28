@@ -144,11 +144,28 @@ model.
   than an MCP tool. The same route mints a code that links another environment at a chosen access
   level, and the linking side's RPC requires the caller to hold that level's scopes.
 
+### Identity and access
+
+A person can be a guest on one thread in a personal environment and a member of a shared
+environment. Each grant has its own lifetime. Closing the guest link leaves the membership
+alone. Removing the member leaves the guest link alone. Neither grant changes the other
+environment's policy, tools or credentials.
+
+These links prove possession alone. Neither flow stores a verified identity today.
+When sign-in is available, record the issuing authority together with its identifier for
+the person. Verify that pair with the issuer. Never infer it from a name, Linux account,
+device or session subject, or trust an identity reported by another environment.
+
+By default, only the server and the environment owner should see that pair. Use it to
+recognize someone returning or receiving an invitation. Access still comes from a guest
+link or membership. Even a verified guest must stay on the guest routes. Issuing an
+environment session for that guest would give them the permissions of a paired device.
+
 ### Members of a shared environment
 
 [Sharing](../user/share-with-people.md) gives an environment several people. It exists to stop accidental use of someone else's login between people who trust each other; it does not contain a hostile member, who can edit the checkout everyone's agents run in.
 
-- **The person is the session's `subject`** (`member:<id>`). Other browser and device sessions are the owner's, so stock sessions, relays and pairing keep their meaning. An MCP client has no person: in a shared environment it works only through a link that a member asked for, which `MemberLinks` ties to that member and the linking environment before the credential is released, and rechecks on every use. Names and origin IDs tell links apart and grant nothing. Handlers do not check people one by one: `MultiplayerStore.runAsSubject` and `runAsThreadOwner` put the account in the fiber, and the process, terminal and forge-token boundaries read it there. A new way to start a process or read a login must go through those boundaries or it runs as the server.
+- **An environment session selects a local membership.** `member:<id>` names a `MemberId` on this host. Ordinary device, relay and CLI sessions keep the owner's membership, including custom CLI subjects. An MCP client has no person: in a shared environment it works only through a link that a member asked for, which `MemberLinks` ties to that member and the linking environment before the credential is released, and rechecks on every use. Names and origin IDs tell links apart and grant nothing. Handlers do not check people one by one: `MultiplayerStore.runAsMember` and `runAsThreadOwner` put the account in the fiber, and the process, terminal and forge-token boundaries read it there. A new way to start a process or read a login must go through those boundaries or it runs as the server.
 - **Nothing goes out.** While an environment is shared, `PeerLinks` refuses to create, read or use an outgoing link, whichever client, tool or cached connection asks. Otherwise anyone here could act on another person's computer. The flag is live, not a managed policy, because that would also refuse incoming links.
 - **Settings are the owner's, whatever an agent's access level.** Full access decides what an agent does without asking, not whose environment it is. MCP servers saved in Settings carry the owner's logins, so they reach only the owner's agents.
 - **Fail closed.** A member whose account is missing or removed is refused, and so is everyone while the host no longer keeps the accounts apart (`HostCheck`). Falling back to the server's account would spend the owner's subscription and push under their name.

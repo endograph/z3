@@ -33,7 +33,9 @@ export const makeExternalMcpResolver = Effect.gen(function* () {
     const session = yield* auth.authenticateHttpRequest(request);
     if (!session.scopes.includes(AuthOrchestrationOperateScope)) return undefined;
     // The tools then act as the thread's owner.
-    const ownsThread = yield* MultiplayerStore.ownsThread(session.subject);
+    const ownsThread = yield* MultiplayerStore.ownsThread(
+      MultiplayerStore.memberOfSession(session),
+    );
     if (ownsThread !== undefined && !(yield* ownsThread(threadId))) return undefined;
     const thread = yield* threads.getThreadShell(threadId);
     if (thread === null || thread.deletedAt !== null) return undefined;

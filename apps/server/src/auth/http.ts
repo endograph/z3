@@ -289,7 +289,7 @@ export const layerAuthenticatedAuth = Layer.effect(
             ...session,
             scopes: new Set(session.scopes),
           }),
-          MultiplayerStore.runAsSubject(session.subject),
+          MultiplayerStore.runAsMember(MultiplayerStore.memberOfSession(session)),
         );
         return yield* session.subject === EnvironmentAuth.CLOUD_CONNECT_SUBJECT
           ? traceAuthenticatedRelayRequest(handler, { startTime, endTime })

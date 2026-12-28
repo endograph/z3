@@ -12,7 +12,6 @@ import * as Effect from "effect/Effect";
 
 import * as HostHandoff from "../../../multiplayer/HostHandoff.ts";
 import * as Multiplayer from "../../../multiplayer/Multiplayer.ts";
-import { memberSubject } from "../../../multiplayer/MultiplayerStore.ts";
 import { encryptedPeerOrigin } from "../../../peer/PeerLinks.ts";
 import * as PeerLinkRequests from "../../../peer/PeerLinkRequests.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -31,9 +30,7 @@ const peopleForCaller = Effect.gen(function* () {
   const multiplayer = yield* Multiplayer.Multiplayer;
   const account = yield* ExecutionIdentity;
   const memberId = MemberId.make(account?.memberId ?? OWNER_MEMBER_ID);
-  return yield* multiplayer
-    .people({ subject: memberSubject(memberId), scopes: AuthStandardClientScopes })
-    .pipe(failed);
+  return yield* multiplayer.people({ memberId, scopes: AuthStandardClientScopes }).pipe(failed);
 });
 
 const DONE_MESSAGE: Record<Exclude<SharingMcpRequestResult["status"], "pending">, string> = {
