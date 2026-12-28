@@ -138,7 +138,7 @@ class ClientKindTests(unittest.TestCase):
 
 
 class LinkHostTests(unittest.TestCase):
-    """The invitation link hosts are baked into a client build, so they are part of its key."""
+    """The link hosts for shared environments are baked into a client build, so they are part of its key."""
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)

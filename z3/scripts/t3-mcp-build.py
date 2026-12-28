@@ -51,21 +51,20 @@ PATCHES = {
     # build, so a port runs it by hand; its web test runs with reup-button's below.
     'bots': (True, 'server', ['src/mcp/toolkits/thread/threadBot.test.ts']),
     # Several people share one environment, each with their own logins. Stacked on bots. The
-    # server enforces who may do what; the desktop app gets the People settings and joining from
-    # this same patch. These tests cover running as a person, handing over a pairing code, links
-    # and what each RPC allows; the lab in scripts/multiplayer covers the rest on Linux.
+    # server enforces who may do what; the desktop app gets the People settings from this
+    # same patch. These tests cover running as a person, whose thread is whose, links and what each RPC allows; the lab in scripts/multiplayer covers the rest on Linux.
     'multiplayer': (True, 'server', ['src/multiplayer/ExecutionIdentity.test.ts',
-                                     'src/multiplayer/HostHandoff.test.ts',
+                                     'src/multiplayer/SharedThreads.test.ts',
                                      'src/multiplayer/MemberLinks.test.ts',
                                      'src/auth/RpcAuthorization.test.ts']),
     # Client patches change apps/web, built separately from the server. A
     # `web` patch goes into the client served to browsers (`web-sync`) and
     # into the desktop app; a `desktop` patch only into the desktop app
     # (`desktop-prepare`, t3-desktop-update.sh).
-    # Tappable invitations, on multiplayer. In browsers too, because the invitation page is
-    # the shared server's own web client. The hosts come from .env (link_hosts below); the
-    # iPhone's half is in mobile-multiplayer. A port runs its tests by hand: client-runtime's
-    # memberLink.test.ts, and JoinPage.browser.test.tsx, which needs a browser.
+    # Tappable links into a shared environment, on multiplayer. In browsers too, because its
+    # owner adds people from the shared server's own web client. The hosts come from .env (link_hosts below); the
+    # iPhone's half is in mobile-multiplayer. A port runs client-runtime's
+    # memberLink.test.ts by hand.
     'invitation-links': (True, 'web', []),
     # Stacked on bots (its working tree commits that patch first).
     # Also runs the web tests of thread-avatars and bots: they are server patches, and
@@ -300,7 +299,7 @@ def identity(version):
 
 
 def link_hosts():
-    """The invitation link hosts, as the VITE_ settings a client build bakes in: from
+    """The link hosts for shared environments, as the VITE_ settings a client build bakes in: from
     the environment, else z3/.env (z3/.env.example). Unset ones are left out."""
     env = TOOLS / '.env'
     text = env.read_text() if env.is_file() else ''

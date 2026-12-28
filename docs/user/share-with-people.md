@@ -1,22 +1,18 @@
 # Work with other people
 
-Share one environment with people you trust. Everyone sees the same projects and threads, and each person works in threads of their own, with their own agent and logins.
+Work on one Linux machine with people you trust. Everyone sees the same projects and threads, and each person works in threads of their own, with their own agent and logins.
 
-The shared environment runs on a Linux machine. People use it in the web app that machine hosts, or add it to their own T3 Code web or desktop app. Sharing covers the whole environment: everyone in it can read every thread, including those from before you turned on sharing, and change the shared checkouts. To show someone a single thread, use a [guest link](./guest-links.md).
+**Everyone in a shared environment can see and change everything there, and could reach each other's logins.** Separate logins prevent mix-ups. They keep nothing secret.
 
-Share a machine you set up for it rather than your own. Your own environment stays personal, and an environment that is [linked](./remote-access.md) to others cannot be shared until you unlink it.
+A shared environment is a machine of its own. Your own environment stays yours alone and cannot be turned into a shared one. People open the shared one in a browser, or add it to their own T3 Code app beside what they have. To show someone a single thread, use a [guest link](./guest-links.md) instead.
 
-## Prepare the machine
+## Set up the machine
 
-To have an agent do this, ask in any thread of your own environment, such as "Set up a shared environment on a new VM and invite Sam". The agent asks what it needs to know, prepares the machine with its own tools, and then shows a card in the thread. Check the machine and confirm. Your invitation link appears in the card for you alone: agents never see it, and it is not saved in the conversation. Send it yourself.
+To have an agent do this, open **Settings → Sharing & access → People** and choose **Set up with an agent**. That writes a message for you to read, change and send.
 
-The card also lets the other person in, replaces a link and takes an invitation back. For an environment that is already shared, ask for just the invitation. **Settings → Sharing & access → People → Set up with an agent** starts the same request.
+T3 Code and everyone's work run as one Linux account that is used for nothing else. T3 Code gives each person a folder there, and `~` is that folder in their agents, terminals and Git.
 
-T3 Code and everyone's work run as one Linux account that is used for nothing else. T3 Code gives each person a folder there, and `~` is that folder in their agents, terminals and Git. Logins live in it, so each person signs in once, as themselves. For Claude and Codex, choose **Sign in** under **Settings → Providers**. For other agents, Git and `gh`, use your own terminal in the shared environment. T3 Code never lends one person's login to another: if yours is missing, your turn fails.
-
-This prevents mix-ups between people who trust each other. It keeps nothing secret from them: anyone there could open someone else's folder if they tried.
-
-As an administrator of the host:
+As an administrator of the machine:
 
 1. Create the account, with nothing in its home but these SSH settings, which make `ssh` and Git use the keys of whoever the work is for:
 
@@ -44,23 +40,41 @@ As an administrator of the host:
    ```
 
 3. Put the projects in `/home/t3code/projects`, owned by `t3code`.
-4. Install agents, `gh` and T3 Code for everyone, such as in `/usr/local/bin`. Use the same build of T3 Code that your own environment runs. Another one may not be able to share, even with the same version number.
-5. Run `t3 serve` as `t3code` whenever the machine starts, for example from a systemd service with `User=t3code`. Keep keys and tokens out of its environment, and do not give the account `sudo`.
+4. Install agents, `gh` and T3 Code for everyone, such as in `/usr/local/bin`. Use the same build of T3 Code that your own environment runs. If `t3 serve --help` does not list `--shared`, that build cannot share.
+5. Start T3 Code as `t3code`:
 
-T3 Code checks the account's home when you turn on sharing and whenever it starts. If it finds a login there, or could write one, everyone's work stops and **People** says what to move. Fix it and choose **Check again**.
+   ```sh
+   sudo -iu t3code t3 serve --shared
+   ```
 
-## Share and invite
+   Have the machine run `t3 serve --shared` whenever it starts, for example from a systemd service with `User=t3code`. Keep keys and tokens out of its environment, and do not give the account `sudo`.
 
-1. Open **Settings → Sharing & access → People**, enter your name and choose **Turn on sharing**.
+6. Make it reachable for everyone who takes part, over [T3 Connect, Tailscale or HTTPS](./remote-access.md). Then pair your own device, with T3 Connect or with a link from this command:
+
+   ```sh
+   sudo -iu t3code t3 pair --ttl 15m
+   ```
+
+Whoever pairs this way owns the environment.
+
+`--shared` only takes an environment nobody has worked in, and it stays shared from then on. If something is in the way, the command ends and says what to do. T3 Code also checks the account's home at every later start. If it finds a login there, or could write one, everyone's work stops and **People** says what to move. Fix it and start T3 Code again.
+
+## Add people
+
+Open the shared environment's **Settings → Sharing & access → People**.
+
+1. Choose **Change name** beside your own entry, so that others see who you are.
 2. Under **Instructions for agents here**, write what every agent should know or avoid. It guides agents and does not restrict them.
-3. Enter the other person's name and choose **Create invitation**.
-4. Send them the link. It works once and expires.
+3. Enter the other person's name and choose **Add person**.
+4. Send them the link. It works once, for a day.
 
-The link shows what they join, who runs it and your instructions before they accept. On iPhone, tap the link to open the invitation in Z3. If the browser opens, choose **Open in Z3** or join in the browser. You can also paste the link into **Settings → Environments → Add environment**.
+Until they use it, they show as **Not connected yet**. **New link** replaces a link that got lost.
 
-With **Ask me before they get in**, the other person sees a code after opening the link. Approve them when they read you the same code.
+When you get such a link, open it in a browser, or paste it into **Settings → Environments → Add environment** in your own T3 Code app. On iPhone, tap the link to open it in Z3, or choose **Open in Z3** on the page.
 
-**Link a device** gives someone a link for their next browser or phone. **Remove** signs out all of a person's devices, ends their links, stops their agents, terminals and whatever else they left running, and keeps what they wrote. Their folder stays too, under `people` in T3 Code's data folder, until an administrator deletes it. If you invite them again, they start with an empty one.
+Then sign in to your own tools, once, as yourself. For Claude and Codex, choose **Sign in** under **Settings → Providers**. For other agents, Git and `gh`, use your own terminal in the shared environment. T3 Code never lends one person's login to another: if yours is missing, your turn fails.
+
+**Link a device** gives someone a link for their next browser or phone. **Remove** signs out all of a person's devices, ends their links, stops their agents, terminals and whatever else they left running, and keeps what they wrote. Their folder stays too, under `people` in T3 Code's data folder, until an administrator deletes it. If you add them again, they start with an empty one.
 
 ## Your folder and its limits
 
@@ -72,11 +86,11 @@ With **Ask me before they get in**, the other person sees a code after opening t
 
 ## Start work there from your own computer
 
-When you join from your own T3 Code app, **Let _your computer_ start work here as _you_** is already checked. Your agents can then send tasks to the shared environment, as you and with the access level you choose. You still answer their questions and approvals there.
+Once the shared environment is in your own T3 Code app, open its page from the row above the sidebar's search. **Let _your computer_ start work here as _you_** links the two, with the access level you choose. Your agents can then send tasks to the shared environment, as you. You still answer their questions and approvals there.
 
 The link goes one way: nothing in the shared environment can reach your computer through T3 Code. A shared environment cannot link to others at all, and only its people's own links can connect to it; other apps cannot.
 
-Linking never decides whether you are in. If it fails, or you left it out, use **Settings → Sharing & access → People** of the shared environment to link, try again or unlink.
+The same choice is in **Settings → Sharing & access → People** of the shared environment, where you can also unlink.
 
 ## Work beside each other
 
@@ -94,13 +108,13 @@ Every thread belongs to one person and runs their agent. You work in your own th
 
 ## Shared and personal
 
-| Shared by everyone                        | Yours alone                            |
-| ----------------------------------------- | -------------------------------------- |
-| Projects, checkouts and worktrees         | Agents, their logins and their context |
-| Every thread, to read                     | Your threads, to work in; terminals    |
-| Project servers under **Shared services** | Git author, Git and GitHub sign-in     |
-| Instructions for agents                   | MCP servers set up in your own agent   |
+| Shared by everyone                | Yours alone                            |
+| --------------------------------- | -------------------------------------- |
+| Projects, checkouts and worktrees | Agents, their logins and their context |
+| Every thread, to read             | Your threads, to work in; terminals    |
+| Instructions for agents           | Git author, Git and GitHub sign-in     |
+|                                   | MCP servers set up in your own agent   |
 
-Under **Shared services** at the top of a thread, start a project's actions or type a command. It runs once for everyone, in a folder without anyone's logins, and anyone can read its output, stop it or start it again. It does not start again by itself when T3 Code restarts. The same action started from the thread's details runs in your own terminal instead.
+Start a project's servers with its actions, or in a terminal. They run as you, and others can open them too. When you are removed, they stop.
 
-Only the person who runs the environment can change its settings or invite and remove people. MCP servers and logins saved in Settings reach only that person's agents. Launch arguments and environment variables you set for a provider can apply to everyone's agents, so put no logins in them.
+Only the owner can change the environment's settings or add and remove people. MCP servers and logins saved in Settings reach only that person's agents. Launch arguments and environment variables you set for a provider can apply to everyone's agents, so put no logins in them.
