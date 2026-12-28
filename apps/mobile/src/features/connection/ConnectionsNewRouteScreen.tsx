@@ -1,4 +1,5 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { isMemberPairingUrl } from "@t3tools/client-runtime/member-link";
 import { useMessages, T, useGT } from "gt-react-native";
 import { Button } from "../../components/ui/Button";
 import { ListRow } from "../../components/ui/ListRow";
@@ -35,6 +36,7 @@ import {
   devAutoConnectAttemptAtom,
   pairingLinksAllowed,
 } from "./devAutoConnect";
+import { serverPairingUrl } from "../multiplayer/pairingLinks";
 import { linkedEnvironmentPrefillAtom } from "./linkedEnvironmentPrefill";
 import { splitEnvironmentSections } from "./environmentSections";
 import { leaveSettingsPage } from "../settings/settings-navigation";
@@ -55,7 +57,11 @@ export function ConnectionsNewRouteScreen({
 }: StaticScreenProps<ConnectionsNewRouteParams | undefined>) {
   const params = route.params ?? {};
   // Store builds ignore the prefill so a link can never supply an attacker-chosen host and token.
-  const routePairingUrl = pairingLinksAllowed() ? (params.pairingUrl?.trim() ?? "") : "";
+  // Z3 lets a link into a commons fill the form, which shows the address and says what
+  // it is for; nothing is sent until the person confirms.
+  const givenPairingUrl = params.pairingUrl?.trim() ?? "";
+  const routePairingUrl =
+    pairingLinksAllowed() || isMemberPairingUrl(givenPairingUrl) ? givenPairingUrl : "";
   const known = useAtomValue(linkedEnvironmentPrefillAtom);
   const linked = known !== null && known.environmentId === params.linked ? known : null;
   const Form = hasCloudPublicConfig() && params.mode !== "direct" ? CloudPairingForm : PairingForm;
@@ -101,6 +107,7 @@ function PairingForm({
   const [initialPairing] = useState(() => parsePairingUrl(routePairingUrl || connectionPairingUrl));
   const [hostInput, setHostInput] = useState(linked?.host ?? initialPairing.host);
   const [codeInput, setCodeInput] = useState(initialPairing.code);
+  const [forShared, setForShared] = useState(() => isMemberPairingUrl(routePairingUrl));
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   // The user's own edit or submit dismisses the dev auto-connect report.
@@ -139,8 +146,9 @@ function PairingForm({
   };
 
   const handleHostChange = (value: string) => {
-    const pairing = parsePairingUrl(value);
+    const pairing = parsePairingUrl(serverPairingUrl(value));
     if (pairing.code) {
+      setForShared(isMemberPairingUrl(value));
       setHostInput(pairing.host);
       setCodeInput(pairing.code);
     } else {
@@ -179,10 +187,11 @@ function PairingForm({
     setScannerLocked(true);
 
     try {
-      const pairingUrl = extractPairingUrlFromQrPayload(data);
+      const pairingUrl = serverPairingUrl(extractPairingUrlFromQrPayload(data));
       const { host, code } = parsePairingUrl(pairingUrl);
       setHostInput(host);
       setCodeInput(code);
+      setForShared(isMemberPairingUrl(pairingUrl));
       onChangeConnectionPairingUrl(pairingUrl);
       setScannerPaused(true);
       setScannerLocked(false);
@@ -322,7 +331,9 @@ function PairingForm({
               {pairingConnectionError ??
                 (linked
                   ? gt`Create a pairing code on ${{ environment: linked.label }}, in its Settings → Sharing & access or with \`t3 auth pairing create\`, and enter it here.`
-                  : gt`For machines on your local network or tailnet. The machine keeps its own provider credentials.`)}
+                  : forShared
+                    ? gt`A commons is a separate machine you share with people who were invited. Everyone in it can see and change everything there, and could reach each other's logins.`
+                    : gt`For machines on your local network or tailnet. The machine keeps its own provider credentials.`)}
             </Text>
           </View>
 
