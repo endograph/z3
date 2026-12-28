@@ -4,7 +4,7 @@ Work on one machine with people you trust, in a **commons**: a separate machine 
 
 **Everyone in a commons can see and change everything there.** Each person signs in to their own coding agents, and T3 Code never uses someone else's. All other logins saved there, such as GitHub, are for everyone. This prevents mix-ups. It does not keep people apart: everything runs as one computer account, so with some effort anyone there can reach anyone's files.
 
-A commons is a machine of its own, for as long as you need it. Your own environment stays yours alone and cannot be turned into a commons. People open the commons in a browser, or add it to their own T3 Code app beside what they have. To show someone a single thread, use a [guest link](./guest-links.md) instead.
+A commons is a machine of its own, for as long as you need it. Your own environment stays yours alone and cannot be turned into a commons. People open the commons in a browser, or add it to their own T3 Code app beside what they have. To show someone a single thread, [share that thread](./guest-links.md) instead.
 
 ## Set up the machine
 
