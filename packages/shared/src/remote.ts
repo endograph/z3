@@ -186,6 +186,24 @@ export const markCommonsLink = (url: URL): URL => {
 export const isMarkedCommonsLink = (url: URL): boolean =>
   readHashParams(url).get(COMMONS_PARAM) === "1";
 
+const THREAD_INVITE_PREFIX = "z3t_";
+
+/**
+ * The credential in the link of someone invited to a single thread. It is the link's own marker:
+ * it opens sign-in with the invited email and nothing else, on any number of devices, and no server
+ * takes it for a pairing code. Such a link is not one into a commons.
+ */
+export const threadInviteToken = (inviteId: string): string => THREAD_INVITE_PREFIX + inviteId;
+
+export const isThreadInviteToken = (credential: string): boolean =>
+  /^z3t_[A-Za-z0-9_-]{43}$/u.test(credential);
+
+export const buildThreadInviteUrl = (baseUrl: string, token: string): string =>
+  setPairingTokenOnUrl(new URL("/pair", baseUrl), token).href;
+
+const isThreadInviteLink = (url: URL): boolean =>
+  isThreadInviteToken(getPairingTokenFromUrl(url) ?? "");
+
 /** The link a server prints for one device. */
 export const buildPairingUrl = (baseUrl: string, credential: string, commons: boolean): string => {
   const link = setPairingTokenOnUrl(
@@ -213,11 +231,12 @@ export const readHostedPairingRequest = (url: URL): HostedPairingRequest | null 
 
 /**
  * Wraps a pairing URL in the `t3code://pair` link that desktop opens and mobile scans. A link into
- * a commons goes to Z3, the app that knows what a commons is.
+ * a commons or to one thread goes to Z3, the app that knows them.
  */
 export const buildPairingAppLink = (pairingUrl: string): string => {
   const url = parseUrl(pairingUrl);
-  const scheme = url !== null && isMarkedCommonsLink(url) ? "z3" : "t3code";
+  const isForZ3 = url !== null && (isMarkedCommonsLink(url) || isThreadInviteLink(url));
+  const scheme = isForZ3 ? "z3" : "t3code";
   return `${scheme}://pair?${new URLSearchParams([[PAIRING_APP_LINK_PARAM, pairingUrl]])}`;
 };
 
