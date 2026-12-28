@@ -9,8 +9,8 @@
 # `z3-mobile-prepare.sh V` makes one. Default: the tree named in
 # ~/.t3/z3/tree (z3-mobile-prepare.sh writes it).
 #
-# The phone, Apple team, bundle id and OTA address come from .env at the
-# repo root (.env.example lists them).
+# The phone, Apple team, bundle id, OTA address and invitation link hosts come
+# from .env at the repo root (.env.example lists them).
 #
 # --install-only installs the last build (~/.t3/z3/Z3.app) without building,
 # e.g. after a build that exited 69 because the phone wasn't visible.
@@ -69,6 +69,8 @@ export APP_VARIANT=production T3CODE_IOS_PERSONAL_TEAM=1 \
   T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID="$Z3_BUNDLE_ID" \
   T3CODE_APPLE_TEAM_ID="$Z3_APPLE_TEAM_ID" T3CODE_MOBILE_UPDATES_ENABLED=0 \
   EXPO_NO_GIT_STATUS=1 CI=1
+# For app.config.ts, and so part of the fingerprint: changing one makes a native build.
+export Z3_JOIN_HOST="${Z3_JOIN_HOST:-}" Z3_SHARED_HOST="${Z3_SHARED_HOST:-}"
 eval "$(fnm env --shell bash)"
 fnm use 26.13.1 >/dev/null
 

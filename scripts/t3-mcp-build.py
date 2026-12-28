@@ -268,14 +268,33 @@ def identity(version):
                                      + [ROOT / 'scripts/t3-mcp-smoke.py'], SERVER_RECIPE)
 
 
+def link_hosts():
+    """The invitation link hosts, as the VITE_ settings a client build bakes in: from
+    the environment, else .env at the repo root (.env.example). Unset ones are left out."""
+    env = ROOT / '.env'
+    text = env.read_text() if env.is_file() else ''
+    hosts = {}
+    for name in ('Z3_JOIN_HOST', 'Z3_SHARED_HOST'):
+        saved = re.search(rf'^(?:export )?{name}=(.*)$', text, re.M)
+        host = os.environ.get(name, saved[1] if saved else '').strip().strip('"\'')
+        if host and not re.fullmatch(r'[a-z0-9-]+(\.[a-z0-9-]+)+', host):
+            raise RuntimeError(f'{name} must be a bare lowercase hostname')
+        if host:
+            hosts[f'VITE_{name}'] = host
+    return hosts
+
+
 def web_identity(version, kind='web'):
     check_version(version)
     select_stack(version)
     # Every patch the build applies, in order: client patches are made on top
     # of the server ones, and those also touch packages/contracts.
     prefix = 'desktop-' if kind == 'desktop' else ''
-    return version + '-' + prefix + digest_of([patch_path(name) for name in client_patches(kind)],
-                                              CLIENT_RECIPE)
+    key = digest_of([patch_path(name) for name in client_patches(kind)], CLIENT_RECIPE)
+    hosts = link_hosts()
+    if hosts:
+        key = hashlib.sha256(json.dumps([key, hosts], sort_keys=True).encode()).hexdigest()[:20]
+    return version + '-' + prefix + key
 
 
 def ready(path):
@@ -505,7 +524,7 @@ def build_web(version, destination, published_client, kind='web'):
         skip_licenses_plugin(source)
         # Release builds ship the client without sourcemaps.
         run([source / 'node_modules/.bin/vp', 'build'], cwd=source / 'apps/web',
-            env=dict(env, T3CODE_WEB_SOURCEMAP='false'))
+            env=dict(env, T3CODE_WEB_SOURCEMAP='false', **link_hosts()))
         out = work / 'web'
         client = out / 'client'
         shutil.copytree(source / 'apps/web/dist', client, ignore=shutil.ignore_patterns('.vite'))

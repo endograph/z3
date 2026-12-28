@@ -60,6 +60,14 @@ On a port, check what `boot.cjs` hooks: the `desktop:get-app-branding` channel a
 the wordmark's `a svg[aria-label="T3"]`. If either moved, that spot says T3 Code
 again and nothing else breaks. `identity.mjs` stops if the helpers changed.
 
+## Invitation link hosts
+
+`Z3_JOIN_HOST` and `Z3_SHARED_HOST` in `.env` are the bare hostnames behind tappable
+invitations. The iOS scripts export them to `app.config.ts`; the web and desktop builds get
+them as `VITE_Z3_JOIN_HOST` and `VITE_Z3_SHARED_HOST`. They are in the client builds' cache
+key and in the iOS fingerprint, so changing one rebuilds the clients, and the iOS app
+natively. The server build doesn't depend on them.
+
 ## A shared server on Linux
 
 `scripts/t3-mcp-build.py linux-prepare V` makes the build that several people can share

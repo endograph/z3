@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -134,6 +135,29 @@ class ClientKindTests(unittest.TestCase):
         web, desktop = self.builder.web_identity(version), self.builder.web_identity(version, 'desktop')
         self.assertNotEqual(web, desktop)
         self.assertTrue(desktop.startswith(version + '-desktop-'))
+
+
+class LinkHostTests(unittest.TestCase):
+    """The invitation link hosts are baked into a client build, so they are part of its key."""
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.builder = load_builder(Path(temp.name) / 'web')
+
+    def test_hosts_change_every_client_key_and_not_the_servers(self):
+        version, keys, servers = '1.2.3', [], set()
+        for hosts in (('', ''), ('join.example.test', ''), ('join.example.test', 'shared.example.test')):
+            with patch.dict(os.environ, Z3_JOIN_HOST=hosts[0], Z3_SHARED_HOST=hosts[1]):
+                keys += [self.builder.web_identity(version), self.builder.web_identity(version, 'desktop')]
+                servers.add(self.builder.identity(version))
+        self.assertEqual((len(set(keys)), len(servers)), (6, 1))
+
+    def test_hosts_reach_vite_only_when_set_and_bare(self):
+        with patch.dict(os.environ, Z3_JOIN_HOST='join.example.test', Z3_SHARED_HOST=''):
+            self.assertEqual(self.builder.link_hosts(), {'VITE_Z3_JOIN_HOST': 'join.example.test'})
+        for bad in ('https://join.example.test', 'join.example.test/join', 'join.example.test:8443'):
+            with patch.dict(os.environ, Z3_JOIN_HOST=bad), self.assertRaises(RuntimeError):
+                self.builder.link_hosts()
 
 
 if __name__ == '__main__':

@@ -28,8 +28,9 @@
 # Connect and crash reports to T3, and archive stops if either is configured.
 # The last --tree is remembered.
 #
-# Push, widgets, the share extension, Sign in with Apple and associated domains
-# are left out (T3CODE_IOS_PERSONAL_TEAM=1), and so are Expo's updates.
+# Push, widgets, the share extension, Sign in with Apple and T3's associated
+# domains are left out (T3CODE_IOS_PERSONAL_TEAM=1), and so are Expo's updates.
+# Z3_JOIN_HOST and Z3_SHARED_HOST in .env reach app.config.ts for invitation links.
 #
 # State, apart from the phone build's: ~/.t3/z3-testflight/. Heavy steps run
 # niced; --fast runs them at normal priority. Reuse one tree for every release:
@@ -109,7 +110,8 @@ archive() {
   export APP_VARIANT=production T3CODE_IOS_PERSONAL_TEAM=1 \
     T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID="$bundle_id" \
     T3CODE_IOS_BUILD_NUMBER="$build" T3CODE_MOBILE_UPDATES_ENABLED=0 \
-    EXPO_NO_GIT_STATUS=1 CI=1
+    EXPO_NO_GIT_STATUS=1 CI=1 \
+    Z3_JOIN_HOST="${Z3_JOIN_HOST:-}" Z3_SHARED_HOST="${Z3_SHARED_HOST:-}"
   [ -z "${Z3_APPLE_TEAM_ID:-}" ] || export T3CODE_APPLE_TEAM_ID="$Z3_APPLE_TEAM_ID"
   [ -z "$version" ] || export T3CODE_MOBILE_VERSION="$version"
   eval "$(fnm env --shell bash)"
