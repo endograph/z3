@@ -8,6 +8,8 @@ import { SymbolView } from "./AppSymbol";
 import { AppText, AppTextInput, PLAIN_INPUT_CLASS_NAME, PLAIN_INPUT_LINE_STYLE } from "./AppText";
 import { SecretTextInput } from "./SecretTextInput";
 
+const KEYBOARD_TYPES = { verbatim: "default", url: "url", email: "email-address" } as const;
+
 type ListInputRowProps = {
   readonly value: string;
   readonly onChangeText: (value: string) => void;
@@ -15,9 +17,9 @@ type ListInputRowProps = {
   readonly disabled?: boolean;
   /**
    * For names, paths and addresses: the keyboard doesn't capitalize, correct or restyle what is
-   * typed. "url" also brings up the URL keyboard.
+   * typed. "url" and "email" also bring up a keyboard for them.
    */
-  readonly keyboard?: "verbatim" | "url";
+  readonly keyboard?: keyof typeof KEYBOARD_TYPES;
   /** For a value that can be secret: true masks it, with an eye to show it; false shows it. */
   readonly secret?: boolean;
   /** The environment holds a value it doesn't send; typing replaces it. */
@@ -102,7 +104,7 @@ export function ListInputRow(props: ListInputRowProps) {
             )}
             style={multiline ? undefined : PLAIN_INPUT_LINE_STYLE}
             textAlignVertical={multiline ? "top" : "center"}
-            {...(verbatim
+            {...(props.keyboard !== undefined
               ? {
                   autoCapitalize: "none",
                   autoComplete: "off",
@@ -110,7 +112,7 @@ export function ListInputRow(props: ListInputRowProps) {
                   importantForAutofill: "no",
                   spellCheck: false,
                   textContentType: "none",
-                  keyboardType: props.keyboard === "url" ? "url" : "default",
+                  keyboardType: KEYBOARD_TYPES[props.keyboard],
                 }
               : {})}
           />

@@ -429,7 +429,7 @@ export function SettingsThreadRowsRouteScreen() {
                   titleRegenerationSupported={false}
                   canOperateThread={false}
                   triageOnly={false}
-                  canShareWithGuest={false}
+                  canShare={false}
                   canMoveThreads={false}
                   onSwipeableWillOpen={noop}
                   onSwipeableClose={noop}

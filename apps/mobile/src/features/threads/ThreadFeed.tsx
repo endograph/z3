@@ -89,7 +89,7 @@ import { GuestBubbleTint, GuestMessageName } from "./guestMessageStyle";
 import { mergeSharedMessages } from "../multiplayer/otherPeople";
 import { SharedMessageRow } from "../multiplayer/SharedMessageRow";
 import { useSharedTimeline } from "../multiplayer/useMultiplayer";
-import { ThreadGuestPendingMessage, useThreadGuestShare } from "./ThreadGuestShareBar";
+import { ThreadGuestPendingMessage, useThreadGuestShare } from "./ThreadGuestShare";
 import { LinkRequestCard } from "./LinkRequestCard";
 import { FeedbackRequestCard } from "./FeedbackRequestCard";
 import { HandoffRequestCard } from "./HandoffRequestCard";

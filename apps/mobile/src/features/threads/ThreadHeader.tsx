@@ -28,6 +28,8 @@ import { useNowAfter } from "../../lib/clock";
 import { useThreadListActions } from "../home/useThreadListActions";
 import { useNavigation } from "@react-navigation/native";
 import { useCanFollow } from "../../state/threadFollows";
+import { canShareThreadAtom } from "../../state/threadSharing";
+import { useShareAction } from "../multiplayer/useShareAction";
 import { useThreadPersonMenu } from "../multiplayer/useThreadPersonMenu";
 import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
 import { useThreadListNow } from "./use-thread-list-now";
@@ -133,7 +135,11 @@ export function ThreadHeader(props: {
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const openInEditor = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
   const filesVisible = props.inspectorMode === "files" && panes.auxiliaryPaneVisible;
+  const ref = { environmentId, threadId: ThreadId.make(String(props.gitControls.threadId)) };
+  const threadRef = props.draft || !ref.threadId ? null : ref;
   const actions: AppBarAction[] = [];
+  const shareAction = useShareAction(threadRef);
+  if (shareAction) actions.push(shareAction);
   if (props.hasThreadCwd) {
     actions.push({
       accessibilityLabel: filesVisible ? gt`Close files` : gt`Open files`,
@@ -168,8 +174,7 @@ export function ThreadHeader(props: {
     gitMenu && props.activityMenu
       ? { ...gitMenu, items: [...props.activityMenu.items, ...gitMenu.items] }
       : (gitMenu ?? props.activityMenu);
-  const ref = { environmentId, threadId: ThreadId.make(String(props.gitControls.threadId)) };
-  const watching = useAtomValue(threadWatches.watching(props.draft || !ref.threadId ? null : ref));
+  const watching = useAtomValue(threadWatches.watching(threadRef));
   if (watching !== null)
     titleMenu.push({
       id: "thread-watch",
@@ -179,13 +184,21 @@ export function ThreadHeader(props: {
       onPress: () => appAtomRegistry.set(threadWatches.status(ref), watching ? "unwatch" : "watch"),
     });
   const navigation = useNavigation();
-  const canFollow = useCanFollow(props.draft || !ref.threadId ? null : ref);
+  const canFollow = useCanFollow(threadRef);
   if (canFollow)
     titleMenu.push({
       id: "thread-follows",
       title: gt`Followed threads`,
       icon: "link",
       onPress: () => navigation.navigate("ThreadFollows", ref),
+    });
+  const canShare = useAtomValue(canShareThreadAtom(threadRef?.environmentId ?? null));
+  if (canShare)
+    titleMenu.push({
+      id: "thread-share",
+      title: gt`Share…`,
+      icon: "person.badge.plus",
+      onPress: () => navigation.navigate("ShareThread", ref),
     });
   const personMenu = useThreadPersonMenu(ref);
   if (personMenu) titleMenu.push(personMenu);

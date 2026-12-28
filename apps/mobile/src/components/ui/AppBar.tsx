@@ -1,6 +1,7 @@
 import { useGT, useLocale, useMessages } from "gt-react-native";
 import { iosThreadMenuTitle } from "@t3tools/client-runtime/mobile-thread-title";
 
+import { HeaderCountButton } from "./HeaderCountButton";
 import { Toolbar } from "./Toolbar";
 import { AppActivityIndicator } from "./AppActivityIndicator";
 import type {
@@ -311,6 +312,10 @@ export function AppBar(props: AppBarProps) {
                 >
                   <AppActivityIndicator color={action.tintColor} />
                 </View>
+              </Toolbar.Custom>
+            ) : action.count !== undefined ? (
+              <Toolbar.Custom key={action.accessibilityLabel}>
+                <HeaderCountButton {...action} count={action.count} />
               </Toolbar.Custom>
             ) : (
               <ScreenHeaderButton

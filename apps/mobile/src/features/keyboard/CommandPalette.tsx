@@ -63,7 +63,6 @@ import { environmentPresentations } from "../../state/presentation";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useThreadSearch } from "../../state/queries";
 import { requestThreadMessageJump } from "@t3tools/client-runtime/thread-message-jump";
-import { useCanShareWithGuest } from "../threads/useCanShareWithGuest";
 import { useCanMoveThreads } from "../../state/threadHandoff";
 import { useCanMoveThreadWorkspace } from "../threads/useThreadWorkspace";
 import {
@@ -95,6 +94,8 @@ import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { useProjectsInSidebarOrder } from "../home/projects-in-sidebar-order";
 import { threadOpens } from "../../state/threadOpens";
+import { useOwn } from "../../state/invitations";
+import { canShareThreadAtom } from "../../state/threadSharing";
 
 const PALETTE_COMMANDS: ReadonlyArray<HardwareKeyboardCommand> = [
   "commandPalette",
@@ -270,7 +271,7 @@ export function CommandPalette(props: {
   const boringSidebarEnabled = useAtomValue(mobilePreferencesAtom, (prefs) =>
     AsyncResult.isSuccess(prefs) ? prefs.value.boringSidebarEnabled === true : null,
   );
-  const environments = useWorkspaceEnvironments();
+  const environments = useOwn(useWorkspaceEnvironments());
   const { savedConnectionsById } = useSavedRemoteConnections();
   const [query, setQuery] = useState("");
   // Ranking is relative to when the palette opened, so rows do not reorder as time passes.
@@ -326,7 +327,7 @@ export function CommandPalette(props: {
     useAtomValue(serverEnvironment.prepareTriage.permissionAtom(triageEnvironmentId)) &&
     triageEnvironmentId !== null &&
     serverConfigs.get(triageEnvironmentId)?.environment.capabilities.triage === true;
-  const canShareWithGuest = useCanShareWithGuest(activeThreadRef?.environmentId ?? null);
+  const canShare = useAtomValue(canShareThreadAtom(activeThreadRef?.environmentId ?? null));
   const canMoveThreads = useCanMoveThreads(activeThreadRef?.environmentId ?? null);
   const canFollow = useCanFollow(activeThreadRef);
   const watching = useAtomValue(threadWatches.watching(activeThreadRef));
@@ -524,13 +525,13 @@ export function CommandPalette(props: {
           run: () => runCommand(command),
         })),
       );
-      if (canShareWithGuest) {
+      if (canShare) {
         actions.push({
-          key: "shareWithGuest",
+          key: "shareThread",
           kind: "action",
-          title: gt`Share with guest`,
-          searchTerms: ["share", "guest", "invite", "link", "teammate"],
-          run: () => navigation.navigate("ThreadGuestShare", activeThreadRef),
+          title: gt`Share…`,
+          searchTerms: ["share", "guest", "invite", "email", "link", "teammate"],
+          run: () => navigation.navigate("ShareThread", activeThreadRef),
         });
       }
       if (
@@ -636,7 +637,7 @@ export function CommandPalette(props: {
     savePreferences,
     environments.length,
     canTriage,
-    canShareWithGuest,
+    canShare,
     canMoveThreads,
     canMoveWorkspace,
     navigation,
