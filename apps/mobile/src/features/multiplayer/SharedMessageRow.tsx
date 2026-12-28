@@ -84,7 +84,7 @@ export function SharedMessageRow(props: {
         {entry.activeRunId === null ? null : (
           <StopRunButton
             key={entry.activeRunId}
-            environmentId={props.environmentId}
+            environmentId={entry.environmentId}
             threadId={entry.threadId}
             runId={entry.activeRunId}
             name={name}

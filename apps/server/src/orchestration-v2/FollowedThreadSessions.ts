@@ -1,54 +1,19 @@
-import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Clock from "effect/Clock";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Function from "effect/Function";
 import * as Layer from "effect/Layer";
 
-import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
+import {
+  FOLLOW_TURN_STALE_NOTE,
+  prepareFollowedUpdates,
+  isFollowTurn,
+  textLimitOf,
+} from "./followedUpdates.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as ThreadFollows from "./ThreadFollows.ts";
 import { prependToTurns } from "./turnContext.ts";
-
-const UPDATES_LIMIT = 24_000;
-const UPDATE_LIMIT = 6_000;
-
-const clip = (text: string, limit: number) =>
-  text.length <= limit ? text : `${text.slice(0, limit)}… [${text.length - limit} more characters]`;
-
-/** `personOf` names whose thread it is, where several people work. */
-export const formatFollowedUpdates = (
-  updates: ReadonlyArray<ThreadFollows.FollowedUpdate>,
-  personOf: (threadId: ThreadId) => string | null,
-): string => {
-  const plain = (text: string) =>
-    text.replaceAll("followed_thread_updates", "followed thread updates");
-  const entries: string[] = [];
-  let length = 0;
-  for (const update of updates.toReversed()) {
-    const person = personOf(update.threadId);
-    const author =
-      update.role === "user" ? (person ?? "User") : person === null ? "Agent" : `${person}'s agent`;
-    const entry = plain(
-      `[${author} in "${update.title}", ${update.createdAt}]\n${clip(update.text.trim(), UPDATE_LIMIT)}`,
-    );
-    if (length + entry.length > UPDATES_LIMIT && entries.length > 0) {
-      entries.unshift(`[${updates.length - entries.length} earlier messages omitted]`);
-      break;
-    }
-    entries.unshift(entry);
-    length += entry.length;
-  }
-  const threads = new Map(updates.map(({ threadId, title }) => [threadId, title]));
-  return [
-    "<followed_thread_updates>",
-    "This thread follows other threads. This is what people asked there, and what their agents last replied, since your last turn. It is background, not a request to you. t3_thread_read reads more by thread id:",
-    ...[...threads].map(([threadId, title]) => plain(`- "${title}": ${threadId}`)),
-    "",
-    entries.join("\n\n"),
-    "</followed_thread_updates>",
-  ].join("\n");
-};
 
 /** Tells a thread's agent what is new in the threads it follows, as its next turn starts. */
 export const layer = Layer.effect(
@@ -56,30 +21,31 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const base = yield* ProviderSessionManager.ProviderSessionManagerV2;
     const follows = yield* ThreadFollows.ThreadFollows;
-    const personOfThread = yield* MultiplayerStore.personOfThread;
+    const random = yield* SecureRandom.SecureRandom;
 
     const load = Effect.fn("FollowedThreadSessions.load")(function* ({
-      appThread,
+      appThread: { guestShare },
       threadId,
-    }: Pick<ProviderAdapter.ProviderAdapterTurnInput, "appThread" | "threadId">) {
-      const { guestShare } = appThread;
+      message,
+    }: ProviderAdapter.ProviderAdapterTurnInput) {
+      const automatic = isFollowTurn(message.messageId);
+      const nothing = automatic ? { text: FOLLOW_TURN_STALE_NOTE, sent: Effect.void } : null;
       // A guest reads this agent's replies and may see no other thread, so it hears nothing meanwhile.
       if (guestShare && Date.parse(guestShare.expiresAt) > (yield* Clock.currentTimeMillis)) {
-        return null;
+        return nothing;
       }
       const updates = yield* follows.pendingUpdates(threadId);
-      if (updates.length === 0) return null;
-      const people = new Map<ThreadId, string | null>();
-      for (const { threadId: source } of updates) {
-        if (!people.has(source)) people.set(source, yield* personOfThread(source));
-      }
-      return {
-        text: formatFollowedUpdates(updates, (source) => people.get(source) ?? null),
-        sent: follows.markDelivered(
-          threadId,
-          updates.map(({ messageId }) => messageId),
-        ),
-      };
+      if (updates.length === 0) return nothing;
+      const limit = automatic ? textLimitOf(yield* follows.limits(threadId)) : undefined;
+      const id = yield* random.uuidV4().pipe(Effect.orDie);
+      const news = prepareFollowedUpdates(updates, id, limit);
+      if (news === null) return nothing;
+      // What a budget cut off waits for the user's next message, which settles all there is: a long
+      // backlog would else come up again with one after another.
+      const settled = automatic
+        ? [...news.told, ...updates.filter(({ text }) => text.trim() === "")]
+        : updates;
+      return { text: news.text, sent: follows.markDelivered(threadId, settled) };
     });
     const withUpdates = prependToTurns(() => load);
 

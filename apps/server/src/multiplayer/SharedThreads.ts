@@ -121,6 +121,7 @@ export const layerOrchestrator = Layer.effectContext(
           branch: source.branch,
           worktreePath: source.worktreePath,
         });
+        // These only tell: both work in one checkout and would else wake each other all day.
         yield* follows.follow({ threadId: own, sourceThreadId: threadId });
         yield* follows.follow({ threadId, sourceThreadId: own });
         return own;

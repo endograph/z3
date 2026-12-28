@@ -8,7 +8,12 @@ import {
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
-import type { ThreadFollow, ThreadFollowsEvent } from "@t3tools/contracts/threadFollows";
+import type {
+  ThreadFollow,
+  ThreadFollowBudget,
+  ThreadFollowsEvent,
+  ThreadFollowState,
+} from "@t3tools/contracts/threadFollows";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
@@ -27,41 +32,63 @@ import type { EnvironmentThreadState } from "./threadState.ts";
 
 type ThreadLinks = ReadonlyMap<ThreadId, ReadonlyArray<ThreadId>>;
 
-/** Which of an environment's threads follow which, from both ends. */
+/** Which threads follow which, as one environment's server tells it. */
 export interface FollowGraph {
+  /** Between threads of this environment, from both ends. */
   readonly sources: ThreadLinks;
   readonly followers: ThreadLinks;
+  /** Every follow of its threads, also of threads in linked environments. */
+  readonly follows: ReadonlyArray<ThreadFollowState>;
+  readonly budgets: ReadonlyMap<ThreadId, ThreadFollowBudget>;
+  /** Whether its follows can start turns and reach into linked environments. */
+  readonly acts: boolean;
 }
 
-const NO_FOLLOWS: FollowGraph = { sources: new Map(), followers: new Map() };
-
-const linked = (links: ThreadLinks, from: ThreadId, to: ThreadId): ThreadLinks => {
-  const known = links.get(from) ?? [];
-  return known.includes(to) ? links : new Map(links).set(from, [...known, to]);
+const graphOf = (
+  follows: ReadonlyArray<ThreadFollowState>,
+  budgets?: ReadonlyArray<ThreadFollowBudget>,
+): FollowGraph => {
+  const sources = new Map<ThreadId, ThreadId[]>();
+  const followers = new Map<ThreadId, ThreadId[]>();
+  const add = (links: Map<ThreadId, ThreadId[]>, from: ThreadId, to: ThreadId) => {
+    const known = links.get(from);
+    if (known === undefined) links.set(from, [to]);
+    else known.push(to);
+  };
+  for (const { threadId, sourceThreadId, sourceEnvironmentId } of follows) {
+    if (sourceEnvironmentId !== undefined) continue;
+    add(sources, threadId, sourceThreadId);
+    add(followers, sourceThreadId, threadId);
+  }
+  return {
+    sources,
+    followers,
+    follows,
+    budgets: new Map(budgets?.map((budget) => [budget.threadId, budget])),
+    acts: budgets !== undefined,
+  };
 };
-const unlinked = (links: ThreadLinks, from: ThreadId, to: ThreadId): ThreadLinks =>
-  new Map(links).set(
-    from,
-    (links.get(from) ?? []).filter((id) => id !== to),
-  );
-const followed = (graph: FollowGraph, { threadId, sourceThreadId }: ThreadFollow): FollowGraph => ({
-  sources: linked(graph.sources, threadId, sourceThreadId),
-  followers: linked(graph.followers, sourceThreadId, threadId),
+
+/** A follow on a server whose follows only tell. */
+const telling = (follow: ThreadFollow): ThreadFollowState => ({
+  ...follow,
+  act: false,
+  status: "active",
 });
+const sameFollow = (left: ThreadFollow, right: ThreadFollow) =>
+  left.threadId === right.threadId &&
+  left.sourceThreadId === right.sourceThreadId &&
+  left.sourceEnvironmentId === right.sourceEnvironmentId;
 
 export function applyThreadFollowsEvent(
   graph: FollowGraph | null,
   event: ThreadFollowsEvent,
 ): FollowGraph | null {
-  if (event.type === "snapshot") return event.follows.reduce(followed, NO_FOLLOWS);
+  if (event.type === "states") return graphOf(event.follows, event.budgets);
+  if (event.type === "snapshot") return graphOf(event.follows.map(telling));
   if (graph === null) return null;
-  const { threadId, sourceThreadId } = event.follow;
-  return event.type === "followed"
-    ? followed(graph, event.follow)
-    : {
-        sources: unlinked(graph.sources, threadId, sourceThreadId),
-        followers: unlinked(graph.followers, sourceThreadId, threadId),
-      };
+  const others = graph.follows.filter((follow) => !sameFollow(follow, event.follow));
+  return graphOf(event.type === "followed" ? [...others, telling(event.follow)] : others);
 }
 
 const NO_THREADS: ReadonlyArray<ThreadId> = [];
@@ -69,6 +96,118 @@ export const sourcesOf = (graph: FollowGraph | null, threadId: ThreadId) =>
   graph?.sources.get(threadId) ?? NO_THREADS;
 export const followersOf = (graph: FollowGraph | null, threadId: ThreadId) =>
   graph?.followers.get(threadId) ?? NO_THREADS;
+
+/** A follow as a list at either end shows it. */
+export interface FollowRow {
+  /** The environment the following thread is in, whose server keeps the follow. */
+  readonly environmentId: EnvironmentId;
+  readonly follow: ThreadFollowState;
+  /** The thread at the other end. */
+  readonly other: ScopedThreadRef;
+  /** What its server last heard it called, for one this app may not have. */
+  readonly title: string | undefined;
+  readonly environment: string | undefined;
+}
+
+export interface ThreadFollowRows {
+  readonly follows: ReadonlyArray<FollowRow>;
+  readonly followedBy: ReadonlyArray<FollowRow>;
+  /** What the thread's follows may start by themselves; null where they start nothing. */
+  readonly budget: ThreadFollowBudget | null;
+}
+
+/** What a thread follows and what follows it, in every environment this app is connected to. */
+export function followRows(
+  ref: ScopedThreadRef,
+  graphs: ReadonlyMap<EnvironmentId, FollowGraph>,
+): ThreadFollowRows {
+  const own = graphs.get(ref.environmentId);
+  const followedBy: FollowRow[] = [];
+  for (const [environmentId, graph] of graphs) {
+    for (const follow of graph.follows) {
+      if (
+        follow.sourceThreadId === ref.threadId &&
+        (follow.sourceEnvironmentId ?? environmentId) === ref.environmentId
+      ) {
+        followedBy.push({
+          environmentId,
+          follow,
+          other: { environmentId, threadId: follow.threadId },
+          title: undefined,
+          environment: undefined,
+        });
+      }
+    }
+  }
+  return {
+    follows: (own?.follows ?? [])
+      .filter(({ threadId }) => threadId === ref.threadId)
+      .map((follow) => ({
+        environmentId: ref.environmentId,
+        follow,
+        other: {
+          environmentId: follow.sourceEnvironmentId ?? ref.environmentId,
+          threadId: follow.sourceThreadId,
+        },
+        title: follow.title,
+        environment: follow.environment,
+      })),
+    followedBy,
+    budget: own?.budgets.get(ref.threadId) ?? null,
+  };
+}
+
+/** Until when the budget holds automatic turns back: null for as long as it stays as it is. */
+export const followPause = (
+  budget: ThreadFollowBudget | null,
+  now: number,
+): { readonly until: string | null } | undefined => {
+  const paused = budget?.paused;
+  if (paused === undefined) return undefined;
+  return paused.until !== null && Date.parse(paused.until) <= now ? undefined : paused;
+};
+
+export type FollowDirection = "follows" | "followed";
+
+/**
+ * Where the other end of a new follow can be: this environment, and those the following one links
+ * to, as a follow uses that link. Empty when this app knows none that can.
+ */
+export function followEnvironments(
+  { environmentId }: ScopedThreadRef,
+  direction: FollowDirection,
+  input: {
+    readonly connected: ReadonlyArray<EnvironmentId>;
+    readonly graphOf: (environmentId: EnvironmentId) => FollowGraph | null;
+    readonly linksOf: (environmentId: EnvironmentId) => ReadonlyArray<EnvironmentId>;
+  },
+): ReadonlyArray<EnvironmentId> {
+  const own = input.graphOf(environmentId);
+  const elsewhere = input.connected.filter((id) => {
+    if (id === environmentId) return false;
+    const [follower, source] = direction === "follows" ? [environmentId, id] : [id, environmentId];
+    return input.graphOf(follower)?.acts === true && input.linksOf(follower).includes(source);
+  });
+  return own === null ? elsewhere : [environmentId, ...elsewhere];
+}
+
+/**
+ * Whether the user must accept a follow first: other people write in the source's environment, and
+ * the agent that reads them works somewhere that is only the user's. The server decides; an app
+ * that cannot tell yet shows the follow as waiting.
+ */
+export const followNeedsAcceptance = (
+  source: MultiplayerState | null,
+  follower: MultiplayerState | null,
+) => source?.people.shared === true && follower?.people.shared !== true;
+
+/** Whether the user must first accept that news of a follow they have starts work by itself. */
+export const actingNeedsAcceptance = ({ act, othersWrite }: ThreadFollowState) =>
+  othersWrite === true && !act;
+
+/** Whether news of a follow may start work now, so that the thread's budget counts. */
+export const startsWork = ({ act, status }: ThreadFollowState) =>
+  act && (status === "active" || status === "unreachable");
 
 type JoinableThread = Pick<EnvironmentThreadShell, "id" | "projectId" | "worktreePath">;
 
@@ -197,6 +336,7 @@ export type SharedActivity =
 export interface SharedTimelineEntry {
   readonly id: string;
   readonly createdAt: string;
+  readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly title: string;
   /** Whose thread it is, when it is someone else's. */
@@ -231,6 +371,7 @@ const describeStep = (item: OrchestrationV2TurnItem | undefined): string | null 
  * thing its agent said about it. The steps in between stay in the thread, which Inspect opens.
  */
 export function sharedTimelineEntries(
+  environmentId: EnvironmentId,
   projection: OrchestrationV2ThreadProjection,
   member: Pick<Member, "id" | "name"> | null,
 ): ReadonlyArray<SharedTimelineEntry> {
@@ -241,6 +382,7 @@ export function sharedTimelineEntries(
     entries.push({
       id: `shared:${message.id}`,
       createdAt: DateTime.formatIso(message.createdAt),
+      environmentId,
       threadId,
       title,
       member,
@@ -256,6 +398,7 @@ export function sharedTimelineEntries(
       entries.push({
         id: `shared-run:${run.id}`,
         createdAt: DateTime.formatIso(run.requestedAt),
+        environmentId,
         threadId,
         title,
         member,
@@ -285,6 +428,7 @@ export function sharedTimelineEntries(
       createdAt: active
         ? "9999"
         : DateTime.formatIso(reply?.createdAt ?? run.completedAt ?? run.requestedAt),
+      environmentId,
       threadId,
       title,
       member,
@@ -311,6 +455,7 @@ export function sharedTimelineEntries(
     entries.push({
       id: `shared-settled:${threadId}`,
       createdAt: DateTime.formatIso(projection.thread.settledAt),
+      environmentId,
       threadId,
       title,
       member,
@@ -351,7 +496,9 @@ export function createThreadFollowAtoms<R, ER, E>(
   const graphAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get) =>
       get(input.isSupportedAtom(environmentId))
-        ? Option.getOrNull(AsyncResult.value(get(subscription({ environmentId, input: {} }))))
+        ? Option.getOrNull(
+            AsyncResult.value(get(subscription({ environmentId, input: { states: true } }))),
+          )
         : null,
     ).pipe(Atom.withLabel(`environment-thread-follows:${environmentId}`)),
   );
@@ -365,15 +512,24 @@ export function createThreadFollowAtoms<R, ER, E>(
       const projection = detail === null ? null : Option.getOrNull(detail.data);
       if (projection === null) return NO_ENTRIES;
       const member = otherMemberOf(get(input.multiplayerAtom(environmentId)), threadId);
-      return sharedTimelineEntries(projection, member ?? null);
+      return sharedTimelineEntries(environmentId, projection, member ?? null);
     }).pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-thread-entries:${key}`));
   });
   const entriesAtom = (ref: ScopedThreadRef) => entriesAtomFamily(threadKey(ref));
   const timelineAtomFamily = Atom.family((key: string) => {
     const { environmentId, threadId } = parseThreadKey(key);
     return Atom.make((get): ReadonlyArray<SharedTimelineEntry> => {
-      const entries = sourcesOf(get(graphAtom(environmentId)), threadId).flatMap((source) =>
-        get(entriesAtom({ environmentId, threadId: source })),
+      const follows = get(graphAtom(environmentId))?.follows ?? [];
+      // One the app is not connected to, or that its user has not accepted, shows nothing here.
+      const entries = follows.flatMap((follow) =>
+        follow.threadId === threadId && follow.status !== "waiting"
+          ? get(
+              entriesAtom({
+                environmentId: follow.sourceEnvironmentId ?? environmentId,
+                threadId: follow.sourceThreadId,
+              }),
+            )
+          : NO_ENTRIES,
       );
       return entries.length === 0
         ? NO_ENTRIES
@@ -393,5 +549,45 @@ export function createThreadFollowAtoms<R, ER, E>(
       label: "environment-data:thread-follows:set",
       tag: WS_METHODS.threadFollowsSet,
     }),
+    setLimits: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:thread-follows:set-limits",
+      tag: WS_METHODS.threadFollowsSetLimits,
+    }),
+  };
+}
+
+/** What a thread follows and what follows it, and where a new follow of it can reach. */
+export function createFollowReachAtoms(input: {
+  readonly connectedEnvironmentIdsAtom: Atom.Atom<ReadonlyArray<EnvironmentId>>;
+  readonly graphAtom: (environmentId: EnvironmentId) => Atom.Atom<FollowGraph | null>;
+  /** The environments one links to. */
+  readonly linksAtom: (environmentId: EnvironmentId) => Atom.Atom<ReadonlyArray<EnvironmentId>>;
+}) {
+  const rowsAtomFamily = Atom.family((key: string) => {
+    const ref = parseThreadKey(key);
+    return Atom.make((get) => {
+      const graphs = new Map<EnvironmentId, FollowGraph>();
+      for (const id of new Set([ref.environmentId, ...get(input.connectedEnvironmentIdsAtom)])) {
+        const graph = get(input.graphAtom(id));
+        if (graph !== null) graphs.set(id, graph);
+      }
+      return graphs.size === 0 ? null : followRows(ref, graphs);
+    }).pipe(Atom.withLabel(`environment-thread-follow-rows:${key}`));
+  });
+  const environmentsAtomFamily = Atom.family((key: string) => {
+    const [direction, threadKey] = JSON.parse(key) as [FollowDirection, string];
+    return Atom.make((get) =>
+      followEnvironments(parseThreadKey(threadKey), direction, {
+        connected: get(input.connectedEnvironmentIdsAtom),
+        graphOf: (id) => get(input.graphAtom(id)),
+        linksOf: (id) => get(input.linksAtom(id)),
+      }),
+    ).pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-follow-reach:${key}`));
+  });
+  return {
+    /** Null while loading and where threads cannot follow each other. */
+    rowsAtom: (ref: ScopedThreadRef) => rowsAtomFamily(threadKey(ref)),
+    environmentsAtom: (ref: ScopedThreadRef, direction: FollowDirection) =>
+      environmentsAtomFamily(JSON.stringify([direction, threadKey(ref)])),
   };
 }

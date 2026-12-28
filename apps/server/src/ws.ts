@@ -147,6 +147,7 @@ import { listAgentTools } from "./mcp/resolveAgentTools.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import { CanRememberProjectApproval } from "./orchestration-v2/CommandPolicy.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
+import * as LinkedFollows from "./peer/LinkedFollows.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
 import * as PeerThreadRelay from "./peer/PeerThreadRelay.ts";
@@ -3524,6 +3525,7 @@ const layerWsRpc = (
         const guestShares = yield* GuestShareService.GuestShareService;
         const multiplayer = yield* Multiplayer.Multiplayer;
         const threadFollows = yield* ThreadFollows.ThreadFollows;
+        const linkedFollows = yield* LinkedFollows.LinkedFollows;
         const caller = {
           memberId: MultiplayerStore.memberOfSession(currentSession),
           scopes: currentSession.scopes,
@@ -4165,9 +4167,11 @@ const layerWsRpc = (
                   }),
               ),
             ),
-          [WS_METHODS.threadFollowsSubscribe]: () => threadFollows.events,
-          [WS_METHODS.threadFollowsSet]: ({ following, ...follow }) =>
-            following ? threadFollows.follow(follow) : threadFollows.unfollow(follow),
+          [WS_METHODS.threadFollowsSubscribe]: ({ states }) =>
+            threadFollows.events(states === true),
+          [WS_METHODS.threadFollowsSet]: (input) => linkedFollows.set(input),
+          [WS_METHODS.threadFollowsSetLimits]: ({ threadId, limits }) =>
+            threadFollows.setLimits(threadId, limits),
           [WS_METHODS.multiplayerSubscribe]: () => multiplayer.events(caller),
           [WS_METHODS.multiplayerRun]: (input) => multiplayer.run(caller, input),
           [WS_METHODS.secretsAnswerRequest]: (input) =>
@@ -5439,6 +5443,7 @@ export const layer = Layer.unwrap(
     const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
     const peerLinks = yield* PeerLinks.PeerLinks;
     const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
+    const linkedFollows = yield* LinkedFollows.LinkedFollows;
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
@@ -5492,7 +5497,12 @@ export const layer = Layer.unwrap(
               ),
               Layer.provide(Layer.succeed(PeerLinks.PeerLinks, peerLinks)),
               Layer.provide(Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests)),
-              Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),
+              Layer.provide(
+                Layer.merge(
+                  Layer.succeed(LinkedFollows.LinkedFollows, linkedFollows),
+                  Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay),
+                ),
+              ),
               Layer.provide(Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing)),
               Layer.provide(Layer.succeed(ThreadHandoff.ThreadHandoff, threadHandoff)),
               Layer.provide(

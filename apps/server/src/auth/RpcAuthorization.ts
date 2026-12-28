@@ -446,6 +446,7 @@ const OWN_THREAD_METHODS: ReadonlySet<string> = new Set([
   WS_METHODS.secretsAnswerRequest,
   WS_METHODS.secretsStorePasted,
   WS_METHODS.threadFollowsSet,
+  WS_METHODS.threadFollowsSetLimits,
   ORCHESTRATION_V2_WS_METHODS.forceStopThread,
 ]);
 
