@@ -1095,7 +1095,6 @@ function askedForLinkedMachine(
   card: Extract<OrchestrationV2TurnItem, { readonly type: "link_request" }>,
   linked: Extract<OrchestrationV2InternalCommand, { readonly type: "link_request.record" }>,
 ): boolean {
-  if (card.sharing !== undefined || linked.sharing !== undefined) return false;
   if (card.requestedAccess !== linked.requestedAccess) return false;
   if (card.environmentId !== undefined) return card.environmentId === linked.linkedEnvironmentId;
   if (card.url !== undefined) return linked.url !== undefined && card.url === linked.url;
@@ -14116,10 +14115,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 : command.linkStatus === "failed"
                   ? "failed"
                   : "cancelled",
-            title:
-              command.sharing === undefined
-                ? (command.label ?? command.url ?? "Link an environment")
-                : "Share an environment",
+            title: command.label ?? command.url ?? "Link an environment",
             startedAt: existing?.startedAt ?? now,
             completedAt: pending ? null : now,
             updatedAt: now,
@@ -18366,11 +18362,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
    * `thread.mark-unread`, so the thread shows its normal Completed/unread
    * state; a live or queued run keeps priority and marks unread on its own.
    */
-  const dispatchExternalMessagePost = (
-    command: Extract<OrchestrationV2InternalCommand, { readonly type: "message.external.post" }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-  ) =>
-    Effect.gen(function* () {
+  const dispatchExternalMessagePost = Effect.fn("Orchestrator.dispatchExternalMessagePost")(
+    function* (
+      command: Extract<OrchestrationV2InternalCommand, { readonly type: "message.external.post" }>,
+      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    ) {
       const projection = yield* projectionStore
         .getThreadRecords(command.threadId, ["runs", "messages"], {
           messageIds: [command.messageId],
@@ -18467,7 +18463,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           streaming: false,
         },
       });
-    });
+    },
+  );
 
   const dispatchCheckpointRollbackFail = Effect.fn("Orchestrator.dispatchCheckpointRollbackFail")(
     function* (

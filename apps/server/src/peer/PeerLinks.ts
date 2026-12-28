@@ -222,23 +222,6 @@ const peerOrigin = (url: string) => {
 };
 
 /**
- * The same for an address an agent supplies, which gets no exception for a LAN: a machine's owner
- * and everyone invited to it would sign in there in clear.
- */
-export const encryptedPeerOrigin = Effect.fn("PeerLinks.encryptedPeerOrigin")(function* (
-  url: string,
-) {
-  const origin = yield* peerOrigin(url);
-  if (sendsInClear(origin)) {
-    return yield* new PeerLinkError({
-      reason: "unreachable",
-      message: `${origin} is plain http, which would send people's sign-ins unencrypted. Use its https address, or its Tailscale address.`,
-    });
-  }
-  return origin;
-});
-
-/**
  * The origins a link may use. Plain http counts only when nothing encrypted is
  * offered, so an unreachable encrypted address never sends a pairing code or
  * token in clear.

@@ -48,6 +48,7 @@ vi.mock("expo-camera", () => ({
   CameraView: () => null,
   useCameraPermissions: () => [null, vi.fn()],
 }));
+vi.mock("expo-constants", () => ({ default: { expoConfig: null } }));
 vi.mock("expo-haptics", () => ({
   notificationAsync: harness.haptics,
   NotificationFeedbackType: { Success: "success", Error: "error" },
@@ -130,6 +131,7 @@ vi.mock("../../state/use-remote-environment-registry", () => ({
   }),
 }));
 
+import { pairingNavigationUrl } from "../multiplayer/pairingLinks";
 import { ConnectionsNewRouteScreen } from "./ConnectionsNewRouteScreen";
 
 it("splits a pasted pairing link and preserves the code during address edits", () => {
@@ -167,4 +169,13 @@ it("splits a pasted pairing link and preserves the code during address edits", (
   } finally {
     act(() => root.unmount());
   }
+});
+
+it("opens links into a shared environment on the pairing form, and leaves other links alone", () => {
+  const link = "https://shared.example.com/pair#token=CODE&shared=1";
+  const form = `z3://connections/new?mode=direct&pairingUrl=${encodeURIComponent(link)}`;
+  expect(pairingNavigationUrl(link)).toBe(form);
+  expect(pairingNavigationUrl(`z3://pair?pairingUrl=${encodeURIComponent(link)}`)).toBe(form);
+  const own = "https://own.example.com/pair#token=CODE";
+  expect(pairingNavigationUrl(own)).toBe(own);
 });

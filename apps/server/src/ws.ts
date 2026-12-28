@@ -4170,7 +4170,6 @@ const layerWsRpc = (
             following ? threadFollows.follow(follow) : threadFollows.unfollow(follow),
           [WS_METHODS.multiplayerSubscribe]: () => multiplayer.events(caller),
           [WS_METHODS.multiplayerRun]: (input) => multiplayer.run(caller, input),
-          [WS_METHODS.multiplayerServiceOutput]: (input) => multiplayer.serviceOutput(input),
           [WS_METHODS.secretsAnswerRequest]: (input) =>
             Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
               Effect.andThen(secretRequests.answer(input)),

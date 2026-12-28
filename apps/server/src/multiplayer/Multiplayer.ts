@@ -1,4 +1,4 @@
-// oxlint-disable effecttsgo/node-builtin-import -- the code two people compare must be unpredictable.
+// oxlint-disable effecttsgo/node-builtin-import -- a person's id is part of their credential.
 import * as NodeCrypto from "node:crypto";
 
 import {
@@ -18,8 +18,6 @@ import {
 } from "@t3tools/contracts/auth";
 import { CommandId } from "@t3tools/contracts/baseSchemas";
 import {
-  type JoinRequest,
-  type JoinResponse,
   MemberId,
   type MultiplayerAction,
   type MultiplayerActionResult,
@@ -27,17 +25,13 @@ import {
   type MultiplayerEvent,
   type MultiplayerPeople,
   OWNER_MEMBER_ID,
-  type SharedServiceOutput,
-  type SharedServiceOutputInput,
 } from "@t3tools/contracts/multiplayer";
-import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
-import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
@@ -47,9 +41,7 @@ import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderSessionManager from "../orchestration-v2/ProviderSessionManager.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import * as ExecutionIdentity from "./ExecutionIdentity.ts";
-import * as HostHandoff from "./HostHandoff.ts";
 import * as MultiplayerStore from "./MultiplayerStore.ts";
-import * as SharedServices from "./SharedServices.ts";
 import * as SharedThreads from "./SharedThreads.ts";
 
 /** Everything needed to work together, and nothing that configures or shares the environment. */
@@ -66,8 +58,8 @@ export const MEMBER_SCOPES: ReadonlyArray<AuthEnvironmentScope> = [
 ];
 
 const DEVICE_LINK_TTL = Duration.minutes(15);
-/** The page redeems it at once; this only covers a slow connection. */
-const JOIN_CREDENTIAL_TTL = Duration.minutes(5);
+/** Someone else has to get this one first. */
+const NEW_PERSON_LINK_TTL = Duration.days(1);
 /** The person's own environment redeems it as soon as it has it. */
 const LINK_CODE_TTL = Duration.minutes(3);
 
@@ -83,17 +75,10 @@ export class Multiplayer extends Context.Service<
       caller: Caller,
       action: MultiplayerAction,
     ) => Effect.Effect<MultiplayerActionResult, MultiplayerError>;
-    readonly serviceOutput: (input: SharedServiceOutputInput) => Stream.Stream<SharedServiceOutput>;
-    /** What the page behind an invitation link asks for, before it has a session. */
-    readonly join: (request: JoinRequest) => Effect.Effect<JoinResponse, MultiplayerError>;
   }
 >()("t3/multiplayer/Multiplayer") {}
 
 const fail = (detail: string) => new MultiplayerError({ detail });
-const INVITE_GONE: JoinResponse = {
-  status: "refused",
-  message: "This invitation was already used, was withdrawn, or has expired. Ask for a new one.",
-};
 
 export const layer = Layer.effect(
   Multiplayer,
@@ -105,11 +90,7 @@ export const layer = Layer.effect(
     const joins = yield* SharedThreads.SharedThreadJoins;
     const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
     const terminals = yield* TerminalManager.TerminalManager;
-    const services = yield* SharedServices.SharedServices;
     const environment = yield* ServerEnvironment.ServerEnvironment;
-    const handoff = yield* HostHandoff.HostHandoff;
-    // One at a time, so an invitation cannot be opened twice or answered while it is opened.
-    const invitations = yield* Semaphore.make(1);
 
     const isManager = (caller: Caller) =>
       caller.memberId === OWNER_MEMBER_ID && caller.scopes.includes(AuthAccessWriteScope);
@@ -120,7 +101,6 @@ export const layer = Layer.effect(
         ? yield* auth.listSessions().pipe(Effect.mapError(() => fail("Could not list devices.")))
         : [];
       const me = caller.memberId;
-      const now = yield* Clock.currentTimeMillis;
       return {
         shared: store.isShared(),
         me,
@@ -131,25 +111,6 @@ export const layer = Layer.effect(
             (session) => MultiplayerStore.memberOfSession(session) === member.id,
           ).length,
         })),
-        invites: canManage
-          ? store
-              .invites()
-              .filter(
-                (invite) =>
-                  (invite.state === "open" || invite.state === "waiting") && invite.expiresAt > now,
-              )
-              .map((invite) => ({
-                id: invite.id,
-                name: invite.name,
-                requiresApproval: invite.requiresApproval,
-                expiresAt: DateTime.formatIso(DateTime.makeUnsafe(invite.expiresAt)),
-                claim:
-                  invite.state === "waiting" && invite.code !== null
-                    ? { code: invite.code, device: invite.device }
-                    : null,
-              }))
-          : [],
-        services: services.list(),
         instructions: store.instructions(),
         problem: store.problem(),
         links: sessions.flatMap((session) => {
@@ -188,94 +149,56 @@ export const layer = Layer.effect(
         }),
       );
 
-    const pairingFor = (memberId: MemberId, name: string, ttl: Duration.Duration) =>
-      auth
-        .createPairingLink({
-          subject: MultiplayerStore.memberSubject(memberId),
-          scopes: MEMBER_SCOPES,
-          label: name,
-          ttl,
-        })
-        .pipe(Effect.mapError((error) => fail(error.message)));
+    const sessionsOf = (memberId: MemberId) =>
+      Effect.map(auth.listSessions(), (sessions) =>
+        sessions.filter((session) => session.subject === MultiplayerStore.memberSubject(memberId)),
+      );
 
-    const admit = Effect.fnUntraced(function* (invite: ReturnType<typeof store.invites>[number]) {
-      const id = MemberId.make(`m${NodeCrypto.randomBytes(5).toString("hex")}`);
-      const issued = yield* pairingFor(id, invite.name, JOIN_CREDENTIAL_TTL);
-      yield* store.deleteInvite(invite.id);
-      yield* store.saveMember({ id, name: invite.name, removed: false });
-      return { status: "ready", credential: issued.credential } satisfies JoinResponse;
+    const endPairingLinks = Effect.fn("Multiplayer.endPairingLinks")(function* (
+      memberId: MemberId,
+    ) {
+      const subject = MultiplayerStore.memberSubject(memberId);
+      yield* Effect.forEach(
+        (yield* auth.listPairingLinks()).filter((link) => link.subject === subject),
+        (link) => auth.revokePairingLink(link.id),
+        { discard: true },
+      );
     });
 
-    const join: Multiplayer["Service"]["join"] = Effect.fn("Multiplayer.join")(function* (request) {
-      const now = yield* Clock.currentTimeMillis;
-      const hash = MultiplayerStore.hashToken(
-        "invitation" in request
-          ? request.invitation
-          : "token" in request
-            ? request.token
-            : request.claim,
-      );
-      const invite = store
-        .invites()
-        .find((candidate) =>
-          "token" in request || "invitation" in request
-            ? candidate.tokenHash === hash && candidate.state === "open"
-            : candidate.claimHash === hash,
-        );
-      if (invite === undefined || !store.isShared()) return INVITE_GONE;
-      if (invite.state === "denied") {
-        yield* store.deleteInvite(invite.id);
-        return {
-          status: "refused",
-          message: "The owner did not approve this device.",
-        } satisfies JoinResponse;
-      }
-      if (invite.expiresAt <= now) {
-        yield* store.deleteInvite(invite.id);
-        return INVITE_GONE;
-      }
-      if ("invitation" in request) {
-        const { environmentId, label } = yield* environment.getDescriptor;
-        return {
-          status: "invited",
-          environmentId,
-          environment: label,
-          owner: store.accountOf(OWNER_MEMBER_ID).label,
-          name: invite.name,
-          instructions: store.instructions(),
-          requiresApproval: invite.requiresApproval,
-        } satisfies JoinResponse;
-      }
-      if ("token" in request) {
-        if (!invite.requiresApproval) return yield* admit(invite);
-        const claim = MultiplayerStore.newToken();
-        const code = String(NodeCrypto.randomInt(0, 1_000_000)).padStart(6, "0");
-        yield* store.saveInvite({
-          ...invite,
-          state: "waiting",
-          claimHash: MultiplayerStore.hashToken(claim),
-          code,
-          device: request.device,
+    /** An ordinary pairing link for one more device of this person, or for their first. */
+    const pairingFor = Effect.fn("Multiplayer.pairingFor")(
+      function* (memberId: MemberId) {
+        if (memberId === OWNER_MEMBER_ID) {
+          return yield* auth.createPairingLink({
+            scopes: AuthStandardClientScopes,
+            ttl: DEVICE_LINK_TTL,
+          });
+        }
+        const member = store.member(memberId);
+        if (member === undefined || member.removed) {
+          return yield* fail("That person is not a member.");
+        }
+        const isNew = (yield* sessionsOf(memberId)).length === 0;
+        // One link per newcomer, so a lost one is worth nothing once they have another.
+        if (isNew) yield* endPairingLinks(memberId);
+        return yield* auth.createPairingLink({
+          subject: MultiplayerStore.memberSubject(memberId),
+          scopes: MEMBER_SCOPES,
+          label: member.name,
+          ttl: isNew ? NEW_PERSON_LINK_TTL : DEVICE_LINK_TTL,
         });
-        return { status: "waiting", claim, code } satisfies JoinResponse;
-      }
-      if (invite.state === "approved") return yield* admit(invite);
-      return {
-        status: "waiting",
-        claim: request.claim,
-        code: invite.code ?? "",
-      } satisfies JoinResponse;
-    }, invitations.withPermit);
+      },
+      Effect.mapError((error) => (error._tag === "MultiplayerError" ? error : fail(error.message))),
+      Effect.map((issued) => ({
+        token: issued.credential,
+        expiresAt: DateTime.formatIso(issued.expiresAt),
+      })),
+    );
 
     const cutOff = Effect.fn("Multiplayer.cutOff")(function* (memberId: MemberId) {
       const subject = MultiplayerStore.memberSubject(memberId);
       yield* store.dropLinkCodes(memberId);
-      const links = yield* auth.listPairingLinks();
-      yield* Effect.forEach(
-        links.filter((link) => link.subject === subject),
-        (link) => auth.revokePairingLink(link.id),
-        { discard: true },
-      );
+      yield* endPairingLinks(memberId);
       const sessions = yield* auth.listSessions();
       yield* Effect.forEach(
         sessions.filter(
@@ -289,11 +212,9 @@ export const layer = Layer.effect(
     });
 
     /** Ends one person's running agents and terminals. */
-    const stopWork = Effect.fn("Multiplayer.stopWork")(function* (
-      memberId: MemberId,
-      reason: string,
-      isTheirs: (threadId: string) => boolean,
-    ) {
+    const stopWork = Effect.fn("Multiplayer.stopWork")(function* (memberId: MemberId) {
+      const reason = "This person was removed from the environment.";
+      const own = new Set<string>(store.threadsOf(memberId).map((thread) => thread.threadId));
       const quietly = Effect.catchCause((cause) =>
         Effect.logWarning("Could not stop part of someone's work.", { memberId, cause }),
       );
@@ -320,7 +241,7 @@ export const layer = Layer.effect(
         { discard: true },
       );
       yield* Effect.forEach(
-        (yield* terminals.listMetadata).filter(({ threadId }) => isTheirs(threadId)),
+        (yield* terminals.listMetadata).filter(({ threadId }) => own.has(threadId)),
         ({ threadId, terminalId }) => terminals.close({ threadId, terminalId }).pipe(quietly),
         { discard: true },
       );
@@ -337,10 +258,7 @@ export const layer = Layer.effect(
         fail(`Could not sign out ${member.name}'s devices. Remove them again.`),
       );
       yield* cutOff(memberId).pipe(notRevoked);
-      const own = new Set<string>(store.threadsOf(memberId).map((thread) => thread.threadId));
-      yield* stopWork(memberId, "This person was removed from the environment.", (threadId) =>
-        own.has(threadId),
-      );
+      yield* stopWork(memberId);
       yield* ExecutionIdentity.endPerson(memberId, store.homeOf(memberId));
       // A pairing link redeemed during the first pass has a session by now.
       yield* cutOff(memberId).pipe(notRevoked);
@@ -349,73 +267,20 @@ export const layer = Layer.effect(
     const manage = Effect.fn("Multiplayer.manage")(function* (
       action: Extract<
         MultiplayerAction,
-        {
-          type:
-            | "share"
-            | "instructions.set"
-            | "invite"
-            | "invite.revoke"
-            | "invite.answer"
-            | "member.remove";
-        }
+        { type: "name.set" | "instructions.set" | "member.add" | "member.remove" }
       >,
     ) {
       switch (action.type) {
-        case "share": {
-          if (action.expectUnused === true && !store.isShared() && (yield* store.hasThreads)) {
-            return yield* fail(
-              "Someone already works in this environment, so it was not prepared for sharing. Nothing changed. Turn on sharing in its own settings if you mean it.",
-            );
-          }
-          const problem = yield* store.checkHost;
-          if (problem !== null) return yield* fail(problem);
-          const isFirst = !store.isShared();
-          yield* store.share(action.name);
-          // What ran until now has the home of the server's account, not the owner's folder.
-          if (isFirst) yield* stopWork(OWNER_MEMBER_ID, "Sharing was turned on.", () => true);
+        case "name.set":
+          yield* store.saveMember({ id: OWNER_MEMBER_ID, name: action.name, removed: false });
           return {};
-        }
         case "instructions.set":
-          if (!store.isShared()) return yield* fail("Turn on sharing first.");
           yield* store.setInstructions(action.text.trim());
           return {};
-        case "invite": {
-          if (!store.isShared()) return yield* fail("Turn on sharing first.");
-          const earlier = store.invites().find((candidate) => candidate.id === action.replaces);
-          if (earlier !== undefined && earlier.state !== "open") {
-            return yield* fail("Someone opened that link already. Answer them first.");
-          }
-          const token = MultiplayerStore.newToken();
-          const expiresAt = (yield* Clock.currentTimeMillis) + action.ttlMinutes * 60_000;
-          const inviteId = NodeCrypto.randomUUID();
-          yield* store.saveInvite({
-            id: inviteId,
-            tokenHash: MultiplayerStore.hashToken(token),
-            name: action.name,
-            requiresApproval: action.requiresApproval,
-            expiresAt,
-            claimHash: null,
-            code: null,
-            device: "",
-            state: "open",
-          });
-          if (earlier !== undefined) yield* store.deleteInvite(earlier.id);
-          return {
-            token,
-            inviteId,
-            expiresAt: DateTime.formatIso(DateTime.makeUnsafe(expiresAt)),
-          };
-        }
-        case "invite.revoke":
-          yield* store.deleteInvite(action.inviteId);
-          return {};
-        case "invite.answer": {
-          const invite = store.invites().find((candidate) => candidate.id === action.inviteId);
-          if (invite?.state !== "waiting" || invite.code !== action.code) {
-            return yield* fail("That request changed. Check the code again.");
-          }
-          yield* store.saveInvite({ ...invite, state: action.approve ? "approved" : "denied" });
-          return {};
+        case "member.add": {
+          const id = MemberId.make(`m${NodeCrypto.randomBytes(5).toString("hex")}`);
+          yield* store.saveMember({ id, name: action.name, removed: false });
+          return yield* pairingFor(id);
         }
         case "member.remove":
           yield* remove(action.memberId);
@@ -430,37 +295,20 @@ export const layer = Layer.effect(
           return yield* fail("You no longer have access to this environment.");
         }
         switch (action.type) {
-          case "host.open":
-            if (!isManager(caller)) return yield* fail("Only the owner can do that.");
-            return { token: yield* handoff.open(action.turnItemId) };
-          case "share":
+          case "name.set":
           case "instructions.set":
-          case "invite":
-          case "invite.revoke":
-          case "invite.answer":
+          case "member.add":
           case "member.remove":
             if (!isManager(caller)) return yield* fail("Only the owner can do that.");
-            return yield* action.type === "member.remove"
-              ? manage(action)
-              : invitations.withPermit(manage(action));
+            if (!store.isShared()) return yield* fail("This environment is not shared.");
+            return yield* manage(action);
           case "device.link": {
             const memberId = action.memberId ?? me;
-            if (memberId !== me && !isManager(caller)) {
+            // The owner's own link is as good as the owner, so it takes a device that may share.
+            if ((memberId !== me || me === OWNER_MEMBER_ID) && !isManager(caller)) {
               return yield* fail("You can only link your own devices.");
             }
-            if (memberId === OWNER_MEMBER_ID) {
-              if (!isManager(caller)) return yield* fail("Only the owner can do that.");
-              const issued = yield* auth
-                .createPairingLink({ scopes: AuthStandardClientScopes, ttl: DEVICE_LINK_TTL })
-                .pipe(Effect.mapError((error) => fail(error.message)));
-              return { token: issued.credential, expiresAt: DateTime.formatIso(issued.expiresAt) };
-            }
-            const member = store.member(memberId);
-            if (member === undefined || member.removed) {
-              return yield* fail("That person is not a member.");
-            }
-            const issued = yield* pairingFor(memberId, member.name, DEVICE_LINK_TTL);
-            return { token: issued.credential, expiresAt: DateTime.formatIso(issued.expiresAt) };
+            return yield* pairingFor(memberId);
           }
           case "link.begin": {
             if (!store.isShared()) return yield* fail("This environment is not shared.");
@@ -497,28 +345,10 @@ export const layer = Layer.effect(
               .pipe(Effect.mapError(({ detail }) => fail(detail)));
             return { threadId };
           }
-          case "service.start":
-            if (!store.isShared()) return yield* fail("Turn on sharing first.");
-            return { serviceId: yield* services.start(action.threadId, action.run, me) };
-          case "service.restart":
-            yield* services.restart(action.serviceId, me);
-            return {};
-          case "service.stop":
-            yield* services.stop(action.serviceId);
-            return {};
-          case "service.dismiss":
-            yield* services.dismiss(action.serviceId);
-            return {};
         }
       },
     );
 
-    return Multiplayer.of({
-      people: peopleFor,
-      events,
-      run,
-      join,
-      serviceOutput: (input) => services.output(input.serviceId),
-    });
+    return Multiplayer.of({ people: peopleFor, events, run });
   }),
-).pipe(Layer.provide(SharedServices.layer));
+);

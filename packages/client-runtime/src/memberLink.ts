@@ -1,78 +1,51 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import {
-  JOIN_ROUTE,
-  type JoinRequest,
-  JoinResponse,
-  type MemberLink,
-  type MemberLinkAccess,
-} from "@t3tools/contracts/multiplayer";
+import type { MemberLink, MemberLinkAccess } from "@t3tools/contracts/multiplayer";
 import type { PeerLinkSummary } from "@t3tools/contracts/peerLink";
 import { getPairingTokenFromUrl, setPairingTokenOnUrl } from "@t3tools/shared/remote";
 import { parseUrl } from "@t3tools/shared/url";
-import * as Effect from "effect/Effect";
-import * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientRequest from "effect/http/HttpClientRequest";
-import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
-/** The page an invitation opens, on the environment it is for. */
-export const JOIN_PAGE = "/join";
+/** The path the link host answers on. The environment sends browsers on from it to its own page. */
+const LINK_HOST_PATH = "/join";
+const PAIR_PATH = "/pair";
+/** Tells pages which pairing links lead into a shared environment. It grants nothing. */
+const SHARED_PARAM = "shared";
 
-export interface Invitation {
-  /** The address the inviter gave, which is also where this device connects. */
-  readonly origin: string;
-  readonly token: string;
+/** An ordinary pairing link for someone who will work in the shared environment at `baseUrl`. */
+export function memberPairingUrl(baseUrl: string, token: string): string {
+  const url = setPairingTokenOnUrl(new URL(PAIR_PATH, baseUrl), token);
+  url.hash = `${url.hash}&${SHARED_PARAM}=1`;
+  return url.href;
 }
 
-export function readInvitationUrl(value: string): Invitation | null {
+export function isMemberPairingUrl(value: string): boolean {
   const url = parseUrl(value.trim());
-  if (url === null || !/^https?:$/.test(url.protocol)) return null;
-  if (url.pathname.replace(/\/$/, "") !== JOIN_PAGE) return null;
-  const token = getPairingTokenFromUrl(url);
-  return token === null ? null : { origin: url.origin, token };
-}
-
-/** The public link host serves no API. Only its paired HTTPS environment can use the alias. */
-export function invitationLinks(joinHost?: string, sharedHost?: string) {
-  const enabled = Boolean(joinHost && sharedHost);
-  const linkOrigin = `https://${joinHost}`;
-  const serverOrigin = `https://${sharedHost}`;
-  function read(value: string) {
-    const invitation = readInvitationUrl(value);
-    return enabled && invitation?.origin === linkOrigin
-      ? { origin: serverOrigin, token: invitation.token }
-      : invitation;
-  }
-  function forSharing(value: string) {
-    const invitation = readInvitationUrl(value);
-    return enabled && invitation?.origin === serverOrigin
-      ? setPairingTokenOnUrl(new URL(JOIN_PAGE, linkOrigin), invitation.token).href
-      : value;
-  }
-  function forNavigation(value: string) {
-    if (!enabled || !value.startsWith("https://")) return value;
-    const invitation = read(value);
-    return invitation?.origin === serverOrigin ? invitationAppLink(invitation) : value;
-  }
-  return { read, forSharing, forNavigation };
-}
-
-export function invitationAppLink(invitation: Invitation) {
-  const url = setPairingTokenOnUrl(new URL(JOIN_PAGE, invitation.origin), invitation.token);
-  return `z3://join?invitation=${encodeURIComponent(url.href)}`;
-}
-
-const JOIN_TIMEOUT = "20 seconds";
-
-export const requestJoin = Effect.fn("clientRuntime.requestJoin")(function* (
-  origin: string,
-  request: JoinRequest,
-) {
-  const body = yield* HttpClientRequest.post(new URL(JOIN_ROUTE, origin)).pipe(
-    HttpClientRequest.bodyJson(request),
+  return (
+    url !== null &&
+    getPairingTokenFromUrl(url) !== null &&
+    new URLSearchParams(url.hash.slice(1)).get(SHARED_PARAM) === "1"
   );
-  const response = yield* HttpClient.execute(body);
-  return yield* HttpClientResponse.schemaBodyJson(JoinResponse)(response);
-}, Effect.timeout(JOIN_TIMEOUT));
+}
+
+/**
+ * The public link host opens the phone app when its links are tapped, and serves nothing else. It
+ * stands for one environment; without both hosts every link stays as it is.
+ */
+export function memberLinkHosts(linkHost?: string, sharedHost?: string) {
+  const move = (value: string, from: string | undefined, to: string | undefined, path: string) => {
+    if (!linkHost || !sharedHost) return value;
+    const url = parseUrl(value.trim());
+    if (url === null || url.origin !== `https://${from}`) return value;
+    if (![LINK_HOST_PATH, PAIR_PATH].includes(url.pathname.replace(/\/$/, ""))) return value;
+    return getPairingTokenFromUrl(url) === null ? value : `https://${to}${path}${url.hash}`;
+  };
+  return {
+    /** The link to send. */
+    forSharing: (value: string) => move(value, sharedHost, linkHost, LINK_HOST_PATH),
+    /** The environment's own address, from a link someone was sent. */
+    forServer: (value: string) =>
+      move(move(value, linkHost, sharedHost, PAIR_PATH), sharedHost, sharedHost, PAIR_PATH),
+  };
+}
 
 /** Whether agents in one of a person's own environments can start work in a shared one. */
 export type MemberLinkStanding =

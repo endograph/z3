@@ -1,16 +1,16 @@
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import { AuthMcpClientAccess } from "./auth.ts";
 import {
   AuthSessionId,
   EnvironmentId,
+  ForwardCompatibleArray,
+  ForwardCompatibleUnion,
   IsoDateTime,
   NonNegativeInt,
-  PositiveInt,
-  ProjectId,
   ThreadId,
   TrimmedNonEmptyString,
-  TurnItemId,
 } from "./baseSchemas.ts";
 
 /** One membership in one environment. It also names the folder that is the person's home there. */
@@ -27,38 +27,14 @@ export const Member = Schema.Struct({
   name: MemberName,
   /** A removed member stays listed so their messages keep a name. */
   removed: Schema.Boolean,
+  /** None for someone who has not used their link yet. */
   devices: NonNegativeInt,
 });
 export type Member = typeof Member.Type;
 
-export const MemberInvite = Schema.Struct({
-  id: TrimmedNonEmptyString,
-  name: MemberName,
-  requiresApproval: Schema.Boolean,
-  expiresAt: IsoDateTime,
-  /** Set once the link is opened and waits for the owner; both sides show the code. */
-  claim: Schema.NullOr(Schema.Struct({ code: TrimmedNonEmptyString, device: Schema.String })),
-});
-export type MemberInvite = typeof MemberInvite.Type;
-
 /** Whose thread it is. Its agent works with that person's logins. */
 export const MemberThread = Schema.Struct({ threadId: ThreadId, memberId: MemberId });
 export type MemberThread = typeof MemberThread.Type;
-
-/** A project action, or a command someone typed, that runs for everyone. */
-export const SharedService = Schema.Struct({
-  id: TrimmedNonEmptyString,
-  projectId: ProjectId,
-  /** Null for a typed command. */
-  scriptId: Schema.NullOr(TrimmedNonEmptyString),
-  name: TrimmedNonEmptyString,
-  cwd: TrimmedNonEmptyString,
-  status: Schema.Literals(["running", "exited"]),
-  exitCode: Schema.NullOr(Schema.Int),
-  startedBy: MemberId,
-  startedAt: IsoDateTime,
-});
-export type SharedService = typeof SharedService.Type;
 
 /** What a link from someone's own environment may do here; never everything that person may. */
 export const MemberLinkAccess = AuthMcpClientAccess.pick([
@@ -84,64 +60,47 @@ const EnvironmentInstructions = Schema.String.check(
   Schema.isMaxLength(ENVIRONMENT_INSTRUCTIONS_MAX_LENGTH),
 );
 
+/**
+ * Apps and servers of different releases talk to each other. What this list already has must keep
+ * its name and form; anything added needs a default here, for servers that do not send it.
+ */
 const People = Schema.Struct({
   /** False in a personal environment, where the rest is empty. */
   shared: Schema.Boolean,
   me: MemberId,
-  /** Whether this session may invite, approve and remove people. */
+  /** Whether this session may add and remove people. */
   canManage: Schema.Boolean,
   members: Schema.Array(Member),
-  /** Only for sessions that can manage them. */
-  invites: Schema.Array(MemberInvite),
-  services: Schema.Array(SharedService),
   /** What the owner asks of every agent here. Guidance, not a restriction. */
-  instructions: EnvironmentInstructions,
-  /** Why nobody's work can start, until the owner fixes the host and checks again. */
-  problem: Schema.NullOr(Schema.String),
+  instructions: EnvironmentInstructions.pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
+  /** Why nobody's work can start, until the owner fixes the machine and starts T3 Code again. */
+  problem: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   /** Only the caller's own. */
-  links: Schema.Array(MemberLink),
+  links: ForwardCompatibleArray(MemberLink).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
 });
 
 /** The first event is a snapshot; threads then arrive one by one. */
-export const MultiplayerEvent = Schema.Union([
-  Schema.Struct({
-    type: Schema.Literal("snapshot"),
-    people: People,
-    threads: Schema.Array(MemberThread),
-  }),
-  Schema.Struct({ type: Schema.Literal("people"), people: People }),
-  Schema.Struct({ type: Schema.Literal("thread"), thread: MemberThread }),
-]);
+export const MultiplayerEvent = ForwardCompatibleUnion(
+  [
+    Schema.Struct({
+      type: Schema.Literal("snapshot"),
+      people: People,
+      threads: Schema.Array(MemberThread),
+    }),
+    Schema.Struct({ type: Schema.Literal("people"), people: People }),
+    Schema.Struct({ type: Schema.Literal("thread"), thread: MemberThread }),
+  ],
+  "type",
+);
 export type MultiplayerEvent = typeof MultiplayerEvent.Type;
 export type MultiplayerPeople = typeof People.Type;
 
 export const MultiplayerAction = Schema.Union([
-  /** Turns sharing on, and later edits the owner's name and checks the host again. */
-  Schema.Struct({
-    type: Schema.Literal("share"),
-    name: MemberName,
-    /** Refuses an environment someone already works in, so it is not shared by mistake. */
-    expectUnused: Schema.optional(Schema.Boolean),
-  }),
-  /** The pairing code an agent left for the machine that this card asks to share. */
-  Schema.Struct({ type: Schema.Literal("host.open"), turnItemId: TurnItemId }),
+  /** What the owner is called here. */
+  Schema.Struct({ type: Schema.Literal("name.set"), name: MemberName }),
   Schema.Struct({ type: Schema.Literal("instructions.set"), text: EnvironmentInstructions }),
-  Schema.Struct({
-    type: Schema.Literal("invite"),
-    name: MemberName,
-    requiresApproval: Schema.Boolean,
-    ttlMinutes: PositiveInt.check(Schema.isLessThanOrEqualTo(7 * 24 * 60)),
-    /** Withdraws this earlier invitation, unless someone has opened it by now. */
-    replaces: Schema.optional(TrimmedNonEmptyString),
-  }),
-  Schema.Struct({ type: Schema.Literal("invite.revoke"), inviteId: TrimmedNonEmptyString }),
-  Schema.Struct({
-    type: Schema.Literal("invite.answer"),
-    inviteId: TrimmedNonEmptyString,
-    approve: Schema.Boolean,
-    /** The code the owner compared, so a stale card cannot approve another device. */
-    code: TrimmedNonEmptyString,
-  }),
+  /** Adds a person and answers with the link that pairs their first device. */
+  Schema.Struct({ type: Schema.Literal("member.add"), name: MemberName }),
   /** Links another device to `memberId`; without one, to the caller. */
   Schema.Struct({ type: Schema.Literal("device.link"), memberId: Schema.optional(MemberId) }),
   /**
@@ -160,59 +119,16 @@ export const MultiplayerAction = Schema.Union([
    * other. One they already have there is opened instead.
    */
   Schema.Struct({ type: Schema.Literal("thread.join"), threadId: ThreadId }),
-  /** Runs in the thread's checkout, with nobody's logins. */
-  Schema.Struct({
-    type: Schema.Literal("service.start"),
-    threadId: ThreadId,
-    run: Schema.Union([
-      Schema.Struct({ scriptId: TrimmedNonEmptyString }),
-      Schema.Struct({ command: TrimmedNonEmptyString.check(Schema.isMaxLength(4_000)) }),
-    ]),
-  }),
-  Schema.Struct({ type: Schema.Literal("service.stop"), serviceId: TrimmedNonEmptyString }),
-  /** Runs an ended one again, in the folder it ran in. */
-  Schema.Struct({ type: Schema.Literal("service.restart"), serviceId: TrimmedNonEmptyString }),
-  /** Takes an ended one off the list. */
-  Schema.Struct({ type: Schema.Literal("service.dismiss"), serviceId: TrimmedNonEmptyString }),
 ]);
 export type MultiplayerAction = typeof MultiplayerAction.Type;
 
 export const MultiplayerActionResult = Schema.Struct({
-  /** One-time token of a new invitation or device link, for the page that redeems it. */
+  /** One-time pairing token of a new person's or device's link, or a code to link with. */
   token: Schema.optional(TrimmedNonEmptyString),
   expiresAt: Schema.optional(IsoDateTime),
-  inviteId: Schema.optional(TrimmedNonEmptyString),
   threadId: Schema.optional(ThreadId),
-  serviceId: Schema.optional(TrimmedNonEmptyString),
 });
 export type MultiplayerActionResult = typeof MultiplayerActionResult.Type;
-
-/**
- * What an agent proposes and the owner carries out in the card that shows it: sharing a machine
- * it prepared, inviting someone, or, with neither, managing who is in. Holds no credential.
- */
-export const SharingRequest = Schema.Struct({
-  /** The environment it is about. Without one, the person picks one they run. */
-  environmentId: Schema.optional(EnvironmentId),
-  host: Schema.optional(
-    Schema.Struct({
-      url: TrimmedNonEmptyString,
-      name: MemberName,
-    }),
-  ),
-  invite: Schema.optional(Schema.Struct({ name: MemberName, requiresApproval: Schema.Boolean })),
-});
-export type SharingRequest = typeof SharingRequest.Type;
-
-export const SharedServiceOutputInput = Schema.Struct({ serviceId: TrimmedNonEmptyString });
-export type SharedServiceOutputInput = typeof SharedServiceOutputInput.Type;
-
-/** `replace` starts over from the retained output, as the first event does. */
-export const SharedServiceOutput = Schema.Struct({
-  replace: Schema.Boolean,
-  text: Schema.String,
-});
-export type SharedServiceOutput = typeof SharedServiceOutput.Type;
 
 export class MultiplayerError extends Schema.TaggedError<MultiplayerError>()("MultiplayerError", {
   detail: TrimmedNonEmptyString,
@@ -221,42 +137,3 @@ export class MultiplayerError extends Schema.TaggedError<MultiplayerError>()("Mu
     return this.detail;
   }
 }
-
-/** Unauthenticated: the token is the credential. */
-export const JOIN_ROUTE = "/api/multiplayer/join";
-
-export const JoinRequest = Schema.Union([
-  /** Reads what the invitation is for, without using it. */
-  Schema.Struct({ invitation: TrimmedNonEmptyString }),
-  Schema.Struct({
-    token: TrimmedNonEmptyString,
-    device: Schema.String.check(Schema.isMaxLength(120)),
-  }),
-  /** Polls a claim that waits for the owner. */
-  Schema.Struct({ claim: TrimmedNonEmptyString }),
-]);
-export type JoinRequest = typeof JoinRequest.Type;
-
-export const JoinInvitation = Schema.Struct({
-  status: Schema.Literal("invited"),
-  environmentId: EnvironmentId,
-  environment: Schema.String,
-  owner: Schema.String,
-  name: Schema.String,
-  instructions: Schema.String,
-  requiresApproval: Schema.Boolean,
-});
-export type JoinInvitation = typeof JoinInvitation.Type;
-
-export const JoinResponse = Schema.Union([
-  JoinInvitation,
-  /** An ordinary pairing credential for the new member. */
-  Schema.Struct({ status: Schema.Literal("ready"), credential: TrimmedNonEmptyString }),
-  Schema.Struct({
-    status: Schema.Literal("waiting"),
-    claim: TrimmedNonEmptyString,
-    code: TrimmedNonEmptyString,
-  }),
-  Schema.Struct({ status: Schema.Literal("refused"), message: TrimmedNonEmptyString }),
-]);
-export type JoinResponse = typeof JoinResponse.Type;

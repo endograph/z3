@@ -269,8 +269,6 @@ import {
   MultiplayerActionResult,
   MultiplayerError,
   MultiplayerEvent,
-  SharedServiceOutput,
-  SharedServiceOutputInput,
 } from "./multiplayer.ts";
 import { ThreadFollowError, ThreadFollowSetInput, ThreadFollowsEvent } from "./threadFollows.ts";
 import { PullRequestReviewGuideResult } from "./pullRequestReviewGuide.ts";
@@ -760,7 +758,6 @@ export const WS_METHODS = {
   guestShareList: "guestShare.list",
   multiplayerSubscribe: "multiplayer.subscribe",
   multiplayerRun: "multiplayer.run",
-  multiplayerServiceOutput: "multiplayer.serviceOutput",
   threadFollowsSubscribe: "threadFollows.subscribe",
   threadFollowsSet: "threadFollows.set",
   scheduledTasksListWebhookDeliveries: "scheduledTasks.listWebhookDeliveries",
@@ -2809,13 +2806,6 @@ const WsMultiplayerRunRpc = Rpc.make(WS_METHODS.multiplayerRun, {
   error: Schema.Union([MultiplayerError, EnvironmentAuthorizationError]),
 });
 
-const WsMultiplayerServiceOutputRpc = Rpc.make(WS_METHODS.multiplayerServiceOutput, {
-  payload: SharedServiceOutputInput,
-  success: SharedServiceOutput,
-  error: Schema.Union([MultiplayerError, EnvironmentAuthorizationError]),
-  stream: true,
-});
-
 const WsThreadFollowsSubscribeRpc = Rpc.make(WS_METHODS.threadFollowsSubscribe, {
   payload: Schema.Struct({}),
   success: ThreadFollowsEvent,
@@ -2901,7 +2891,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsGuestShareListRpc,
   WsMultiplayerSubscribeRpc,
   WsMultiplayerRunRpc,
-  WsMultiplayerServiceOutputRpc,
   WsThreadFollowsSubscribeRpc,
   WsThreadFollowsSetRpc,
   WsServerProbeRpc,

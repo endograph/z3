@@ -281,17 +281,6 @@ export const PeerLinkRequestAnswerInput = Schema.Struct({
     /** Answers with a machine this environment is already linked to, as it is. */
     Schema.Struct({ type: Schema.Literal("use-existing"), environmentId: EnvironmentId }),
     Schema.Struct({ type: Schema.Literal("decline") }),
-    /** Ends a card about sharing, once the person's app has done what it asked. */
-    Schema.Struct({
-      type: Schema.Literal("shared"),
-      environmentId: EnvironmentId,
-      label: TrimmedNonEmptyString,
-    }),
-    /** Hands a card about sharing back to the agent, with what the machine refused. */
-    Schema.Struct({
-      type: Schema.Literal("sharing-failed"),
-      failure: TrimmedNonEmptyString.check(Schema.isMaxLength(1_000)),
-    }),
   ]),
 });
 export type PeerLinkRequestAnswerInput = typeof PeerLinkRequestAnswerInput.Type;
@@ -301,8 +290,6 @@ const PEER_LINK_REQUEST_FAILURE_MESSAGES = {
   not_found: "This link request no longer exists.",
   already_answered: "This link request was already answered.",
   record_failed: "Could not update the link request.",
-  other_kind:
-    "This request is about sharing an environment. Answer it in T3 Code on the web or desktop.",
 } as const;
 
 export const PeerLinkRequestFailureReason = Schema.Literals(

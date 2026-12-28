@@ -80,7 +80,6 @@
     "./server": "./src/server.ts",
     "./settings": "./src/settings.ts",
     "./settingsSecretValue": "./src/settingsSecretValue.ts",
-    "./sharingMcp": "./src/sharingMcp.ts",
     "./sourceControl": "./src/sourceControl.ts",
     "./speech": "./src/speech.ts",
     "./t3ProjectFile": "./src/t3ProjectFile.ts",

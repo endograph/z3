@@ -303,7 +303,6 @@ const RPC_AGGREGATES = {
   [WS_METHODS.subscribeAuthAccess]: "auth",
   [WS_METHODS.multiplayerSubscribe]: "multiplayer",
   [WS_METHODS.multiplayerRun]: "multiplayer",
-  [WS_METHODS.multiplayerServiceOutput]: "multiplayer",
   [WS_METHODS.threadFollowsSubscribe]: "orchestration",
   [WS_METHODS.threadFollowsSet]: "orchestration",
 } as const satisfies Readonly<Record<WsRpcMethod, string>>;

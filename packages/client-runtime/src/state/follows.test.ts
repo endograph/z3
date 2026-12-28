@@ -46,8 +46,6 @@ const state: MultiplayerState = applyMultiplayerEvent(null, {
     me: bob,
     canManage: true,
     members: [member(OWNER_MEMBER_ID, "Alice"), member(bob, "Bob")],
-    invites: [],
-    services: [],
     instructions: "Be kind.",
     problem: null,
     links: [],

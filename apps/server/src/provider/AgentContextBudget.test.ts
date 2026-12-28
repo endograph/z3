@@ -26,7 +26,6 @@ import * as CloudManagedEndpointRuntime from "../cloud/ManagedEndpointRuntime.ts
 import * as ServerConfig from "../config.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
-import * as HostHandoff from "../multiplayer/HostHandoff.ts";
 import * as Multiplayer from "../multiplayer/Multiplayer.ts";
 import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -318,7 +317,6 @@ const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provide(PullRequestSyncReactor.layer),
   Layer.provide(
     Multiplayer.layer.pipe(
-      Layer.provideMerge(HostHandoff.layer),
       Layer.provide(MultiplayerStore.layer),
       Layer.provide(EnvironmentAuth.layer),
     ),

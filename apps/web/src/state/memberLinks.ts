@@ -1,12 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { linkBatchFailureLabel, linkWithMintedCode } from "@t3tools/client-runtime/link-batch";
 import { linkableMachines, offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
-import {
-  type Invitation,
-  type MemberLinkStanding,
-  memberLinkStanding,
-} from "@t3tools/client-runtime/member-link";
-import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { type MemberLinkStanding, memberLinkStanding } from "@t3tools/client-runtime/member-link";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { MemberLinkAccess } from "@t3tools/contracts/multiplayer";
 import { PeerLinkError } from "@t3tools/contracts/peerLink";
@@ -27,36 +23,8 @@ import { useAtomCommand } from "./use-atom-command";
 
 const isPeerLinkError = Schema.is(PeerLinkError);
 
-/** The invitation the app is answering. Kept while its dialog is closed: it opens only once. */
-export const openInvitationAtom = Atom.make<Invitation | null>(null).pipe(
-  Atom.keepAlive,
-  Atom.withLabel("open-invitation"),
-);
-
-/** A shared environment this app just added, to offer a link to. */
-export const memberLinkOfferAtom = Atom.make<EnvironmentId | null>(null).pipe(
-  Atom.keepAlive,
-  Atom.withLabel("member-link-offer"),
-);
-
-/** Offers a link once `sharedId`, which this app just added, says that it is shared. */
-export async function offerMemberLink(sharedId: EnvironmentId): Promise<void> {
-  const localId = appAtomRegistry.get(localEnvironmentIdAtom);
-  if (localId === null || localId === sharedId) return;
-  const people = await runAtomCommand(
-    appAtomRegistry,
-    multiplayerEnvironment.readPeople,
-    { environmentId: sharedId, input: undefined },
-    // An environment without sharing answers with a failure.
-    { reportFailure: false, reportDefect: false },
-  );
-  if (people._tag !== "Success" || people.value?.shared !== true) return;
-  if (people.value.links.some((link) => link.environmentId === localId)) return;
-  appAtomRegistry.set(memberLinkOfferAtom, sharedId);
-}
-
 /** Addresses other machines may reach `sharedId` at, most preferred first. */
-export function reachableMachine(sharedId: EnvironmentId) {
+function reachableMachine(sharedId: EnvironmentId) {
   const shared = readEnvironment(sharedId);
   return linkableMachines({
     environments: shared === null ? [] : [shared],
@@ -101,12 +69,11 @@ export function useMemberLinkSource(sharedId: EnvironmentId | null): MemberLinkS
     : null;
 }
 
-/** What is known of the link from `source`, before and after this app joins `sharedId`. */
+/** What both sides know of the link from `source`. */
 export function useMemberLinkStanding(
   sharedId: EnvironmentId,
   source: MemberLinkSource,
 ): MemberLinkStanding {
-  const joined = useEnvironment(sharedId) !== null;
   const people = useAtomValue(multiplayerEnvironment.peopleAtom(sharedId));
   const held = useEnvironmentQuery(
     peerLinkEnvironment.list({ environmentId: source.environmentId, input: {} }),
@@ -115,7 +82,7 @@ export function useMemberLinkStanding(
     sourceId: source.environmentId,
     sharedId,
     held: held.data?.links ?? null,
-    known: joined ? (people?.links ?? null) : [],
+    known: people?.links ?? null,
   });
 }
 
@@ -128,8 +95,7 @@ export type MemberLinkOutcome =
   | { readonly kind: "kept" }
   | { readonly kind: "failed"; readonly reason: string };
 
-/** What a person chose about linking while joining or adding a shared environment. */
-export interface MemberLinkChoice {
+interface MemberLinkChoice {
   readonly source: MemberLinkSource;
   readonly access: MemberLinkAccess;
   /** They were told that a link exists and agreed to replace it. */

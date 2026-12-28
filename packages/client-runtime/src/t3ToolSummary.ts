@@ -799,29 +799,6 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
-    case "sharing-request": {
-      const count = selected.length;
-      label = done
-        ? resolve(
-            msg`${plural(
-              { count },
-              {
-                one: part`Asked to share ${{ count }} environment`,
-                other: part`Asked to share ${{ count }} environments`,
-              },
-            )}`,
-          )
-        : resolve(
-            msg`${plural(
-              { count },
-              {
-                one: part`Tried to ask to share ${{ count }} environment`,
-                other: part`Tried to ask to share ${{ count }} environments`,
-              },
-            )}`,
-          );
-      break;
-    }
     case "environment-unlink": {
       const count = countEntities(entityIds("environmentId"));
       label = done

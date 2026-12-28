@@ -55,26 +55,31 @@ export function accountHomeProblem(home: string, baseDir: string): string | null
       allowed.includes(entry) ? [] : [NodePath.join(path, entry)],
     );
   });
-  if (found.length > 0) {
-    const named = found.slice(0, 6).join(", ");
-    const more = found.length > 6 ? ` and ${found.length - 6} more` : "";
-    return `Move or delete ${named}${more}, then try again. Everyone's work runs as T3 Code's Linux account, so its home must hold no logins.`;
-  }
   const writable = [home, NodePath.join(home, ".ssh")].find(canWrite);
-  return writable === undefined
-    ? null
-    : `Run "sudo chown root: ${writable} && sudo chmod 755 ${writable}", then try again. Work could otherwise leave logins for everyone in that folder of T3 Code's Linux account.`;
+  if (found.length === 0 && writable === undefined) return null;
+  const more = found.length > 6 ? ` and ${found.length - 6} more` : "";
+  // Both at once: while the home is writable, programs put back what was moved out of it.
+  return [
+    ...(writable === undefined
+      ? []
+      : [
+          `Run "sudo chown root: ${writable} && sudo chmod 755 ${writable}", so that no work can leave logins there.`,
+        ]),
+    ...(found.length === 0 ? [] : [`Move or delete ${found.slice(0, 6).join(", ")}${more}.`]),
+    "Everyone's work runs as T3 Code's Linux account, so its home must hold no logins. Then start T3 Code again.",
+  ].join(" ");
 }
 
 /**
  * Why nobody's work may start here, or null when it may. The host is changed outside T3 Code, so
- * this runs when sharing is set up and whenever the server starts.
+ * this runs whenever the server starts.
  */
 export const checkHost = Effect.fn("HostCheck.checkHost")(function* (
   sql: SqlClient.SqlClient,
   baseDir: string,
 ) {
-  if ((yield* HostProcess.Platform) !== "linux") return "Sharing needs T3 Code to run on Linux.";
+  if ((yield* HostProcess.Platform) !== "linux")
+    return "A shared environment needs T3 Code to run on Linux.";
   if (process.getuid?.() === 0) {
     return "T3 Code runs as root here. Run it as an account of its own.";
   }
@@ -82,7 +87,7 @@ export const checkHost = Effect.fn("HostCheck.checkHost")(function* (
     label: string;
   }>`SELECT label FROM peer_environment_links LIMIT 1`.pipe(Effect.orDie);
   if (link !== undefined) {
-    return `This environment is linked to ${link.label}, so people here could work there. Unlink it first.`;
+    return `This environment is linked to ${link.label}, so people here could work there. Unlink it, then start T3 Code again.`;
   }
   const { HOME = "" } = yield* HostProcess.Environment;
   const homes = new Set([NodeOS.userInfo().homedir, HOME]);

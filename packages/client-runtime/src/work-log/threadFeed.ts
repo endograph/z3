@@ -802,7 +802,6 @@ function itemSummary(
     case "handoff_request":
       return resolve(msg("Move this thread"));
     case "link_request":
-      if (item.sharing !== undefined) return resolve(msg("Share an environment"));
       return resolve(msg`Link ${{ target: linkRequestTargetName(item, resolve) }}`);
     case "dynamic_tool": {
       const classified = classifyToolActivity({

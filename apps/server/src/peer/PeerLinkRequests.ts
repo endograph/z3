@@ -17,7 +17,6 @@ import type {
   OrchestrationV2Notification,
   OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
-import type { SharingRequest } from "@t3tools/contracts/multiplayer";
 import {
   type OrchestratorMcpEnvironmentLinkInput,
   type OrchestratorMcpEnvironmentLinkResult,
@@ -46,7 +45,7 @@ type LinkRequestItem = Extract<OrchestrationV2TurnItem, { readonly type: "link_r
 /** The request as it was asked, which every update of its card repeats. */
 type LinkRequestAsk = Pick<
   LinkRequestItem,
-  "id" | "threadId" | "url" | "reason" | "environmentId" | "hint" | "requestedAccess" | "sharing"
+  "id" | "threadId" | "url" | "reason" | "environmentId" | "hint" | "requestedAccess"
 > & { readonly runId: RunId; readonly nodeId: NodeId };
 
 /** The notification that tells the agent how its card ended. */
@@ -77,18 +76,6 @@ export class PeerLinkRequests extends Context.Service<
       scope: McpInvocationContext.McpInvocationScope,
       input: OrchestratorMcpEnvironmentLinkInput,
     ) => Effect.Effect<OrchestratorMcpEnvironmentLinkResult, OrchestratorMcpFailure>;
-    /** Shows a card about sharing an environment the same way, or finds the one a retry made. */
-    readonly requestSharing: (
-      scope: McpInvocationContext.McpInvocationScope,
-      input: {
-        readonly sharing: SharingRequest;
-        readonly reason: string;
-        readonly clientRequestId?: string | undefined;
-      },
-    ) => Effect.Effect<
-      Pick<LinkRequestItem, "id" | "linkStatus" | "linkedLabel" | "failure">,
-      OrchestratorMcpFailure
-    >;
     /**
      * Answers a pending card and tells the agent. Linking uses the pairing
      * code once; a link the other environment refuses closes the card as
@@ -151,7 +138,6 @@ const make = Effect.gen(function* () {
       ...(card.environmentId === undefined ? {} : { environmentId: card.environmentId }),
       ...(card.hint === undefined ? {} : { hint: card.hint }),
       ...(card.requestedAccess === undefined ? {} : { requestedAccess: card.requestedAccess }),
-      ...(card.sharing === undefined ? {} : { sharing: card.sharing }),
       ...outcome,
       ...(wake === undefined ? {} : { wake }),
       ...(answeringTurnItemIds === undefined ? {} : { answeringTurnItemIds }),
@@ -203,65 +189,6 @@ const make = Effect.gen(function* () {
       ),
     );
 
-  const unreadable = (error: unknown) =>
-    new OrchestratorMcpFailure({
-      code: "orchestration_error",
-      message: `Unable to read the link request: ${errorMessage(error)}`,
-    });
-
-  /** Records a pending card in the calling thread's active run. */
-  const showCard = Effect.fn("PeerLinkRequests.showCard")(function* (
-    scope: Effect.Success<ReturnType<typeof McpInvocationContext.requireThreadScope>>,
-    turnItemId: TurnItemId,
-    key: string,
-    ask: Omit<LinkRequestAsk, "id" | "threadId" | "runId" | "nodeId">,
-  ) {
-    const { threadId, providerInstanceId } = scope.thread;
-    const parent = yield* threadManagement
-      .getThreadRecords(threadId, ["runs"], { messageRoles: [] })
-      .pipe(Effect.mapError(unreadable));
-    const run = ThreadManagementService.latestActiveRun(parent);
-    if (
-      run === undefined ||
-      run.rootNodeId === null ||
-      run.providerInstanceId !== providerInstanceId
-    ) {
-      return yield* new OrchestratorMcpFailure({
-        code: "parent_not_active",
-        message:
-          "Asking to link an environment requires an active run owned by this MCP provider session.",
-      });
-    }
-    yield* record(
-      { id: turnItemId, threadId, runId: run.id, nodeId: run.rootNodeId, ...ask },
-      { linkStatus: "pending" },
-      CommandId.make(
-        `command:mcp:${encodeURIComponent(scope.requestNamespace)}:link-pending:${encodeURIComponent(key)}`,
-      ),
-    ).pipe(
-      Effect.mapError(
-        (error) =>
-          new OrchestratorMcpFailure({
-            code: "orchestration_error",
-            message: `Could not record the link request: ${errorMessage(error)}`,
-          }),
-      ),
-    );
-  });
-
-  const requestSharing: PeerLinkRequests["Service"]["requestSharing"] = Effect.fn(
-    "PeerLinkRequests.requestSharing",
-  )(function* (scope, { sharing, reason, clientRequestId }) {
-    const threadScope = yield* McpInvocationContext.requireThreadScope(scope, "t3_sharing_request");
-    const { threadId } = threadScope.thread;
-    const key = `sharing:${clientRequestId ?? (yield* random.uuidV4())}`;
-    const id = cardId(threadId, scope.requestNamespace, key);
-    const existing = yield* readCard(threadId, id).pipe(Effect.mapError(unreadable));
-    if (existing !== undefined) return existing;
-    yield* showCard(threadScope, id, key, { reason, sharing });
-    return { id, linkStatus: "pending" };
-  });
-
   const request: PeerLinkRequests["Service"]["request"] = Effect.fn("PeerLinkRequests.request")(
     function* (scope, input) {
       // The card is shown in, and answered from, the caller's own thread.
@@ -276,6 +203,11 @@ const make = Effect.gen(function* () {
           message: peerLinks.disabled,
         });
       }
+      const unreadable = (error: unknown) =>
+        new OrchestratorMcpFailure({
+          code: "orchestration_error",
+          message: `Unable to read the link request: ${errorMessage(error)}`,
+        });
       if (input.url !== undefined && input.environmentId !== undefined) {
         return yield* new OrchestratorMcpFailure({
           code: "invalid_request",
@@ -322,15 +254,50 @@ const make = Effect.gen(function* () {
         const existing = yield* readCard(threadId, turnItemId).pipe(Effect.mapError(unreadable));
         if (existing !== undefined) return resultOf(existing);
       }
+      const parent = yield* threadManagement
+        .getThreadRecords(threadId, ["runs"], { messageRoles: [] })
+        .pipe(Effect.mapError(unreadable));
+      const run = ThreadManagementService.latestActiveRun(parent);
+      if (
+        run === undefined ||
+        run.rootNodeId === null ||
+        run.providerInstanceId !== threadScope.thread.providerInstanceId
+      ) {
+        return yield* new OrchestratorMcpFailure({
+          code: "parent_not_active",
+          message:
+            "Asking to link an environment requires an active run owned by this MCP provider session.",
+        });
+      }
       // Anything can answer at an address as any machine, so a card for an
       // address names none. The client names it from addresses it already has.
-      yield* showCard(threadScope, turnItemId, key, {
-        ...(input.url === undefined ? {} : { url: input.url }),
-        reason: input.reason ?? "",
-        ...(input.environmentId === undefined ? {} : { environmentId: input.environmentId }),
-        ...(input.hint === undefined ? {} : { hint: input.hint }),
-        ...(input.requestedAccess === undefined ? {} : { requestedAccess: input.requestedAccess }),
-      });
+      yield* record(
+        {
+          id: turnItemId,
+          threadId,
+          runId: run.id,
+          nodeId: run.rootNodeId,
+          ...(input.url === undefined ? {} : { url: input.url }),
+          reason: input.reason ?? "",
+          ...(input.environmentId === undefined ? {} : { environmentId: input.environmentId }),
+          ...(input.hint === undefined ? {} : { hint: input.hint }),
+          ...(input.requestedAccess === undefined
+            ? {}
+            : { requestedAccess: input.requestedAccess }),
+        },
+        { linkStatus: "pending" },
+        CommandId.make(
+          `command:mcp:${encodeURIComponent(scope.requestNamespace)}:link-pending:${encodeURIComponent(key)}`,
+        ),
+      ).pipe(
+        Effect.mapError(
+          (error) =>
+            new OrchestratorMcpFailure({
+              code: "orchestration_error",
+              message: `Could not record the link request: ${errorMessage(error)}`,
+            }),
+        ),
+      );
       return pendingResult(turnItemId);
     },
     Effect.withSpan("PeerLinkRequests.request"),
@@ -343,14 +310,6 @@ const make = Effect.gen(function* () {
     switch (answer.type) {
       case "decline":
         return Effect.succeed({ linkStatus: "declined" });
-      case "shared":
-        return Effect.succeed({
-          linkStatus: "linked",
-          linkedEnvironmentId: answer.environmentId,
-          linkedLabel: answer.label,
-        });
-      case "sharing-failed":
-        return Effect.succeed({ linkStatus: "failed", failure: answer.failure });
       case "use-existing":
         return usableLink(answer.environmentId).pipe(
           Effect.flatMap(
@@ -413,14 +372,6 @@ const make = Effect.gen(function* () {
           if (card.linkStatus !== "pending") {
             return yield* new PeerLinkRequestError({ reason: "already_answered" });
           }
-          // An app that does not know cards about sharing shows them as links.
-          const { type } = input.answer;
-          if (
-            type !== "decline" &&
-            (type === "shared" || type === "sharing-failed") !== (card.sharing !== undefined)
-          ) {
-            return yield* new PeerLinkRequestError({ reason: "other_kind" });
-          }
           return { ...card, runId: card.runId, nodeId: card.nodeId };
         }),
       );
@@ -463,7 +414,7 @@ const make = Effect.gen(function* () {
       ),
   );
 
-  return PeerLinkRequests.of({ request, requestSharing, answer });
+  return PeerLinkRequests.of({ request, answer });
 });
 
 /**
@@ -509,10 +460,9 @@ const linkTarget = (card: Pick<LinkRequestItem, "url" | "environmentId">) =>
  * to do next. It carries the outcome only, never the pairing code.
  */
 const outcomeNotice = (
-  card: Pick<LinkRequestItem, "url" | "environmentId" | "sharing">,
+  card: Pick<LinkRequestItem, "url" | "environmentId">,
   outcome: LinkRequestOutcome,
 ): Omit<LinkRequestWake, "messageId"> => {
-  if (card.sharing !== undefined) return sharingNotice(card.sharing, outcome);
   const target = linkTarget(card);
   switch (outcome.linkStatus) {
     case "linked": {
@@ -543,48 +493,6 @@ const outcomeNotice = (
           outcome: "cancelled",
           summary: `Declined to link ${target}`,
         },
-      };
-  }
-};
-
-/** The same for a card about sharing. The invitation link stays with the user, and so unsaid here. */
-const sharingNotice = (
-  { host, invite, environmentId }: SharingRequest,
-  outcome: LinkRequestOutcome,
-): Omit<LinkRequestWake, "messageId"> => {
-  const invitation = invite === undefined ? undefined : `the invitation for ${invite.name}`;
-  const what = host === undefined ? (invitation ?? "sharing") : `sharing ${host.url}`;
-  const notification = (state: OrchestrationV2Notification["outcome"], summary: string) => ({
-    source: { kind: "background_task" } as const,
-    outcome: state,
-    summary,
-  });
-  switch (outcome.linkStatus) {
-    case "linked": {
-      const label = outcome.linkedLabel ?? "The environment";
-      return {
-        text: [
-          host === undefined
-            ? `The user finished with sharing in ${label} (environmentId ${outcome.linkedEnvironmentId}).`
-            : `${label} is now a shared environment (environmentId ${outcome.linkedEnvironmentId}), and the user is its owner.`,
-          ...(invite === undefined
-            ? []
-            : [
-                `The link that invites ${invite.name} is in the card above, for the user alone. They send it themselves; never ask for it.`,
-              ]),
-        ].join(" "),
-        notification: notification("completed", `Shared ${label}`),
-      };
-    }
-    case "failed":
-      return {
-        text: `The user's app could not finish ${what}: ${outcome.failure ?? "no reason given"} Fix the cause${host === undefined ? "" : " on that machine"}, then call t3_sharing_request again with a new clientRequestId${host === undefined ? "" : ` and environmentId ${environmentId}`}.`,
-        notification: notification("failed", `Could not finish ${what}`),
-      };
-    default:
-      return {
-        text: `The user declined ${what}. Do not ask again.`,
-        notification: notification("cancelled", `Declined ${what}`),
       };
   }
 };

@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as McpOAuth from "../auth/McpOAuth.ts";
@@ -29,7 +30,11 @@ const layer = MemberLinks.layerOAuth.pipe(
   Layer.provideMerge(MultiplayerStore.layer.pipe(Layer.provide(ProjectionStore.layer))),
   Layer.provide(ManagedPolicy.layerTest()),
   Layer.provide(ServerSettings.layerTest()),
-  Layer.provide(Sqlite.layerMemory),
+  Layer.provide(
+    Layer.effectDiscard(Effect.flatMap(SqlClient.SqlClient, MultiplayerStore.recordShared)).pipe(
+      Layer.provideMerge(Sqlite.layerMemory),
+    ),
+  ),
   Layer.provide(ServerSecretStore.layer),
   Layer.provide(ServerEnvironment.layerIdentity),
   Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-member-links-test-" })),
@@ -51,7 +56,6 @@ const requestWith = (headers: Record<string, string> = {}) =>
 
 const share = Effect.gen(function* () {
   const store = yield* MultiplayerStore.MultiplayerStore;
-  yield* store.share("Olive");
   yield* store.saveMember({ id: alice, name: "Alice", removed: false });
 });
 
@@ -142,15 +146,9 @@ it.effect("removing a person ends the link they were in the middle of making", (
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("sharing locks out links and apps connected before it", () =>
+it.effect("an app that no person linked cannot connect to a shared environment", () =>
   Effect.gen(function* () {
-    const store = yield* MultiplayerStore.MultiplayerStore;
-    const issued = yield* (yield* approveWith(yield* linkCode)).exchange;
-    expect((yield* authenticate(issued.access_token)).peerLink).toBe(true);
-    expect(store.member(OWNER_MEMBER_ID)).toBeUndefined();
-
     yield* share;
-    yield* Effect.flip(authenticate(issued.access_token));
     const refused = yield* Effect.flip(approveWith("ABCDEFGHJKLM", "some-other-app"));
     expect(refused).toBeInstanceOf(McpOAuth.McpOAuthPageError);
   }).pipe(Effect.provide(layer)),

@@ -448,15 +448,11 @@ export type LinkRequestDisplay =
  * names an access level the way the client's access picker does.
  */
 export function linkRequestDisplay(
-  item: Pick<
-    LinkRequestItem,
-    "linkStatus" | "url" | "linkedLabel" | "linkedAccess" | "failure" | "sharing"
-  >,
+  item: Pick<LinkRequestItem, "linkStatus" | "url" | "linkedLabel" | "linkedAccess" | "failure">,
   visibility: "local" | "inherited" | "synthetic",
   accessLabel: (access: AuthMcpClientAccess) => string,
   resolve: M = mSource,
 ): LinkRequestDisplay {
-  if (item.sharing !== undefined) return sharingRequestDisplay(item, visibility, resolve);
   switch (item.linkStatus) {
     case "pending":
       return visibility === "local"
@@ -493,45 +489,6 @@ export function linkRequestDisplay(
             ? resolve(msg("Could not link: the other environment refused"))
             : resolve(msg`Could not link: ${{ failure: item.failure }}`),
       };
-    case "cancelled":
-      return { kind: "answered", outcome: "ended", label: resolve(msg("Request ended")) };
-  }
-}
-
-/** One line for a card about sharing, where its answered state or an app without the card needs one. */
-function sharingRequestDisplay(
-  item: Pick<LinkRequestItem, "linkStatus" | "linkedLabel" | "failure" | "sharing">,
-  visibility: "local" | "inherited" | "synthetic",
-  resolve: M,
-): LinkRequestDisplay {
-  const invite = item.sharing?.invite;
-  const label = item.linkedLabel ?? "";
-  switch (item.linkStatus) {
-    case "pending":
-      return {
-        kind: "pending-elsewhere",
-        label:
-          visibility === "local"
-            ? resolve(msg("Finish sharing in T3 Code on the web or desktop"))
-            : resolve(msg("Waiting for an answer in the original thread")),
-      };
-    case "linked":
-      return {
-        kind: "answered",
-        outcome: "linked",
-        label:
-          invite === undefined
-            ? resolve(msg`Shared ${{ environment: label }}`)
-            : resolve(msg`Invited ${{ name: invite.name }} to ${{ environment: label }}`),
-      };
-    case "failed":
-      return {
-        kind: "answered",
-        outcome: "failed",
-        label: resolve(msg`Could not share: ${{ failure: item.failure ?? "" }}`),
-      };
-    case "declined":
-      return { kind: "answered", outcome: "declined", label: resolve(msg("Declined")) };
     case "cancelled":
       return { kind: "answered", outcome: "ended", label: resolve(msg("Request ended")) };
   }

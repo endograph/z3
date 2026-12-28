@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { memberPairingUrl } from "@t3tools/client-runtime/member-link";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   ENVIRONMENT_INSTRUCTIONS_MAX_LENGTH,
@@ -6,30 +7,40 @@ import {
   type MultiplayerAction,
   type MultiplayerPeople,
 } from "@t3tools/contracts/multiplayer";
-import { setPairingTokenOnUrl } from "@t3tools/shared/remote";
 import { part, plural, T, useGT } from "gt-react";
 import { type ReactNode, useId, useState } from "react";
 
 import { requestConfirmDialog } from "~/confirmDialog";
-import { useEnvironment } from "~/state/environments";
-import { type MemberLinkSource, useLinkAsMember, useMemberLinkSource } from "~/state/memberLinks";
+import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { multiplayerEnvironment } from "~/state/threads";
 import { ITEM_ROW_CLASSNAME } from "../settings/itemRows";
 import { SettingsSection } from "../settings/settingsLayout";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
 import { MemberAvatar } from "./MemberAvatar";
-import { MemberLinkOption, MemberLinkSettings, useMemberLinkOption } from "./MemberLinkControls";
-import { InviteRow, LinkRow, useBusy } from "./InviteRows";
+import { MemberLinkSettings } from "./MemberLinkControls";
 import { MultiplayerItemRow } from "./MultiplayerItemRow";
+import { sharedPairingUrl } from "./pairingLinks";
 import { SetUpSharedMachine } from "./SetUpSharedMachine";
+import { SharedEnvironmentNote } from "./SharedEnvironmentNote";
 import { useMultiplayerAction } from "./useMultiplayerAction";
 
 type Run = ReturnType<typeof useMultiplayerAction>;
+
+/** Keeps a button off until the server answered. */
+function useBusy() {
+  const [busy, setBusy] = useState(false);
+  return [
+    busy,
+    async (action: () => Promise<unknown>) => {
+      setBusy(true);
+      await action();
+      setBusy(false);
+    },
+  ] as const;
+}
 
 /** Who works in this environment, each with their own logins. */
 export function PeopleSettings({
@@ -47,15 +58,14 @@ export function PeopleSettings({
   const gt = useGT();
   const people = useAtomValue(multiplayerEnvironment.peopleAtom(environmentId));
   const run = useMultiplayerAction(environmentId);
-  const isLinux = useEnvironment(environmentId)?.serverConfig?.environment.platform.os === "linux";
-  const [link, setLink] = useState<{ readonly label: string; readonly url: string } | null>(null);
+  const [link, setLink] = useState<{ readonly name: string; readonly url: string } | null>(null);
   const [editsName, setEditsName] = useState(false);
   if (people === null || (!people.shared && !people.canManage)) return null;
 
-  const createLink = async (label: string, path: string, action: MultiplayerAction) => {
+  const createLink = async (name: string, action: MultiplayerAction) => {
     const result = await run(action);
     if (result?.token === undefined) return false;
-    setLink({ label, url: setPairingTokenOnUrl(new URL(path, baseUrl), result.token).toString() });
+    setLink({ name, url: sharedPairingUrl(memberPairingUrl(baseUrl, result.token)) });
     return true;
   };
 
@@ -68,15 +78,20 @@ export function PeopleSettings({
       description={
         people.shared
           ? gt`Everyone here sees every thread. Agents and terminals use the logins of the person they work for.`
-          : isLinux
-            ? gt`Work with people you trust on this Linux machine. Everyone will see all threads here, including earlier ones. Each of you gets a folder here for your own logins.`
-            : gt`Work with people you trust in one environment. It has to run on Linux.`
+          : undefined
       }
     >
       {people.shared ? (
         <>
           {people.problem === null ? null : (
-            <HostProblemRow people={people} problem={people.problem} run={run} />
+            <MultiplayerItemRow
+              title={
+                <span className="text-destructive">
+                  <T>Nobody's work can start here</T>
+                </span>
+              }
+              description={people.problem}
+            />
           )}
           {people.members
             .filter((member) => !member.removed)
@@ -86,44 +101,39 @@ export function PeopleSettings({
                 member={member}
                 people={people}
                 onEditName={() => setEditsName(!editsName)}
-                onLink={() =>
-                  createLink(gt`Device link for ${{ name: member.name }}`, "/pair", {
-                    type: "device.link",
-                    memberId: member.id,
-                  })
-                }
+                onLink={() => createLink(member.name, { type: "device.link", memberId: member.id })}
                 onRemove={async () => {
                   const confirmed = await requestConfirmDialog(
                     gt`Remove ${{ name: member.name }}?\nTheir devices are signed out and their agents stop. Their messages stay.`,
                     { variant: "destructive" },
                   );
-                  if (confirmed) await run({ type: "member.remove", memberId: member.id });
+                  if (!confirmed) return;
+                  setLink(null);
+                  await run({ type: "member.remove", memberId: member.id });
                 }}
               />
             ))}
-          {people.invites.map((invite) => (
-            <InviteRow
-              key={invite.id}
-              invite={invite}
-              run={(action) => {
-                setLink(null);
-                return run(action);
-              }}
-            />
-          ))}
           {link === null ? null : <LinkRow key={link.url} {...link} />}
           {editsName && people.canManage && me !== undefined ? (
-            <ShareForm run={run} currentName={me.name} onShared={() => setEditsName(false)} />
+            <NameForm
+              label={gt`Your name`}
+              initial={me.name}
+              submit={gt({ context: "verb, save a form" })`Save`}
+              onSubmit={async (name) => {
+                const saved = (await run({ type: "name.set", name })) !== null;
+                if (saved) setEditsName(false);
+                return saved;
+              }}
+            />
           ) : null}
           {people.canManage ? (
-            <InviteForm
-              onInvite={(invite) =>
-                createLink(gt`Invitation for ${{ name: invite.name }}`, "/join", {
-                  type: "invite",
-                  ...invite,
-                })
-              }
-            />
+            <NameForm
+              label={gt`Name`}
+              submit={gt`Add person`}
+              onSubmit={(name) => createLink(name, { type: "member.add", name })}
+            >
+              <SharedEnvironmentNote />
+            </NameForm>
           ) : null}
           <InstructionsRow
             key={people.instructions}
@@ -136,50 +146,33 @@ export function PeopleSettings({
           )}
         </>
       ) : (
-        <>
-          {isLinux ? <TurnOnSharing environmentId={environmentId} run={run} /> : null}
-          <SetUpSharedMachine />
-        </>
+        <SetUpSharedMachine />
       )}
     </SettingsSection>
   );
 }
 
-/** Sharing again has the server look at the machine again. */
-const checkAgain = (people: MultiplayerPeople, run: Run) => {
-  const owner = people.members.find((member) => member.id === people.me);
-  return owner === undefined ? Promise.resolve(null) : run({ type: "share", name: owner.name });
-};
-
-function HostProblemRow({
-  people,
-  problem,
-  run,
-}: {
-  readonly people: MultiplayerPeople;
-  readonly problem: string;
-  readonly run: Run;
-}) {
-  const [busy, during] = useBusy();
+/** A link that is a credential, shown to this person only. */
+function LinkRow({ name, url }: { readonly name: string; readonly url: string }) {
+  const gt = useGT();
+  const label = gt`Link for ${{ name }}`;
+  const { copyToClipboard, isCopied } = useCopyToClipboard();
   return (
     <MultiplayerItemRow
-      title={
-        <span className="text-destructive">
-          <T>Nobody's work can start here</T>
-        </span>
-      }
-      description={problem}
+      title={label}
+      description={<T>It pairs one device, once. Send it to that person only.</T>}
     >
-      {people.canManage ? (
-        <Button
-          size="xs"
-          variant="outline"
-          disabled={busy}
-          onClick={() => void during(() => checkAgain(people, run))}
-        >
-          <T>Check again</T>
-        </Button>
-      ) : null}
+      <Input
+        readOnly
+        size="sm"
+        font="mono"
+        aria-label={label}
+        value={url}
+        onFocus={(event) => event.currentTarget.select()}
+      />
+      <Button size="xs" variant="outline" onClick={() => copyToClipboard(url)}>
+        {isCopied ? gt`Copied` : gt({ context: "verb, copy a link" })`Copy`}
+      </Button>
     </MultiplayerItemRow>
   );
 }
@@ -198,7 +191,7 @@ function InstructionsRow({
   const [busy, during] = useBusy();
   if (!canEdit && instructions === "") return null;
   const description = canEdit
-    ? gt`Every agent here gets this text with its work. People see it before they join. It guides agents and does not restrict them.`
+    ? gt`Every agent here gets this text with its work. It guides agents and does not restrict them.`
     : gt`Every agent here gets this text with its work. The owner writes it.`;
   return (
     <div className={`${ITEM_ROW_CLASSNAME} flex flex-col gap-3`}>
@@ -254,6 +247,7 @@ function MemberRow({
   const gt = useGT();
   const [busy, during] = useBusy();
   const isMe = member.id === people.me;
+  const isNew = member.devices === 0;
   const devices = gt`${plural(
     { count: member.devices },
     {
@@ -274,7 +268,7 @@ function MemberRow({
           ) : null}
         </>
       }
-      description={devices}
+      description={isNew ? <T>Not connected yet</T> : devices}
     >
       {people.canManage && isMe ? (
         <Button size="xs" variant="ghost-muted" onClick={onEditName}>
@@ -283,7 +277,7 @@ function MemberRow({
       ) : null}
       {isMe || people.canManage ? (
         <Button size="xs" variant="outline" disabled={busy} onClick={() => void during(onLink)}>
-          <T>Link a device</T>
+          {isNew ? <T>New link</T> : <T>Link a device</T>}
         </Button>
       ) : null}
       {people.canManage && !isMe ? (
@@ -300,186 +294,51 @@ function MemberRow({
   );
 }
 
-function Field({
+function NameForm({
   label,
-  value,
-  onChange,
+  initial = "",
+  submit,
+  onSubmit,
+  children,
 }: {
   readonly label: string;
-  readonly value: string;
-  readonly onChange: (value: string) => void;
+  readonly initial?: string;
+  readonly submit: string;
+  readonly onSubmit: (name: string) => Promise<boolean>;
+  readonly children?: ReactNode;
 }) {
   const id = useId();
+  const [busy, during] = useBusy();
+  const [name, setName] = useState(initial);
   return (
-    <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+    <form
+      className={`${ITEM_ROW_CLASSNAME} flex flex-col gap-3`}
+      onSubmit={(event) => {
+        event.preventDefault();
+        void during(async () => {
+          if (await onSubmit(name.trim())) setName("");
+        });
+      }}
+    >
       <Label htmlFor={id}>{label}</Label>
-      <Input
-        id={id}
-        size="sm"
-        autoComplete="off"
-        value={value}
-        onChange={(event) => onChange(event.currentTarget.value)}
-      />
-    </div>
-  );
-}
-
-/** Turning on sharing from another computer's app can link that computer in one go. */
-function TurnOnSharing({
-  environmentId,
-  run,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly run: Run;
-}) {
-  const source = useMemberLinkSource(environmentId);
-  return source === null ? (
-    <ShareForm run={run} />
-  ) : (
-    <TurnOnSharingWithLink environmentId={environmentId} run={run} source={source} />
-  );
-}
-
-function TurnOnSharingWithLink({
-  environmentId,
-  run,
-  source,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly run: Run;
-  readonly source: MemberLinkSource;
-}) {
-  const option = useMemberLinkOption(environmentId, source);
-  const linkAsMember = useLinkAsMember();
-  const { choice } = option;
-  return (
-    <ShareForm
-      run={run}
-      renderOption={(name, busy) => (
-        <MemberLinkOption option={option} memberName={name} disabled={busy} />
-      )}
-      onShared={async () => {
-        if (choice !== null) await linkAsMember(choice, environmentId);
-      }}
-    />
-  );
-}
-
-function ShareForm({
-  run,
-  currentName,
-  renderOption,
-  onShared,
-}: {
-  readonly run: Run;
-  /** While changing it in an environment that is shared already. */
-  readonly currentName?: string;
-  readonly renderOption?: (name: string, busy: boolean) => ReactNode;
-  readonly onShared?: () => void | Promise<void>;
-}) {
-  const gt = useGT();
-  const [busy, during] = useBusy();
-  const [name, setName] = useState(currentName ?? "");
-  return (
-    <form
-      className={`${ITEM_ROW_CLASSNAME} flex flex-col gap-3`}
-      onSubmit={(event) => {
-        event.preventDefault();
-        void during(async () => {
-          const done = await run({ type: "share", name: name.trim() });
-          if (done !== null) await onShared?.();
-        });
-      }}
-    >
-      <Field label={gt`Your name`} value={name} onChange={setName} />
-      {currentName === undefined ? (
-        <p className="text-xs text-muted-foreground">
-          <T>
-            T3 Code first checks that the Linux account it runs as holds no logins, since everyone's
-            work runs as that account.
-          </T>
-        </p>
-      ) : null}
-      {renderOption?.(name.trim() || gt`you`, busy)}
-      <div className="flex justify-end">
-        <Button type="submit" size="sm" disabled={busy || name.trim() === ""}>
-          {currentName === undefined ? (
-            <T>Turn on sharing</T>
-          ) : (
-            gt({ context: "verb, save a form" })`Save`
-          )}
+      <div className="flex items-center gap-2">
+        <Input
+          id={id}
+          size="sm"
+          autoComplete="off"
+          maxLength={40}
+          value={name}
+          onChange={(event) => setName(event.currentTarget.value)}
+        />
+        <Button
+          type="submit"
+          size="sm"
+          disabled={busy || name.trim() === "" || name.trim() === initial}
+        >
+          {submit}
         </Button>
       </div>
-    </form>
-  );
-}
-
-const INVITE_MINUTES = { hour: 60, day: 24 * 60, week: 7 * 24 * 60 } as const;
-type InviteTime = keyof typeof INVITE_MINUTES;
-
-function InviteForm({
-  onInvite,
-}: {
-  readonly onInvite: (
-    invite: Omit<Extract<MultiplayerAction, { type: "invite" }>, "type">,
-  ) => Promise<boolean>;
-}) {
-  const gt = useGT();
-  const [busy, during] = useBusy();
-  const [name, setName] = useState("");
-  const approvalId = useId();
-  const [requiresApproval, setRequiresApproval] = useState(false);
-  const [time, setTime] = useState<InviteTime>("day");
-  const times: Record<InviteTime, string> = {
-    hour: gt`For 1 hour`,
-    day: gt`For 1 day`,
-    week: gt`For 7 days`,
-  };
-  return (
-    <form
-      className={`${ITEM_ROW_CLASSNAME} flex flex-col gap-3`}
-      onSubmit={(event) => {
-        event.preventDefault();
-        void during(async () => {
-          const invited = await onInvite({
-            name: name.trim(),
-            requiresApproval,
-            ttlMinutes: INVITE_MINUTES[time],
-          });
-          if (invited) setName("");
-        });
-      }}
-    >
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-        <Field label={gt`Name`} value={name} onChange={setName} />
-        <Select value={time} onValueChange={(value) => setTime(value as InviteTime)}>
-          <SelectTrigger size="sm" className="w-full sm:w-32" aria-label={gt`Invitation works`}>
-            <SelectValue>{times[time]}</SelectValue>
-          </SelectTrigger>
-          <SelectPopup align="end" alignItemWithTrigger={false}>
-            {(Object.keys(INVITE_MINUTES) as InviteTime[]).map((key) => (
-              <SelectItem hideIndicator key={key} value={key}>
-                {times[key]}
-              </SelectItem>
-            ))}
-          </SelectPopup>
-        </Select>
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <Switch
-            id={approvalId}
-            checked={requiresApproval}
-            onCheckedChange={setRequiresApproval}
-          />
-          <Label htmlFor={approvalId}>
-            <T>Ask me before they get in</T>
-          </Label>
-        </div>
-        <Button type="submit" size="sm" disabled={busy || name.trim() === ""}>
-          <T>Create invitation</T>
-        </Button>
-      </div>
+      {children}
     </form>
   );
 }

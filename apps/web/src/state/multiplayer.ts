@@ -6,7 +6,7 @@ import {
 } from "@t3tools/client-runtime/state/multiplayer";
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
-import type { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { Member } from "@t3tools/contracts/multiplayer";
 import * as Atom from "effect/reactivity/Atom";
@@ -27,37 +27,9 @@ const sharedEnvironmentsAtom = Atom.make((get) => {
   return shared;
 }).pipe(Atom.withLabel("web-shared-environments"));
 
-const managedEnvironmentIdsAtom = Atom.make((get) =>
-  [...get(sharedEnvironmentsAtom)].flatMap(([environmentId, { people }]) =>
-    people.canManage ? [environmentId] : [],
-  ),
-).pipe(Atom.withLabel("web-managed-environments"));
-
-/**
- * The invitation a card made, by the card. Its link is a credential, so it stays in this app's
- * memory: no thread, server or other device has it, and a reload forgets it.
- */
-export const cardInvitationAtom = Atom.family((card: TurnItemId) =>
-  Atom.make<{
-    readonly url: string;
-    readonly inviteId: string | undefined;
-  } | null>(null).pipe(Atom.keepAlive, Atom.withLabel(`web-card-invitation:${card}`)),
-);
-
-/** The machine that answered at a card's address, with which only that card may try again. */
-export const cardMachineAtom = Atom.family((card: TurnItemId) =>
-  Atom.make<EnvironmentId | null>(null).pipe(
-    Atom.keepAlive,
-    Atom.withLabel(`web-card-machine:${card}`),
-  ),
-);
-
 /** Environments several people work in, by id. */
 export const useSharedEnvironmentIds = (): Pick<ReadonlySet<EnvironmentId>, "has" | "size"> =>
   useAtomValue(sharedEnvironmentsAtom);
-
-/** Shared environments this person runs, by id. */
-export const useManagedEnvironments = () => useAtomValue(managedEnvironmentIdsAtom);
 
 /** Null in a personal environment. */
 export const useMultiplayer = (environmentId: EnvironmentId | null) =>

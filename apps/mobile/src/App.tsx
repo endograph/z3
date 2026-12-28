@@ -83,7 +83,7 @@ import {
   takeCachedAndroidNotificationPath,
 } from "./lib/appLinking";
 import { consumeAndroidLaunchIntent } from "./native/androidLaunchIntent";
-import { invitationNavigationUrl } from "./features/multiplayer/invitationNavigationUrl";
+import { pairingNavigationUrl } from "./features/multiplayer/pairingLinks";
 import { hasCloudPublicConfig } from "./features/cloud/publicConfig";
 import { WelcomeAfterSignOut } from "./features/connection/WelcomeRouteScreen";
 import { takeScheduledTaskNewLink } from "./features/settings/scheduled-task-editor-state";
@@ -191,7 +191,7 @@ const appLinking = {
       if (Platform.OS === "android" && rootNavigationRef.isReady()) {
         takeCachedAndroidNotificationPath(Linking, url);
       }
-      listener(invitationNavigationUrl(url));
+      listener(pairingNavigationUrl(url));
     });
     return () => subscription.remove();
   },
@@ -203,7 +203,7 @@ const appLinking = {
       cloudConfigured: hasCloudPublicConfig(),
       isAndroid: Platform.OS === "android",
     });
-    return url == null ? launchWorkspaceURL() : invitationNavigationUrl(url);
+    return url == null ? launchWorkspaceURL() : pairingNavigationUrl(url);
   },
   getActionFromState: (
     state: Parameters<typeof getActionFromState>[0],

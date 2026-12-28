@@ -75,7 +75,6 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.subscribeServerConfig
   | typeof WS_METHODS.subscribeServerLifecycle
   | typeof WS_METHODS.multiplayerSubscribe
-  | typeof WS_METHODS.multiplayerServiceOutput
   | typeof WS_METHODS.threadFollowsSubscribe
   | typeof WS_METHODS.scheduledTasksSubscribe
   | typeof WS_METHODS.homeWidgetsSubscribe

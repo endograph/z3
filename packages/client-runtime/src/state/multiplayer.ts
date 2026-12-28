@@ -1,4 +1,8 @@
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  type EnvironmentId,
+  isUnknownUnionMember,
+  type ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import {
   type Member,
   type MemberId,
@@ -6,21 +10,16 @@ import {
   MultiplayerEvent,
   type MultiplayerPeople,
   OWNER_MEMBER_ID,
-  type SharedServiceOutput,
 } from "@t3tools/contracts/multiplayer";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
-import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
-import { subscribe } from "../rpc/client.ts";
 import {
-  createEnvironmentCommand,
   createEnvironmentRpcCommand,
   createEnvironmentRpcSubscriptionAtomFamily,
 } from "./runtime.ts";
@@ -35,6 +34,8 @@ export function applyMultiplayerEvent(
   state: MultiplayerState | null,
   event: MultiplayerEvent,
 ): MultiplayerState | null {
+  // From a newer server.
+  if (isUnknownUnionMember(event)) return state;
   switch (event.type) {
     case "snapshot":
       return {
@@ -53,7 +54,7 @@ export function applyMultiplayerEvent(
   }
 }
 
-/** A thread without a record is older than sharing, so it is the owner's and nobody else's. */
+/** A thread nobody has on record is shown as the owner's; the server runs no work in it. */
 export const memberThreadOf = (state: MultiplayerState, threadId: ThreadId): MemberThread =>
   state.threads.get(threadId) ?? { threadId, memberId: OWNER_MEMBER_ID };
 
@@ -70,9 +71,6 @@ export const otherMemberOf = (
   return memberId === state.people.me ? undefined : memberOf(state, memberId);
 };
 
-const READ_PEOPLE_TIMEOUT = "15 seconds";
-const SERVICE_OUTPUT_LIMIT = 200_000;
-
 /** Keeps text for each environment on this device, for `createMultiplayerAtoms`. */
 export interface MultiplayerMemory {
   readonly read: (environmentId: EnvironmentId) => string | null;
@@ -83,7 +81,7 @@ const RememberedSnapshot = Schema.fromJsonString(MultiplayerEvent);
 const encodeRemembered = Schema.encodeSync(RememberedSnapshot);
 const decodeRemembered = Schema.decodeUnknownOption(RememberedSnapshot);
 
-/** Whose thread is whose. Invitations, accounts and services are for a live connection only. */
+/** Whose thread is whose. The rest is for a live connection only. */
 export function rememberMultiplayer(state: MultiplayerState): string {
   return encodeRemembered({
     type: "snapshot",
@@ -92,8 +90,6 @@ export function rememberMultiplayer(state: MultiplayerState): string {
       me: state.people.me,
       canManage: false,
       members: state.people.members,
-      invites: [],
-      services: [],
       instructions: "",
       problem: null,
       links: [],
@@ -106,9 +102,6 @@ export function recallMultiplayer(text: string | null): MultiplayerState | null 
   const snapshot = text === null ? null : Option.getOrNull(decodeRemembered(text));
   return snapshot === null ? null : applyMultiplayerEvent(null, snapshot);
 }
-
-export const appendServiceOutput = (shown: string, output: SharedServiceOutput) =>
-  output.replace ? output.text : `${shown}${output.text}`.slice(-SERVICE_OUTPUT_LIMIT);
 
 export function createMultiplayerAtoms<R, ER>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, ER>,
@@ -155,34 +148,8 @@ export function createMultiplayerAtoms<R, ER>(
   );
   return {
     stateAtom,
-    /** Also set in a personal environment, where sharing can be turned on. */
+    /** Also set in a personal environment. */
     peopleAtom,
-    serviceOutput: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
-      label: "environment-data:multiplayer:service-output",
-      tag: WS_METHODS.multiplayerServiceOutput,
-      idleTtlMs: 0,
-      transform: (chunks) =>
-        chunks.pipe(
-          Stream.scan(() => "", appendServiceOutput),
-          Stream.drop(1),
-        ),
-    }),
-    /** Who is in an environment this client just added, or null when it does not say in time. */
-    readPeople: createEnvironmentCommand(runtime, {
-      label: "environment-data:multiplayer:read-people",
-      execute: () =>
-        subscribe(WS_METHODS.multiplayerSubscribe, {}).pipe(
-          Stream.filterMap((event) =>
-            event.type === "snapshot" ? Result.succeed(event.people) : Result.fail(event),
-          ),
-          Stream.runHead,
-          Effect.map(Option.getOrNull),
-          Effect.timeoutOrElse({
-            duration: READ_PEOPLE_TIMEOUT,
-            orElse: () => Effect.succeed(null),
-          }),
-        ),
-    }),
     run: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:multiplayer:run",
       tag: WS_METHODS.multiplayerRun,

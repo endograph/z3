@@ -1,4 +1,5 @@
 import type { EnvironmentPageRow } from "@t3tools/client-runtime/state/environment-page";
+import { memberOf } from "@t3tools/client-runtime/state/multiplayer";
 import { settledShelfFrontier } from "@t3tools/client-runtime/state/threads";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { foldSearchText } from "@t3tools/shared/path";
@@ -16,6 +17,8 @@ import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "~/state/olderS
 import { useThreadSearch } from "~/state/queries";
 import { useEnvironmentShellHasSnapshot } from "~/state/shell";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
+import { MemberLinkSettings } from "../multiplayer/MemberLinkControls";
+import { SharedEnvironmentNote } from "../multiplayer/SharedEnvironmentNote";
 import { PageEmptyState } from "../PageEmptyState";
 import { PullRequestCompactFilterMenu } from "../pullRequest/PullRequestCompactFilterMenu";
 import { PullRequestSearchInput } from "../pullRequest/PullRequestListFilters";
@@ -56,6 +59,7 @@ export function EnvironmentPage({
   const availability = useEnvironmentAvailability(environmentId);
   const hasSnapshot = useEnvironmentShellHasSnapshot(environmentId);
   const state = useMultiplayer(environmentId);
+  const me = state === null ? undefined : memberOf(state, state.people.me);
   const rows = useEnvironmentPageRows(environmentId);
   const query = search.q ?? "";
   const messageSearch = useThreadSearch([environmentId], query);
@@ -236,6 +240,18 @@ export function EnvironmentPage({
                   />
                 )}
               </div>
+            )}
+            {state === null ? null : (
+              <>
+                <SharedEnvironmentNote />
+                {me === undefined ? null : (
+                  <MemberLinkSettings
+                    environmentId={environmentId}
+                    memberName={me.name}
+                    offerOnly
+                  />
+                )}
+              </>
             )}
             {hasSnapshot && (availability === "offline" || availability === "connecting") ? (
               <Alert variant="warning" size="compact">

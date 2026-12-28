@@ -137,21 +137,27 @@ export const layerOrchestrator = Layer.effectContext(
       command: Command,
       caller: ExecutionAccount | undefined,
     ) {
-      const callerId = caller?.memberId as MemberId | undefined;
-      const memberOf = (threadId: ThreadId) =>
-        Effect.map(store.memberThread(threadId), (thread) => thread.memberId);
-      if (command.type === "thread.fork") {
-        const memberId = callerId ?? (yield* memberOf(command.sourceThreadId));
-        yield* store.claimThread({ threadId: command.targetThreadId, memberId });
-      } else if (command.type === "thread.create") {
-        // Without a caller or a launching thread it stays unclaimed, and unclaimed work is refused.
-        const parent =
-          command.linkOrigin === undefined ? command.launchedFrom?.threadId : undefined;
-        const memberId = callerId ?? (parent === undefined ? undefined : yield* memberOf(parent));
-        if (memberId !== undefined) {
-          yield* store.claimThread({ threadId: command.threadId, memberId });
-        }
-      }
+      const created =
+        command.type === "thread.fork"
+          ? { threadId: command.targetThreadId, from: command.sourceThreadId }
+          : command.type === "thread.create"
+            ? {
+                threadId: command.threadId,
+                from: command.linkOrigin === undefined ? command.launchedFrom?.threadId : undefined,
+              }
+            : undefined;
+      if (created === undefined) return;
+      const { threadId, from } = created;
+      // Naming a thread that is there already makes nothing, so it cannot make it one's own.
+      const existing = yield* projections
+        .findThread(threadId)
+        .pipe(Effect.orElseSucceed(() => undefined));
+      if (existing !== null) return;
+      // Without a caller or a launching thread it stays unclaimed, and unclaimed work is refused.
+      const memberId =
+        (caller?.memberId as MemberId | undefined) ??
+        (from === undefined ? undefined : (yield* store.memberThread(from)).memberId);
+      if (memberId !== undefined) yield* store.claimThread({ threadId, memberId });
     });
 
     const dispatch: Dispatch = Effect.fn("SharedThreads.dispatch")(function* (command) {

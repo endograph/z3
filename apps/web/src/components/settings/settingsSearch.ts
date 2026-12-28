@@ -1659,9 +1659,7 @@ const SETTINGS_ROWS = [
     id: "people",
     title: msg("People"),
     to: "/settings/access",
-    searchTerms: [
-      msg("invite share together multiplayer collaborate member join team linux account"),
-    ],
+    searchTerms: [msg("invite share together multiplayer collaborate member join team")],
   },
   {
     id: "environment-icon",

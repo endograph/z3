@@ -3,7 +3,12 @@ import type { PeerLinkSummary } from "@t3tools/contracts/peerLink";
 import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 
-import { invitationLinks, memberLinkStanding } from "./memberLink.ts";
+import {
+  isMemberPairingUrl,
+  memberLinkHosts,
+  memberLinkStanding,
+  memberPairingUrl,
+} from "./memberLink.ts";
 
 const sourceId = EnvironmentId.make("environment-laptop");
 const sharedId = EnvironmentId.make("environment-shared");
@@ -41,18 +46,25 @@ it("calls a link this person's only when both sides have the same live one", () 
   });
 });
 
-it("aliases only invitations for the configured server and keeps the token in the fragment", () => {
-  const links = invitationLinks("links.example", "work.example");
-  const direct = "https://work.example/join#token=a%2Bb";
-  const share = links.forSharing(direct);
-  expect(share).toBe("https://links.example/join#token=a%2Bb");
-  expect(links.read(share)).toEqual({ origin: "https://work.example", token: "a+b" });
-  expect(invitationLinks().forSharing(direct)).toBe(direct);
-  for (const url of [
+it("moves only pairing links between the link host and its environment", () => {
+  const hosts = memberLinkHosts("links.example", "work.example");
+  const direct = memberPairingUrl("https://work.example/settings", "a+b");
+  const sent = hosts.forSharing(direct);
+  expect(sent).toBe("https://links.example/join#token=a%2Bb&shared=1");
+  expect(hosts.forServer(sent)).toBe(direct);
+  expect(hosts.forServer("https://work.example/join#token=x")).toBe(
     "https://work.example/pair#token=x",
-    "https://other.example/join#token=x",
-    "http://work.example/join#token=x",
+  );
+  expect(isMemberPairingUrl(direct)).toBe(true);
+  expect(isMemberPairingUrl("https://work.example/pair#token=x")).toBe(false);
+  expect(memberLinkHosts().forSharing(direct)).toBe(direct);
+  for (const other of [
+    "https://links.example.evil.example/join#token=x",
+    "https://links.example/other#token=x",
+    "https://links.example/join",
+    "http://links.example/join#token=x",
+    "z3://threads/project/thread",
   ]) {
-    expect(links.forSharing(url)).toBe(url);
+    expect(hosts.forServer(other)).toBe(other);
   }
 });

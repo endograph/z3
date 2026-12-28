@@ -227,7 +227,6 @@ import {
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import * as EnvironmentAuthPolicy from "./auth/EnvironmentAuthPolicy.ts";
 import * as CloudHttp from "./cloud/http.ts";
-import * as HostHandoff from "./multiplayer/HostHandoff.ts";
 import * as MemberLinks from "./multiplayer/MemberLinks.ts";
 import * as MemberProviders from "./multiplayer/MemberProviders.ts";
 import * as Multiplayer from "./multiplayer/Multiplayer.ts";
@@ -998,7 +997,6 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
 );
 
 const layerRuntimeDependencies = Multiplayer.layer.pipe(
-  Layer.provideMerge(HostHandoff.layer.pipe(Layer.provide(FetchHttpClient.layer))),
   Layer.provideMerge(MultiplayerStore.layer),
   Layer.provideMerge(layerRuntimeCoreDependencies),
   Layer.provideMerge(layerUsage),
