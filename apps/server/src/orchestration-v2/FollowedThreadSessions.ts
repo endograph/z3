@@ -31,7 +31,10 @@ export const layer = Layer.effect(
       const automatic = isFollowTurn(message.messageId);
       const nothing = automatic ? { text: FOLLOW_TURN_STALE_NOTE, sent: Effect.void } : null;
       // A guest reads this agent's replies and may see no other thread, so it hears nothing meanwhile.
-      if (guestShare && Date.parse(guestShare.expiresAt) > (yield* Clock.currentTimeMillis)) {
+      if (
+        (guestShare && Date.parse(guestShare.expiresAt) > (yield* Clock.currentTimeMillis)) ||
+        (yield* follows.hasGuestLink(threadId))
+      ) {
         return nothing;
       }
       const updates = yield* follows.pendingUpdates(threadId);

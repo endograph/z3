@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 
 import { CurrentPerson } from "../../../multiplayer/CurrentPerson.ts";
 import * as Multiplayer from "../../../multiplayer/Multiplayer.ts";
+import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { ADD_PEOPLE_GUIDE, HOST_GUIDE } from "./guide.ts";
 import { SharingToolkit } from "./tools.ts";
@@ -12,6 +13,11 @@ import { SharingToolkit } from "./tools.ts";
 export const layer = McpToolAccess.toLayer(SharingToolkit, {
   t3_sharing_read: McpToolAccess.reads(
     Effect.fn("SharingToolkit.read")(function* () {
+      const { client } = yield* McpInvocationContext.McpInvocationContext;
+      if (client?.onlyThreads !== undefined) {
+        // Others write what it follows, so news waits for its user to accept them. Who, it is not told.
+        return { shared: true, people: [], guide: "" };
+      }
       const multiplayer = yield* Multiplayer.Multiplayer;
       const person = yield* CurrentPerson;
       const people = yield* multiplayer

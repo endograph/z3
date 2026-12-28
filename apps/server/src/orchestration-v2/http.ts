@@ -23,6 +23,7 @@ import {
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { traceLocalHandlerWork } from "../cloud/traceRelayRequest.ts";
 import { matchesIfNoneMatch } from "../httpConditional.ts";
+import { invitedReader } from "../multiplayer/invitedReader.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
 import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
 import {
@@ -343,7 +344,12 @@ export const layer = HttpApiBuilder.group(
         "threadHistoryPage",
         Effect.fn("environment.orchestration.threadHistoryPage")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.identifier);
-          yield* requireEnvironmentScope(AuthOrchestrationReadScope);
+          const invited = yield* invitedReader;
+          if (invited === undefined) {
+            yield* requireEnvironmentScope(AuthOrchestrationReadScope);
+          } else if (!(yield* invited.canRead(sql, args.params.threadId))) {
+            return yield* failEnvironmentNotFound("thread_not_found");
+          }
           const decoded = Result.try(() => decodeThreadHistoryCursor(args.query.cursor));
           if (Result.isFailure(decoded)) {
             const cause = decoded.failure;
@@ -374,7 +380,8 @@ export const layer = HttpApiBuilder.group(
               args.query.throughStart === "1",
             )
             .pipe(
-              Effect.map((page) => {
+              Effect.map((loaded) => {
+                const page = invited === undefined ? loaded : invited.reduce(loaded);
                 const compacted =
                   args.query.compactItemBodies === "1" ? compactHistoryPageForWire(page) : page;
                 const deduped =

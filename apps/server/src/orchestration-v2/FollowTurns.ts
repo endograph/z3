@@ -52,6 +52,7 @@ const make = Effect.gen(function* () {
       shell.settledAt === null &&
       !ProjectionStore.isSnoozed(shell, now) &&
       !(thread.guestShare && Date.parse(thread.guestShare.expiresAt) > now) &&
+      !(yield* follows.hasGuestLink(threadId)) &&
       shell.handoff === undefined &&
       shell.lineage.relationshipToParent !== "subagent" &&
       shell.activeRunId === null &&

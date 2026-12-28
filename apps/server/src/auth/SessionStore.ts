@@ -23,7 +23,8 @@ import * as Stream from "effect/Stream";
 import * as Option from "effect/Option";
 
 import * as SqlClient from "effect/sql/SqlClient";
-import { grantTables, sessionGrant } from "../multiplayer/grants.ts";
+import { grantTables } from "../multiplayer/grants.ts";
+import { inviteTables, isPersonSubject, personGrant } from "../multiplayer/threadInvites.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as AuthSessions from "../persistence/AuthSessions.ts";
@@ -577,9 +578,9 @@ const make = Effect.gen(function* () {
   const secretStore = yield* ServerSecretStore.ServerSecretStore;
   const authSessions = yield* AuthSessions.AuthSessionRepository;
   const sql = yield* SqlClient.SqlClient;
-  yield* Effect.forEach(grantTables, (statement) => sql.unsafe(statement), { discard: true }).pipe(
-    Effect.orDie,
-  );
+  yield* Effect.forEach([...grantTables, ...inviteTables], (statement) => sql.unsafe(statement), {
+    discard: true,
+  }).pipe(Effect.orDie);
   const signer = yield* PayloadSigner.fromSecret(
     yield* secretStore.getOrCreateRandom(SIGNING_SECRET_NAME, 32),
   );
@@ -754,8 +755,8 @@ const make = Effect.gen(function* () {
           .pipe(Effect.mapError((cause) => new SessionCredentialIssueError({ cause }))),
       );
       const issuedAt = yield* DateTime.now;
-      const grant = input?.subject?.startsWith("member:")
-        ? yield* sessionGrant(sql, input.subject, issuedAt, { pairingId: input.pairingId ?? null })
+      const grant = isPersonSubject(input?.subject)
+        ? yield* personGrant(sql, input.subject, issuedAt, { pairingId: input.pairingId ?? null })
         : undefined;
       const cap = (value: DateTime.Utc) =>
         grant?.expires && grant.expires.epochMilliseconds < value.epochMilliseconds
@@ -856,7 +857,7 @@ const make = Effect.gen(function* () {
       } satisfies IssuedSession;
     },
     (create, input) =>
-      (input?.subject?.startsWith("member:") ? sql.withTransaction(create) : create).pipe(
+      (isPersonSubject(input?.subject) ? sql.withTransaction(create) : create).pipe(
         Effect.mapError((cause) =>
           cause._tag === "SessionCredentialIssueError"
             ? cause
@@ -1073,8 +1074,8 @@ const make = Effect.gen(function* () {
       }
       yield* input.consumeProof;
       const renewGrant = Effect.gen(function* () {
-        const grant = claims.sub.startsWith("member:")
-          ? yield* sessionGrant(sql, claims.sub, now, { sessionId: claims.sid })
+        const grant = isPersonSubject(claims.sub)
+          ? yield* personGrant(sql, claims.sub, now, { sessionId: claims.sid })
           : undefined;
         const cap = (duration: Duration.Duration) =>
           DateTime.add(now, {
@@ -1102,7 +1103,7 @@ const make = Effect.gen(function* () {
         return expiresAt;
       });
       const expiresAt = yield* (
-        claims.sub.startsWith("member:") ? sql.withTransaction(renewGrant) : renewGrant
+        isPersonSubject(claims.sub) ? sql.withTransaction(renewGrant) : renewGrant
       ).pipe(
         Effect.mapError((cause) =>
           cause._tag === "AdmissionDenied"

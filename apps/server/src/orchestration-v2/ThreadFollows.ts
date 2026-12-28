@@ -20,6 +20,7 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
+import { hasThreadLink, threadLinksTable } from "../guest/threadLinks.ts";
 import * as EventSink from "./EventSink.ts";
 import type { FollowedUpdate } from "./followedUpdates.ts";
 import { followStartedRuns } from "./followStartedRuns.ts";
@@ -91,6 +92,7 @@ export interface FollowNews {
 const createTables = Effect.fn("ThreadFollows.createTables")(function* (sql: SqlClient.SqlClient) {
   yield* sql`CREATE TABLE IF NOT EXISTS thread_follows (
     thread_id TEXT NOT NULL, source_thread_id TEXT NOT NULL, PRIMARY KEY (thread_id, source_thread_id))`;
+  yield* sql.unsafe(threadLinksTable);
   yield* sql`CREATE INDEX IF NOT EXISTS thread_follows_source_idx ON thread_follows (source_thread_id)`;
   yield* sql`CREATE TABLE IF NOT EXISTS thread_follows_delivered (
     thread_id TEXT NOT NULL, message_id TEXT NOT NULL, PRIMARY KEY (thread_id, message_id))`;
@@ -135,6 +137,8 @@ export class ThreadFollows extends Context.Service<
     readonly all: Effect.Effect<ReadonlyArray<ThreadFollow>>;
     /** Every follow, with what the app shows of it. */
     readonly states: Effect.Effect<Extract<ThreadFollowsEvent, { readonly type: "states" }>>;
+    /** Whether a guest may read the thread's agent by a link that `guestShare` does not show. */
+    readonly hasGuestLink: (threadId: ThreadId) => Effect.Effect<boolean>;
     readonly forThread: (threadId: ThreadId) => Effect.Effect<{
       readonly follows: ReadonlyArray<ThreadFollowState>;
       readonly budget: ThreadFollowBudget | undefined;
@@ -454,6 +458,9 @@ const make = Effect.gen(function* () {
   return ThreadFollows.of({
     all,
     states,
+    hasGuestLink: Effect.fn("ThreadFollows.hasGuestLink")(function* (threadId) {
+      return yield* hasThreadLink(sql, threadId).pipe(Effect.orDie);
+    }),
     forThread: Effect.fn("ThreadFollows.forThread")(function* (id) {
       const local =
         yield* sql<LocalRow>`SELECT thread_id, source_thread_id, act_since FROM thread_follows

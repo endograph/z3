@@ -172,6 +172,21 @@ type Proofs = {
     | undefined;
 };
 
+/** A challenge is answered once. */
+export const reserveNonce = Effect.fn("SharedGrants.reserveNonce")(function* (
+  sql: SqlClient.SqlClient,
+  proofs: Pick<Proofs, "nonce" | "exp">,
+) {
+  const now = (yield* DateTime.now).epochMilliseconds;
+  if (proofs.exp <= now) return yield* new AdmissionDenied();
+  yield* sql`DELETE FROM shared_grant_nonces WHERE expires_at<=${now}`;
+  if (
+    !(yield* sql`INSERT OR IGNORE INTO shared_grant_nonces VALUES(${proofs.nonce},${proofs.exp}) RETURNING nonce`)
+      .length
+  )
+    return yield* new AdmissionDenied();
+});
+
 // The caller holds a write transaction from nonce reservation through the grant update.
 export const admit = Effect.fn("SharedGrants.admit")(function* (
   sql: SqlClient.SqlClient,
@@ -179,13 +194,7 @@ export const admit = Effect.fn("SharedGrants.admit")(function* (
 ) {
   const time = yield* DateTime.now;
   const now = DateTime.formatIso(time);
-  if (proofs.exp <= time.epochMilliseconds) return yield* new AdmissionDenied();
-  yield* sql`DELETE FROM shared_grant_nonces WHERE expires_at<=${time.epochMilliseconds}`;
-  if (
-    !(yield* sql`INSERT OR IGNORE INTO shared_grant_nonces VALUES(${proofs.nonce},${proofs.exp}) RETURNING nonce`)
-      .length
-  )
-    return yield* new AdmissionDenied();
+  yield* reserveNonce(sql, proofs);
   const { identity, key, token } = proofs;
   const matches = yield* sql<{
     id: MemberId;
