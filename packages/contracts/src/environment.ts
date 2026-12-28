@@ -310,6 +310,8 @@ export const ExecutionEnvironmentDescriptor = Schema.Struct({
    * for it or report it as failing. Absent on older servers and until two days are measured.
    */
   alwaysOn: Schema.optionalKey(Schema.Boolean),
+  /** Only on a commons. Public, so that its links can wait for a choice before anyone signs in. */
+  commons: Schema.optionalKey(Schema.Boolean),
   capabilities: ExecutionEnvironmentCapabilities,
 });
 export type ExecutionEnvironmentDescriptor = typeof ExecutionEnvironmentDescriptor.Type;

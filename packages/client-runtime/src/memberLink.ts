@@ -1,29 +1,25 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { MemberLink, MemberLinkAccess } from "@t3tools/contracts/multiplayer";
 import type { PeerLinkSummary } from "@t3tools/contracts/peerLink";
-import { getPairingTokenFromUrl, setPairingTokenOnUrl } from "@t3tools/shared/remote";
+import {
+  COMMONS_LINK_PATH,
+  getPairingTokenFromUrl,
+  isMarkedCommonsLink,
+  markCommonsLink,
+  setPairingTokenOnUrl,
+} from "@t3tools/shared/remote";
 import { parseUrl } from "@t3tools/shared/url";
 
-/** The path the link host answers on. The environment sends browsers on from it to its own page. */
-const LINK_HOST_PATH = "/join";
 const PAIR_PATH = "/pair";
-/** Tells pages which pairing links lead into a commons. It grants nothing. */
-const SHARED_PARAM = "shared";
 
 /** An ordinary pairing link for someone who will work in the commons at `baseUrl`. */
 export function memberPairingUrl(baseUrl: string, token: string): string {
-  const url = setPairingTokenOnUrl(new URL(PAIR_PATH, baseUrl), token);
-  url.hash = `${url.hash}&${SHARED_PARAM}=1`;
-  return url.href;
+  return markCommonsLink(setPairingTokenOnUrl(new URL(PAIR_PATH, baseUrl), token)).href;
 }
 
 export function isMemberPairingUrl(value: string): boolean {
   const url = parseUrl(value.trim());
-  return (
-    url !== null &&
-    getPairingTokenFromUrl(url) !== null &&
-    new URLSearchParams(url.hash.slice(1)).get(SHARED_PARAM) === "1"
-  );
+  return url !== null && getPairingTokenFromUrl(url) !== null && isMarkedCommonsLink(url);
 }
 
 /**
@@ -35,12 +31,12 @@ export function memberLinkHosts(linkHost?: string, sharedHost?: string) {
     if (!linkHost || !sharedHost) return value;
     const url = parseUrl(value.trim());
     if (url === null || url.origin !== `https://${from}`) return value;
-    if (![LINK_HOST_PATH, PAIR_PATH].includes(url.pathname.replace(/\/$/, ""))) return value;
+    if (![COMMONS_LINK_PATH, PAIR_PATH].includes(url.pathname.replace(/\/$/, ""))) return value;
     return getPairingTokenFromUrl(url) === null ? value : `https://${to}${path}${url.hash}`;
   };
   return {
     /** The link to send. */
-    forSharing: (value: string) => move(value, sharedHost, linkHost, LINK_HOST_PATH),
+    forSharing: (value: string) => move(value, sharedHost, linkHost, COMMONS_LINK_PATH),
     /** The environment's own address, from a link someone was sent. */
     forServer: (value: string) =>
       move(move(value, linkHost, sharedHost, PAIR_PATH), sharedHost, sharedHost, PAIR_PATH),

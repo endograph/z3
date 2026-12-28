@@ -6,6 +6,10 @@ const PAIRING_TOKEN_PARAM = "token";
 const HOSTED_PAIRING_HOST_PARAM = "host";
 const HOSTED_PAIRING_LABEL_PARAM = "label";
 const PAIRING_APP_LINK_PARAM = "pairingUrl";
+/** Says that a pairing link leads into a commons, so pages wait for a choice. It grants nothing. */
+const COMMONS_PARAM = "shared";
+/** Phones may open this path in the app. A commons sends browsers on from it to its `/pair`. */
+export const COMMONS_LINK_PATH = "/join";
 const APP_LINK_PROTOCOL = /^(?:t3code(?:-[a-z]+)?|z3):$/;
 const SUPPORTED_REMOTE_BACKEND_PROTOCOLS = new Set(["http:", "https:", "ws:", "wss:"]);
 
@@ -173,6 +177,24 @@ export const setPairingTokenOnUrl = (url: URL, credential: string): URL => {
   return next;
 };
 
+export const markCommonsLink = (url: URL): URL => {
+  const next = new URL(url.toString());
+  next.hash = `${next.hash}&${COMMONS_PARAM}=1`;
+  return next;
+};
+
+export const isMarkedCommonsLink = (url: URL): boolean =>
+  readHashParams(url).get(COMMONS_PARAM) === "1";
+
+/** The link a server prints for one device. */
+export const buildPairingUrl = (baseUrl: string, credential: string, commons: boolean): string => {
+  const link = setPairingTokenOnUrl(
+    new URL(commons ? COMMONS_LINK_PATH : "/pair", baseUrl),
+    credential,
+  );
+  return (commons ? markCommonsLink(link) : link).toString();
+};
+
 export const readHostedPairingRequest = (url: URL): HostedPairingRequest | null => {
   const host = url.searchParams.get(HOSTED_PAIRING_HOST_PARAM)?.trim() ?? "";
   const token = getPairingTokenFromUrl(url)?.trim() ?? "";
@@ -189,9 +211,15 @@ export const readHostedPairingRequest = (url: URL): HostedPairingRequest | null 
   };
 };
 
-/** Wraps a pairing URL in the `t3code://pair` link that desktop opens and mobile scans. */
-export const buildPairingAppLink = (pairingUrl: string): string =>
-  `t3code://pair?${new URLSearchParams([[PAIRING_APP_LINK_PARAM, pairingUrl]])}`;
+/**
+ * Wraps a pairing URL in the `t3code://pair` link that desktop opens and mobile scans. A link into
+ * a commons goes to Z3, the app that knows what a commons is.
+ */
+export const buildPairingAppLink = (pairingUrl: string): string => {
+  const url = parseUrl(pairingUrl);
+  const scheme = url !== null && isMarkedCommonsLink(url) ? "z3" : "t3code";
+  return `${scheme}://pair?${new URLSearchParams([[PAIRING_APP_LINK_PARAM, pairingUrl]])}`;
+};
 
 /** Reads the pairing URL from a `t3code://pair` link on any app channel scheme. */
 export const readPairingAppLink = (value: string): string | null => {

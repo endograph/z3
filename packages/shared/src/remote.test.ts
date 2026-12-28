@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildPairingAppLink, readPairingAppLink, resolveRemotePairingTarget } from "./remote.ts";
+import {
+  buildPairingAppLink,
+  buildPairingUrl,
+  readPairingAppLink,
+  resolveRemotePairingTarget,
+} from "./remote.ts";
 
 describe("remote", () => {
   it("derives backend urls and token from a pairing url", () => {
@@ -64,6 +69,17 @@ describe("remote", () => {
       httpBaseUrl: "https://myserver.com:3000/",
       wsBaseUrl: "wss://myserver.com:3000/",
     });
+  });
+
+  it("prints links into a commons in the form that waits for a choice and opens Z3", () => {
+    const pairingUrl = buildPairingUrl("https://work.example", "ABC123", true);
+    expect(pairingUrl).toBe("https://work.example/join#token=ABC123&shared=1");
+    const appLink = buildPairingAppLink(pairingUrl);
+    expect(appLink.startsWith("z3://pair?")).toBe(true);
+    expect(readPairingAppLink(appLink)).toBe(pairingUrl);
+    expect(buildPairingUrl("https://own.example", "ABC123", false)).toBe(
+      "https://own.example/pair#token=ABC123",
+    );
   });
 
   it("round-trips pairing urls through app links on every channel scheme", () => {

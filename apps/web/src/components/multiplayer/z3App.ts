@@ -1,0 +1,49 @@
+import type { ClientOs } from "@t3tools/contracts/baseSchemas";
+import { buildPairingAppLink } from "@t3tools/shared/remote";
+
+import { browserClientOs } from "../../connection/clientMetadata";
+
+/** The app that `buildPairingAppLink` opens for a link into a commons. */
+export const COMMONS_APP_NAME = "Z3";
+
+export const readClientOs = (): ClientOs =>
+  browserClientOs({
+    userAgent: navigator.userAgent,
+    platform: navigator.platform,
+    maxTouchPoints: navigator.maxTouchPoints,
+  });
+
+/** The app is built for iPhone, iPad and Mac only. Nothing else can open its links. */
+export const commonsAppLink = (pairingUrl: string, os: ClientOs): string | null =>
+  os === "iOS" || os === "macOS" ? buildPairingAppLink(pairingUrl) : null;
+
+export const isHandheld = (os: ClientOs): boolean => os === "iOS" || os === "Android";
+
+/**
+ * Runs `then` when this page is still in front a moment after an app link was clicked. Browsers do
+ * not say whether an app opened, so what follows has to be right either way. A browser's own
+ * question about the app only takes the focus, so the wait starts again once that is answered.
+ */
+export function whenAppStaysClosed(then: () => void): void {
+  const listening = new AbortController();
+  const { signal } = listening;
+  let timer: number | undefined;
+  const pause = () => window.clearTimeout(timer);
+  const wait = () => {
+    pause();
+    timer = window.setTimeout(() => {
+      if (!document.hasFocus()) return;
+      listening.abort();
+      then();
+    }, 2_500);
+  };
+  const cancel = () => {
+    pause();
+    listening.abort();
+  };
+  window.addEventListener("blur", pause, { signal });
+  window.addEventListener("focus", wait, { signal });
+  window.addEventListener("pagehide", cancel, { signal });
+  document.addEventListener("visibilitychange", cancel, { signal });
+  wait();
+}

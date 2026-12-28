@@ -1,4 +1,5 @@
 import { acceptMemberCallback } from "@t3tools/client-runtime/member-enrollment";
+import { isMemberPairingUrl } from "@t3tools/client-runtime/member-link";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -139,7 +140,12 @@ export function DesktopWebLinkCoordinator() {
       reportPairingFailure(error);
       return;
     }
-    const confirmed = (await requestConfirmDialog(gt`Add the backend at ${{ origin }}?`)) ?? false;
+    const confirmed =
+      (await requestConfirmDialog(
+        isMemberPairingUrl(pairingUrl)
+          ? gt`Join the commons at ${{ origin }}?`
+          : gt`Add the backend at ${{ origin }}?`,
+      )) ?? false;
     if (!confirmed) return;
     const result = await connectPairingEnvironment({ pairingUrl });
     if (result._tag === "Failure") {

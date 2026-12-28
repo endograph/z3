@@ -10,6 +10,7 @@ import { memberAlgorithms, memberKeyId, signMemberChallenge } from "@t3tools/sha
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import { offerAnotherDevice } from "../components/multiplayer/addDeviceOfferStorage";
 import { layer as cryptoLayer, loadOrCreateProofKey } from "./dpop";
 
 type Stored = { alg: MemberAlgorithm; pair: CryptoKeyPair };
@@ -158,6 +159,7 @@ export async function browserEnroll(code: string, resume: ReturnType<typeof brow
     body: JSON.stringify({ credential: result.pairingCredential }),
   });
   if (!response.ok) throw new Error("Pairing failed");
+  offerAnotherDevice();
   window.location.replace("/");
 }
 

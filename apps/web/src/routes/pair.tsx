@@ -43,19 +43,23 @@ function PairRouteView() {
     return <HostedPairingRouteSurface />;
   }
 
+  const onAuthenticated = () => {
+    // Recreate the connection so WebSocket and cached scopes use the new pairing cookie.
+    router.history.replace("/");
+    router.history.flush();
+    window.location.reload();
+  };
+
+  if (authGateState.commons !== undefined) {
+    return <SharedPairing commons={authGateState.commons} onJoined={onAuthenticated} />;
+  }
+
   return (
-    <SharedPairing>
-      <PairingRouteSurface
-        auth={authGateState.auth}
-        onAuthenticated={() => {
-          // Recreate the connection so WebSocket and cached scopes use the new pairing cookie.
-          router.history.replace("/");
-          router.history.flush();
-          window.location.reload();
-        }}
-        {...(authGateState.errorMessage ? { initialErrorMessage: authGateState.errorMessage } : {})}
-      />
-    </SharedPairing>
+    <PairingRouteSurface
+      auth={authGateState.auth}
+      onAuthenticated={onAuthenticated}
+      {...(authGateState.errorMessage ? { initialErrorMessage: authGateState.errorMessage } : {})}
+    />
   );
 }
 

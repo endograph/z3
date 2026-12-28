@@ -3,6 +3,7 @@ import {
   type MarkedText,
   thrownErrorMessage,
 } from "@t3tools/client-runtime/errors";
+import { memberPairingUrl } from "@t3tools/client-runtime/member-link";
 import type { AuthBrowserSessionResult, AuthSessionState } from "@t3tools/contracts/auth";
 import {
   EnvironmentHttpCommonError,
@@ -15,6 +16,7 @@ import * as HttpClientError from "effect/http/HttpClientError";
 
 import {
   getPairingTokenFromUrl,
+  isMarkedCommonsLink,
   stripPairingTokenFromUrl as stripPairingTokenUrl,
 } from "@t3tools/shared/remote";
 
@@ -90,6 +92,9 @@ export class PrimaryEnvironmentPairingCredentialRejectedError extends Schema.Tag
     return [msg("Invalid pairing token. Check the token and try again.")];
   }
 }
+export const isPairingCredentialRejected = Schema.is(
+  PrimaryEnvironmentPairingCredentialRejectedError,
+);
 
 export class PrimaryEnvironmentAuthSessionTimeoutError extends Schema.TaggedError<PrimaryEnvironmentAuthSessionTimeoutError>()(
   "PrimaryEnvironmentAuthSessionTimeoutError",
@@ -124,12 +129,20 @@ export class PrimaryEnvironmentPairingCredentialRequiredError extends Schema.Tag
 
 const isEnvironmentHttpCommonError = Schema.is(EnvironmentHttpCommonError);
 
+export interface CommonsLink {
+  readonly name: string;
+  readonly token: string;
+  readonly url: string;
+}
+
 type ServerAuthGateState =
   | { status: "authenticated" }
   | {
       status: "requires-auth";
       auth: AuthSessionState["auth"];
       errorMessage?: string;
+      /** This page's link leads into a commons, and waits until its person says where to use it. */
+      commons?: CommonsLink;
     };
 
 let bootstrapPromise: Promise<ServerAuthGateState> | null = null;
@@ -322,6 +335,27 @@ function isTransportError(error: unknown): boolean {
   return HttpClientError.isHttpClientError(error) && error.reason._tag === "TransportError";
 }
 
+async function readCommonsLink(): Promise<CommonsLink | null> {
+  const url = new URL(window.location.href);
+  const token = getPairingTokenFromUrl(url);
+  if (token === null) return null;
+  const environment = await retryTransientBootstrap(async () => {
+    try {
+      return await runPrimaryHttp(
+        PrimaryEnvironmentHttpClient.pipe(Effect.flatMap((client) => client.metadata.descriptor())),
+      );
+    } catch (error) {
+      throw PrimaryEnvironmentRequestError.fromCause({
+        operation: "fetch-environment-descriptor",
+        cause: error,
+      });
+    }
+  });
+  // The link says so itself where the server is from before `commons`.
+  if (environment.commons !== true && !isMarkedCommonsLink(url)) return null;
+  return { name: environment.label, token, url: memberPairingUrl(url.origin, token) };
+}
+
 async function bootstrapServerAuth(urlCredential: string | null): Promise<ServerAuthGateState> {
   const currentSession = await fetchSessionState();
   if (currentSession.authenticated && !urlCredential) {
@@ -368,6 +402,12 @@ export async function submitServerAuthCredential(credential: string): Promise<vo
 }
 
 export async function resolveInitialServerAuthGateState(): Promise<ServerAuthGateState> {
+  const commons = await readCommonsLink();
+  if (commons !== null) {
+    const { auth } = await fetchSessionState();
+    return { status: "requires-auth", auth, commons };
+  }
+
   // Preserve explicit grant replacement across the auth-gate reload triggered by token removal.
   if (window.location.pathname.replace(/\/+$/, "") !== "/pair") {
     explicitPairingRequested = false;
