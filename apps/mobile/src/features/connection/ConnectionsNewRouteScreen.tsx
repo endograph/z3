@@ -1,3 +1,5 @@
+import { memberIdentity } from "../multiplayer/memberDevice";
+import * as Clipboard from "expo-clipboard";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { isMemberPairingUrl } from "@t3tools/client-runtime/member-link";
 import { useMessages, T, useGT } from "gt-react-native";
@@ -337,6 +339,15 @@ function PairingForm({
             </Text>
           </View>
 
+          <Button
+            label={gt`Copy my public key`}
+            tone="secondary"
+            onPress={() =>
+              void memberIdentity()
+                .then((key) => Clipboard.setStringAsync(key.id))
+                .catch(() => setSubmitError(gt`Could not load your public key.`))
+            }
+          />
           {account === "signed-in" ? <T3ConnectSection /> : null}
           {!signInFirst ? signIn : null}
         </View>

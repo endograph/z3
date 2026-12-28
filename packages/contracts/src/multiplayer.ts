@@ -22,6 +22,83 @@ export const OWNER_MEMBER_ID = MemberId.make("owner");
 
 export const MemberName = TrimmedNonEmptyString.check(Schema.isMaxLength(40));
 
+export const MemberAlgorithm = Schema.Literals(["mldsa65", "mldsa87", "es384"]);
+export type MemberAlgorithm = typeof MemberAlgorithm.Type;
+export const MemberKeyId = Schema.String.check(
+  Schema.isPattern(/^key:(?:mldsa65|mldsa87|es384):[A-Za-z0-9_-]{64}$/u),
+);
+export type MemberKeyId = typeof MemberKeyId.Type;
+export const NormalizedEmail = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(254),
+  Schema.isPattern(/^[^@\s;,]+@[^@\s;,]+$/u),
+  Schema.isLowercased(),
+);
+export const SharedGrantState = Schema.Literals(["pending", "active", "revoked"]);
+export type SharedGrantState = typeof SharedGrantState.Type;
+export const SharedGrant = Schema.Struct({
+  grantId: TrimmedNonEmptyString,
+  memberId: MemberId,
+  name: MemberName,
+  state: SharedGrantState,
+  inviteTokenHash: Schema.NullOr(TrimmedNonEmptyString),
+  inviteExpiresAt: Schema.NullOr(IsoDateTime),
+  inviteConsumedAt: Schema.NullOr(IsoDateTime),
+  requireEmail: Schema.NullOr(NormalizedEmail),
+  requireKey: Schema.Boolean,
+  verifiedEmailIssuer: Schema.NullOr(TrimmedNonEmptyString),
+  verifiedEmailSub: Schema.NullOr(TrimmedNonEmptyString),
+  verifiedEmail: Schema.NullOr(NormalizedEmail),
+  membershipExpiresAt: Schema.NullOr(IsoDateTime),
+  createdAt: IsoDateTime,
+  revokedAt: Schema.NullOr(IsoDateTime),
+});
+export type SharedGrant = typeof SharedGrant.Type;
+export const SharedGrantKey = Schema.Struct({
+  grantId: TrimmedNonEmptyString,
+  memberId: MemberId,
+  keyId: MemberKeyId,
+  source: Schema.Literals(["preconfigured", "enrolled"]),
+  label: Schema.NullOr(TrimmedNonEmptyString),
+  addedAt: IsoDateTime,
+  revokedAt: Schema.NullOr(IsoDateTime),
+});
+export type SharedGrantKey = typeof SharedGrantKey.Type;
+
+export const MEMBER_CHALLENGE_PATH = "/api/auth/member/challenge";
+export const MEMBER_ENROLL_PATH = "/api/auth/member/enroll";
+export const MemberChallenge = Schema.Struct({
+  challengeToken: TrimmedNonEmptyString,
+  environmentId: EnvironmentId,
+  nonce: TrimmedNonEmptyString,
+  methods: Schema.Array(Schema.Literals(["key", "email"])),
+  keyAlgorithms: Schema.Array(MemberAlgorithm),
+  attesterUrl: Schema.optionalKey(TrimmedNonEmptyString),
+});
+export type MemberChallenge = typeof MemberChallenge.Type;
+export const MemberKeyProof = Schema.Struct({
+  alg: MemberAlgorithm,
+  spki: TrimmedNonEmptyString.check(Schema.isMaxLength(3600)),
+  signature: TrimmedNonEmptyString.check(Schema.isMaxLength(6300)),
+});
+export type MemberKeyProof = typeof MemberKeyProof.Type;
+export const MemberEnrollRequest = Schema.Struct({
+  challengeToken: TrimmedNonEmptyString.check(Schema.isMaxLength(1024)),
+  inviteToken: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
+  keyProof: Schema.optionalKey(MemberKeyProof),
+  emailJwt: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(10000))),
+});
+export type MemberEnrollRequest = typeof MemberEnrollRequest.Type;
+export const MemberEnrollResponse = Schema.Struct({
+  pairingCredential: TrimmedNonEmptyString,
+  memberId: MemberId,
+  memberName: MemberName,
+});
+export type MemberEnrollResponse = typeof MemberEnrollResponse.Type;
+export const MemberFactorRequired = Schema.Struct({
+  reason: Schema.Literal("additional_factor_required"),
+  required: Schema.Literals(["email", "key"]),
+});
+
 export const Member = Schema.Struct({
   id: MemberId,
   name: MemberName,
@@ -29,6 +106,7 @@ export const Member = Schema.Struct({
   removed: Schema.Boolean,
   /** None for someone who has not used their link yet. */
   devices: NonNegativeInt,
+  removableKeys: Schema.optionalKey(Schema.Array(MemberKeyId)),
 });
 export type Member = typeof Member.Type;
 
@@ -99,6 +177,14 @@ export const MultiplayerAction = Schema.Union([
   Schema.Struct({ type: Schema.Literal("instructions.set"), text: EnvironmentInstructions }),
   /** Adds a person and answers with the link that pairs their first device. */
   Schema.Struct({ type: Schema.Literal("member.add"), name: MemberName }),
+  Schema.Struct({
+    type: Schema.Literal("member.invite"),
+    name: MemberName,
+    email: Schema.NullOr(NormalizedEmail),
+    keys: Schema.Array(MemberKeyId).check(Schema.isMaxLength(32)),
+    link: Schema.Boolean,
+    membershipExpiresAt: Schema.optionalKey(IsoDateTime),
+  }),
   /** Links another device to `memberId`; without one, to the caller. */
   Schema.Struct({ type: Schema.Literal("device.link"), memberId: Schema.optional(MemberId) }),
   /**
@@ -110,6 +196,11 @@ export const MultiplayerAction = Schema.Union([
     environmentId: EnvironmentId,
     label: Schema.String.check(Schema.isMaxLength(120)),
     access: MemberLinkAccess,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("member.key.remove"),
+    memberId: MemberId,
+    keyId: MemberKeyId,
   }),
   Schema.Struct({ type: Schema.Literal("member.remove"), memberId: MemberId }),
   /**

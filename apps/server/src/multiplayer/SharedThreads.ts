@@ -275,7 +275,7 @@ export const layerSessions = Layer.effect(
             }),
           });
         const person = yield* store.personOfThread(input.threadId);
-        if (person !== undefined && !store.isActive(person.id)) {
+        if (person !== undefined && !(yield* store.isActive(person.id))) {
           return yield* refuse(
             store.member(person.id) === undefined
               ? "Nobody here owns this work, so it cannot run."

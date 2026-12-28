@@ -9,7 +9,8 @@ import type { StackNavigationProp } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
-import { t3Platform } from "../../platform/native.ts";
+import { memberIdentity } from "../../connection/memberDevice.ts";
+import { copyText, t3Platform } from "../../platform/native.ts";
 import type { SettingsRoutes } from "../../routes.ts";
 import { cloudAccountAtom, cloudAccountLoadedAtom } from "../../state/cloud.ts";
 import { connectPairingUrl, environmentPresentations } from "../../state/environments.ts";
@@ -308,6 +309,16 @@ export function AddEnvironmentScreen() {
           </Text>
         </View>
 
+        <Button
+          key="member-key"
+          tone="secondary"
+          label={m(msg("Copy my public key"))}
+          onPress={() =>
+            void memberIdentity()
+              .then((key) => copyText(key.id))
+              .catch(() => setError(m(msg("Could not load your public key."))))
+          }
+        />
         {signedIn ? <T3ConnectSection key="connect" /> : null}
         {!signInFirst ? signIn : null}
       </ScrollPage>

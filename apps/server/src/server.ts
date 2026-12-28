@@ -230,6 +230,7 @@ import * as EnvironmentAuthPolicy from "./auth/EnvironmentAuthPolicy.ts";
 import * as CloudHttp from "./cloud/http.ts";
 import * as MemberLinks from "./multiplayer/MemberLinks.ts";
 import * as Multiplayer from "./multiplayer/Multiplayer.ts";
+import * as Enrollment from "./multiplayer/Enrollment.ts";
 import * as MultiplayerHttp from "./multiplayer/http.ts";
 import * as MultiplayerStore from "./multiplayer/MultiplayerStore.ts";
 import * as GuestHttp from "./guest/http.ts";
@@ -996,7 +997,7 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   ),
 );
 
-const layerRuntimeDependencies = Multiplayer.layer.pipe(
+const layerRuntimeDependencies = Layer.merge(Multiplayer.layer, Enrollment.layer).pipe(
   Layer.provideMerge(MultiplayerStore.layer),
   Layer.provideMerge(layerRuntimeCoreDependencies),
   Layer.provideMerge(layerUsage),

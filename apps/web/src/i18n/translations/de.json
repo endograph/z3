@@ -13551,5 +13551,14 @@
   "bb1270b2126e33f3": ["Auf ", ["count"], " Umgebungen"],
   "7411bdeb7cecff5d": ["Alle anderen Clients auf ", ["environment"], " abmelden?"],
   "a3ba97233cdeb61c": ["Alle anderen Clients auf ", ["count"], " Umgebungen abmelden?"],
-  "5effc6199cade99e": ["Verknüpfungen von anderen Rechnern funktionieren dann nicht mehr: ", ["machines"], "."]
+  "5effc6199cade99e": ["Verknüpfungen von anderen Rechnern funktionieren dann nicht mehr: ", ["machines"], "."],
+  "f4c52e7a3fc4f706": "Deine Einladung konnte nicht überprüft werden. Gleiche E-Mail-Adresse und öffentlichen Schlüssel mit dem Inhaber ab.",
+  "1ed3d8e20ba76c80": "Meinen öffentlichen Schlüssel kopieren",
+  "ea3c22c0e1410c61": "Diesen Schlüssel entfernen und die zugehörigen Geräte abmelden?",
+  "5b7ae003ba5c2a00": "Überprüfe deine E-Mail-Adresse und deine öffentlichen Schlüssel.",
+  "1fcafca215258535": "Erforderliche E-Mail-Adresse",
+  "8ba5b71072d9719e": "Zulässige öffentliche Schlüssel, durch Kommas getrennt",
+  "f9e4f3ad6969f32f": "Einmaligen Einladungslink verlangen",
+  "8612f6bff1b02fe3": "Melde dich mit der eingeladenen E-Mail-Adresse oder dem öffentlichen Schlüssel an.",
+  "9e4526d16e642b6f": "Deine Einladung konnte nicht überprüft werden. Gleiche E-Mail-Adresse und öffentlichen Schlüssel mit dem Inhaber ab."
 }

@@ -1,4 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
+import { getPairingTokenFromUrl } from "@t3tools/shared/remote";
+import { memberInvitation } from "@t3tools/client-runtime/member-enrollment";
+import { memberDevice } from "../../cloud/memberDevice";
+import { Checkbox } from "../ui/checkbox";
 import { memberPairingUrl } from "@t3tools/client-runtime/member-link";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
@@ -63,6 +67,11 @@ export function PeopleSettings({
     readonly url: string;
     readonly devices: number;
   } | null>(null);
+  const [email, setEmail] = useState("");
+  const [keys, setKeys] = useState("");
+  const [secret, setSecret] = useState(false);
+  const [error, setError] = useState(false);
+  const { copyToClipboard, isCopied } = useCopyToClipboard();
   const [editsName, setEditsName] = useState(false);
   if (people === null || (!people.shared && !people.canManage)) return null;
 
@@ -70,10 +79,14 @@ export function PeopleSettings({
     people.members.reduce((sum, member) => sum + (member.name === name ? member.devices : 0), 0);
   const createLink = async (name: string, action: MultiplayerAction) => {
     const result = await run(action);
-    if (result?.token === undefined) return false;
+    if (!result) return false;
+    const token =
+      result.token ??
+      (action.type === "member.invite" ? (action.email ? "z3m_email" : "z3m_key") : undefined);
+    if (!token) return false;
     setLink({
       name,
-      url: sharedPairingUrl(memberPairingUrl(baseUrl, result.token)),
+      url: sharedPairingUrl(memberPairingUrl(baseUrl, token)),
       devices: devicesOf(name),
     });
     return true;
@@ -91,6 +104,25 @@ export function PeopleSettings({
           : undefined
       }
     >
+      <div>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() =>
+            void memberDevice()
+              .identity()
+              .then((key) => copyToClipboard(key.id))
+              .catch(() => setError(true))
+          }
+        >
+          {isCopied ? gt`Copied` : gt`Copy my public key`}
+        </Button>
+      </div>
+      {error && (
+        <p role="alert">
+          <T>Check your email address and public keys.</T>
+        </p>
+      )}
       {people.shared ? (
         <>
           {people.members
@@ -102,6 +134,14 @@ export function PeopleSettings({
                 people={people}
                 onEditName={() => setEditsName(!editsName)}
                 onLink={() => createLink(member.name, { type: "device.link", memberId: member.id })}
+                onRemoveKey={async (keyId) => {
+                  if (
+                    await requestConfirmDialog(gt`Remove this key and sign out its devices?`, {
+                      variant: "destructive",
+                    })
+                  )
+                    await run({ type: "member.key.remove", memberId: member.id, keyId });
+                }}
                 onRemove={async () => {
                   const confirmed = await requestConfirmDialog(
                     gt`Remove ${{ name: member.name }}?\nTheir devices are signed out and their agents stop. Their messages stay, and so do logins they added here.`,
@@ -133,8 +173,46 @@ export function PeopleSettings({
             <NameForm
               label={gt`Name`}
               submit={gt`Add person`}
-              onSubmit={(name) => createLink(name, { type: "member.add", name })}
+              onSubmit={async (name) => {
+                const action = memberInvitation(
+                  name,
+                  email,
+                  keys,
+                  secret || (!email.trim() && !keys.trim()),
+                );
+                setError(!action);
+                if (!action || !(await createLink(name, action))) return false;
+                setEmail("");
+                setKeys("");
+                setSecret(false);
+                return true;
+              }}
             >
+              <Label>
+                <T>Required email</T>
+                <Input
+                  size="sm"
+                  type="email"
+                  value={email}
+                  onChange={(event) => setEmail(event.currentTarget.value)}
+                />
+              </Label>
+              <Label>
+                <T>Allowed public keys, separated by commas</T>
+                <Input
+                  size="sm"
+                  value={keys}
+                  onChange={(event) => setKeys(event.currentTarget.value)}
+                />
+              </Label>
+              <Label>
+                <Checkbox
+                  checked={secret || (!email.trim() && !keys.trim())}
+                  disabled={!email.trim() && !keys.trim()}
+                  onCheckedChange={setSecret}
+                />
+                <T>Require a one-time invite link</T>
+              </Label>
               <SharedEnvironmentNote />
             </NameForm>
           ) : null}
@@ -155,7 +233,6 @@ export function PeopleSettings({
   );
 }
 
-/** A link that is a credential, shown to this person only. */
 function LinkRow({ name, url }: { readonly name: string; readonly url: string }) {
   const gt = useGT();
   const label = gt`Link for ${{ name }}`;
@@ -163,7 +240,13 @@ function LinkRow({ name, url }: { readonly name: string; readonly url: string })
   return (
     <MultiplayerItemRow
       title={label}
-      description={<T>It pairs one device, once. Send it to that person only.</T>}
+      description={
+        getPairingTokenFromUrl(new URL(url))?.startsWith("z3m_") ? (
+          <T>Sign in with the invited email or public key.</T>
+        ) : (
+          <T>It pairs one device, once. Send it to that person only.</T>
+        )
+      }
     >
       <Input
         readOnly
@@ -239,12 +322,14 @@ function MemberRow({
   people,
   onEditName,
   onLink,
+  onRemoveKey,
   onRemove,
 }: {
   readonly member: Member;
   readonly people: MultiplayerPeople;
   readonly onEditName: () => void;
   readonly onLink: () => Promise<unknown>;
+  readonly onRemoveKey: (keyId: string) => Promise<unknown>;
   readonly onRemove: () => Promise<unknown>;
 }) {
   const gt = useGT();
@@ -259,41 +344,59 @@ function MemberRow({
     },
   )}`;
   return (
-    <MultiplayerItemRow
-      title={
-        <>
-          <MemberAvatar member={member} />
-          <span className="truncate">{member.name}</span>
-          {isMe ? (
-            <span className="font-normal text-muted-foreground">
-              {gt({ context: "marks yourself in a list of people" })`You`}
-            </span>
-          ) : null}
-        </>
-      }
-      description={isNew ? <T>Not connected yet</T> : devices}
-    >
-      {people.canManage && isMe ? (
-        <Button size="xs" variant="ghost-muted" onClick={onEditName}>
-          <T>Change name</T>
-        </Button>
-      ) : null}
-      {isMe || people.canManage ? (
-        <Button size="xs" variant="outline" disabled={busy} onClick={() => void during(onLink)}>
-          {isNew ? <T>New link</T> : <T>Link a device</T>}
-        </Button>
-      ) : null}
-      {people.canManage && !isMe ? (
-        <Button
-          size="xs"
-          variant="destructive-outline"
-          disabled={busy}
-          onClick={() => void during(onRemove)}
+    <>
+      <MultiplayerItemRow
+        title={
+          <>
+            <MemberAvatar member={member} />
+            <span className="truncate">{member.name}</span>
+            {isMe ? (
+              <span className="font-normal text-muted-foreground">
+                {gt({ context: "marks yourself in a list of people" })`You`}
+              </span>
+            ) : null}
+          </>
+        }
+        description={isNew ? <T>Not connected yet</T> : devices}
+      >
+        {people.canManage && isMe ? (
+          <Button size="xs" variant="ghost-muted" onClick={onEditName}>
+            <T>Change name</T>
+          </Button>
+        ) : null}
+        {isMe || people.canManage ? (
+          <Button size="xs" variant="outline" disabled={busy} onClick={() => void during(onLink)}>
+            {isNew ? <T>New link</T> : <T>Link a device</T>}
+          </Button>
+        ) : null}
+        {people.canManage && !isMe ? (
+          <Button
+            size="xs"
+            variant="destructive-outline"
+            disabled={busy}
+            onClick={() => void during(onRemove)}
+          >
+            {gt({ context: "verb, remove a person" })`Remove`}
+          </Button>
+        ) : null}
+      </MultiplayerItemRow>
+      {member.removableKeys?.map((key) => (
+        <MultiplayerItemRow
+          key={key}
+          description={null}
+          title={<code className="select-all break-all text-xs">{key}</code>}
         >
-          {gt({ context: "verb, remove a person" })`Remove`}
-        </Button>
-      ) : null}
-    </MultiplayerItemRow>
+          <Button
+            size="xs"
+            variant="destructive-outline"
+            disabled={busy}
+            onClick={() => void during(() => onRemoveKey(key))}
+          >
+            <T>Remove key</T>
+          </Button>
+        </MultiplayerItemRow>
+      ))}
+    </>
   );
 }
 

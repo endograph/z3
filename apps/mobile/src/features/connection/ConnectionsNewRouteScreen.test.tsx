@@ -49,6 +49,8 @@ vi.mock("expo-camera", () => ({
   useCameraPermissions: () => [null, vi.fn()],
 }));
 vi.mock("expo-constants", () => ({ default: { expoConfig: null } }));
+vi.mock("expo-clipboard", () => ({ setStringAsync: vi.fn() }));
+vi.mock("../multiplayer/memberDevice", () => ({ memberIdentity: vi.fn() }));
 vi.mock("expo-haptics", () => ({
   notificationAsync: harness.haptics,
   NotificationFeedbackType: { Success: "success", Error: "error" },

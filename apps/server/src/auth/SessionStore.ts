@@ -22,6 +22,8 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Option from "effect/Option";
 
+import * as SqlClient from "effect/sql/SqlClient";
+import { grantTables, sessionGrant } from "../multiplayer/grants.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as AuthSessions from "../persistence/AuthSessions.ts";
@@ -404,6 +406,7 @@ export class SessionStore extends Context.Service<
     readonly cookieName: string;
     readonly legacyCookieName: string | undefined;
     readonly issue: (input?: {
+      readonly pairingId?: string;
       readonly ttl?: Duration.Duration;
       readonly subject?: string;
       readonly method?: ServerAuthSessionMethod;
@@ -573,6 +576,10 @@ const make = Effect.gen(function* () {
   const serverEnvironment = yield* ServerEnvironment.ServerEnvironmentIdentity;
   const secretStore = yield* ServerSecretStore.ServerSecretStore;
   const authSessions = yield* AuthSessions.AuthSessionRepository;
+  const sql = yield* SqlClient.SqlClient;
+  yield* Effect.forEach(grantTables, (statement) => sql.unsafe(statement), { discard: true }).pipe(
+    Effect.orDie,
+  );
   const signer = yield* PayloadSigner.fromSecret(
     yield* secretStore.getOrCreateRandom(SIGNING_SECRET_NAME, 32),
   );
@@ -747,11 +754,20 @@ const make = Effect.gen(function* () {
           .pipe(Effect.mapError((cause) => new SessionCredentialIssueError({ cause }))),
       );
       const issuedAt = yield* DateTime.now;
-      const expiresAt = DateTime.add(issuedAt, {
-        milliseconds: Duration.toMillis(input?.ttl ?? DEFAULT_SESSION_TTL),
-      });
+      const grant = input?.subject?.startsWith("member:")
+        ? yield* sessionGrant(sql, input.subject, issuedAt, { pairingId: input.pairingId ?? null })
+        : undefined;
+      const cap = (value: DateTime.Utc) =>
+        grant?.expires && grant.expires.epochMilliseconds < value.epochMilliseconds
+          ? grant.expires
+          : value;
+      const expiresAt = cap(
+        DateTime.add(issuedAt, {
+          milliseconds: Duration.toMillis(input?.ttl ?? DEFAULT_SESSION_TTL),
+        }),
+      );
       const sessionExpiresAt = input?.renewalWindow
-        ? DateTime.add(issuedAt, { milliseconds: Duration.toMillis(input.renewalWindow) })
+        ? cap(DateTime.add(issuedAt, { milliseconds: Duration.toMillis(input.renewalWindow) }))
         : expiresAt;
       const claims: SessionClaims = {
         v: 1,
@@ -798,6 +814,8 @@ const make = Effect.gen(function* () {
             })
           : authSessions.create(sessionRecord).pipe(Effect.as([] as ReadonlyArray<AuthSessionId>))
       ).pipe(Effect.mapError((cause) => new SessionCredentialIssueError({ sessionId, cause })));
+      if (grant)
+        yield* sql`INSERT INTO shared_grant_sessions(session_id,grant_id,key_id) VALUES(${sessionId},${grant.id},${grant.key})`;
       if (claims.jkt) latestSessionByProofKey.set(claims.jkt, sessionId);
       if (replacedSessionIds.length > 0) {
         yield* Ref.update(connectedSessionsRef, (current) => {
@@ -837,6 +855,14 @@ const make = Effect.gen(function* () {
         ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
       } satisfies IssuedSession;
     },
+    (create, input) =>
+      (input?.subject?.startsWith("member:") ? sql.withTransaction(create) : create).pipe(
+        Effect.mapError((cause) =>
+          cause._tag === "SessionCredentialIssueError"
+            ? cause
+            : new SessionCredentialIssueError({ cause }),
+        ),
+      ),
   );
 
   const verify: SessionStore["Service"]["verify"] = Effect.fn("SessionStore.verify")(
@@ -1046,22 +1072,46 @@ const make = Effect.gen(function* () {
         });
       }
       yield* input.consumeProof;
-      const expiresAt = DateTime.add(now, { milliseconds: Duration.toMillis(input.ttl) });
-      const extended = yield* authSessions
-        .extend({
-          sessionId: claims.sid,
-          expiresAt: DateTime.add(now, { milliseconds: Duration.toMillis(input.renewalWindow) }),
-          now,
-        })
-        .pipe(
-          Effect.mapError(
-            (cause) => new SessionCredentialIssueError({ sessionId: claims.sid, cause }),
-          ),
-        );
-      // A revoke can land between the read above and the update.
-      if (!extended) {
-        return yield* new SessionTokenNotRenewableError({ sessionId: claims.sid });
-      }
+      const renewGrant = Effect.gen(function* () {
+        const grant = claims.sub.startsWith("member:")
+          ? yield* sessionGrant(sql, claims.sub, now, { sessionId: claims.sid })
+          : undefined;
+        const cap = (duration: Duration.Duration) =>
+          DateTime.add(now, {
+            milliseconds: Math.min(
+              Duration.toMillis(duration),
+              grant?.expires ? grant.expires.epochMilliseconds - now.epochMilliseconds : Infinity,
+            ),
+          });
+        const expiresAt = cap(input.ttl);
+        const extended = yield* authSessions
+          .extend({
+            sessionId: claims.sid,
+            expiresAt: cap(input.renewalWindow),
+            now,
+          })
+          .pipe(
+            Effect.mapError(
+              (cause) => new SessionCredentialIssueError({ sessionId: claims.sid, cause }),
+            ),
+          );
+        // A revoke can land between the read above and the update.
+        if (!extended) {
+          return yield* new SessionTokenNotRenewableError({ sessionId: claims.sid });
+        }
+        return expiresAt;
+      });
+      const expiresAt = yield* (
+        claims.sub.startsWith("member:") ? sql.withTransaction(renewGrant) : renewGrant
+      ).pipe(
+        Effect.mapError((cause) =>
+          cause._tag === "AdmissionDenied"
+            ? new SessionTokenNotRenewableError({ sessionId: claims.sid })
+            : cause._tag === "SqlError"
+              ? new SessionCredentialIssueError({ cause })
+              : cause,
+        ),
+      );
       const renewedToken = yield* signClaims({
         ...claims,
         iat: now.epochMilliseconds,

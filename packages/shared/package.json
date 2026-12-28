@@ -3,6 +3,9 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./memberIdentity": "./src/memberIdentity.ts",
+    "./memberPqc": "./src/memberPqc.ts",
+    "./emailAttestation": "./src/emailAttestation.ts",
     "./directoryEntries": "./src/directoryEntries.ts",
     "./read-aloud": "./src/readAloud.ts",
     "./formatBytes": "./src/formatBytes.ts",
@@ -228,6 +231,7 @@
   "dependencies": {
     "@noble/curves": "catalog:",
     "@noble/hashes": "catalog:",
+    "@noble/post-quantum": "0.8.1",
     "@t3tools/contracts": "workspace:*",
     "culori": "catalog:",
     "effect": "catalog:",

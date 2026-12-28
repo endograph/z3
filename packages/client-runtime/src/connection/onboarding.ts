@@ -1,3 +1,4 @@
+import { MemberDevice, enrollMember, isEnrollmentCode } from "../memberEnrollment.ts";
 import { msg } from "gt-i18n";
 import { detailFromError, translatableDetail } from "../errors/translatable.ts";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -188,6 +189,26 @@ const preparePairingRegistration = Effect.fn(
   // A key-bound session renews itself, but only on a host that can renew it. The proof is made
   // before the one-time code is sent, so a device that cannot sign keeps the code for bearer.
   const signer = yield* Effect.serviceOption(ManagedRelay.ManagedRelayDpopSigner);
+  let credential = target.credential;
+  if (isEnrollmentCode(credential)) {
+    const device = yield* Effect.serviceOption(MemberDevice);
+    const refused = () =>
+      new ConnectionBlockedError({
+        reason: "configuration",
+        ...translatableDetail(
+          msg("Could not verify your invitation. Check the email and public key with the owner."),
+        ),
+      });
+    if (Option.isNone(device) || Option.isNone(signer)) return yield* refused();
+    const result = yield* enrollMember({
+      baseUrl: target.httpBaseUrl,
+      code: credential,
+      device: device.value,
+      signer: signer.value,
+      environmentId: descriptor.environmentId,
+    }).pipe(Effect.mapError(refused));
+    credential = result.pairingCredential;
+  }
   const dpopProof =
     descriptor.capabilities.accessTokenRenewal === true && Option.isSome(signer)
       ? yield* signer.value
@@ -200,7 +221,7 @@ const preparePairingRegistration = Effect.fn(
   if (Option.isSome(dpopProof)) {
     const access = yield* exchangeRemoteDpopAccessToken({
       httpBaseUrl: target.httpBaseUrl,
-      credential: target.credential,
+      credential,
       clientMetadata: presentation.metadata,
       dpopProof: dpopProof.value,
     }).pipe(
@@ -221,7 +242,7 @@ const preparePairingRegistration = Effect.fn(
   }
   const access = yield* bootstrapRemoteBearerSession({
     httpBaseUrl: target.httpBaseUrl,
-    credential: target.credential,
+    credential,
     clientMetadata: presentation.metadata,
   }).pipe(Effect.mapError(mapRemoteEnvironmentError));
 

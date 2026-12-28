@@ -79,7 +79,7 @@ them as `VITE_Z3_JOIN_HOST` and `VITE_Z3_SHARED_HOST`. They are in the client bu
 key and in the iOS fingerprint, so changing one rebuilds the clients, and the iOS app
 natively. The server build doesn't depend on them.
 
-These are ordinary pairing links, sent as `https://<join host>/join#token=…&shared=1`. The
+Pairing and enrollment links are sent as `https://<join host>/join#token=…&shared=1`. The
 link host only has to list `/join` in its `apple-app-site-association` file and send
 browsers on to the same path on the host of the commons, where the server redirects it to `/pair`.
 
@@ -96,7 +96,7 @@ test there, as an ordinary account:
 `python3 t3-mcp-smoke.py <dir>/node/bin/node <dir>/runtime <server patches, comma-separated>`.
 Then run `<dir>/bin/t3 serve --commons` as an account of its own; see the branch's
 `docs/user/share-with-people.md`. `serve` prints a pairing
-code at each start, so keep its output out of the system journal.
+code at each start unless you supply `--owner`. Keep pairing secrets out of the system journal.
 
 ## Porting to a new release
 

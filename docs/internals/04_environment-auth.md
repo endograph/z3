@@ -151,9 +151,9 @@ commons. Each grant has its own lifetime. Closing the guest link leaves the memb
 alone. Removing the member leaves the guest link alone. Neither grant changes the other
 environment's policy, tools or credentials.
 
-These links prove possession alone. Neither flow stores a verified identity today.
-When sign-in is available, record the issuing authority together with its identifier for
-the person. Verify that pair with the issuer. Never infer it from a name, Linux account,
+Guest links prove possession alone. Member enrollment can additionally require a
+device key or email. The pinned attester binds its issuer and subject to the email,
+environment, nonce and transport key. Keep that issuer and subject together. Never infer it from a name, Linux account,
 device or session subject, or trust an identity reported by another environment.
 
 By default, only the server and the environment owner should see that pair. Use it to
@@ -166,7 +166,7 @@ environment session for that guest would give them the permissions of a paired d
 A [commons](../user/share-with-people.md) is an environment for several people who trust each other, usually on a machine that lives as long as their work. T3 Code runs as one ordinary account and everyone's agents use the same logins. It prevents mistakes, such as writing in someone else's thread, and contains nobody: any member's agent can read and change all there is. Do not add rules that only look like isolation. An owner who wants something stricter builds it in the [launcher](../../apps/server/src/process/agentLaunch.ts).
 
 - **An environment session selects a local membership.** `member:<id>` names a `MemberId` on this host. Ordinary device, relay and CLI sessions keep the owner's membership, including custom CLI subjects. An MCP client has no person: in a commons it works only through a link that a member asked for, which `MemberLinks` ties to that member and the linking environment before the credential is released, and rechecks on every use. Names and origin IDs tell links apart and grant nothing. Handlers do not check people one by one: `MultiplayerStore.runAsMember` and `runAsThreadOwner` put the person in the fiber as `CurrentPerson`, and commands, permissions and process starts read it there.
-- **A person joins with an ordinary pairing link.** `member.add` makes the person first and binds the link's subject to them, so every rule for pairing links holds for theirs. An agent never sees one.
+- **Member enrollment ends in ordinary pairing.** A grant's continuing factors apply to each new device. A secret invitation is consumed only once. Bind the pairing and session to the grant and key so revocation follows them. Only the configured owner receives standard client scopes. Legacy members without grants keep their pairing behavior. Keep the member key distinct from the transport key so transport rotation preserves membership.
 - **An environment is a commons from its first start and for good.** `t3 serve --commons` (or `--shared`, the flag that running servers were set up with) records it before the server runs, and only where nobody has worked yet. Turning sharing on later would hand someone's own threads, files and logins to everyone they add.
 - **Nothing goes out.** In a commons `PeerLinks` refuses to create, read or use an outgoing link, whichever client, tool or cached connection asks. Otherwise anyone here could act on another person's computer. It is not a managed policy, because that would also refuse incoming links.
 - **Settings are the owner's, whatever an agent's access level.** Full access decides what an agent does without asking, not whose environment it is. What is saved there, MCP servers included, then works for everyone.

@@ -15,6 +15,9 @@ import { preloadConnectOnboardingDialog } from "./components/cloud/ConnectOnboar
 import { whenLocaleReady } from "./i18n/runtime";
 import { chunkLoadState } from "./lib/chunkReloadGuard";
 
+import { forwardBrowserReturn } from "./cloud/memberDevice";
+forwardBrowserReturn();
+
 const stopTrackingKeyboardLayout = trackKeyboardLayout();
 import.meta.hot?.dispose(stopTrackingKeyboardLayout);
 

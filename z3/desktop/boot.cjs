@@ -28,7 +28,10 @@ app.setAsDefaultProtocolClient = () => setAsDefaultProtocolClient(SCHEME);
 const emit = app.emit.bind(app);
 app.emit = (event, ...args) => {
   if (event === "open-url" && typeof args[1] === "string") {
-    args[1] = args[1].replace(/^z3:/i, "t3code:");
+    // Stock Electron only forwards pairing and prompt links to the patched renderer.
+    args[1] = args[1].startsWith("z3://attest#")
+      ? "t3code://pair?pairingUrl=" + encodeURIComponent(args[1])
+      : args[1].replace(/^z3:/i, "t3code:");
   }
   return emit(event, ...args);
 };

@@ -29,16 +29,15 @@ export const layerAuth = Layer.effect(
       ...base,
       authenticateMcpClient: Effect.fn("MemberLinks.authenticateMcpClient")(
         base.authenticateMcpClient,
-        Effect.filterOrFail(
-          (client) => {
-            if (!store.isShared()) return true;
+        Effect.flatMap(
+          Effect.fnUntraced(function* (client) {
+            if (!store.isShared()) return client;
             const link = store.linkSession(client.sessionId);
-            return client.peerLink && link !== undefined && store.isActive(link.memberId);
-          },
-          () =>
-            new EnvironmentAuth.ServerAuthInvalidCredentialError({
+            if (client.peerLink && link && (yield* store.isActive(link.memberId))) return client;
+            return yield* new EnvironmentAuth.ServerAuthInvalidCredentialError({
               diagnostic: "The session does not belong to anyone in this commons.",
-            }),
+            });
+          }),
         ),
       ),
     });
@@ -98,7 +97,7 @@ export const layerOAuth = Layer.effect(
         if (
           entry === undefined ||
           entry.expiresAt <= (yield* Clock.currentTimeMillis) ||
-          !store.isActive(entry.link.memberId)
+          !(yield* store.isActive(entry.link.memberId))
         ) {
           return yield* invalid;
         }
@@ -108,7 +107,7 @@ export const layerOAuth = Layer.effect(
           .pipe(Effect.mapError(() => invalid));
         yield* store.bindLinkSession(session.sessionId, entry.link);
         // Someone removed meanwhile was signed out before this session belonged to them.
-        if (!store.isActive(entry.link.memberId)) {
+        if (!(yield* store.isActive(entry.link.memberId))) {
           yield* auth.revokeSession(session.sessionId).pipe(Effect.ignore);
           return yield* invalid;
         }

@@ -1,3 +1,4 @@
+import { acceptMemberCallback } from "@t3tools/client-runtime/member-enrollment";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -252,6 +253,8 @@ export function DesktopWebLinkCoordinator() {
   });
 
   const receiveLink = useEffectEvent((url: string) => {
+    // A sign-in can be waiting inside the pairing queue for this callback.
+    if (acceptMemberCallback(readPairingAppLink(url) ?? url)) return;
     // A connected server publishes its config before its project snapshot, so a source control
     // link delivered at launch would miss its project and fall through to the browser. Hold
     // those links until discovery settles; an ordinary link never waits for it.

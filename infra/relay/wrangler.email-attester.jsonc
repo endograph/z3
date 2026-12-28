@@ -1,0 +1,15 @@
+{
+  "$schema": "https://raw.githubusercontent.com/cloudflare/workers-sdk/main/packages/wrangler/config-schema.json",
+  "name": "z3-email-attester",
+  "main": "src/emailAttester.ts",
+  "compatibility_date": "2026-01-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": {
+    "ACCESS_ISSUER": "https://team.cloudflareaccess.com",
+    "ACCESS_AUD": "replace-with-access-application-aud",
+    "ATTESTER_ORIGIN": "https://auth.example.com",
+    "TARGETS": "{\"environment-id\":\"https://work.example.com\"}",
+    "CALLBACKS": "[\"https://work.example.com/pair\",\"z3://attest\"]",
+  },
+}

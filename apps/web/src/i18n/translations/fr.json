@@ -13356,5 +13356,14 @@
   "bb1270b2126e33f3": ["Sur ", ["count"], " environnements"],
   "7411bdeb7cecff5d": ["Déconnecter tous les autres clients sur ", ["environment"], " ?"],
   "a3ba97233cdeb61c": ["Déconnecter tous les autres clients sur ", ["count"], " environnements ?"],
-  "5effc6199cade99e": ["Les liens d’autres machines cessent de fonctionner : ", ["machines"], "."]
+  "5effc6199cade99e": ["Les liens d’autres machines cessent de fonctionner : ", ["machines"], "."],
+  "f4c52e7a3fc4f706": "Impossible de vérifier votre invitation. Vérifiez l’adresse e-mail et la clé publique avec le propriétaire.",
+  "1ed3d8e20ba76c80": "Copier ma clé publique",
+  "ea3c22c0e1410c61": "Supprimer cette clé et déconnecter les appareils associés ?",
+  "5b7ae003ba5c2a00": "Vérifiez votre adresse e-mail et vos clés publiques.",
+  "1fcafca215258535": "Adresse e-mail requise",
+  "8ba5b71072d9719e": "Clés publiques autorisées, séparées par des virgules",
+  "f9e4f3ad6969f32f": "Exiger un lien d’invitation à usage unique",
+  "8612f6bff1b02fe3": "Connectez-vous avec l’adresse e-mail ou la clé publique de l’invitation.",
+  "9e4526d16e642b6f": "Impossible de vérifier votre invitation. Vérifiez l’adresse e-mail et la clé publique avec le propriétaire."
 }

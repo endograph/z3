@@ -32,6 +32,8 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
+import * as SqlClient from "effect/sql/SqlClient";
+import { addGrant, authorizeDeviceLink, enrollmentLink, revokeKey } from "./grants.ts";
 import * as Stream from "effect/Stream";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
@@ -82,6 +84,7 @@ const fail = (detail: string) => new MultiplayerError({ detail });
 export const layer = Layer.effect(
   Multiplayer,
   Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
     const store = yield* MultiplayerStore.MultiplayerStore;
     const auth = yield* EnvironmentAuth.EnvironmentAuth;
     const sessionStore = yield* SessionStore.SessionStore;
@@ -99,12 +102,28 @@ export const layer = Layer.effect(
         ? yield* auth.listSessions().pipe(Effect.mapError(() => fail("Could not list devices.")))
         : [];
       const me = caller.memberId;
+      const keys =
+        canManage && store.isShared()
+          ? yield* sql<{
+              member_id: MemberId;
+              key_id: string;
+            }>`SELECT k.member_id,k.key_id FROM shared_grant_keys k
+              JOIN shared_grants g ON k.grant_id=g.grant_id
+              WHERE k.revoked_at IS NULL AND g.revoked_at IS NULL AND
+              (g.require_key=0 OR EXISTS(SELECT 1 FROM shared_grant_keys other
+                WHERE other.grant_id=g.grant_id AND other.key_id!=k.key_id AND other.revoked_at IS NULL))`.pipe(
+              Effect.mapError(() => fail("Could not list member keys.")),
+            )
+          : [];
       return {
         shared: store.isShared(),
         me,
         canManage,
         members: store.members().map((member) => ({
           ...member,
+          ...(canManage
+            ? { removableKeys: keys.filter((k) => k.member_id === member.id).map((k) => k.key_id) }
+            : {}),
           devices: sessions.filter(
             (session) => MultiplayerStore.memberOfSession(session) === member.id,
           ).length,
@@ -165,6 +184,9 @@ export const layer = Layer.effect(
     /** An ordinary pairing link for one more device of this person, or for their first. */
     const pairingFor = Effect.fn("Multiplayer.pairingFor")(
       function* (memberId: MemberId) {
+        yield* authorizeDeviceLink(sql, memberId).pipe(
+          Effect.mapError(() => fail("Join with your invited email or key.")),
+        );
         if (memberId === OWNER_MEMBER_ID) {
           return yield* auth.createPairingLink({
             scopes: AuthStandardClientScopes,
@@ -253,7 +275,15 @@ export const layer = Layer.effect(
     const manage = Effect.fn("Multiplayer.manage")(function* (
       action: Extract<
         MultiplayerAction,
-        { type: "name.set" | "instructions.set" | "member.add" | "member.remove" }
+        {
+          type:
+            | "name.set"
+            | "instructions.set"
+            | "member.add"
+            | "member.invite"
+            | "member.key.remove"
+            | "member.remove";
+        }
       >,
     ) {
       switch (action.type) {
@@ -263,10 +293,38 @@ export const layer = Layer.effect(
         case "instructions.set":
           yield* store.setInstructions(action.text.trim());
           return {};
+        case "member.invite": {
+          const id = MemberId.make("m" + NodeCrypto.randomBytes(16).toString("hex"));
+          const token = action.link
+            ? (action.email ? "z3e_" : "z3i_") + NodeCrypto.randomBytes(32).toString("base64url")
+            : undefined;
+          const expiresAt = yield* sql
+            .withTransaction(
+              Effect.gen(function* () {
+                const expires = yield* addGrant(sql, id, action, token);
+                yield* store.saveMember({ id, name: action.name, removed: false });
+                return expires;
+              }),
+            )
+            .pipe(Effect.mapError(() => fail("Provide an email, key or invite link.")));
+          return token && expiresAt ? { token, expiresAt } : {};
+        }
         case "member.add": {
           const id = MemberId.make(`m${NodeCrypto.randomBytes(5).toString("hex")}`);
           yield* store.saveMember({ id, name: action.name, removed: false });
           return yield* pairingFor(id);
+        }
+        case "member.key.remove": {
+          const removed = yield* sql
+            .withTransaction(revokeKey(sql, action.memberId, action.keyId))
+            .pipe(Effect.mapError(() => fail("Cannot remove the last required key.")));
+          yield* store.peopleChanged;
+          const denied = Effect.mapError(() => fail("Could not sign out this device."));
+          for (const row of removed.pairings)
+            yield* auth.revokePairingLink(row.pairing_id).pipe(denied);
+          for (const row of removed.sessions)
+            yield* auth.revokeSession(row.session_id).pipe(denied);
+          return {};
         }
         case "member.remove":
           yield* remove(action.memberId);
@@ -284,6 +342,8 @@ export const layer = Layer.effect(
           case "name.set":
           case "instructions.set":
           case "member.add":
+          case "member.invite":
+          case "member.key.remove":
           case "member.remove":
             if (!isManager(caller)) return yield* fail("Only the owner can do that.");
             if (!store.isShared()) return yield* fail("This environment is not a commons.");
@@ -294,7 +354,12 @@ export const layer = Layer.effect(
             if ((memberId !== me || me === OWNER_MEMBER_ID) && !isManager(caller)) {
               return yield* fail("You can only link your own devices.");
             }
-            return yield* pairingFor(memberId);
+            const enrollment = store.isShared()
+              ? yield* enrollmentLink(sql, memberId, isManager(caller)).pipe(
+                  Effect.mapError(() => fail("Could not issue an invitation.")),
+                )
+              : undefined;
+            return enrollment ?? (yield* pairingFor(memberId));
           }
           case "link.begin": {
             if (!store.isShared()) return yield* fail("This environment is not a commons.");

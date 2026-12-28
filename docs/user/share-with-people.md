@@ -39,6 +39,19 @@ Whoever pairs this way owns the commons.
 
 Sign in with accounts made for this commons, not with anyone's personal ones, and give them access to only what the work needs. One sign-in serves everybody: every agent, terminal, commit and pull request here uses it.
 
+To provision the owner without printing an administrative pairing secret, use **Copy my public key** on each owner device and pass the comma-separated identifiers to `--owner` on every start. On the web, copy the key from the sign-in page of the commons, using the browser profile you will keep. On phones, use **Add environment**. To preauthorize people, repeat `--allow` or supply a JSON array of the same strings with `--allow-file`.
+
+```sh
+t3 serve --commons --owner "key:mldsa65:<owner-fingerprint>" \
+  --allow "Sam=email:sam+work@example.com" \
+  --allow "Maya=key:mldsa65:<laptop>,key:es384:<phone>" \
+  --allow "Alex=email:alex@example.com;key:mldsa65:<fingerprint>"
+```
+
+Replace the placeholders with the copied identifiers. Commas let any listed device sign in. A semicolon requires both factors. Startup grants are initial provisions. Repeating a name, email or key does not change an existing grant or restore a removed person. Keep a second owner key for recovery.
+
+Send the host's `/pair#token=z3m_key&shared=1` URL to the owner and key holders, or `/pair#token=z3m_email&shared=1` to email invitees. These two URLs contain no secret. Email requires a [configured attester](../../infra/relay/email-attester.md). Check the email, hostname and device on the confirmation page before continuing.
+
 `--commons` only takes an environment nobody has worked in, and it stays a commons from then on. `--shared`, its earlier name, still works. If something is in the way, the command ends and says what to do.
 
 ## Add people
@@ -47,8 +60,8 @@ Open **Settings → Sharing & access → People** of the commons.
 
 1. Choose **Change name** beside your own entry, so that others see who you are.
 2. Under **Instructions for agents here**, write what every agent should know or avoid. It guides agents and does not restrict them.
-3. Enter the other person's name and choose **Add person**.
-4. Send them the link. It works once, for a day.
+3. Enter the person's name. You can require an email, a list of allowed public keys, or both. Each new device must meet those requirements. For an extra secret, select **Require a one-time invite link**. With no other requirements the link itself grants admission.
+4. Choose **Add person** and send them the link. A secret invitation works once for a day. Send it privately. Without a secret the link only opens sign-in.
 
 Until they use it, they show as **Not connected yet**. **New link** replaces a link that got lost.
 
@@ -56,7 +69,7 @@ When you get such a link, open it in a browser, or paste it into **Settings → 
 
 There is nothing else to set up: your agents use the logins that are there. Anyone can sign in or out for everybody under **Settings → Providers**.
 
-**Link a device** gives someone a link for their next browser or phone.
+**Link a device** gives someone a link for their next browser or phone. **Remove key** signs out devices enrolled with that key. Keep at least one key when a key is required. If you no longer trust someone who had terminal access, destroy the machine and rebuild from trusted sources.
 
 **Remove** signs out all of a person's devices, ends their links, stops their threads and closes their terminals. What they wrote stays. So do:
 

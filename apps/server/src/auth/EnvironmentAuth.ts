@@ -530,6 +530,10 @@ export class EnvironmentAuth extends Context.Service<
       credential: string,
       requestMetadata: AuthClientMetadata,
       previousSessionToken?: string,
+      memberProof?: {
+        thumbprint: string;
+        consume: Effect.Effect<void, ServerAuthInvalidCredentialError | ServerAuthInternalError>;
+      },
     ) => Effect.Effect<
       {
         readonly response: AuthBrowserSessionResult;
@@ -1043,7 +1047,7 @@ export const make = Effect.gen(function* () {
 
   const createBrowserSession: EnvironmentAuth["Service"]["createBrowserSession"] = Effect.fn(
     "EnvironmentAuth.createBrowserSession",
-  )(function* (credential, requestMetadata, previousSessionToken) {
+  )(function* (credential, requestMetadata, previousSessionToken, memberProof) {
     if (devAuth?.matches(credential)) {
       return yield* sessions.verify(credential).pipe(
         mapSessionVerificationErrors,
@@ -1074,13 +1078,21 @@ export const make = Effect.gen(function* () {
             Effect.mapError((cause) => new ServerAuthSessionCredentialValidationError({ cause })),
           );
     const grant = yield* bootstrapCredentials
-      .consume(credential)
+      .consume(credential, memberProof ? { proofKeyThumbprint: memberProof.thumbprint } : undefined)
       .pipe(Effect.mapError(toBootstrapExchangeError));
+    if (memberProof) {
+      if (!grant.subject.startsWith("member:"))
+        return yield* new ServerAuthInvalidCredentialError({
+          diagnostic: "Only members can exchange a bound browser credential.",
+        });
+      yield* memberProof.consume;
+    }
     const session = yield* issueUnlessOthersRevokedSince(
       revocationsAtStart,
       sessions
         .issue({
           method: "browser-session-cookie",
+          ...(grant.pairingId ? { pairingId: grant.pairingId } : {}),
           subject: grant.subject,
           scopes: grant.scopes,
           ...(previousSession?.method === "browser-session-cookie"
@@ -1106,7 +1118,7 @@ export const make = Effect.gen(function* () {
 
   type ResolvedBootstrapGrant = Pick<
     PairingGrantStore.BootstrapGrant,
-    "scopes" | "subject" | "label"
+    "scopes" | "subject" | "label" | "pairingId"
   > & {
     readonly method: PairingGrantStore.BootstrapGrant["method"] | "reusable-dev-token";
   };
@@ -1240,6 +1252,7 @@ export const make = Effect.gen(function* () {
                 .issue({
                   method: input?.proofKeyThumbprint ? "dpop-access-token" : "bearer-access-token",
                   subject: grant.subject,
+                  ...(grant.pairingId ? { pairingId: grant.pairingId } : {}),
                   scopes: grantedScopes,
                   ...(input?.proofKeyThumbprint
                     ? {

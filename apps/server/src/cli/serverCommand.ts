@@ -47,6 +47,9 @@ const runServerCommand = Effect.fnUntraced(
       readonly forceAutoBootstrapProjectFromCwd?: boolean;
       readonly rejectRunningServer?: boolean;
       readonly shared?: boolean;
+      readonly owner?: string | undefined;
+      readonly allow?: ReadonlyArray<string>;
+      readonly allowFile?: string | undefined;
     },
   ) {
     // First: a supervisor can also stop the server while it is still starting.
@@ -63,7 +66,18 @@ const runServerCommand = Effect.fnUntraced(
     );
     const logLevel = yield* GlobalFlag.LogLevel;
     const selectAutomaticPort = yield* AutomaticPort.make.pipe(Effect.provide(ProcessRunner.layer));
-    const config = yield* resolveServerConfig(flags, logLevel, { ...options, selectAutomaticPort });
+    const config = {
+      ...(yield* resolveServerConfig(flags, logLevel, { ...options, selectAutomaticPort })),
+      memberOwnerConfigured: options?.owner !== undefined,
+    };
+    if (
+      !options?.shared &&
+      (options?.owner !== undefined || options?.allow?.length || options?.allowFile !== undefined)
+    ) {
+      return yield* new CliError.UserError({
+        cause: "--owner, --allow and --allow-file require --commons.",
+      });
+    }
     // Stored project roots are trimmed, so bootstrapping here could open a sibling instead.
     if (config.autoBootstrapProjectFromCwd && config.cwd !== config.cwd.trimEnd()) {
       return yield* new CliError.UserError({
@@ -73,7 +87,7 @@ const runServerCommand = Effect.fnUntraced(
     }
     if (options?.shared === true) {
       const { startShared } = yield* Effect.promise(() => import("../multiplayer/startShared.ts"));
-      yield* startShared(config);
+      yield* startShared(config, options);
     }
     const run = Effect.raceFirst(
       DatabaseMaintenance.withReclaimOnExit(
@@ -136,16 +150,33 @@ const commonsFlag = Flag.Boolean("commons").pipe(
 export const serveCommand = Command.make("serve", {
   ...serveCommandFlags,
   shared: commonsFlag,
+  owner: Flag.String("owner").pipe(
+    Flag.withDescription("Comma-separated owner key IDs. Suppresses the startup pairing secret."),
+    Flag.optional,
+  ),
+  allow: Flag.String("allow").pipe(
+    Flag.withDescription(
+      "Name=email:address;key:algorithm:fingerprint. Either factor may stand alone.",
+    ),
+    Flag.atLeast(0),
+  ),
+  allowFile: Flag.String("allow-file").pipe(
+    Flag.withDescription("JSON array of --allow strings."),
+    Flag.optional,
+  ),
 }).pipe(
   Command.withShortDescription("Run T3 Code in this terminal, with no browser."),
   Command.withDescription(
     "Run T3 Code in this terminal without opening a browser, and print pairing details. The background service runs this too, without printing them: pair with `t3 pair`. To set up access from your other devices, run `t3 up`.",
   ),
-  Command.withHandler(({ shared, ...flags }) =>
+  Command.withHandler(({ shared, owner, allow, allowFile, ...flags }) =>
     runServerCommand(
       { ...flags, autoBootstrapProjectFromCwd: Option.none() },
       {
         shared,
+        owner: Option.getOrUndefined(owner),
+        allow,
+        allowFile: Option.getOrUndefined(allowFile),
         startupPresentation: "headless",
         forceAutoBootstrapProjectFromCwd: false,
       },

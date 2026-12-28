@@ -28,6 +28,7 @@ app.setPath("userData", "/vanilla"); app.setPath("logs", "/logs"); app.setName("
 app.setAboutPanelOptions({ applicationName: "T3 Code (Nightly)", applicationVersion: "1" });
 app.setAsDefaultProtocolClient("t3code");
 app.emit("open-url", {}, "z3://pair?x=1");
+app.emit("open-url", {}, "z3://attest#nonce=a&emailJwt=b");
 Menu.buildFromTemplate([{ label: "T3 Code (Nightly)", submenu: [{ label: "About T3 Code (Nightly)" }] }]);
 dialog.showErrorBox("T3 Code could not start", "x");
 ipcMain.on("desktop:get-app-branding", (event) => { event.returnValue = { baseName: "T3 Code", stage: "n" }; });
@@ -56,6 +57,8 @@ class BootTests(unittest.TestCase):
         self.assertEqual(got['about'][0][0]['applicationName'], 'Z3')
         self.assertEqual(got['protocol'], [['z3']])
         self.assertEqual(got['emit'][0][2], 't3code://pair?x=1')
+        self.assertEqual(got['emit'][1][2],
+                         't3code://pair?pairingUrl=z3%3A%2F%2Fattest%23nonce%3Da%26emailJwt%3Db')
         self.assertEqual(got['menu'], [[[{'label': 'Z3', 'submenu': [{'label': 'About Z3'}]}]]])
         self.assertEqual(got['error'][0][0], 'Z3 could not start')
         self.assertEqual(got['branding'], {'baseName': 'Z3', 'displayName': 'Z3', 'stage': 'n'})

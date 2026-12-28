@@ -11,6 +11,7 @@ import {
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -21,6 +22,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { AuthenticatedSession } from "../auth/EnvironmentAuth.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { CurrentPerson, type Person, runAs } from "./CurrentPerson.ts";
+import { grantTables, revokeGrants } from "./grants.ts";
 
 const MEMBER_SUBJECT_PREFIX = "member:";
 
@@ -81,6 +83,7 @@ export const hashLinkCode = (code: string) =>
 const createTables = (sql: SqlClient.SqlClient) =>
   Effect.forEach(
     [
+      ...grantTables,
       `CREATE TABLE IF NOT EXISTS shared_environment (
         id INTEGER PRIMARY KEY CHECK (id = 1), instructions TEXT NOT NULL DEFAULT '')`,
       `CREATE TABLE IF NOT EXISTS shared_members (
@@ -233,11 +236,16 @@ const make = Effect.gen(function* () {
   });
 
   const saveMember = Effect.fn("MultiplayerStore.saveMember")(function* (member: StoredMember) {
-    members.set(member.id, member);
-    yield* sql`
+    yield* sql.withTransaction(
+      Effect.gen(function* () {
+        yield* sql`
       INSERT INTO shared_members (id, name, removed)
       VALUES (${member.id}, ${member.name}, ${member.removed ? 1 : 0})
       ON CONFLICT(id) DO UPDATE SET name = excluded.name, removed = excluded.removed`;
+        if (member.removed) yield* revokeGrants(sql, member.id);
+      }),
+    );
+    members.set(member.id, member);
     yield* peopleChanged;
   }, Effect.orDie);
 
@@ -304,7 +312,13 @@ const make = Effect.gen(function* () {
       yield* peopleChanged;
     }, Effect.orDie),
     linkSession: (sessionId) => linkSessions.get(sessionId),
-    isActive: (memberId) => members.get(memberId)?.removed === false,
+    isActive: Effect.fn("MultiplayerStore.isActive")(function* (memberId) {
+      if (members.get(memberId)?.removed !== false) return false;
+      const now = DateTime.formatIso(yield* DateTime.now);
+      const blocked = yield* sql`SELECT 1 FROM shared_grants WHERE member_id=${memberId} AND
+        (revoked_at IS NOT NULL OR state!='active' OR membership_expires_at<=${now})`;
+      return !blocked.length;
+    }, Effect.orDie),
     compactions: Effect.fn("MultiplayerStore.compactions")(function* (threadId) {
       const [row] = yield* sql<{ count: number }>`
         SELECT COUNT(*) AS count FROM orchestration_v2_projection_turn_items
@@ -348,7 +362,7 @@ export class MultiplayerStore extends Context.Service<
     readonly bindLinkSession: (sessionId: string, binding: LinkBinding) => Effect.Effect<void>;
     /** Kept once the session ends, so its threads stay their person's. */
     readonly linkSession: (sessionId: string) => LinkBinding | undefined;
-    readonly isActive: (memberId: MemberId) => boolean;
+    readonly isActive: (memberId: MemberId) => Effect.Effect<boolean>;
     /** How often a thread's agent has replaced its context with a summary. */
     readonly compactions: (threadId: ThreadId) => Effect.Effect<number>;
   }
@@ -410,9 +424,10 @@ export const ownsThread = (memberId: MemberId) =>
       ? undefined
       : (threadId: string) =>
           store.value.isShared()
-            ? Effect.map(
-                store.value.memberThread(ThreadId.make(threadId)),
-                (thread) => thread.memberId === memberId && store.value.isActive(memberId),
+            ? Effect.flatMap(store.value.memberThread(ThreadId.make(threadId)), (thread) =>
+                thread.memberId === memberId
+                  ? store.value.isActive(memberId)
+                  : Effect.succeed(false),
               )
             : Effect.succeed(true),
   );
@@ -444,7 +459,7 @@ export const taskOwners = Effect.map(Effect.serviceOption(MultiplayerStore), (st
     // Background work such as idle compaction reads tasks for every member.
     if (Option.isNone(store) || !store.value.isShared() || person === undefined) return () => true;
     const members = store.value;
-    if (!members.isActive(person.id)) return () => false;
+    if (!(yield* members.isActive(person.id))) return () => false;
     return (id: string, action: "manage" | "create" | "cleanup" = "manage") => {
       const owner = members.taskOwner(id);
       // Old tasks without a claim belong to the owner. Deleted ids keep their claim.

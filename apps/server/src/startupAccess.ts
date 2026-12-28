@@ -351,6 +351,9 @@ export const headlessServeOutput = Effect.fn("headlessServeOutput")(function* (o
   /** Ends with whether Tailscale Serve setup published this server. */
   readonly awaitTailscaleServePublished?: Effect.Effect<boolean>;
 }) {
+  if ((yield* ServerConfig.ServerConfig).memberOwnerConfigured) {
+    return `T3 Code server is ready.\nConnection string: ${yield* resolveServeConnectionString}\n`;
+  }
   if (!options.serviceManaged) {
     return formatHeadlessServeOutput(
       yield* issueHeadlessServeAccessInfo(
