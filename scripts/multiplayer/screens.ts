@@ -147,7 +147,7 @@ try {
   await alice.waitForTimeout(500 * patience);
   await shot(alice, "alice-reads-what-sharing-is");
   await alice.getByRole("button", { name: "Set up with an agent" }).click();
-  await composer(alice).getByText("Help me set up a shared").waitFor();
+  await composer(alice).getByText("Help me set up a T3 Code commons").waitFor();
   await shot(alice, "alice-asks-an-agent-to-prepare-a-machine");
   await script.disconnect();
   await alice.context().close();
