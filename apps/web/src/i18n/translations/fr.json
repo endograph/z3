@@ -4302,7 +4302,7 @@
   "540fd44cfe628730": "Échec du chargement de l’état WSL.",
   "857a246a038cdef7": "Le projet n’est pas apparu dans l’app desktop.",
   "408c27891222a45e": [["organization"], " a désactivé les données d’utilisation du produit."],
-  "2029030ca0bb52a0": "This app has no address for it that another machine can reach.",
+  "2029030ca0bb52a0": "Cette app n’a pas d’adresse qu’une autre machine puisse atteindre.",
   "004b2b37fbbf025e": ["Géré par ", ["organization"], "."],
   "7e8b2685127adcda": [["provider"], " n’est pas installé. Vous pouvez l’ajouter maintenant ; il fonctionnera une fois installé."],
   "d413fdd7f41e0e04": [["provider"], " n’est pas installé sur ", ["environments"], ". Vous pourrez l’y installer en vous connectant."],

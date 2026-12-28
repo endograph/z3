@@ -4271,7 +4271,7 @@
   "540fd44cfe628730": "No se pudo cargar el estado de WSL.",
   "857a246a038cdef7": "El proyecto no apareció en la app de escritorio.",
   "408c27891222a45e": [["organization"], " desactivó los datos de uso del producto."],
-  "2029030ca0bb52a0": "This app has no address for it that another machine can reach.",
+  "2029030ca0bb52a0": "Esta app no tiene una dirección que otra máquina pueda alcanzar.",
   "004b2b37fbbf025e": ["Gestionado por ", ["organization"], "."],
   "7e8b2685127adcda": [["provider"], " no está instalado. Puedes añadirlo ahora y funcionará cuando lo esté."],
   "d413fdd7f41e0e04": [["provider"], " no está instalado en ", ["environments"], ". Puedes instalarlo allí al iniciar sesión."],

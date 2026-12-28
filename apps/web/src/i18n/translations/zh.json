@@ -3380,7 +3380,7 @@
   "540fd44cfe628730": "无法加载 WSL 状态。",
   "857a246a038cdef7": "该项目未出现在桌面应用中。",
   "408c27891222a45e": [["organization"], " 已关闭产品使用数据。"],
-  "2029030ca0bb52a0": "This app has no address for it that another machine can reach.",
+  "2029030ca0bb52a0": "此应用没有其他机器可以访问的地址。",
   "004b2b37fbbf025e": ["由 ", ["organization"], " 管理。"],
   "7e8b2685127adcda": [["provider"], " 未安装。你可以现在添加，安装后即可使用。"],
   "d413fdd7f41e0e04": [["environments"], " 上未安装 ", ["provider"], "。你可以在登录时安装。"],

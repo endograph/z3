@@ -4786,7 +4786,7 @@
   "540fd44cfe628730": "Nie udało się wczytać stanu WSL.",
   "857a246a038cdef7": "Projekt nie pojawił się w aplikacji desktopowej.",
   "408c27891222a45e": ["Organizacja ", ["organization"], " wyłączyła zbieranie danych o użytkowaniu produktu."],
-  "2029030ca0bb52a0": "This app has no address for it that another machine can reach.",
+  "2029030ca0bb52a0": "Ta aplikacja nie zna adresu, z którym mógłby się połączyć inny komputer.",
   "004b2b37fbbf025e": ["Zarządzane przez ", ["organization"], "."],
   "7e8b2685127adcda": [["provider"], " nie jest zainstalowany. Możesz dodać go teraz, a zadziała po instalacji."],
   "d413fdd7f41e0e04": [["provider"], " nie jest zainstalowany w: ", ["environments"], ". Możesz go tam zainstalować podczas logowania."],

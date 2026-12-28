@@ -4436,7 +4436,7 @@
   "540fd44cfe628730": "Der WSL-Status konnte nicht geladen werden.",
   "857a246a038cdef7": "Das Projekt ist nicht in der Desktop-App erschienen.",
   "408c27891222a45e": [["organization"], " hat Produktnutzungsdaten deaktiviert."],
-  "2029030ca0bb52a0": "This app has no address for it that another machine can reach.",
+  "2029030ca0bb52a0": "Diese App kennt dafür keine Adresse, die ein anderer Rechner erreichen kann.",
   "004b2b37fbbf025e": ["Verwaltet von ", ["organization"], "."],
   "7e8b2685127adcda": [["provider"], " ist nicht installiert. Du kannst es jetzt hinzufügen; es funktioniert, sobald es installiert ist."],
   "d413fdd7f41e0e04": [["provider"], " ist auf ", ["environments"], " nicht installiert. Du kannst es dort beim Anmelden installieren."],
