@@ -1,5 +1,6 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
+import { useAtomValue } from "@effect/atom-react";
 import { secondTick, toServerClock } from "@t3tools/client-runtime/clock";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
@@ -9,6 +10,7 @@ import {
   type EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/models";
 import { asLaunchingThread, isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
+import { resolveSubagentMetadata } from "@t3tools/client-runtime/state/subagent-display";
 import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 import { useMyThreads } from "../../state/multiplayer";
 import {
@@ -61,10 +63,11 @@ import {
 } from "../../state/entities";
 import {
   extractInstantThreadPreview,
-  refreshLiveWorkingActivities,
   requestThreadStatusSummaries,
   useThreadStatusSummaries,
 } from "../../state/threadStatusSummary";
+import { environmentPresentations } from "../../state/presentation";
+import { useEnvironments } from "../../state/environments";
 import { resolveThreadAvatar, useThreadAvatars } from "../../threadAvatars";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
@@ -82,8 +85,6 @@ const TideContext = createContext<ReactNode>(null);
 export function SidebarTide() {
   return use(TideContext);
 }
-
-const LIVE_ACTIVITY_POLL_MS = 3_000;
 
 export const STATUS_DOT_CLASS: Readonly<Record<BotStatusDot, string>> = {
   input: "bg-violet-500 dark:bg-violet-400",
@@ -394,6 +395,7 @@ function StatusDialogBody({
   };
 }) {
   const gt = useGT();
+  const messages = useMessages();
   const router = useRouter();
   const nativeTitlebarHeight = useNativeTitlebarHeight();
   const threadAvatars = useThreadAvatars();
@@ -403,6 +405,11 @@ function StatusDialogBody({
   const projectByKey = new Map(
     projects.map((project) => [`${project.environmentId}:${project.id}`, project] as const),
   );
+  const { environments } = useEnvironments();
+  const environmentLabelById = new Map(
+    environments.map((environment) => [environment.environmentId, environment.label] as const),
+  );
+  const providersByEnvironment = useAtomValue(environmentPresentations.providersByEnvironmentAtom);
   const summariesByKey = useThreadStatusSummaries();
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const modalBodyRef = useRef<HTMLDivElement | null>(null);
@@ -416,23 +423,10 @@ function StatusDialogBody({
     return summariesByKey.get(key)?.loading === true;
   });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- triggers two-phase cached summary + live activity fetches for visible rows while open
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetches cached + LLM summaries for visible rows while open
   useEffect(() => {
     if (!open || rows.length === 0) return;
     requestThreadStatusSummaries(rows);
-  }, [open, rows]);
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- polls zero-LLM live currentActivity for working threads while modal is open
-  useEffect(() => {
-    if (!open) return;
-    const workingVisible = rows.filter(isThreadWorking);
-    if (workingVisible.length === 0) return;
-    const timer = window.setInterval(() => {
-      refreshLiveWorkingActivities(workingVisible);
-    }, LIVE_ACTIVITY_POLL_MS);
-    return () => {
-      window.clearInterval(timer);
-    };
   }, [open, rows]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps keyboard-highlighted row scrolled into view
@@ -596,22 +590,31 @@ function StatusDialogBody({
                     const subagentCount = thread.runningSubagentCount ?? 0;
 
                     const summaryEntry = summariesByKey.get(threadKey);
-                    const instantPreview = extractInstantThreadPreview(thread);
-                    const recentText = summaryEntry?.recentSummary ?? instantPreview;
-                    const hasAiRecent = Boolean(summaryEntry?.recentSummary);
-                    const liveActivityText = waiting
-                      ? gt`Waiting…`
-                      : (summaryEntry?.currentActivity ?? gt`Working…`);
-                    const completedResponseText = !working
-                      ? (summaryEntry?.finalResponseSummary ?? null)
-                      : null;
-                    const isSummarizing = summaryEntry?.loading === true;
-                    const waitingForResponseSummary =
-                      !working &&
-                      completedResponseText === null &&
-                      (isSummarizing ||
-                        (summaryEntry === undefined &&
-                          Boolean(thread.source.latestVisibleMessage)));
+                    const replyText = working ? null : (summaryEntry?.finalResponseSummary ?? null);
+                    const summaryText =
+                      replyText ??
+                      summaryEntry?.recentSummary ??
+                      extractInstantThreadPreview(thread);
+                    const { modelLabel } = resolveSubagentMetadata(
+                      {
+                        model: thread.modelSelection.model,
+                        provider: providersByEnvironment
+                          .get(thread.environmentId)
+                          ?.find(
+                            ({ instanceId }) => instanceId === thread.modelSelection.instanceId,
+                          ),
+                      },
+                      messages,
+                    );
+                    const metadataText = [
+                      project?.title,
+                      environmentLabelById.size > 1
+                        ? environmentLabelById.get(thread.environmentId)
+                        : null,
+                      modelLabel,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ");
 
                     return (
                       <li key={threadKey} role="option" aria-selected={isCurrentRoute}>
@@ -657,8 +660,8 @@ function StatusDialogBody({
                             ) : null}
                           </span>
 
-                          <span className="flex min-w-0 flex-1 flex-col gap-1.5">
-                            {/* Header row: title + project + badges + duration */}
+                          <span className="flex min-w-0 flex-1 flex-col gap-1">
+                            {/* Header row: title + badges + duration */}
                             <span className="flex items-center justify-between gap-2">
                               <span className="flex min-w-0 items-center gap-1.5">
                                 <span className="min-w-0 truncate text-sm font-medium">
@@ -667,11 +670,6 @@ function StatusDialogBody({
                                 {isBot ? (
                                   <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-3xs font-medium text-muted-foreground">
                                     <T>Bot</T>
-                                  </span>
-                                ) : null}
-                                {project ? (
-                                  <span className="shrink-0 truncate text-xs text-muted-foreground">
-                                    · {project.title}
                                   </span>
                                 ) : null}
                               </span>
@@ -711,73 +709,39 @@ function StatusDialogBody({
                               </span>
                             </span>
 
-                            {/* Row 1: Terse 1-line recent work summary (no icon) */}
                             <span
                               className={cn(
-                                "block h-4 min-w-0 truncate text-xs leading-4",
-                                recentText && hasAiRecent
+                                "flex h-4 min-w-0 items-center gap-1 text-xs leading-4",
+                                replyText !== null || summaryEntry?.recentSummary
                                   ? "text-foreground/85"
                                   : "text-muted-foreground",
                               )}
                             >
-                              {recentText ? (
-                                recentText
-                              ) : isSummarizing ? (
-                                <T>Summarizing…</T>
-                              ) : (
-                                <T>No recent activity</T>
-                              )}
-                            </span>
-
-                            {/* Row 2: Always-rendered 1-line status strip (live activity while working, final response when done) */}
-                            {working ? (
-                              <span
-                                data-testid="status-rail-current-activity"
-                                className={cn(
-                                  "flex h-6.5 min-w-0 items-center gap-1.5 rounded-md border px-2 text-xs font-medium",
-                                  waiting
-                                    ? "border-border/60 bg-muted/40 text-muted-foreground"
-                                    : "border-info/20 bg-info/8 text-info-foreground",
-                                )}
-                              >
-                                <CircleDashedIcon
-                                  aria-hidden
-                                  className="size-3 shrink-0 opacity-85"
-                                />
-                                <span className="min-w-0 flex-1 truncate">{liveActivityText}</span>
-                              </span>
-                            ) : (
-                              <span
-                                data-testid="status-rail-final-response"
-                                className="flex h-6.5 min-w-0 items-center gap-1.5 rounded-md border border-border/60 bg-muted/40 px-2 text-xs"
-                              >
+                              {replyText !== null ? (
                                 <CornerDownRightIcon
                                   aria-hidden
                                   className={cn(
                                     "size-3 shrink-0",
-                                    completedResponseText && (isUnread || resolvedWhileOpen)
+                                    isUnread || resolvedWhileOpen
                                       ? "text-success-foreground"
                                       : "text-muted-foreground",
                                   )}
                                 />
-                                <span
-                                  className={cn(
-                                    "min-w-0 flex-1 truncate",
-                                    completedResponseText
-                                      ? "text-foreground/80"
-                                      : "text-muted-foreground",
-                                  )}
-                                >
-                                  {completedResponseText ? (
-                                    completedResponseText
-                                  ) : waitingForResponseSummary ? (
-                                    <T>Summarizing…</T>
-                                  ) : (
-                                    <T>No reply yet</T>
-                                  )}
-                                </span>
+                              ) : null}
+                              <span className="min-w-0 truncate">
+                                {summaryText ? (
+                                  summaryText
+                                ) : summaryEntry?.loading === true ? (
+                                  <T>Summarizing…</T>
+                                ) : (
+                                  <T>No recent activity</T>
+                                )}
                               </span>
-                            )}
+                            </span>
+
+                            <span className="block h-4 min-w-0 truncate text-xs leading-4 text-muted-foreground">
+                              {metadataText}
+                            </span>
                           </span>
                         </button>
                       </li>

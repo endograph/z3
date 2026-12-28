@@ -18,6 +18,7 @@ import {
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { layoutBotRow } from "@t3tools/client-runtime/state/bots";
 import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
+import { resolveSubagentMetadata } from "@t3tools/client-runtime/state/subagent-display";
 import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 import { BOT_ROW_DOT } from "@t3tools/shared/statusSizing";
 import { BlurView } from "expo-blur";
@@ -65,11 +66,12 @@ import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
 import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
 import {
   extractInstantThreadPreview,
-  refreshLiveWorkingActivities,
   requestThreadStatusSummaries,
   useThreadStatusSummaries,
   type ThreadStatusSummaryEntry,
 } from "../../state/threadStatusSummary";
+import { useServerConfigs } from "../../state/entities";
+import { useSavedEnvironmentLabels } from "../../state/use-remote-environment-registry";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { ThreadFace } from "./ThreadFace";
 import { type BotStatusDot, resolveBotStatusDot } from "./botThreads";
@@ -134,8 +136,6 @@ export const BOT_DOT_CLASS_NAME: Record<BotStatusDot, string> = {
   working: "bg-adaptive-sky-600-400",
   waiting: "bg-foreground-muted",
 };
-
-const LIVE_ACTIVITY_POLL_MS = 3_000;
 
 interface ModalStatusPill {
   readonly label: string;
@@ -376,16 +376,28 @@ const StatusModalThreadRow = memo(function StatusModalThreadRow(props: StatusMod
     ? formatCompactRelativeTime(resolveThreadActivityTimestamp(thread) ?? thread.createdAt, resolve)
     : "";
 
-  const instantPreview = extractInstantThreadPreview(thread);
-  const recentText = summaryEntry?.recentSummary ?? instantPreview;
-  const hasAiRecent = Boolean(summaryEntry?.recentSummary);
-  const liveActivityText = waiting ? gt`Waiting…` : (summaryEntry?.currentActivity ?? gt`Working…`);
-  const completedResponseText = !working ? (summaryEntry?.finalResponseSummary ?? null) : null;
-  const isSummarizing = summaryEntry?.loading === true;
-  const waitingForResponseSummary =
-    !working &&
-    completedResponseText === null &&
-    (isSummarizing || (summaryEntry === undefined && Boolean(thread.source.latestVisibleMessage)));
+  const replyText = working ? null : (summaryEntry?.finalResponseSummary ?? null);
+  const recentText = summaryEntry?.recentSummary ?? extractInstantThreadPreview(thread);
+  const summaryText =
+    replyText ??
+    recentText ??
+    (summaryEntry?.loading === true ? gt`Summarizing…` : gt`No recent activity`);
+
+  const environmentLabels = useSavedEnvironmentLabels();
+  const provider = useServerConfigs()
+    .get(thread.environmentId)
+    ?.providers.find(({ instanceId }) => instanceId === thread.modelSelection.instanceId);
+  const { modelLabel } = resolveSubagentMetadata(
+    { model: thread.modelSelection.model, provider },
+    resolve,
+  );
+  const metadataText = [
+    project?.title,
+    environmentLabels.size > 1 ? environmentLabels.get(thread.environmentId) : null,
+    modelLabel,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   const botMenu = useBotMenu(
     thread,
@@ -425,8 +437,8 @@ const StatusModalThreadRow = memo(function StatusModalThreadRow(props: StatusMod
         ) : null}
       </View>
 
-      <View className="min-w-0 flex-1 gap-1.5">
-        {/* Header line: Title (+ Bot pill) · Project | Subagents · Status pill · Duration/Time */}
+      <View className="min-w-0 flex-1 gap-1">
+        {/* Header line: Title (+ Bot pill) | Subagents · Status pill · Duration/Time */}
         <View className="flex-row items-center justify-between gap-2">
           <View className="min-w-0 flex-1 flex-row items-center gap-1.5">
             <Text
@@ -444,11 +456,6 @@ const StatusModalThreadRow = memo(function StatusModalThreadRow(props: StatusMod
               <View className="shrink-0 rounded bg-foreground/10 px-1.5 py-0.5">
                 <Text className="font-t3-medium text-[10px] text-foreground-muted">{gt`Bot`}</Text>
               </View>
-            ) : null}
-            {project?.title ? (
-              <Text numberOfLines={1} className="min-w-0 shrink text-xs text-foreground-muted">
-                · {project.title}
-              </Text>
             ) : null}
           </View>
 
@@ -497,73 +504,33 @@ const StatusModalThreadRow = memo(function StatusModalThreadRow(props: StatusMod
           </View>
         </View>
 
-        {/* Row 1: Terse 1-line recent work summary (no icon) */}
         <Text
           numberOfLines={1}
           className={cn(
             "text-[13px] leading-[17px]",
-            recentText && hasAiRecent ? "text-foreground/85" : "text-foreground-muted",
+            replyText !== null || summaryEntry?.recentSummary
+              ? "text-foreground/85"
+              : "text-foreground-muted",
           )}
         >
-          {recentText ? recentText : isSummarizing ? gt`Summarizing…` : gt`No recent activity`}
-        </Text>
-
-        {/* Row 2: Always-rendered 1-line status strip (live activity while working, final response when done) */}
-        {working ? (
-          <View
-            className={cn(
-              "flex-row items-center gap-1.5 rounded-lg border px-2 py-1",
-              waiting
-                ? "border-foreground/10 bg-foreground/6"
-                : "border-adaptive-sky-600-400/25 bg-adaptive-sky-600-400/10",
-            )}
-          >
-            <SymbolView
-              name="circle.dashed"
-              size={11}
-              tintColorClassName={
-                waiting ? "accent-foreground-muted" : "accent-adaptive-sky-600-400"
-              }
-              type="monochrome"
-            />
+          {replyText !== null ? (
             <Text
-              numberOfLines={1}
               className={cn(
-                "min-w-0 flex-1 font-t3-medium text-xs",
-                waiting ? "text-foreground-muted" : "text-adaptive-sky-600-400",
-              )}
-            >
-              {liveActivityText}
-            </Text>
-          </View>
-        ) : (
-          <View className="flex-row items-center gap-1.5 rounded-lg border border-foreground/10 bg-foreground/6 px-2 py-1">
-            <Text
-              allowFontScaling={false}
-              className={cn(
-                "shrink-0 font-t3-semibold text-xs",
-                completedResponseText && (isUnread || wasLatchedRunning)
+                "font-t3-semibold text-[13px]",
+                isUnread || wasLatchedRunning
                   ? "text-adaptive-emerald-600-400"
                   : "text-foreground-muted",
               )}
             >
-              {"↳"}
+              {"↳ "}
             </Text>
-            <Text
-              numberOfLines={1}
-              className={cn(
-                "min-w-0 flex-1 text-xs",
-                completedResponseText ? "text-foreground/80" : "text-foreground-muted",
-              )}
-            >
-              {completedResponseText
-                ? completedResponseText
-                : waitingForResponseSummary
-                  ? gt`Summarizing…`
-                  : gt`No reply yet`}
-            </Text>
-          </View>
-        )}
+          ) : null}
+          {summaryText}
+        </Text>
+
+        <Text numberOfLines={1} className="text-xs text-foreground-muted">
+          {metadataText}
+        </Text>
       </View>
     </Pressable>
   );
@@ -1238,19 +1205,6 @@ export const PinnedBotsBar = memo(function PinnedBotsBar(props: {
   useEffect(() => {
     if (!modalOpen || bots.length === 0) return;
     requestThreadStatusSummaries(bots);
-  }, [modalOpen, bots]);
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- polls zero-LLM live currentActivity for working threads while modal is open
-  useEffect(() => {
-    if (!modalOpen) return;
-    const workingVisible = bots.filter(isThreadWorking);
-    if (workingVisible.length === 0) return;
-    const timer = setInterval(() => {
-      refreshLiveWorkingActivities(workingVisible);
-    }, LIVE_ACTIVITY_POLL_MS);
-    return () => {
-      clearInterval(timer);
-    };
   }, [modalOpen, bots]);
 
   const handleRefreshSummaries = useCallback(() => {

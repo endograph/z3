@@ -14,8 +14,8 @@ export const BAR_FACE_GAP = 14;
 const DEFAULT_BAR_SLOTS = 7;
 
 export const MODAL_HEADER_HEIGHT = 48;
-export const MODAL_ROW_HEIGHT = 96;
-export const MODAL_ROW_MIN_HEIGHT = 96;
+export const MODAL_ROW_HEIGHT = 84;
+export const MODAL_ROW_MIN_HEIGHT = 84;
 export const MODAL_EMPTY_HEIGHT = 84;
 export const MODAL_HANDLE_HEIGHT = 24;
 export const MODAL_ROW_AVATAR_X = 17;

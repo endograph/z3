@@ -56,7 +56,6 @@ import {
 } from "../../state/threads";
 import {
   mergeLatchedRunningRows,
-  refreshLiveWorkingActivities,
   requestThreadStatusSummaries,
   useThreadStatusSummaries,
 } from "../../state/threadStatusSummary";
@@ -83,7 +82,6 @@ import { EDGE_TARGET_ICONS } from "./edge/EdgeTargetGuide";
 import { useEdgePull } from "./edge/useEdgePull";
 import { useThreadListNow } from "./use-thread-list-now";
 
-const LIVE_ACTIVITY_POLL_MS = 3_000;
 const NO_THREADS: ReadonlyArray<EnvironmentThreadShell> = [];
 // Runs only under Reduce Motion, where Reanimated would otherwise skip the crossfade.
 const REDUCED_MOTION_FADE = { duration: 240, reduceMotion: ReduceMotion.Never } as const;
@@ -361,19 +359,6 @@ export const GlobalStatusOrbHost = memo(function GlobalStatusOrbHost(props: {
   useEffect(() => {
     if (!modalOpen || shownRows.length === 0) return;
     requestThreadStatusSummaries(shownRows);
-  }, [modalOpen, shownRows]);
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- polls zero-LLM live currentActivity for working threads while modal is open
-  useEffect(() => {
-    if (!modalOpen) return;
-    const workingVisible = shownRows.filter(isThreadWorking);
-    if (workingVisible.length === 0) return;
-    const timer = setInterval(() => {
-      refreshLiveWorkingActivities(workingVisible);
-    }, LIVE_ACTIVITY_POLL_MS);
-    return () => {
-      clearInterval(timer);
-    };
   }, [modalOpen, shownRows]);
 
   const handleRefreshSummaries = useCallback(() => {

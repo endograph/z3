@@ -28,7 +28,6 @@ const threadSummarizeStatusCommand = createEnvironmentRpcCommand(connectionAtomR
 
 export interface ThreadStatusSummaryEntry {
   readonly recentSummary: string | null;
-  readonly currentActivity: string | null;
   readonly finalResponseSummary: string | null;
   readonly completedResponseKey: string | null;
   readonly stateKey: string;
@@ -63,7 +62,6 @@ function hydrateFromStorage(): void {
       const rec = value as Partial<StoredSummaryRecord>;
       entries.set(key, {
         recentSummary: typeof rec.recentSummary === "string" ? rec.recentSummary : null,
-        currentActivity: null,
         finalResponseSummary:
           typeof rec.finalResponseSummary === "string" ? rec.finalResponseSummary : null,
         completedResponseKey:
@@ -199,8 +197,6 @@ function shouldFetchSummary(
   if (force) return true;
   const working = isThreadWorking(thread);
   if (existing === undefined) return true;
-  // Working threads always benefit from a fast cacheOnly live-activity check if missing one.
-  if (working && existing.currentActivity === null) return true;
   if (existing.failedAtMs !== null && nowMs - existing.failedAtMs < ERROR_RETRY_COOLDOWN_MS) {
     return false;
   }
@@ -220,11 +216,10 @@ function shouldFetchSummary(
 }
 
 const activeLlmKeys = new Set<string>();
-const activeLiveKeys = new Set<string>();
 
 /**
  * Two-phase summary fetch for visible modal rows:
- *   1. Fast `cacheOnly: true` pass pulls live `currentActivity` + server-cached summaries (~5ms).
+ *   1. Fast `cacheOnly: true` pass pulls server-cached summaries (~5ms).
  *   2. Background LLM pass runs only for threads where `needsGeneration` is true (or `force`).
  */
 export function requestThreadStatusSummaries(
@@ -278,7 +273,6 @@ export function requestThreadStatusSummaries(
             const val = result.value;
             entries.set(item.key, {
               recentSummary: val.recentSummary ?? (val.summary || null),
-              currentActivity: val.currentActivity,
               finalResponseSummary: val.finalResponseSummary,
               completedResponseKey: val.completedResponseKey,
               stateKey: item.stateKey,
@@ -291,7 +285,6 @@ export function requestThreadStatusSummaries(
             const prev = entries.get(item.key);
             entries.set(item.key, {
               recentSummary: prev?.recentSummary ?? null,
-              currentActivity: prev?.currentActivity ?? null,
               finalResponseSummary: prev?.finalResponseSummary ?? null,
               completedResponseKey: prev?.completedResponseKey ?? null,
               stateKey: item.stateKey,
@@ -318,7 +311,6 @@ export function requestThreadStatusSummaries(
       const prev = entries.get(item.key);
       entries.set(item.key, {
         recentSummary: prev?.recentSummary ?? null,
-        currentActivity: prev?.currentActivity ?? null,
         finalResponseSummary: prev?.finalResponseSummary ?? null,
         completedResponseKey: prev?.completedResponseKey ?? null,
         stateKey: item.stateKey,
@@ -360,7 +352,6 @@ export function requestThreadStatusSummaries(
         const needsLlm = val.needsGeneration;
         entries.set(item.key, {
           recentSummary: val.recentSummary ?? prev?.recentSummary ?? null,
-          currentActivity: val.currentActivity,
           finalResponseSummary: val.finalResponseSummary,
           completedResponseKey: val.completedResponseKey,
           stateKey: item.stateKey,
@@ -379,7 +370,6 @@ export function requestThreadStatusSummaries(
         const prev = entries.get(item.key);
         entries.set(item.key, {
           recentSummary: prev?.recentSummary ?? null,
-          currentActivity: prev?.currentActivity ?? null,
           finalResponseSummary: prev?.finalResponseSummary ?? null,
           completedResponseKey: prev?.completedResponseKey ?? null,
           stateKey: item.stateKey,
@@ -401,55 +391,5 @@ export function requestThreadStatusSummaries(
   const cacheWorkers = Math.min(CACHE_ONLY_CONCURRENCY, batch.length);
   for (let i = 0; i < cacheWorkers; i += 1) {
     void runCacheWorker();
-  }
-}
-
-/**
- * Lightweight zero-LLM poll for actively working threads while the modal is open, keeping the
- * 1-line `currentActivity` strip (e.g. `Running bun test`) fresh in real time.
- */
-export function refreshLiveWorkingActivities(threads: readonly EnvironmentThreadShell[]): void {
-  hydrateFromStorage();
-  for (const thread of threads.slice(0, MAX_THREADS_PER_BATCH)) {
-    if (!isThreadWorking(thread)) continue;
-    const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
-    if (activeLiveKeys.has(key) || activeLlmKeys.has(key)) continue;
-    activeLiveKeys.add(key);
-    void (async () => {
-      try {
-        const result = await runAtomCommand(
-          appAtomRegistry,
-          threadSummarizeStatusCommand,
-          {
-            environmentId: thread.environmentId,
-            input: { threadId: thread.id, cacheOnly: true },
-          },
-          { reportFailure: false },
-        );
-        if (result._tag !== "Success") return;
-        const val = result.value;
-        const prev = entries.get(key);
-        if (
-          prev &&
-          prev.currentActivity === val.currentActivity &&
-          prev.recentSummary === (val.recentSummary ?? prev.recentSummary)
-        ) {
-          return;
-        }
-        entries.set(key, {
-          recentSummary: val.recentSummary ?? prev?.recentSummary ?? null,
-          currentActivity: val.currentActivity,
-          finalResponseSummary: prev?.finalResponseSummary ?? null,
-          completedResponseKey: prev?.completedResponseKey ?? null,
-          stateKey: threadSummaryStateKey(thread),
-          loading: prev?.loading ?? false,
-          failedAtMs: prev?.failedAtMs ?? null,
-          updatedAtMs: prev?.updatedAtMs ?? null,
-        });
-        emit(false);
-      } finally {
-        activeLiveKeys.delete(key);
-      }
-    })();
   }
 }
