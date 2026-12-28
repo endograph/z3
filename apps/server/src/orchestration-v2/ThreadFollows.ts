@@ -24,9 +24,7 @@ export interface FollowedUpdate {
 }
 
 /** Own tables, outside the numbered migrations, so a stock server still opens the database. */
-export const createTables = Effect.fn("ThreadFollows.createTables")(function* (
-  sql: SqlClient.SqlClient,
-) {
+const createTables = Effect.fn("ThreadFollows.createTables")(function* (sql: SqlClient.SqlClient) {
   yield* sql`CREATE TABLE IF NOT EXISTS thread_follows (
     thread_id TEXT NOT NULL, source_thread_id TEXT NOT NULL, PRIMARY KEY (thread_id, source_thread_id))`;
   yield* sql`CREATE TABLE IF NOT EXISTS thread_follows_delivered (

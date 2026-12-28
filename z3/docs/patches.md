@@ -166,21 +166,10 @@ run `src/provider/AgentContextBudget.test.ts`, and put in the number it measured
 the guest-link list shows a person only their own threads, and a failing agent isn't
 reinstalled as a person.
 
-### Environments with a Linux account per person
+### Environments shared by the first builds
 
-Builds up to `b6f3ce7aeac` ran each person as a Linux account of their own. This one runs
-everyone as the server's, so set that account up as in `docs/user/share-with-people.md`
-and give it the projects (`sudo chown -R t3code: <projects>`). Homes are not moved. To
-keep logins and agent sessions, have each person note `echo ~` in their terminal, stop
-the server, and copy the old home there:
-
-```sh
-sudo cp -a /home/alice/. <their folder>/ && sudo chown -R t3code: <their folder>
-```
-
-Drop the `sudoers` entry when you no longer need the way back. The older build starts on
-this one's database: it still knows everyone from before, refuses work of anyone who
-joined since, and shows threads that shared a conversation separately.
+Builds up to `b6f3ce7aeac` ran each person as a Linux account of their own. Nothing carries
+over: set the machine up again as in `docs/user/share-with-people.md`, with empty data.
 
 ## Conflict patterns
 

@@ -11,7 +11,6 @@ import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as TestClock from "effect/testing/TestClock";
 
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ServerConfig from "../config.ts";
@@ -32,34 +31,27 @@ const adapter = {
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
   openSession: () => Effect.die("No agent runs here"),
 } as ProviderAdapter.ProviderAdapter["Service"];
-const layersOver = (layerDatabase: typeof SqlitePersistence.layerMemory) => {
-  const layerProjections = ProjectionStore.layer.pipe(
-    Layer.provide(NodeCrypto.layerDigest),
-    Layer.provide(layerDatabase),
-  );
-  const layerStore = MultiplayerStore.layer.pipe(
+const layerDatabase = Layer.effectDiscard(
+  Effect.flatMap(SqlClient.SqlClient, MultiplayerStore.recordShared),
+).pipe(Layer.provideMerge(SqlitePersistence.layerMemory));
+const layerProjections = ProjectionStore.layer.pipe(
+  Layer.provide(NodeCrypto.layerDigest),
+  Layer.provide(layerDatabase),
+);
+const layerTest = Layer.mergeAll(
+  layerProjections,
+  // The orchestrator's own: a layer is built once.
+  MultiplayerStore.layer.pipe(
     Layer.provide(layerProjections),
     Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-shared-threads-test-" })),
     Layer.provide(NodeServices.layer),
     Layer.provide(layerDatabase),
-  );
-  return {
-    layerStore,
-    layerTest: Layer.mergeAll(
-      layerProjections,
-      // The orchestrator's own: a layer is built once.
-      layerStore,
-      ProviderReplayHarness.layerWithRegistry(
-        { name: "shared-threads" },
-        ProviderAdapterRegistry.layerFromAdapters([adapter]),
-        { databaseLayer: layerDatabase, runEffectWorker: false },
-      ),
-    ),
-  };
-};
-const recordShared = Effect.flatMap(SqlClient.SqlClient, MultiplayerStore.recordShared);
-const { layerTest } = layersOver(
-  Layer.effectDiscard(recordShared).pipe(Layer.provideMerge(SqlitePersistence.layerMemory)),
+  ),
+  ProviderReplayHarness.layerWithRegistry(
+    { name: "shared-threads" },
+    ProviderAdapterRegistry.layerFromAdapters([adapter]),
+    { databaseLayer: layerDatabase, runEffectWorker: false },
+  ),
 );
 
 const alice = OWNER_MEMBER_ID;
@@ -230,114 +222,35 @@ it.effect("someone else's thread takes no commands, and reading it leaves it unr
 
 it.effect("nobody can claim a thread that is there already by naming it as new", () =>
   Effect.gen(function* () {
-    const layerDatabase = Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient);
-    const dispatch = Effect.fnUntraced(function* (
-      id: string,
-      command: WithoutId<OrchestrationV2ServerCommand>,
-    ) {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      return yield* orchestrator.dispatch({
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const store = yield* MultiplayerStore.MultiplayerStore;
+    const dispatch = (id: string, command: WithoutId<OrchestrationV2ServerCommand>) =>
+      orchestrator.dispatch({
         ...command,
         commandId: CommandId.make(id),
       } as OrchestrationV2ServerCommand);
-    });
-    // Builds before this one could share an environment that was in use.
-    yield* dispatch("personal", createPlan).pipe(
-      Effect.provide(layersOver(layerDatabase).layerTest),
-    );
-    yield* TestClock.adjust("1 minute");
-    yield* recordShared;
-    yield* Effect.gen(function* () {
-      const store = yield* MultiplayerStore.MultiplayerStore;
-      yield* store.saveMember({ id: bob, name: "Bob", removed: false });
-      const unowned = ThreadId.make("unowned");
-      yield* dispatch("unowned", { ...createPlan, threadId: unowned });
-      const own = ThreadId.make("own");
-      const asBob = runAs(store.accountOf(bob));
-      yield* dispatch("own", { ...createPlan, threadId: own }).pipe(asBob);
-      for (const threadId of [plan, unowned]) {
-        const attempts = [
-          { ...createPlan, threadId },
-          { ...createPlan, threadId, launchedFrom: { threadId: own } },
-          {
-            type: "thread.fork",
-            createdBy: "user",
-            creationSource: "web",
-            sourceThreadId: own,
-            targetThreadId: threadId,
-            sourcePoint: { type: "latest_stable" },
-            title: "Mine now",
-          },
-        ] as ReadonlyArray<WithoutId<OrchestrationV2ServerCommand>>;
-        for (const [index, command] of attempts.entries()) {
-          yield* dispatch(`claim:${threadId}:${index}`, command).pipe(asBob, Effect.ignore);
-        }
-      }
-      expect((yield* store.memberThread(plan)).memberId).toBe(alice);
-      expect(store.threadsOf(bob).map(({ threadId }) => threadId)).toEqual([own]);
-    }).pipe(Effect.provide(layersOver(layerDatabase).layerTest));
-  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
-);
-
-it.effect("conversations of an earlier build become threads that follow each other", () =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    const { layerStore } = layersOver(Layer.succeed(SqlClient.SqlClient, sql));
-    const converted = Effect.gen(function* () {
-      const store = yield* MultiplayerStore.MultiplayerStore;
-      return {
-        threads: store.allThreads().map(({ threadId, memberId }) => [threadId, memberId]),
-        follows: yield* sql`SELECT thread_id, source_thread_id FROM thread_follows ORDER BY 1, 2`,
-        delivered: yield* sql`SELECT thread_id, message_id FROM thread_follows_delivered`,
-      };
-    }).pipe(Effect.provide(Layer.fresh(layerStore)));
-    for (const [id, deletedAt] of [
-      ["a1", null],
-      ["b1", null],
-      ["c1", "2026-01-01T00:00:00.000Z"],
-      ["a2", null],
-    ] as const) {
-      yield* sql`INSERT INTO orchestration_v2_projection_threads ${sql.insert({
-        thread_id: id,
-        project_id: "project",
-        title: id,
-        default_provider: "codex",
-        runtime_mode: "full-access",
-        interaction_mode: "default",
-        created_at: "2026-01-01T00:00:00.000Z",
-        updated_at: "2026-01-01T00:00:00.000Z",
-        deleted_at: deletedAt,
-        payload_json: "{}",
-      })}`;
+    yield* store.saveMember({ id: bob, name: "Bob", removed: false });
+    const asBob = runAs(store.accountOf(bob));
+    // Made by nobody the server can name.
+    yield* dispatch("unowned", createPlan);
+    const own = ThreadId.make("own");
+    yield* dispatch("own", { ...createPlan, threadId: own }).pipe(asBob);
+    const attempts = [
+      createPlan,
+      { ...createPlan, launchedFrom: { threadId: own } },
+      {
+        type: "thread.fork",
+        createdBy: "user",
+        creationSource: "web",
+        sourceThreadId: own,
+        targetThreadId: plan,
+        sourcePoint: { type: "latest_stable" },
+        title: "Mine now",
+      },
+    ] as ReadonlyArray<WithoutId<OrchestrationV2ServerCommand>>;
+    for (const [index, command] of attempts.entries()) {
+      yield* dispatch(`claim:${index}`, command).pipe(asBob, Effect.ignore);
     }
-    yield* sql`CREATE TABLE multiplayer_threads (
-      thread_id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, member_id TEXT NOT NULL)`;
-    yield* sql`INSERT INTO multiplayer_threads VALUES
-      ('a1', 'a1', 'owner'), ('b1', 'a1', 'bob'), ('c1', 'a1', 'carol'), ('a2', 'a2', 'owner')`;
-    yield* sql`CREATE TABLE multiplayer_participation (conversation_id TEXT, member_id TEXT)`;
-    yield* sql`CREATE TABLE multiplayer_delivered (thread_id TEXT, message_id TEXT)`;
-    yield* sql`INSERT INTO multiplayer_delivered VALUES ('b1', 'm1')`;
-
-    const expected = {
-      threads: [
-        ["a1", "owner"],
-        ["b1", "bob"],
-        ["c1", "carol"],
-        ["a2", "owner"],
-      ],
-      follows: [
-        { thread_id: "a1", source_thread_id: "b1" },
-        { thread_id: "b1", source_thread_id: "a1" },
-      ],
-      delivered: [{ thread_id: "b1", message_id: "m1" }],
-    };
-    expect(yield* converted).toEqual(expected);
-    // Once: an unfollow survives the next start.
-    yield* sql`DELETE FROM thread_follows`;
-    expect(yield* converted).toEqual({ ...expected, follows: [] });
-    // What the earlier build reads if someone goes back to it.
-    expect(
-      yield* sql`SELECT 1 FROM multiplayer_threads WHERE conversation_id <> thread_id`,
-    ).toEqual([]);
-  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+    expect(store.threadsOf(bob).map(({ threadId }) => threadId)).toEqual([own]);
+  }).pipe(Effect.provide(layerTest)),
 );

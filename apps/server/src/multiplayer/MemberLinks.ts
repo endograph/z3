@@ -181,11 +181,11 @@ export const layerPeerLinksCli = Layer.effect(
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const tables = yield* sql`
-      SELECT 1 FROM sqlite_master WHERE name = 'multiplayer_environment'`.pipe(Effect.orDie);
+      SELECT 1 FROM sqlite_master WHERE name = 'shared_environment'`.pipe(Effect.orDie);
     const rows =
       tables.length === 0
         ? tables
-        : yield* sql`SELECT 1 FROM multiplayer_environment`.pipe(Effect.orDie);
+        : yield* sql`SELECT 1 FROM shared_environment`.pipe(Effect.orDie);
     return oneWay(yield* PeerLinks.PeerLinks, () => rows.length > 0);
   }),
 ).pipe(Layer.provide(PeerLinks.layer));
