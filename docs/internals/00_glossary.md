@@ -15,7 +15,7 @@ Shared vocabulary across T3 Code. Architecture and lifecycle constraints belong 
 | Thread         | The durable conversation and work history for a project. Survives provider process exits.         |
 | Turn           | One user-to-agent cycle (a run). Provider work can end before checkpoint and diff work settles.   |
 | Identity       | A verified person who can hold independent grants in different environments.                      |
-| Member         | A grant in one shared environment, tied to a local Linux account. The owner is a member too.      |
+| Member         | A grant in one shared environment, with a folder there for logins. The owner is a member too.     |
 | Guest          | Someone with a link to one thread. Guest access requires no environment membership.               |
 | Follow         | One-way link between threads: before each turn, the follower gets what is new in the other.       |
 | T3 home        | The base data directory. Runtime state normally lives under its `userdata` directory.             |

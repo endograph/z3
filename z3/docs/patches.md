@@ -148,20 +148,38 @@ upstream's diff for:
 - **Child processes, terminals and temporary files.** They must go through the Effect
   services `ExecutionIdentity.ts` wraps. A direct `node:child_process` call runs as
   the server.
+- **Logins that T3 Code keeps itself.** A provider that saves a key in the secret store
+  or settings hands it to everyone unless what reads it checks `usesEnvironmentLogins`.
 - **Shared installs and caches.** What a person's agent could write must not be run by
   others, and an answer that depends on a login needs `executionCacheKey`.
 - **Peer links.** An address an agent supplies goes through `encryptedPeerOrigin`.
 
 Then run the lab in the branch's `scripts/multiplayer/README.md`, on a disposable
-Linux machine. It is the only check of the isolation itself.
+Linux machine. It is the only check that logins stay apart.
 
 `agentContextBudget.json` conflicts whenever upstream edits a tool. Take either side,
 run `src/provider/AgentContextBudget.test.ts`, and put in the number it measured.
 
 `.6885` was a fit, plus three places where new upstream code needed the same rules:
 the guest-link list shows a person only their own threads, a failing agent isn't
-reinstalled as a person's account, and an address an agent supplies still can't be
+reinstalled as a person, and an address an agent supplies still can't be
 plain http on a LAN.
+
+### Environments with a Linux account per person
+
+Builds up to `b6f3ce7aeac` ran each person as a Linux account of their own. This one runs
+everyone as the server's, so set that account up as in `docs/user/share-with-people.md`
+and give it the projects (`sudo chown -R t3code: <projects>`). Homes are not moved. To
+keep logins and agent sessions, have each person note `echo ~` in their terminal, stop
+the server, and copy the old home there:
+
+```sh
+sudo cp -a /home/alice/. <their folder>/ && sudo chown -R t3code: <their folder>
+```
+
+Drop the `sudoers` entry when you no longer need the way back. The older build starts on
+this one's database: it still knows everyone from before, refuses work of anyone who
+joined since, and shows threads that shared a conversation separately.
 
 ## Conflict patterns
 

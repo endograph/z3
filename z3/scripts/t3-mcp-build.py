@@ -50,7 +50,7 @@ PATCHES = {
     # contracts test (`packages/contracts/src/botThreads.test.ts`) isn't installed by either
     # build, so a port runs it by hand; its web test runs with reup-button's below.
     'bots': (True, 'server', ['src/mcp/toolkits/thread/threadBot.test.ts']),
-    # Several people, each with a Linux account, share one environment. Stacked on bots. The
+    # Several people share one environment, each with their own logins. Stacked on bots. The
     # server enforces who may do what; the desktop app gets the People settings and joining from
     # this same patch. These tests cover running as a person, handing over a pairing code, links
     # and what each RPC allows; the lab in scripts/multiplayer covers the rest on Linux.

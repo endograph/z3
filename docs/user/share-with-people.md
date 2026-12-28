@@ -1,6 +1,6 @@
 # Work with other people
 
-Share one environment with people you trust. Everyone sees the same projects and threads, and each person works in threads of their own, with their own agent and accounts.
+Share one environment with people you trust. Everyone sees the same projects and threads, and each person works in threads of their own, with their own agent and logins.
 
 The shared environment runs on a Linux machine. People use it in the web app that machine hosts, or add it to their own T3 Code web or desktop app. Sharing covers the whole environment: everyone in it can read every thread, including those from before you turned on sharing, and change the shared checkouts. To show someone a single thread, use a [guest link](./guest-links.md).
 
@@ -8,50 +8,67 @@ Share a machine you set up for it rather than your own. Your own environment sta
 
 ## Prepare the machine
 
-To have an agent do this, ask in any thread of your own environment, such as "Set up a shared environment on a new VM and invite Sam". The agent asks what it needs to know, prepares the machine with its own tools, and then shows a card in the thread. Check the machine and the Linux accounts there and confirm. Your invitation link appears in the card for you alone: agents never see it, and it is not saved in the conversation. Send it yourself.
+To have an agent do this, ask in any thread of your own environment, such as "Set up a shared environment on a new VM and invite Sam". The agent asks what it needs to know, prepares the machine with its own tools, and then shows a card in the thread. Check the machine and confirm. Your invitation link appears in the card for you alone: agents never see it, and it is not saved in the conversation. Send it yourself.
 
 The card also lets the other person in, replaces a link and takes an invitation back. For an environment that is already shared, ask for just the invitation. **Settings → Sharing & access → People → Set up with an agent** starts the same request.
 
-Everyone needs a Linux account on the host, you included, and signs in there once, as themselves. For Claude and Codex, choose **Sign in** under **Settings → Providers**. For other agents, Git and `gh`, use your own terminal in the shared environment. Signing in or out affects only you. T3 Code never lends one person's login to another: if yours is missing, your turn fails.
+T3 Code and everyone's work run as one Linux account that is used for nothing else. T3 Code gives each person a folder there, and `~` is that folder in their agents, terminals and Git. Logins live in it, so each person signs in once, as themselves. For Claude and Codex, choose **Sign in** under **Settings → Providers**. For other agents, Git and `gh`, use your own terminal in the shared environment. T3 Code never lends one person's login to another: if yours is missing, your turn fails.
+
+This prevents mix-ups between people who trust each other. It keeps nothing secret from them: anyone there could open someone else's folder if they tried.
 
 As an administrator of the host:
 
-1. Create an account for each person, one more for shared project servers, and one that only runs T3 Code. Leave that last one without logins of its own. Use new accounts: whoever gets an account that was someone's also gets the files and logins in it.
-2. Put all of them in one group.
-3. Give that group the projects, so files made by one person stay writable for the others:
+1. Create the account, with nothing in its home but these SSH settings, which make `ssh` and Git use the keys of whoever the work is for:
 
    ```sh
-   sudo chgrp -R team /srv/projects
-   sudo chmod -R g+rwX /srv/projects
-   sudo setfacl -R -m g:team:rwX,d:g:team:rwX /srv/projects
+   sudo useradd --create-home --shell /bin/bash t3code
+   sudo install -d -m 755 /home/t3code/.ssh
+   sudo tee /home/t3code/.ssh/config >/dev/null <<'END'
+   Host *
+     IdentityFile ${HOME}/.ssh/id_ed25519
+     IdentityFile ${HOME}/.ssh/id_ecdsa
+     IdentityFile ${HOME}/.ssh/id_rsa
+     UserKnownHostsFile ${HOME}/.ssh/known_hosts
+     IdentityAgent SSH_AUTH_SOCK
+     ControlPath none
+   END
    ```
 
-4. Install `acl` (for `setfacl`) and `sudo`, and let the account T3 Code runs as start commands as the others. Edit this with `visudo`:
+2. Make that home read-only for the account, so that no login ends up there for everyone. Only T3 Code's data and the projects stay writable:
 
-   ```text
-   t3code ALL=(alice,bob,services) NOPASSWD:SETENV: ALL
-   Defaults:t3code closefrom_override
+   ```sh
+   sudo chown -R root: /home/t3code
+   sudo chmod 755 /home/t3code
+   sudo install -d -o t3code -m 700 /home/t3code/.t3
+   sudo install -d -o t3code /home/t3code/projects
    ```
 
-   Nobody else may use `sudo` without a password. Use the original `sudo`; the Rust replacement that some distributions install (`sudo-rs`) is untested.
+3. Put the projects in `/home/t3code/projects`, owned by `t3code`.
+4. Install agents, `gh` and T3 Code for everyone, such as in `/usr/local/bin`. Use the same build of T3 Code that your own environment runs. Another one may not be able to share, even with the same version number.
+5. Run `t3 serve` as `t3code` whenever the machine starts, for example from a systemd service with `User=t3code`. Keep keys and tokens out of its environment, and do not give the account `sudo`.
 
-5. Install the same build of T3 Code that your own environment runs. Another one may not be able to share, even with the same version number.
-6. Install agents and `gh` where every account can run them, such as `/usr/local/bin`, or in each person's `~/.local/bin`. Every account must also be able to reach the folder T3 Code is installed in and its data folder, so keep both outside a private home folder (`t3 serve --base-dir /srv/t3`). T3 Code keeps its own data readable for itself alone.
-
-T3 Code checks all of this when you turn on sharing and whenever it starts. If something changed so that people are no longer kept apart, their work stops and **People** says why. Fix it and choose **Check again**.
+T3 Code checks the account's home when you turn on sharing and whenever it starts. If it finds a login there, or could write one, everyone's work stops and **People** says what to move. Fix it and choose **Check again**.
 
 ## Share and invite
 
-1. Open **Settings → Sharing & access → People**, enter your name, your Linux account and the account for project servers, and choose **Turn on sharing**.
+1. Open **Settings → Sharing & access → People**, enter your name and choose **Turn on sharing**.
 2. Under **Instructions for agents here**, write what every agent should know or avoid. It guides agents and does not restrict them.
-3. Enter the other person's name and Linux account and choose **Create invitation**.
+3. Enter the other person's name and choose **Create invitation**.
 4. Send them the link. It works once and expires.
 
 The link shows what they join, who runs it and your instructions before they accept. On iPhone, tap the link to open the invitation in Z3. If the browser opens, choose **Open in Z3** or join in the browser. You can also paste the link into **Settings → Environments → Add environment**.
 
 With **Ask me before they get in**, the other person sees a code after opening the link. Approve them when they read you the same code.
 
-**Link a device** gives someone a link for their next browser or phone. **Remove** signs out all of a person's devices, ends their links, stops their agents and terminals, and keeps what they wrote. Their Linux account stays as it is, with their files and logins. Invite the same person to it again if you like, but give anyone else a new one; T3 Code asks first when an account was used before.
+**Link a device** gives someone a link for their next browser or phone. **Remove** signs out all of a person's devices, ends their links, stops their agents, terminals and whatever else they left running, and keeps what they wrote. Their folder stays too, under `people` in T3 Code's data folder, until an administrator deletes it. If you invite them again, they start with an empty one.
+
+## Your folder and its limits
+
+- Install your own tools in `~/.local/bin`. Projects are not in `~`, but in the folder the administrator made for them.
+- `ssh` reads the settings of the Linux account, not your `~/.ssh/config`. Your keys work under their usual names. Create one with `ssh-keygen -f ~/.ssh/id_ed25519`; without `-f`, the command looks in the wrong place.
+- Everything runs as one Linux account, so commands that act on "all my processes", such as `pkill node`, also hit other people's.
+- A program that replaces its own process title and environment, such as Redis, can keep running after its person is removed if they started it in the background.
+- A few programs ignore `~` and look up the account's home instead, Java among them. They find no logins there and fail to save any.
 
 ## Start work there from your own computer
 
@@ -84,6 +101,6 @@ Every thread belongs to one person and runs their agent. You work in your own th
 | Project servers under **Shared services** | Git author, Git and GitHub sign-in     |
 | Instructions for agents                   | MCP servers set up in your own agent   |
 
-Under **Shared services** at the top of a thread, start a project's actions or type a command. It runs once for everyone, under the account for project servers, and anyone can read its output, stop it or start it again. It does not start again by itself when T3 Code restarts. The same action started from the thread's details runs in your own terminal instead.
+Under **Shared services** at the top of a thread, start a project's actions or type a command. It runs once for everyone, in a folder without anyone's logins, and anyone can read its output, stop it or start it again. It does not start again by itself when T3 Code restarts. The same action started from the thread's details runs in your own terminal instead.
 
 Only the person who runs the environment can change its settings or invite and remove people. MCP servers and logins saved in Settings reach only that person's agents. Launch arguments and environment variables you set for a provider can apply to everyone's agents, so put no logins in them.
