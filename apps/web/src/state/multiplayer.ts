@@ -5,6 +5,7 @@ import {
   otherMemberOf,
 } from "@t3tools/client-runtime/state/multiplayer";
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
+import type { OlderSettledShelfEnvironment } from "@t3tools/client-runtime/state/threads";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -30,6 +31,19 @@ const sharedEnvironmentsAtom = Atom.make((get) => {
 /** Environments several people work in, by id. */
 export const useSharedEnvironmentIds = (): Pick<ReadonlySet<EnvironmentId>, "has" | "size"> =>
   useAtomValue(sharedEnvironmentsAtom);
+
+/** Whether any of these environments has settled threads, of anyone, that this app has not loaded. */
+export const holdsOlderSettled = (
+  environments: ReadonlyMap<EnvironmentId, OlderSettledShelfEnvironment>,
+  within: Pick<ReadonlySet<EnvironmentId>, "has">,
+) =>
+  [...environments].some(
+    ([environmentId, { older, pages }]) =>
+      within.has(environmentId) &&
+      older !== null &&
+      older.counts.size > 0 &&
+      pages.frontier !== null,
+  );
 
 /** Null in a personal environment. */
 export const useMultiplayer = (environmentId: EnvironmentId | null) =>
