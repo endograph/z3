@@ -10292,7 +10292,6 @@
   "ff1b515019ecd788": "Wolisz na telefonie? Skieruj jego aparat na ten kod.",
   "176e58469030ac10": ["Nie otworzyło się? Jeśli przeglądarka zapyta, wybierz Otwórz. Jeśli nie pyta, być może nie masz jeszcze aplikacji ", { "i": 1, "v": "v" }, "."],
   "be95a84f24663a12": ["Poproś osobę, która cię zaprosiła, o aplikację ", { "i": 1, "v": "v" }, ". Wyśle ci zaproszenie z TestFlight, które pozwala ją zainstalować."],
-  "22ccc275d28e5062": ["Poproś osobę, która cię zaprosiła, o aplikację ", { "i": 1, "v": "v" }, ". Wyśle ci plik do pobrania."],
   "b9fa3d3202afb0af": "Potem otwórz ponownie ten sam link. Samo oglądanie tej strony go nie zużywa. Jeśli do tego czasu wygaśnie, poproś o nowy.",
   "83026b40d08f073d": "Masz ją już? Wybierz „Otwórz aplikację”.",
   "1e445865bed4f63f": ["Working: ", ["step"]],

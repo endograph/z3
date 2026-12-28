@@ -25,6 +25,7 @@ import { sharedPairingUrl } from "./pairingLinks";
 import { SharedEnvironmentNote } from "./SharedEnvironmentNote";
 import {
   COMMONS_APP_NAME,
+  COMMONS_MAC_DOWNLOAD,
   commonsAppLink,
   isHandheld,
   readClientOs,
@@ -216,6 +217,7 @@ export function GetTheApp({
   /** What to do once they have it. */
   readonly children: ReactNode;
 }) {
+  const gt = useGT();
   return (
     <Alert>
       <AlertDescription>
@@ -227,19 +229,20 @@ export function GetTheApp({
             </T>
           </p>
         ) : null}
-        <p>
-          {os === "iOS" ? (
+        {os === "iOS" ? (
+          <p>
             <T>
               Ask the person who invited you for the <Var>{COMMONS_APP_NAME}</Var> app. They send
               you an invitation from TestFlight, which installs it.
             </T>
-          ) : (
-            <T>
-              Ask the person who invited you for the <Var>{COMMONS_APP_NAME}</Var> app. They send
-              you the download.
-            </T>
-          )}
-        </p>
+          </p>
+        ) : (
+          <p className="py-1">
+            <Button size="sm" variant="outline" render={<a href={COMMONS_MAC_DOWNLOAD.url} />}>
+              {gt`Download ${{ label: COMMONS_MAC_DOWNLOAD.label }}`}
+            </Button>
+          </p>
+        )}
         <p>{children}</p>
       </AlertDescription>
     </Alert>

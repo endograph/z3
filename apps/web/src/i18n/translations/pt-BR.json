@@ -9580,7 +9580,6 @@
   "ff1b515019ecd788": "Prefere no celular? Aponte a câmera dele para este código.",
   "176e58469030ac10": ["Não abriu? Se o navegador perguntar, escolha Abrir. Se não perguntar, talvez você ainda não tenha o app ", { "i": 1, "v": "v" }, "."],
   "be95a84f24663a12": ["Peça o app ", { "i": 1, "v": "v" }, " à pessoa que convidou você. Ela enviará um convite do TestFlight, que instala o app."],
-  "22ccc275d28e5062": ["Peça o app ", { "i": 1, "v": "v" }, " à pessoa que convidou você. Ela enviará o download."],
   "b9fa3d3202afb0af": "Depois, abra este mesmo link de novo. Ver esta página não gasta o link. Se ele tiver expirado até lá, peça um novo.",
   "83026b40d08f073d": "Já tem o app? Escolha “Abrir o app”.",
   "1e445865bed4f63f": ["Working: ", ["step"]],

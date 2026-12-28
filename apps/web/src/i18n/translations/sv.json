@@ -9360,7 +9360,6 @@
   "ff1b515019ecd788": "Hellre i mobilen? Rikta kameran mot koden.",
   "176e58469030ac10": ["Öppnades den inte? Om webbläsaren frågar väljer du Öppna. Annars kanske du inte har appen ", { "i": 1, "v": "v" }, " än."],
   "be95a84f24663a12": ["Be personen som bjöd in dig om appen ", { "i": 1, "v": "v" }, ". Du får en inbjudan från TestFlight som installerar den."],
-  "22ccc275d28e5062": ["Be personen som bjöd in dig om appen ", { "i": 1, "v": "v" }, ". Du får en nedladdning."],
   "b9fa3d3202afb0af": "Öppna sedan samma länk igen. Att titta på den här sidan förbrukar den inte. Be om en ny om den har gått ut.",
   "83026b40d08f073d": "Har du den redan? Välj ”Öppna appen”.",
   "1e445865bed4f63f": ["Working: ", ["step"]],

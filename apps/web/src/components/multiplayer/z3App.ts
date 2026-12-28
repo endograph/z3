@@ -6,6 +6,13 @@ import { browserClientOs } from "../../connection/clientMetadata";
 /** The app that `buildPairingAppLink` opens for a link into a commons. */
 export const COMMONS_APP_NAME = "Z3";
 
+/** GitHub sends this on to the newest release. See z3/docs/desktop-release.md. */
+export const COMMONS_MAC_DOWNLOAD = {
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- product names
+  label: `${COMMONS_APP_NAME} (Apple silicon)`,
+  url: "https://github.com/rt2zz/z3/releases/latest/download/Z3-arm64.dmg",
+} as const;
+
 export const readClientOs = (): ClientOs =>
   browserClientOs({
     userAgent: navigator.userAgent,

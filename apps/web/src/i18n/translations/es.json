@@ -9619,7 +9619,6 @@
   "ff1b515019ecd788": "¿Prefieres el teléfono? Apunta a este código con su cámara.",
   "176e58469030ac10": ["¿No se abrió? Si el navegador pregunta, elige Abrir. Si no, puede que aún no tengas la app ", { "i": 1, "v": "v" }, "."],
   "be95a84f24663a12": ["Pide la app ", { "i": 1, "v": "v" }, " a la persona que te invitó. Te enviará una invitación de TestFlight, con la que se instala."],
-  "22ccc275d28e5062": ["Pide la app ", { "i": 1, "v": "v" }, " a la persona que te invitó. Te enviará la descarga."],
   "b9fa3d3202afb0af": "Después, abre este mismo enlace otra vez. Ver esta página no lo gasta. Si para entonces ha caducado, pide uno nuevo.",
   "83026b40d08f073d": "¿Ya la tienes? Elige «Abrir la app».",
   "1e445865bed4f63f": ["Working: ", ["step"]],

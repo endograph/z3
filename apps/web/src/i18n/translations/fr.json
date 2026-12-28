@@ -9671,7 +9671,6 @@
   "ff1b515019ecd788": "Plutôt sur votre téléphone ? Visez ce code avec son appareil photo.",
   "176e58469030ac10": ["Rien ne s’est ouvert ? Si votre navigateur pose la question, choisissez Ouvrir. Sinon, vous n’avez peut-être pas encore l’app ", { "i": 1, "v": "v" }, "."],
   "be95a84f24663a12": ["Demandez l’app ", { "i": 1, "v": "v" }, " à la personne qui vous a invité. Elle vous enverra une invitation TestFlight, qui permet de l’installer."],
-  "22ccc275d28e5062": ["Demandez l’app ", { "i": 1, "v": "v" }, " à la personne qui vous a invité. Elle vous enverra le téléchargement."],
   "b9fa3d3202afb0af": "Ouvrez ensuite de nouveau ce même lien. Consulter cette page ne l’utilise pas. S’il a expiré entre-temps, demandez-en un nouveau.",
   "83026b40d08f073d": "Vous l’avez déjà ? Choisissez « Ouvrir l’app ».",
   "1e445865bed4f63f": ["Working: ", ["step"]],

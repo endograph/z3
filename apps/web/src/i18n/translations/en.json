@@ -9090,7 +9090,6 @@
   "ff1b515019ecd788": "On your phone instead? Point its camera at this code.",
   "176e58469030ac10": ["Didn't open? If your browser asks, choose Open. If not, you may not have the", " ", { "i": 1, "v": "v" }, " app yet."],
   "be95a84f24663a12": ["Ask the person who invited you for the ", { "i": 1, "v": "v" }, " app. They send you an invitation from TestFlight, which installs it."],
-  "22ccc275d28e5062": ["Ask the person who invited you for the ", { "i": 1, "v": "v" }, " app. They send you the download."],
   "b9fa3d3202afb0af": "Then open this same link again. Looking at this page does not use it up. If it has expired by then, ask for a new one.",
   "83026b40d08f073d": "Already have it? Choose “Open the app”.",
   "1e445865bed4f63f": ["Working: ", ["step"]],
