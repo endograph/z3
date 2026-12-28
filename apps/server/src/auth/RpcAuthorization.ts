@@ -400,7 +400,7 @@ const requiredScopesForRpcCall = (
     : scopes;
 };
 
-/** The logins of a commons are everyone's, as their terminals there show. */
+/** Everyone in a commons signs in to their own coding agents. */
 const SHARED_SIGN_IN_METHODS: ReadonlySet<string> = new Set([
   WS_METHODS.providerAuthStart,
   WS_METHODS.providerAuthRespond,
@@ -447,6 +447,9 @@ const OWN_THREAD_METHODS: ReadonlySet<string> = new Set([
   WS_METHODS.secretsStorePasted,
   WS_METHODS.threadFollowsSet,
   WS_METHODS.threadFollowsSetLimits,
+  WS_METHODS.mcpAppsCallTool,
+  WS_METHODS.mcpAppsUpdateModelContext,
+  WS_METHODS.providerUploadFeedback,
   ORCHESTRATION_V2_WS_METHODS.forceStopThread,
 ]);
 
@@ -462,8 +465,12 @@ export const onlyOwnThreads = <Other, E, R>(
         Effect.map(RpcScopeAuthorization, (authorize) =>
           RpcScopeAuthorization.of((effect, options) => {
             if (!OWN_THREAD_METHODS.has(options.rpc._tag)) return authorize(effect, options);
-            const { threadId } = options.payload as { readonly threadId: string };
-            return Effect.flatMap(ownsThread(threadId), (owns) =>
+            const { threadId, conversationThreadId } = options.payload as {
+              readonly threadId: string;
+              /** What an app here says goes to the agent of this one, perhaps a fork. */
+              readonly conversationThreadId?: string;
+            };
+            return Effect.flatMap(ownsThread(conversationThreadId ?? threadId), (owns) =>
               owns
                 ? authorize(effect, options)
                 : Effect.fail(

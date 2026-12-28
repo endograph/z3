@@ -14,7 +14,7 @@ import * as ServerOwnership from "../serverOwnership.ts";
 import * as MultiplayerStore from "./MultiplayerStore.ts";
 
 const NOTICE =
-  "This environment is a commons: everyone you add can use every file, login and program this computer account can. Run it on a machine or account set aside for that, not on someone's own.";
+  "This environment is a commons: everyone you add can use every file, login and program this computer account can. Each person signs in to their own coding agents. Run it on a machine or account set aside for that, not on someone's own.";
 
 /** For `t3 serve --commons`, before the server starts: a refusal ends the command with its reason. */
 export const startShared = Effect.fn("startShared")(function* (

@@ -13,19 +13,19 @@ The deployed release is tracked by `current` and immutable `deployed/*` tags.
 on `archive/tools-main`. The original build switches and focused tests are in
 [`PATCHES`](../scripts/t3-mcp-build.py).
 
-| patch                 | kind    | what it does                                                                                                                                                                                                                                                                                                         |
-| --------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `external-mcp`        | server  | An outside client can act as a thread, with the MCP tools and modes a provider gets there, through an `X-T3-Thread-Id` header                                                                                                                                                                                        |
-| `thread-messages`     | server  | `thread_post_message` MCP tool: an outside agent posts assistant messages into its own thread                                                                                                                                                                                                                        |
-| `snooze-random`       | server  | "Random" in every snooze menu, and a `thread.snoozeRandom` shortcut (⌘G). Wakes the thread at a random minute between the soonest and latest timed options, preferring 08:00–20:00. Stored as its own setting, `snoozeRandomOption`, so stock clients still decode the settings                                      |
-| `thread-avatars`      | server  | An avatar per thread: emoji, Lucide icon, monogram, or an image. Kept as an `avatar:*` thread tag, so it syncs; images are stored by the server. Agents can set one with `t3_thread_organize`                                                                                                                        |
+| patch                | kind    | what it does                                                                                                                                                                                                                                                                                                                                                        |
+| -------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `external-mcp`       | server  | An outside client can act as a thread, with the MCP tools and modes a provider gets there, through an `X-T3-Thread-Id` header                                                                                                                                                                                                                                       |
+| `thread-messages`    | server  | `thread_post_message` MCP tool: an outside agent posts assistant messages into its own thread                                                                                                                                                                                                                                                                       |
+| `snooze-random`      | server  | "Random" in every snooze menu, and a `thread.snoozeRandom` shortcut (⌘G). Wakes the thread at a random minute between the soonest and latest timed options, preferring 08:00–20:00. Stored as its own setting, `snoozeRandomOption`, so stock clients still decode the settings                                                                                     |
+| `thread-avatars`     | server  | An avatar per thread: emoji, Lucide icon, monogram, or an image. Kept as an `avatar:*` thread tag, so it syncs; images are stored by the server. Agents can set one with `t3_thread_organize`                                                                                                                                                                       |
 | `bots`               | server  | Threads marked as bots get their own section, never auto-settle, and show a status summary. Also Tide, the small strip that shows which threads are running, asking or need attention. Kept as a `bot` thread tag. Includes iOS Bots, Tide and thread avatars (pull from right edge opens Attention, up picks Bots, down Home; distances in `edge/edgeGeometry.ts`) |
-| `mobile-build`       | mobile  | Builds the iOS app as Z3: name, icon, `z3` URL scheme, Personal Team signing                                                                                                                                                                                                                                                                                     |
-| `mobile-ui`          | mobile  | "z3" title, header filter menus replacing filter chips, and swipe a thread right for its first snooze option                                                                                                                                                                                                                                                     |
-| `reup-button`        | desktop | The sidebar's update button runs a scheduled task named "foxnet reup", which asks an agent to do the update, instead of T3's updater, and keeps its idle look while an update waits                                                                                                                                                                              |
-| `multiplayer`        | server  | A commons: several people share one environment and its logins, each with their own threads and agents, and read each other's threads. Only in an environment first started with `t3 serve --commons`. Also lets any thread follow another, and starts agents through an optional launcher. See `docs/user/share-with-people.md`                                 |
-| `invitation-links`   | web     | Links that add someone to a commons use a link host that opens Z3 when tapped on an iPhone. Off without the two hosts in `z3/.env` ("Link hosts for a commons")                                                                                                                                                                                                  |
-| `mobile-multiplayer` | mobile  | A link into a commons opens the pairing form, joining someone's thread, My threads / All threads, and requests that only their own person can answer. Adding people stays on web and desktop                                                                                                                                                                     |
+| `mobile-build`       | mobile  | Builds the iOS app as Z3: name, icon, `z3` URL scheme, Personal Team signing                                                                                                                                                                                                                                                                                        |
+| `mobile-ui`          | mobile  | "z3" title, header filter menus replacing filter chips, and swipe a thread right for its first snooze option                                                                                                                                                                                                                                                        |
+| `reup-button`        | desktop | The sidebar's update button runs a scheduled task named "foxnet reup", which asks an agent to do the update, instead of T3's updater, and keeps its idle look while an update waits                                                                                                                                                                                 |
+| `multiplayer`        | server  | A commons: several people share one environment and its logins, each with their own threads, agents and coding agent accounts, and read each other's threads. Only in an environment first started with `t3 serve --commons`. Also lets any thread follow another, and starts agents through an optional launcher. See `docs/user/share-with-people.md`             |
+| `invitation-links`   | web     | Links that add someone to a commons use a link host that opens Z3 when tapped on an iPhone. Off without the two hosts in `z3/.env` ("Link hosts for a commons")                                                                                                                                                                                                     |
+| `mobile-multiplayer` | mobile  | A link into a commons opens the pairing form, joining someone's thread, My threads / All threads, and requests that only their own person can answer. Adding people stays on web and desktop                                                                                                                                                                        |
 
 The server build includes the server components. Both clients add the web
 components. Only the desktop build adds the desktop components. Mobile builds
@@ -147,8 +147,20 @@ upstream's diff for:
   to someone else's thread; everything else is refused.
 - **New ways to start an agent or terminal.** `process/agentLaunch.ts` only sees starts
   that go through `AgentScope.wrap`, and tells a thread's agent from a probe by its
-  `threadId` or `T3CODE_THREAD_ID`. Add a provider that serves every thread from one
-  process to its `SERVES_EVERYONE`, and to the list in the user guide.
+  `threadId` or `T3CODE_THREAD_ID`. Add a provider that serves many threads from one
+  process to its `NAMES_NO_THREAD`, and to the list in the user guide.
+- **New ways to reach a coding agent account.** `multiplayer/PersonalAccounts.ts` builds
+  the services that hold accounts once for each person: the provider registry and its
+  instances, provider sign-in, usage, delegate launches and the session scanner. A new
+  service that spawns a provider's program, reads its folder or keeps its key belongs
+  there too, unless it goes through one of these. Add each new member to its typed
+  adapter. Use `effect` for effects and `stream` for streams so the person is chosen
+  when the work runs. Decide separately which state everyone must see alike.
+- **New provider drivers and options.** A driver stays unavailable in a
+  commons until `SEPARATE_ACCOUNTS` lists it; `docs/internals/04_environment-auth.md`
+  says when it may. A new option of a listed driver has no effect there until it is
+  listed. List it unless it names or holds an account. Add variables a CLI signs in
+  with to `SIGN_IN_VARIABLES`.
 
 Then run the lab in the branch's `scripts/multiplayer/README.md`, on a disposable
 Linux machine.
@@ -166,9 +178,16 @@ over: set the machine up again as in `docs/user/share-with-people.md`, with empt
 
 Later builds, up to `bd094dc109a`, gave each person a home in `people/<id>` in the data
 folder and kept the account's own home read-only and without logins. Their data opens as it
-is. Make the home writable (`sudo chown -R t3code: /home/t3code`) and sign in once for
-everyone. The old folders stay unused; delete them once nobody needs the logins in them.
-Going back to such a build needs the home emptied and read-only again.
+is. Make the home writable (`sudo chown -R t3code: /home/t3code`) and sign in to Git and
+GitHub there, for everyone. Going back to such a build needs the home emptied and read-only
+again.
+
+Builds after that, up to `2ad7c3f741b`, had one coding agent sign-in for everyone, in the
+account's own home. Those, and the ones in `people/<id>`, are no longer used: each person
+signs in once under **Settings → Providers**. Threads continue from what was said in them,
+because the provider's own session stays in the old folder. Sign the old accounts out and
+delete the folders once nobody needs them. Sign-ins are in `accounts/<id>` in the data
+folder. Older builds ignore it, so going back needs nothing but signing in as before.
 
 ## Conflict patterns
 

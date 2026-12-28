@@ -6,7 +6,7 @@ const LAUNCHER_GUIDE = `Optional, only if the owner asks for something stricter:
        mkdir -p "$HOME" || exit 1
      fi
      exec "$@"
-   Make it executable. It applies to agents and terminals started from then on. With this example each person signs in to their agents, Git and gh from their own terminal there, but keep one login in the ordinary home too: T3 Code's own commands (its Git and gh calls, provider checks and sign-in in Settings, titles) never go through the launcher and use it. OpenCode and Cursor run one process for everyone, without a person, so the launcher cannot tell people apart there. One Codex process serves all threads of a person, so it has no thread id. A launcher separates mistakes; people here can still reach each other's files. If it cannot run, agents and terminals do not start and say so.`;
+   Make it executable. It applies to agents and terminals started from then on. With this example each person signs in to Git and gh from their own terminal there, but keep one login in the ordinary home too: T3 Code's own Git and gh commands never go through the launcher and use it. It changes nothing about signing in to coding agents. One Codex process serves all threads of a person, so it has no thread id. A launcher separates mistakes; people here can still reach each other's files. If it cannot run, agents and terminals do not start and say so.`;
 
 /** What it says about preparing a machine that several people share. */
 export const HOST_GUIDE = `This environment is the user's alone and cannot become a commons. A commons is a shared environment on a separate machine: a VM, container host or server, with Linux or macOS. Everyone the owner adds can use every file, login and program its account can, so it must not be anyone's own computer account. Copy no code, history, keys or logins there unless they ask.
@@ -20,10 +20,10 @@ export const HOST_GUIDE = `This environment is the user's alone and cannot becom
 6. Check it: http://127.0.0.1:<port>/.well-known/t3/environment answers there.
 7. Connect it to the user, through T3 Connect or with a pairing link for that address, from this command as that account: t3 pair --ttl 15m
    They become its owner and add the others themselves in Settings, under People. Never ask for the links they send to others.
-8. One sign-in serves everyone. Recommend accounts made for this environment, with access to only what it needs, instead of anyone's personal ones: for the agents, a Git author, and a GitHub account or deploy key. The user signs in, in Settings, under Providers, or in a terminal there. Do not sign in yourself or ask for a password or key.
+8. Each person signs in to their own coding agents, in Settings, under Providers. T3 Code keeps those sign-ins apart for Claude, Codex, Antigravity and Grok Build; other agents cannot run there. Everything else is common: recommend a Git author and a GitHub account or deploy key made for this environment, with access to only what it needs, instead of anyone's personal ones. The user signs in to those in a terminal there. Do not sign in yourself or ask for a password or key.
 
 ${LAUNCHER_GUIDE}`;
 
-export const ADD_PEOPLE_GUIDE = `This environment is a commons. Its owner adds people in Settings, Sharing & access, People, and sends each their link. Never ask for a link. All agents and terminals here use the same logins. Anyone here may sign in or out, in Settings, under Providers.
+export const ADD_PEOPLE_GUIDE = `This environment is a commons. Its owner adds people in Settings, Sharing & access, People, and sends each their link. Never ask for a link. Each person signs in to their own coding agents, in Settings, under Providers, and never uses someone else's. GitHub, Git and all other logins here are common.
 
 ${LAUNCHER_GUIDE}`;

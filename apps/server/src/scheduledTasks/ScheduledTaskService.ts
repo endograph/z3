@@ -1587,6 +1587,12 @@ export const layer = Layer.effect(
         ) {
           return { task: active, threadId: null, dispatchFailed: false };
         }
+        if (!(yield* taskOwners.mayRun(active.id))) {
+          const reason = "The person this task belongs to no longer has access here.";
+          if (webhook !== undefined) return yield* new WebhookDeliverySkipped({ reason });
+          yield* rescheduleMissedRun(active, startedAt, "its person has no access", reason);
+          return { task: active, threadId: null, dispatchFailed: false };
+        }
         // A thread that stays busy would otherwise collect one copy of the
         // prompt per interval. A failed read falls through to the normal send.
         const checksQueuedRun =

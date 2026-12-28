@@ -100,7 +100,7 @@ export function PeopleSettings({
       title={title}
       description={
         people.shared
-          ? gt`Everyone here sees every thread. Everyone's agents and terminals use the same logins.`
+          ? gt`Everyone here sees every thread. Each person signs in to their own coding agents. GitHub, Git and all other logins are shared.`
           : undefined
       }
     >
@@ -144,7 +144,7 @@ export function PeopleSettings({
                 }}
                 onRemove={async () => {
                   const confirmed = await requestConfirmDialog(
-                    gt`Remove ${{ name: member.name }}?\nTheir devices are signed out and their agents stop. Their messages stay, and so do logins they added here.`,
+                    gt`Remove ${{ name: member.name }}?\nTheir devices are signed out, their agents stop, and their coding agent accounts are signed out here. Their messages stay, and so do other logins they added.`,
                     { variant: "destructive" },
                   );
                   if (!confirmed) return;
