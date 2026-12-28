@@ -4,6 +4,8 @@ import type { PeerLinkSummary } from "@t3tools/contracts/peerLink";
 import { getPairingTokenFromUrl, setPairingTokenOnUrl } from "@t3tools/shared/remote";
 import { parseUrl } from "@t3tools/shared/url";
 
+/** The path the link host answers on. The environment sends browsers on from it to its own page. */
+const LINK_HOST_PATH = "/join";
 const PAIR_PATH = "/pair";
 /** Tells pages which pairing links lead into a commons. It grants nothing. */
 const SHARED_PARAM = "shared";
@@ -22,6 +24,27 @@ export function isMemberPairingUrl(value: string): boolean {
     getPairingTokenFromUrl(url) !== null &&
     new URLSearchParams(url.hash.slice(1)).get(SHARED_PARAM) === "1"
   );
+}
+
+/**
+ * The public link host opens the phone app when its links are tapped, and serves nothing else. It
+ * stands for one environment; without both hosts every link stays as it is.
+ */
+export function memberLinkHosts(linkHost?: string, sharedHost?: string) {
+  const move = (value: string, from: string | undefined, to: string | undefined, path: string) => {
+    if (!linkHost || !sharedHost) return value;
+    const url = parseUrl(value.trim());
+    if (url === null || url.origin !== `https://${from}`) return value;
+    if (![LINK_HOST_PATH, PAIR_PATH].includes(url.pathname.replace(/\/$/, ""))) return value;
+    return getPairingTokenFromUrl(url) === null ? value : `https://${to}${path}${url.hash}`;
+  };
+  return {
+    /** The link to send. */
+    forSharing: (value: string) => move(value, sharedHost, linkHost, LINK_HOST_PATH),
+    /** The environment's own address, from a link someone was sent. */
+    forServer: (value: string) =>
+      move(move(value, linkHost, sharedHost, PAIR_PATH), sharedHost, sharedHost, PAIR_PATH),
+  };
 }
 
 /** Whether agents in one of a person's own environments can start work in a commons. */

@@ -50,6 +50,7 @@ import { desktopSshHostsStateAtom, filterDiscoveredSshHosts } from "~/state/desk
 import { type EnvironmentPresentation, useRelayEnvironmentDiscovery } from "~/state/environments";
 import type { AddEnvironmentPrefill } from "~/state/linkedThreadView";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { serverPairingUrl } from "../multiplayer/pairingLinks";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import {
   resolveShortcutCommand,
@@ -374,7 +375,7 @@ export function AddEnvironmentDialog({
   };
 
   const handleSavedBackendHostChange = (value: string) => {
-    const parsedPairingUrl = parsePairingUrlFields(value);
+    const parsedPairingUrl = parsePairingUrlFields(serverPairingUrl(value));
     if (parsedPairingUrl) {
       setSavedBackendHost(parsedPairingUrl.host);
       setSavedBackendPairingCode(parsedPairingUrl.pairingCode);

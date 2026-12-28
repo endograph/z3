@@ -22,6 +22,7 @@ import { Textarea } from "../ui/textarea";
 import { MemberAvatar } from "./MemberAvatar";
 import { MemberLinkSettings } from "./MemberLinkControls";
 import { MultiplayerItemRow } from "./MultiplayerItemRow";
+import { sharedPairingUrl } from "./pairingLinks";
 import { SetUpSharedMachine } from "./SetUpSharedMachine";
 import { SharedEnvironmentNote } from "./SharedEnvironmentNote";
 import { useMultiplayerAction } from "./useMultiplayerAction";
@@ -72,7 +73,7 @@ export function PeopleSettings({
     if (result?.token === undefined) return false;
     setLink({
       name,
-      url: memberPairingUrl(baseUrl, result.token),
+      url: sharedPairingUrl(memberPairingUrl(baseUrl, result.token)),
       devices: devicesOf(name),
     });
     return true;
