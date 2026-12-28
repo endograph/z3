@@ -7,9 +7,11 @@ import {
 import { memberPairingUrl } from "@t3tools/client-runtime/member-link";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { type MultiplayerPeople, OWNER_MEMBER_ID } from "@t3tools/contracts/multiplayer";
+import { useLocation } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
+import { useClientSettings } from "../../hooks/useSettings";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { useMultiplayer } from "../../state/multiplayer";
@@ -30,9 +32,12 @@ import { sharedPairingUrl } from "./pairingLinks";
 import { useMultiplayerAction } from "./useMultiplayerAction";
 import { commonsAppLink, isHandheld, readClientOs } from "./z3App";
 
+/** Waits for the Welcome page, whose own buttons a toast would cover. */
 export function AddDeviceOffer() {
   const [offered] = useState(readOffer);
-  return offered ? <Offer /> : null;
+  const welcomed = useClientSettings((settings) => settings.onboardingCompletedAt !== null);
+  const isWelcome = useLocation({ select: (location) => /^\/welcome\/?$/.test(location.pathname) });
+  return offered && welcomed && !isWelcome ? <Offer /> : null;
 }
 
 function Offer() {
