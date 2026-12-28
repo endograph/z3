@@ -34,8 +34,6 @@ const at = (minute: number) => DateTime.makeUnsafe(`2026-01-01T10:0${minute}:00.
 const member = (id: MemberId, name: string) => ({
   id,
   name,
-  osUser: name.toLowerCase(),
-  problem: null,
   removed: false,
   devices: 1,
 });
@@ -49,8 +47,6 @@ const state: MultiplayerState = applyMultiplayerEvent(null, {
     canManage: true,
     members: [member(OWNER_MEMBER_ID, "Alice"), member(bob, "Bob")],
     invites: [],
-    accounts: [],
-    servicesUser: null,
     services: [],
     instructions: "Be kind.",
     problem: null,

@@ -64,11 +64,8 @@ const setUp = Effect.gen(function* () {
   const follows = yield* ThreadFollows.ThreadFollows;
   const store = yield* MultiplayerStore.MultiplayerStore;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
-  yield* store.share({ name: "Alice", osUser: "alice" }, "services", {
-    environment: null,
-    accounts: new Map(),
-  });
-  yield* store.saveMember({ id: bob, name: "Bob", osUser: "bob", removed: false });
+  yield* store.share("Alice");
+  yield* store.saveMember({ id: bob, name: "Bob", removed: false });
   let commands = 0;
   const nextId = () => CommandId.make(`command:${(commands += 1)}`);
   const as = (memberId: MemberId, command: WithoutId<OrchestrationV2ServerCommand>) =>
@@ -245,5 +242,9 @@ it.effect("conversations of an earlier build become threads that follow each oth
     // Once: an unfollow survives the next start.
     yield* sql`DELETE FROM thread_follows`;
     expect(yield* converted).toEqual({ ...expected, follows: [] });
+    // What the earlier build reads if someone goes back to it.
+    expect(
+      yield* sql`SELECT 1 FROM multiplayer_threads WHERE conversation_id <> thread_id`,
+    ).toEqual([]);
   }).pipe(Effect.provide(layerDatabase)),
 );

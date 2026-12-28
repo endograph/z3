@@ -1,3 +1,4 @@
+import { OWNER_MEMBER_ID } from "@t3tools/contracts/multiplayer";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import type { ProviderAuthController } from "@t3tools/provider-core/server/auth";
@@ -19,9 +20,9 @@ import * as MultiplayerStore from "./MultiplayerStore.ts";
 type Service = ProviderAuthService.ProviderAuthService["Service"];
 
 /**
- * In a shared environment each person signs in for themselves: the same sign-in runs as their
- * Linux account, so the provider's own CLI keeps the login in their home. Providers whose logins
- * T3 Code keeps have no such sign-in, since theirs are the server's.
+ * In a shared environment each person signs in for themselves: the same sign-in runs as that
+ * person, so the provider's own CLI keeps the login in their folder. Where T3 Code itself keeps the
+ * login, only the owner can sign in, and only the owner can use it.
  */
 export const layer = Layer.effect(
   ProviderAuthService.ProviderAuthService,
@@ -80,8 +81,11 @@ export const layer = Layer.effect(
         return controller;
       }, making.withPermit);
       const personal = Effect.fnUntraced(function* (instance: ProviderInstance) {
-        const { auth: _environment, ...rest } = instance;
-        const auth = yield* controllerFor(instance);
+        const { auth: environment, ...rest } = instance;
+        const auth =
+          memberId === OWNER_MEMBER_ID && environment?.credentialBinding?.owner === "t3"
+            ? environment
+            : yield* controllerFor(instance);
         return {
           ...rest,
           snapshot: snapshotFor(instance),
@@ -124,7 +128,7 @@ export const layer = Layer.effect(
     });
 
     const service = Effect.flatMap(ExecutionIdentity, (account): Effect.Effect<Service> => {
-      if (account === undefined || account.osUser === undefined) return Effect.succeed(environment);
+      if (account === undefined || account.home === undefined) return Effect.succeed(environment);
       const { memberId } = account;
       return Effect.gen(function* () {
         const own = people.get(memberId) ?? (yield* makeFor(memberId));

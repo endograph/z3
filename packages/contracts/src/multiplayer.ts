@@ -13,7 +13,7 @@ import {
   TurnItemId,
 } from "./baseSchemas.ts";
 
-/** One membership in one environment, including its local execution account. */
+/** One membership in one environment. It also names the folder that is the person's home there. */
 export const MemberId = TrimmedNonEmptyString.pipe(Schema.brand("MemberId"));
 export type MemberId = typeof MemberId.Type;
 
@@ -21,15 +21,10 @@ export type MemberId = typeof MemberId.Type;
 export const OWNER_MEMBER_ID = MemberId.make("owner");
 
 export const MemberName = TrimmedNonEmptyString.check(Schema.isMaxLength(40));
-/** A Linux login name, passed to sudo as an argument. */
-export const LinuxUser = TrimmedNonEmptyString.check(Schema.isPattern(/^[a-z_][a-z0-9_-]{0,31}$/));
 
 export const Member = Schema.Struct({
   id: MemberId,
   name: MemberName,
-  osUser: LinuxUser,
-  /** Why their work cannot start, until the host is fixed and checked again. */
-  problem: Schema.NullOr(Schema.String),
   /** A removed member stays listed so their messages keep a name. */
   removed: Schema.Boolean,
   devices: NonNegativeInt,
@@ -39,7 +34,6 @@ export type Member = typeof Member.Type;
 export const MemberInvite = Schema.Struct({
   id: TrimmedNonEmptyString,
   name: MemberName,
-  osUser: LinuxUser,
   requiresApproval: Schema.Boolean,
   expiresAt: IsoDateTime,
   /** Set once the link is opened and waits for the owner; both sides show the code. */
@@ -47,7 +41,7 @@ export const MemberInvite = Schema.Struct({
 });
 export type MemberInvite = typeof MemberInvite.Type;
 
-/** Whose thread it is. Its agent runs as that person's Linux account. */
+/** Whose thread it is. Its agent works with that person's logins. */
 export const MemberThread = Schema.Struct({ threadId: ThreadId, memberId: MemberId });
 export type MemberThread = typeof MemberThread.Type;
 
@@ -90,13 +84,6 @@ const EnvironmentInstructions = Schema.String.check(
   Schema.isMaxLength(ENVIRONMENT_INSTRUCTIONS_MAX_LENGTH),
 );
 
-/** A Linux account and who had it last; null for shared services. Its files and logins outlive them. */
-export const AssignedAccount = Schema.Struct({
-  osUser: LinuxUser,
-  name: Schema.NullOr(MemberName),
-});
-export type AssignedAccount = typeof AssignedAccount.Type;
-
 const People = Schema.Struct({
   /** False in a personal environment, where the rest is empty. */
   shared: Schema.Boolean,
@@ -106,9 +93,6 @@ const People = Schema.Struct({
   members: Schema.Array(Member),
   /** Only for sessions that can manage them. */
   invites: Schema.Array(MemberInvite),
-  /** Every account ever used here, for the same sessions. */
-  accounts: Schema.Array(AssignedAccount),
-  servicesUser: Schema.NullOr(LinuxUser),
   services: Schema.Array(SharedService),
   /** What the owner asks of every agent here. Guidance, not a restriction. */
   instructions: EnvironmentInstructions,
@@ -131,17 +115,11 @@ export const MultiplayerEvent = Schema.Union([
 export type MultiplayerEvent = typeof MultiplayerEvent.Type;
 export type MultiplayerPeople = typeof People.Type;
 
-/** Accounts the owner knowingly gives out again, with what their last holder left in them. */
-const reuseAccounts = Schema.optional(Schema.Array(LinuxUser));
-
 export const MultiplayerAction = Schema.Union([
-  /** Turns sharing on, and later edits the owner's name and accounts and checks the host again. */
+  /** Turns sharing on, and later edits the owner's name and checks the host again. */
   Schema.Struct({
     type: Schema.Literal("share"),
     name: MemberName,
-    osUser: LinuxUser,
-    servicesUser: LinuxUser,
-    reuseAccounts,
     /** Refuses an environment someone already works in, so it is not shared by mistake. */
     expectUnused: Schema.optional(Schema.Boolean),
   }),
@@ -151,10 +129,8 @@ export const MultiplayerAction = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("invite"),
     name: MemberName,
-    osUser: LinuxUser,
     requiresApproval: Schema.Boolean,
     ttlMinutes: PositiveInt.check(Schema.isLessThanOrEqualTo(7 * 24 * 60)),
-    reuseAccounts,
     /** Withdraws this earlier invitation, unless someone has opened it by now. */
     replaces: Schema.optional(TrimmedNonEmptyString),
   }),
@@ -184,7 +160,7 @@ export const MultiplayerAction = Schema.Union([
    * other. One they already have there is opened instead.
    */
   Schema.Struct({ type: Schema.Literal("thread.join"), threadId: ThreadId }),
-  /** Runs in the thread's checkout, as the project's account. */
+  /** Runs in the thread's checkout, with nobody's logins. */
   Schema.Struct({
     type: Schema.Literal("service.start"),
     threadId: ThreadId,
@@ -222,13 +198,9 @@ export const SharingRequest = Schema.Struct({
     Schema.Struct({
       url: TrimmedNonEmptyString,
       name: MemberName,
-      osUser: LinuxUser,
-      servicesUser: LinuxUser,
     }),
   ),
-  invite: Schema.optional(
-    Schema.Struct({ name: MemberName, osUser: LinuxUser, requiresApproval: Schema.Boolean }),
-  ),
+  invite: Schema.optional(Schema.Struct({ name: MemberName, requiresApproval: Schema.Boolean })),
 });
 export type SharingRequest = typeof SharingRequest.Type;
 

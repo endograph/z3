@@ -432,9 +432,9 @@ export const layer = (
     if (!PERSONAL_SIGN_IN_METHODS.has(rpc._tag) || !scopes.includes(AuthTerminalOperateScope)) {
       return denied;
     }
-    // Only for someone with a Linux account of their own here: any other sign-in is the server's.
+    // Only for someone with a folder of their own here: any other sign-in is the server's.
     return Effect.flatMap(ExecutionIdentity, (account) =>
-      typeof account?.osUser === "string" ? authorized : denied,
+      typeof account?.home === "string" ? authorized : denied,
     );
   });
 

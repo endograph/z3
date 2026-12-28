@@ -127,7 +127,6 @@ export const layer = Layer.effect(
         canManage,
         members: store.members().map((member) => ({
           ...member,
-          problem: member.removed ? null : store.problemOf(member.osUser),
           devices: sessions.filter(
             (session) => MultiplayerStore.memberOfSession(session) === member.id,
           ).length,
@@ -142,7 +141,6 @@ export const layer = Layer.effect(
               .map((invite) => ({
                 id: invite.id,
                 name: invite.name,
-                osUser: invite.osUser,
                 requiresApproval: invite.requiresApproval,
                 expiresAt: DateTime.formatIso(DateTime.makeUnsafe(invite.expiresAt)),
                 claim:
@@ -151,13 +149,9 @@ export const layer = Layer.effect(
                     : null,
               }))
           : [],
-        accounts: canManage
-          ? [...store.assignedAccounts()].map(([osUser, name]) => ({ osUser, name }))
-          : [],
-        servicesUser: store.servicesUser(),
         services: services.list(),
         instructions: store.instructions(),
-        problem: store.problemOf(null) ?? store.problemOf(store.servicesUser()),
+        problem: store.problem(),
         links: sessions.flatMap((session) => {
           const link = store.linkSession(session.sessionId);
           if (link?.memberId !== me) return [];
@@ -194,32 +188,6 @@ export const layer = Layer.effect(
         }),
       );
 
-    const accountInUse = (osUser: string) =>
-      store.members().some((member) => !member.removed && member.osUser === osUser) ||
-      store.servicesUser() === osUser;
-
-    const requireAccount = Effect.fnUntraced(function* (osUser: string) {
-      const problem = (yield* store.checkHost([osUser], null)).accounts.get(osUser);
-      if (problem !== undefined) return yield* fail(problem);
-    });
-
-    /** Whoever gets an account also gets the files and logins its last holder left there. */
-    const requireUnusedAccount = (osUser: string, reuse: ReadonlyArray<string> | undefined) => {
-      const last = store.assignedAccounts().get(osUser);
-      return last === undefined || reuse?.includes(osUser) === true
-        ? Effect.void
-        : fail(
-            `The Linux account "${osUser}" was ${last === null ? "used for shared services" : `${last}'s`}. Its files and logins are still there. Use a new account for someone else, or confirm that it goes back to the same person.`,
-          );
-    };
-
-    /** An invitation was for the account as it was then, not as its next holder leaves it. */
-    const dropInvitesFor = Effect.fnUntraced(function* (osUser: string) {
-      for (const invite of store.invites()) {
-        if (invite.osUser === osUser) yield* store.deleteInvite(invite.id);
-      }
-    });
-
     const pairingFor = (memberId: MemberId, name: string, ttl: Duration.Duration) =>
       auth
         .createPairingLink({
@@ -231,14 +199,10 @@ export const layer = Layer.effect(
         .pipe(Effect.mapError((error) => fail(error.message)));
 
     const admit = Effect.fnUntraced(function* (invite: ReturnType<typeof store.invites>[number]) {
-      if (accountInUse(invite.osUser)) {
-        yield* store.deleteInvite(invite.id);
-        return INVITE_GONE;
-      }
       const id = MemberId.make(`m${NodeCrypto.randomBytes(5).toString("hex")}`);
       const issued = yield* pairingFor(id, invite.name, JOIN_CREDENTIAL_TTL);
-      yield* dropInvitesFor(invite.osUser);
-      yield* store.saveMember({ id, name: invite.name, osUser: invite.osUser, removed: false });
+      yield* store.deleteInvite(invite.id);
+      yield* store.saveMember({ id, name: invite.name, removed: false });
       return { status: "ready", credential: issued.credential } satisfies JoinResponse;
     });
 
@@ -324,20 +288,20 @@ export const layer = Layer.effect(
       );
     });
 
-    const stopWork = Effect.fn("Multiplayer.stopWork")(function* (memberId: MemberId) {
-      const own = new Set<string>(store.threadsOf(memberId).map((thread) => thread.threadId));
+    /** Ends one person's running agents and terminals. */
+    const stopWork = Effect.fn("Multiplayer.stopWork")(function* (
+      memberId: MemberId,
+      reason: string,
+      isTheirs: (threadId: string) => boolean,
+    ) {
       const quietly = Effect.catchCause((cause) =>
-        Effect.logWarning("Could not stop part of a removed member's work.", { memberId, cause }),
+        Effect.logWarning("Could not stop part of someone's work.", { memberId, cause }),
       );
       yield* Effect.forEach(
         [...store.openSessions].filter(([, owner]) => owner === memberId),
         ([sessionId]) =>
           providerSessions
-            .release({
-              providerSessionId: sessionId,
-              reason: "manual_shutdown",
-              detail: "This person was removed from the environment.",
-            })
+            .release({ providerSessionId: sessionId, reason: "manual_shutdown", detail: reason })
             .pipe(Effect.andThen(Effect.sync(() => store.openSessions.delete(sessionId))), quietly),
         { concurrency: "unbounded", discard: true },
       );
@@ -349,18 +313,15 @@ export const layer = Layer.effect(
               type: "thread.stop",
               commandId: CommandId.make(`member-removed:${memberId}:${threadId}`),
               threadId,
-              reason: "This person was removed from the environment.",
+              reason,
             })
             // Nothing was running there.
             .pipe(Effect.ignore),
         { discard: true },
       );
       yield* Effect.forEach(
-        (yield* terminals.listMetadata).filter((terminal) => own.has(terminal.threadId)),
-        (terminal) =>
-          terminals
-            .close({ threadId: terminal.threadId, terminalId: terminal.terminalId })
-            .pipe(quietly),
+        (yield* terminals.listMetadata).filter(({ threadId }) => isTheirs(threadId)),
+        ({ threadId, terminalId }) => terminals.close({ threadId, terminalId }).pipe(quietly),
         { discard: true },
       );
     });
@@ -376,8 +337,11 @@ export const layer = Layer.effect(
         fail(`Could not sign out ${member.name}'s devices. Remove them again.`),
       );
       yield* cutOff(memberId).pipe(notRevoked);
-      yield* stopWork(memberId);
-      yield* ExecutionIdentity.endAccount(member.osUser);
+      const own = new Set<string>(store.threadsOf(memberId).map((thread) => thread.threadId));
+      yield* stopWork(memberId, "This person was removed from the environment.", (threadId) =>
+        own.has(threadId),
+      );
+      yield* ExecutionIdentity.endPerson(memberId, store.homeOf(memberId));
       // A pairing link redeemed during the first pass has a session by now.
       yield* cutOff(memberId).pipe(notRevoked);
     });
@@ -398,44 +362,17 @@ export const layer = Layer.effect(
     ) {
       switch (action.type) {
         case "share": {
-          const others = store
-            .members()
-            .flatMap((member) =>
-              member.removed || member.id === OWNER_MEMBER_ID ? [] : member.osUser,
-            );
-          if (
-            action.osUser === action.servicesUser ||
-            others.includes(action.osUser) ||
-            others.includes(action.servicesUser)
-          ) {
-            return yield* fail(
-              "Each person, and shared services, need a Linux account of their own.",
-            );
-          }
           if (action.expectUnused === true && !store.isShared() && (yield* store.hasThreads)) {
             return yield* fail(
               "Someone already works in this environment, so it was not prepared for sharing. Nothing changed. Turn on sharing in its own settings if you mean it.",
             );
           }
-          if (action.osUser !== store.member(OWNER_MEMBER_ID)?.osUser) {
-            yield* requireUnusedAccount(action.osUser, action.reuseAccounts);
-          }
-          if (action.servicesUser !== store.servicesUser()) {
-            yield* requireUnusedAccount(action.servicesUser, action.reuseAccounts);
-          }
-          const checked = yield* store.checkHost([action.osUser, ...others], action.servicesUser);
-          const problem =
-            checked.environment ??
-            checked.accounts.get(action.osUser) ??
-            checked.accounts.get(action.servicesUser);
-          if (problem != null) return yield* fail(problem);
-          yield* dropInvitesFor(action.osUser);
-          yield* dropInvitesFor(action.servicesUser);
-          yield* store.share(
-            { name: action.name, osUser: action.osUser },
-            action.servicesUser,
-            checked,
-          );
+          const problem = yield* store.checkHost;
+          if (problem !== null) return yield* fail(problem);
+          const isFirst = !store.isShared();
+          yield* store.share(action.name);
+          // What ran until now has the home of the server's account, not the owner's folder.
+          if (isFirst) yield* stopWork(OWNER_MEMBER_ID, "Sharing was turned on.", () => true);
           return {};
         }
         case "instructions.set":
@@ -444,11 +381,6 @@ export const layer = Layer.effect(
           return {};
         case "invite": {
           if (!store.isShared()) return yield* fail("Turn on sharing first.");
-          yield* requireAccount(action.osUser);
-          if (accountInUse(action.osUser)) {
-            return yield* fail(`"${action.osUser}" already belongs to someone here.`);
-          }
-          yield* requireUnusedAccount(action.osUser, action.reuseAccounts);
           const earlier = store.invites().find((candidate) => candidate.id === action.replaces);
           if (earlier !== undefined && earlier.state !== "open") {
             return yield* fail("Someone opened that link already. Answer them first.");
@@ -460,7 +392,6 @@ export const layer = Layer.effect(
             id: inviteId,
             tokenHash: MultiplayerStore.hashToken(token),
             name: action.name,
-            osUser: action.osUser,
             requiresApproval: action.requiresApproval,
             expiresAt,
             claimHash: null,

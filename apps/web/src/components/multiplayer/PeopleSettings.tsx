@@ -1,7 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  type AssignedAccount,
   ENVIRONMENT_INSTRUCTIONS_MAX_LENGTH,
   type Member,
   type MultiplayerAction,
@@ -23,7 +22,6 @@ import { Label } from "../ui/label";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
-import { AccountReuseWarning, accountsUsedBefore, useAccountReuse } from "./AccountReuse";
 import { MemberAvatar } from "./MemberAvatar";
 import { MemberLinkOption, MemberLinkSettings, useMemberLinkOption } from "./MemberLinkControls";
 import { InviteRow, LinkRow, useBusy } from "./InviteRows";
@@ -33,7 +31,7 @@ import { useMultiplayerAction } from "./useMultiplayerAction";
 
 type Run = ReturnType<typeof useMultiplayerAction>;
 
-/** Who works in this environment, each under their own Linux account. */
+/** Who works in this environment, each with their own logins. */
 export function PeopleSettings({
   environmentId,
   baseUrl,
@@ -51,7 +49,7 @@ export function PeopleSettings({
   const run = useMultiplayerAction(environmentId);
   const isLinux = useEnvironment(environmentId)?.serverConfig?.environment.platform.os === "linux";
   const [link, setLink] = useState<{ readonly label: string; readonly url: string } | null>(null);
-  const [editsAccounts, setEditsAccounts] = useState(false);
+  const [editsName, setEditsName] = useState(false);
   if (people === null || (!people.shared && !people.canManage)) return null;
 
   const createLink = async (label: string, path: string, action: MultiplayerAction) => {
@@ -69,10 +67,10 @@ export function PeopleSettings({
       title={title}
       description={
         people.shared
-          ? gt`Everyone here sees every thread. Agents, terminals and logins stay each person's own.`
+          ? gt`Everyone here sees every thread. Agents and terminals use the logins of the person they work for.`
           : isLinux
-            ? gt`Work with people you trust on this Linux machine. Everyone will see all threads here, including earlier ones. Each of you needs a Linux account here, and shared services need one too.`
-            : gt`Work with people you trust in one environment. It has to run on Linux, where each of you has an account.`
+            ? gt`Work with people you trust on this Linux machine. Everyone will see all threads here, including earlier ones. Each of you gets a folder here for your own logins.`
+            : gt`Work with people you trust in one environment. It has to run on Linux.`
       }
     >
       {people.shared ? (
@@ -87,8 +85,7 @@ export function PeopleSettings({
                 key={member.id}
                 member={member}
                 people={people}
-                onEditAccounts={() => setEditsAccounts(!editsAccounts)}
-                onCheckAgain={() => checkAgain(people, run)}
+                onEditName={() => setEditsName(!editsName)}
                 onLink={() =>
                   createLink(gt`Device link for ${{ name: member.name }}`, "/pair", {
                     type: "device.link",
@@ -115,17 +112,11 @@ export function PeopleSettings({
             />
           ))}
           {link === null ? null : <LinkRow key={link.url} {...link} />}
-          {editsAccounts && people.canManage && me !== undefined ? (
-            <ShareForm
-              run={run}
-              accounts={people.accounts}
-              shared={{ owner: me, servicesUser: people.servicesUser }}
-              onShared={() => setEditsAccounts(false)}
-            />
+          {editsName && people.canManage && me !== undefined ? (
+            <ShareForm run={run} currentName={me.name} onShared={() => setEditsName(false)} />
           ) : null}
           {people.canManage ? (
             <InviteForm
-              accounts={accountsUsedBefore(people)}
               onInvite={(invite) =>
                 createLink(gt`Invitation for ${{ name: invite.name }}`, "/join", {
                   type: "invite",
@@ -154,17 +145,10 @@ export function PeopleSettings({
   );
 }
 
-/** Sharing again with the same accounts has the server look at the machine again. */
+/** Sharing again has the server look at the machine again. */
 const checkAgain = (people: MultiplayerPeople, run: Run) => {
   const owner = people.members.find((member) => member.id === people.me);
-  return owner === undefined || people.servicesUser === null
-    ? Promise.resolve(null)
-    : run({
-        type: "share",
-        name: owner.name,
-        osUser: owner.osUser,
-        servicesUser: people.servicesUser,
-      });
+  return owner === undefined ? Promise.resolve(null) : run({ type: "share", name: owner.name });
 };
 
 function HostProblemRow({
@@ -257,15 +241,13 @@ function InstructionsRow({
 function MemberRow({
   member,
   people,
-  onEditAccounts,
-  onCheckAgain,
+  onEditName,
   onLink,
   onRemove,
 }: {
   readonly member: Member;
   readonly people: MultiplayerPeople;
-  readonly onEditAccounts: () => void;
-  readonly onCheckAgain: () => Promise<unknown>;
+  readonly onEditName: () => void;
   readonly onLink: () => Promise<unknown>;
   readonly onRemove: () => Promise<unknown>;
 }) {
@@ -292,28 +274,11 @@ function MemberRow({
           ) : null}
         </>
       }
-      description={
-        <>
-          {gt`Linux account ${{ account: member.osUser }} · ${{ devices }}`}
-          {member.problem === null || people.problem !== null ? null : (
-            <span className="block text-destructive">{member.problem}</span>
-          )}
-        </>
-      }
+      description={devices}
     >
-      {people.canManage && member.problem !== null && people.problem === null ? (
-        <Button
-          size="xs"
-          variant="outline"
-          disabled={busy}
-          onClick={() => void during(onCheckAgain)}
-        >
-          <T>Check again</T>
-        </Button>
-      ) : null}
       {people.canManage && isMe ? (
-        <Button size="xs" variant="ghost-muted" onClick={onEditAccounts}>
-          <T>Change accounts</T>
+        <Button size="xs" variant="ghost-muted" onClick={onEditName}>
+          <T>Change name</T>
         </Button>
       ) : null}
       {isMe || people.canManage ? (
@@ -402,65 +367,47 @@ function TurnOnSharingWithLink({
 
 function ShareForm({
   run,
-  accounts = [],
-  shared = null,
+  currentName,
   renderOption,
   onShared,
 }: {
   readonly run: Run;
-  readonly accounts?: ReadonlyArray<AssignedAccount>;
-  /** What it is shared with now, while changing that. */
-  readonly shared?: { readonly owner: Member; readonly servicesUser: string | null } | null;
+  /** While changing it in an environment that is shared already. */
+  readonly currentName?: string;
   readonly renderOption?: (name: string, busy: boolean) => ReactNode;
   readonly onShared?: () => void | Promise<void>;
 }) {
   const gt = useGT();
   const [busy, during] = useBusy();
-  const [name, setName] = useState(shared?.owner.name ?? "");
-  const [osUser, setOsUser] = useState(shared?.owner.osUser ?? "");
-  const [servicesUser, setServicesUser] = useState(shared?.servicesUser ?? "");
-  const reuse = useAccountReuse(accounts, [
-    ...(osUser.trim() === shared?.owner.osUser ? [] : [osUser.trim()]),
-    ...(servicesUser.trim() === shared?.servicesUser ? [] : [servicesUser.trim()]),
-  ]);
-  const complete = [name, osUser, servicesUser].every((value) => value.trim() !== "");
+  const [name, setName] = useState(currentName ?? "");
   return (
     <form
       className={`${ITEM_ROW_CLASSNAME} flex flex-col gap-3`}
       onSubmit={(event) => {
         event.preventDefault();
         void during(async () => {
-          const done = await run({
-            type: "share",
-            name: name.trim(),
-            osUser: osUser.trim(),
-            servicesUser: servicesUser.trim(),
-            ...reuse.input,
-          });
+          const done = await run({ type: "share", name: name.trim() });
           if (done !== null) await onShared?.();
         });
       }}
     >
-      <div className="flex flex-col gap-3 sm:flex-row">
-        <Field label={gt`Your name`} value={name} onChange={setName} />
-        <Field label={gt`Your Linux account`} value={osUser} onChange={setOsUser} />
-        <Field
-          label={gt`Account for shared services`}
-          value={servicesUser}
-          onChange={setServicesUser}
-        />
-      </div>
-      <p className="text-xs text-muted-foreground">
-        <T>
-          The server keeps an account of its own that is neither of these. T3 Code checks the
-          accounts before it shares anything.
-        </T>
-      </p>
-      <AccountReuseWarning reuse={reuse} disabled={busy} />
+      <Field label={gt`Your name`} value={name} onChange={setName} />
+      {currentName === undefined ? (
+        <p className="text-xs text-muted-foreground">
+          <T>
+            T3 Code first checks that the Linux account it runs as holds no logins, since everyone's
+            work runs as that account.
+          </T>
+        </p>
+      ) : null}
       {renderOption?.(name.trim() || gt`you`, busy)}
       <div className="flex justify-end">
-        <Button type="submit" size="sm" disabled={busy || !complete || reuse.undecided}>
-          {shared === null ? <T>Turn on sharing</T> : <T>Check and save</T>}
+        <Button type="submit" size="sm" disabled={busy || name.trim() === ""}>
+          {currentName === undefined ? (
+            <T>Turn on sharing</T>
+          ) : (
+            gt({ context: "verb, save a form" })`Save`
+          )}
         </Button>
       </div>
     </form>
@@ -471,11 +418,8 @@ const INVITE_MINUTES = { hour: 60, day: 24 * 60, week: 7 * 24 * 60 } as const;
 type InviteTime = keyof typeof INVITE_MINUTES;
 
 function InviteForm({
-  accounts,
   onInvite,
 }: {
-  /** Accounts someone had here before. */
-  readonly accounts: ReadonlyArray<AssignedAccount>;
   readonly onInvite: (
     invite: Omit<Extract<MultiplayerAction, { type: "invite" }>, "type">,
   ) => Promise<boolean>;
@@ -483,8 +427,6 @@ function InviteForm({
   const gt = useGT();
   const [busy, during] = useBusy();
   const [name, setName] = useState("");
-  const [osUser, setOsUser] = useState("");
-  const reuse = useAccountReuse(accounts, [osUser.trim()]);
   const approvalId = useId();
   const [requiresApproval, setRequiresApproval] = useState(false);
   const [time, setTime] = useState<InviteTime>("day");
@@ -501,20 +443,15 @@ function InviteForm({
         void during(async () => {
           const invited = await onInvite({
             name: name.trim(),
-            osUser: osUser.trim(),
             requiresApproval,
             ttlMinutes: INVITE_MINUTES[time],
-            ...reuse.input,
           });
-          if (!invited) return;
-          setName("");
-          setOsUser("");
+          if (invited) setName("");
         });
       }}
     >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
         <Field label={gt`Name`} value={name} onChange={setName} />
-        <Field label={gt`Their Linux account`} value={osUser} onChange={setOsUser} />
         <Select value={time} onValueChange={(value) => setTime(value as InviteTime)}>
           <SelectTrigger size="sm" className="w-full sm:w-32" aria-label={gt`Invitation works`}>
             <SelectValue>{times[time]}</SelectValue>
@@ -528,7 +465,6 @@ function InviteForm({
           </SelectPopup>
         </Select>
       </div>
-      <AccountReuseWarning reuse={reuse} disabled={busy} />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <Switch
@@ -540,11 +476,7 @@ function InviteForm({
             <T>Ask me before they get in</T>
           </Label>
         </div>
-        <Button
-          type="submit"
-          size="sm"
-          disabled={busy || name.trim() === "" || osUser.trim() === "" || reuse.undecided}
-        >
+        <Button type="submit" size="sm" disabled={busy || name.trim() === ""}>
           <T>Create invitation</T>
         </Button>
       </div>

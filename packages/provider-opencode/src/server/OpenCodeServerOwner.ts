@@ -50,13 +50,13 @@ interface OpenCodeServerOwnerInput {
   readonly verify?: (url: string) => Effect.Effect<string, OpenCodeRuntime.OpenCodeRuntimeError>;
 }
 
-/** One owner per account: a server signs its requests with the login of whoever started it. */
+/** One owner per person: a server signs its requests with the login of whoever started it. */
 export const make = Effect.fn("OpenCodeServerOwner.make")(function* (
   input: OpenCodeServerOwnerInput,
 ) {
   const scope = yield* Effect.scope;
   const owners = new Map<string, OpenCodeServerOwner["Service"]>([
-    ["", yield* makeForAccount(input)],
+    ["", yield* makeForPerson(input)],
   ]);
   const runtime = yield* OpenCodeRuntime.OpenCodeRuntime;
   const creating = yield* Semaphore.make(1);
@@ -68,7 +68,7 @@ export const make = Effect.fn("OpenCodeServerOwner.make")(function* (
         const created = owners.get(key);
         return created !== undefined
           ? Effect.succeed(created)
-          : makeForAccount(input).pipe(
+          : makeForPerson(input).pipe(
               Effect.tap((owner) => Effect.sync(() => owners.set(key, owner))),
             );
       }),
@@ -91,7 +91,7 @@ export const make = Effect.fn("OpenCodeServerOwner.make")(function* (
   });
 });
 
-const makeForAccount = Effect.fn("OpenCodeServerOwner.makeForAccount")(function* (
+const makeForPerson = Effect.fn("OpenCodeServerOwner.makeForPerson")(function* (
   input: OpenCodeServerOwnerInput,
 ) {
   const runtime = yield* OpenCodeRuntime.OpenCodeRuntime;

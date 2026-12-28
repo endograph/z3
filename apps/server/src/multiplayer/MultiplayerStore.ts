@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- invitation tokens and their hashes.
 import * as NodeCrypto from "node:crypto";
+import * as NodePath from "node:path";
 
 import { EnvironmentId, ProviderSessionId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
@@ -9,7 +10,12 @@ import {
   type MemberThread,
   OWNER_MEMBER_ID,
 } from "@t3tools/contracts/multiplayer";
-import { type ExecutionAccount, ExecutionIdentity, runAs } from "@t3tools/shared/executionIdentity";
+import {
+  type ExecutionAccount,
+  ExecutionIdentity,
+  ExecutionThread,
+  runAs,
+} from "@t3tools/shared/executionIdentity";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -24,13 +30,15 @@ import type { AuthenticatedSession } from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadFollows from "../orchestration-v2/ThreadFollows.ts";
-import { shareCheckouts } from "./ExecutionIdentity.ts";
-import { checkHost, type HostProblems } from "./HostCheck.ts";
+import { makeHome, useServerHome } from "./ExecutionIdentity.ts";
+import { checkHost } from "./HostCheck.ts";
 
 const MEMBER_SUBJECT_PREFIX = "member:";
+/** Shared services work for nobody in particular, so their folder never gets a login. */
+const SERVICES_ID = "services";
 
 export const memberSubject = (id: MemberId) => `${MEMBER_SUBJECT_PREFIX}${id}`;
-/** Work nobody can be named for. It has no account, so it is refused instead of guessed at. */
+/** Work nobody can be named for. It is refused instead of guessed at. */
 const NOBODY = MemberId.make("nobody");
 
 // Only environment sessions carry this grant. A guest share or a person's ID cannot select
@@ -45,7 +53,6 @@ export const memberOfSession = ({ subject }: Pick<AuthenticatedSession, "session
 export interface StoredMember {
   readonly id: MemberId;
   readonly name: string;
-  readonly osUser: string;
   readonly removed: boolean;
 }
 
@@ -85,15 +92,16 @@ export type StoreChange =
   | { readonly type: "thread"; readonly thread: MemberThread };
 
 /**
- * Once: earlier builds linked one thread per person into a conversation. Those are ordinary
- * threads that follow each other now, with what each agent was already told kept.
+ * Earlier builds linked one thread per person into a conversation. Those are ordinary threads that
+ * follow each other now, with what each agent was already told kept. Going back to such a build
+ * finds each thread in a conversation of its own.
  */
 const convertConversations = Effect.fn("MultiplayerStore.convertConversations")(function* (
   sql: SqlClient.SqlClient,
 ) {
-  const columns = yield* sql<{ name: string }>`
-    SELECT name FROM pragma_table_info('multiplayer_threads') WHERE name = 'conversation_id'`;
-  if (columns.length === 0) return;
+  const linked = yield* sql`
+    SELECT 1 FROM multiplayer_threads GROUP BY conversation_id HAVING COUNT(*) > 1 LIMIT 1`;
+  if (linked.length === 0) return;
   yield* ThreadFollows.createTables(sql);
   yield* sql`
     INSERT OR IGNORE INTO thread_follows (thread_id, source_thread_id)
@@ -108,9 +116,7 @@ const convertConversations = Effect.fn("MultiplayerStore.convertConversations")(
   yield* sql`
     INSERT OR IGNORE INTO thread_follows_delivered (thread_id, message_id)
     SELECT thread_id, message_id FROM multiplayer_delivered`;
-  yield* sql`DROP TABLE multiplayer_delivered`;
-  yield* sql`DROP TABLE IF EXISTS multiplayer_participation`;
-  yield* sql`ALTER TABLE multiplayer_threads DROP COLUMN conversation_id`;
+  yield* sql`UPDATE multiplayer_threads SET conversation_id = thread_id`;
 });
 
 export const hashToken = (token: string) =>
@@ -127,6 +133,8 @@ const make = Effect.gen(function* () {
   const changes = yield* PubSub.unbounded<StoreChange>();
 
   // Own tables, outside the numbered migrations, so upstream can add migrations without a clash.
+  // The build before this one reads os_user, services_user, server_uid, conversation_id,
+  // participation and delivered when it starts, shared or not. They stay so it still can.
   yield* Effect.forEach(
     [
       `CREATE TABLE IF NOT EXISTS multiplayer_environment (
@@ -134,14 +142,17 @@ const make = Effect.gen(function* () {
         services_user TEXT NOT NULL, server_uid INTEGER NOT NULL, instructions TEXT NOT NULL DEFAULT '')`,
       `CREATE TABLE IF NOT EXISTS multiplayer_members (
         id TEXT PRIMARY KEY, name TEXT NOT NULL, os_user TEXT NOT NULL, removed INTEGER NOT NULL DEFAULT 0)`,
-      // Who had each Linux account last. Null for shared services.
-      `CREATE TABLE IF NOT EXISTS multiplayer_accounts (os_user TEXT PRIMARY KEY, name TEXT)`,
       `CREATE TABLE IF NOT EXISTS multiplayer_invites (
         id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, name TEXT NOT NULL, os_user TEXT NOT NULL,
         requires_approval INTEGER NOT NULL, expires_at INTEGER NOT NULL, claim_hash TEXT, code TEXT,
         device TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT 'open')`,
       `CREATE TABLE IF NOT EXISTS multiplayer_threads (
-        thread_id TEXT PRIMARY KEY, member_id TEXT NOT NULL)`,
+        thread_id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, member_id TEXT NOT NULL)`,
+      `CREATE TABLE IF NOT EXISTS multiplayer_participation (
+        conversation_id TEXT NOT NULL, member_id TEXT NOT NULL, joined INTEGER NOT NULL,
+        PRIMARY KEY (conversation_id, member_id))`,
+      `CREATE TABLE IF NOT EXISTS multiplayer_delivered (
+        thread_id TEXT NOT NULL, message_id TEXT NOT NULL, PRIMARY KEY (thread_id, message_id))`,
       `CREATE TABLE IF NOT EXISTS multiplayer_tasks (task_id TEXT PRIMARY KEY, member_id TEXT NOT NULL)`,
       `CREATE TABLE IF NOT EXISTS multiplayer_link_codes (
         code_hash TEXT PRIMARY KEY, member_id TEXT NOT NULL, environment_id TEXT NOT NULL,
@@ -157,54 +168,37 @@ const make = Effect.gen(function* () {
 
   const environment = (yield* sql<{
     shared_at: number;
-    services_user: string;
-    server_uid: number;
     instructions: string;
-  }>`SELECT shared_at, services_user, server_uid, instructions FROM multiplayer_environment`)[0];
+  }>`SELECT shared_at, instructions FROM multiplayer_environment`)[0];
   let sharedAt = environment?.shared_at ?? null;
-  let servicesUser = environment?.services_user ?? null;
   let instructions = environment?.instructions ?? "";
 
   const members = new Map<MemberId, StoredMember>();
   for (const row of yield* sql<{
     id: string;
     name: string;
-    os_user: string;
     removed: number;
-  }>`SELECT id, name, os_user, removed FROM multiplayer_members`) {
+  }>`SELECT id, name, removed FROM multiplayer_members`) {
     const id = MemberId.make(row.id);
-    members.set(id, { id, name: row.name, osUser: row.os_user, removed: row.removed !== 0 });
+    members.set(id, { id, name: row.name, removed: row.removed !== 0 });
   }
 
-  const assigned = new Map<string, string | null>();
-  for (const row of yield* sql<{ os_user: string; name: string | null }>`
-    SELECT os_user, name FROM multiplayer_accounts`) {
-    assigned.set(row.os_user, row.name);
-  }
-  const assign = Effect.fn("MultiplayerStore.assign")(function* (
-    osUser: string,
-    name: string | null,
-  ) {
-    assigned.set(osUser, name);
-    yield* sql`INSERT INTO multiplayer_accounts (os_user, name) VALUES (${osUser}, ${name})
-      ON CONFLICT(os_user) DO UPDATE SET name = excluded.name`;
-  }, Effect.orDie);
+  // Beside the server's own data, never in it.
+  const homeOf = (id: string) => NodePath.join(config.baseDir, "people", id);
+  const servicesHome = homeOf(SERVICES_ID);
+  /** Makes everyone's folder, and moves the server's own commands to one without logins. */
+  const openHomes = Effect.gen(function* () {
+    yield* makeHome(servicesHome);
+    useServerHome(servicesHome);
+    for (const member of members.values()) if (!member.removed) yield* makeHome(homeOf(member.id));
+  });
 
-  let problems: HostProblems = { environment: null, accounts: new Map() };
-  const problemOf = (osUser: string | null) =>
-    problems.environment ?? (osUser === null ? null : (problems.accounts.get(osUser) ?? null));
-  if (environment !== undefined) {
+  let problem: string | null = null;
+  if (sharedAt !== null) {
     // Before anything that starts work is built on this.
-    problems = yield* checkHost(
-      sql,
-      config,
-      [...members.values()].flatMap((member) => (member.removed ? [] : member.osUser)),
-      servicesUser,
-      environment.server_uid,
-    );
-    for (const problem of [problems.environment, ...problems.accounts.values()]) {
-      if (problem !== null) yield* Effect.logError("Sharing is held back.", { problem });
-    }
+    problem = yield* checkHost(sql, config.baseDir);
+    if (problem !== null) yield* Effect.logError("Sharing is held back.", { problem });
+    yield* openHomes;
   }
 
   const threads = new Map<ThreadId, MemberThread>();
@@ -219,7 +213,6 @@ const make = Effect.gen(function* () {
     id: string;
     token_hash: string;
     name: string;
-    os_user: string;
     requires_approval: number;
     expires_at: number;
     claim_hash: string | null;
@@ -231,7 +224,6 @@ const make = Effect.gen(function* () {
       id: row.id,
       tokenHash: row.token_hash,
       name: row.name,
-      osUser: row.os_user,
       requiresApproval: row.requires_approval !== 0,
       expiresAt: row.expires_at,
       claimHash: row.claim_hash,
@@ -258,11 +250,10 @@ const make = Effect.gen(function* () {
     linkSessions.set(row.session_id, toBinding(row));
   }
 
-  if (sharedAt !== null) shareCheckouts();
   const publish = (change: StoreChange) => Effect.asVoid(PubSub.publish(changes, change));
   const peopleChanged = publish({ type: "people" });
 
-  // One live object per person: a session or a running agent sees a changed account or a removal.
+  // One live object per person: a session or a running agent sees a removal.
   const accounts = new Map<MemberId, ExecutionAccount>();
   const accountOf = (id: MemberId): ExecutionAccount => {
     const known = accounts.get(id);
@@ -273,29 +264,29 @@ const make = Effect.gen(function* () {
       get label() {
         return members.get(id)?.name ?? (id === OWNER_MEMBER_ID ? "The owner" : "This work");
       },
-      get osUser() {
+      get home() {
         if (sharedAt === null) return undefined;
-        const member = members.get(id);
-        if (member === undefined || member.removed) return null;
-        return problemOf(member.osUser) === null ? member.osUser : null;
+        return account.problem === undefined ? homeOf(id) : null;
       },
       get problem() {
+        if (problem !== null) return problem;
         const member = members.get(id);
-        return (member === undefined ? null : problemOf(member.osUser)) ?? undefined;
+        if (member === undefined) return "Nobody here owns this work, so it cannot run.";
+        return member.removed ? `${member.name} was removed from this environment.` : undefined;
       },
     };
     accounts.set(id, account);
     return account;
   };
   const servicesAccount: ExecutionAccount = {
-    memberId: "services",
+    memberId: SERVICES_ID,
     label: "Project services",
     isOwner: false,
-    get osUser() {
-      return problemOf(servicesUser) === null ? (servicesUser ?? undefined) : null;
+    get home() {
+      return sharedAt === null ? undefined : problem === null ? servicesHome : null;
     },
     get problem() {
-      return problemOf(servicesUser) ?? undefined;
+      return problem ?? undefined;
     },
   };
 
@@ -303,8 +294,8 @@ const make = Effect.gen(function* () {
     if (sharedAt === null || threads.has(thread.threadId) || thread.memberId === NOBODY) return;
     threads.set(thread.threadId, thread);
     yield* sql`
-      INSERT INTO multiplayer_threads (thread_id, member_id)
-      VALUES (${thread.threadId}, ${thread.memberId})
+      INSERT INTO multiplayer_threads (thread_id, conversation_id, member_id)
+      VALUES (${thread.threadId}, ${thread.threadId}, ${thread.memberId})
       ON CONFLICT(thread_id) DO NOTHING`;
     yield* publish({ type: "thread", thread });
   }, Effect.orDie);
@@ -357,13 +348,12 @@ const make = Effect.gen(function* () {
   });
 
   const saveMember = Effect.fn("MultiplayerStore.saveMember")(function* (member: StoredMember) {
+    if (!member.removed) yield* makeHome(homeOf(member.id));
     members.set(member.id, member);
-    if (!member.removed) yield* assign(member.osUser, member.name);
     yield* sql`
       INSERT INTO multiplayer_members (id, name, os_user, removed)
-      VALUES (${member.id}, ${member.name}, ${member.osUser}, ${member.removed ? 1 : 0})
-      ON CONFLICT(id) DO UPDATE SET name = excluded.name, os_user = excluded.os_user,
-        removed = excluded.removed`;
+      VALUES (${member.id}, ${member.name}, ${member.id}, ${member.removed ? 1 : 0})
+      ON CONFLICT(id) DO UPDATE SET name = excluded.name, removed = excluded.removed`;
     yield* peopleChanged;
   }, Effect.orDie);
 
@@ -372,7 +362,8 @@ const make = Effect.gen(function* () {
     yield* sql`
       INSERT INTO multiplayer_invites
         (id, token_hash, name, os_user, requires_approval, expires_at, claim_hash, code, device, state)
-      VALUES (${invite.id}, ${invite.tokenHash}, ${invite.name}, ${invite.osUser},
+      VALUES (${invite.id}, ${invite.tokenHash}, ${invite.name},
+        ${`i${invite.id.replaceAll("-", "").slice(0, 31)}`},
         ${invite.requiresApproval ? 1 : 0}, ${invite.expiresAt}, ${invite.claimHash}, ${invite.code},
         ${invite.device}, ${invite.state})
       ON CONFLICT(id) DO UPDATE SET claim_hash = excluded.claim_hash, code = excluded.code,
@@ -382,17 +373,14 @@ const make = Effect.gen(function* () {
 
   return MultiplayerStore.of({
     isShared: () => sharedAt !== null,
-    servicesUser: () => servicesUser,
     instructions: () => instructions,
     setInstructions: Effect.fn("MultiplayerStore.setInstructions")(function* (text) {
       instructions = text;
       yield* sql`UPDATE multiplayer_environment SET instructions = ${text}`;
       yield* peopleChanged;
     }, Effect.orDie),
-    problemOf,
-    checkHost: Effect.fn("MultiplayerStore.checkHost")(function* (people, services) {
-      return yield* checkHost(sql, config, people, services);
-    }),
+    problem: () => problem,
+    checkHost: checkHost(sql, config.baseDir),
     changes,
     peopleChanged,
     hasThreads: sql`
@@ -401,7 +389,6 @@ const make = Effect.gen(function* () {
       Effect.orDie,
     ),
     members: () => [...members.values()],
-    assignedAccounts: () => assigned,
     member: (id) => members.get(id),
     accountOf,
     servicesAccount,
@@ -409,18 +396,16 @@ const make = Effect.gen(function* () {
       if (sharedAt === null) return accountOf(OWNER_MEMBER_ID);
       return accountOf((yield* memberThread(threadId)).memberId);
     }),
-    share: Effect.fn("MultiplayerStore.share")(function* (owner, nextServicesUser, checked) {
+    homeOf,
+    share: Effect.fn("MultiplayerStore.share")(function* (ownerName) {
+      yield* openHomes;
       sharedAt ??= yield* Clock.currentTimeMillis;
-      servicesUser = nextServicesUser;
-      problems = checked;
-      shareCheckouts();
+      problem = null;
       yield* sql`
         INSERT INTO multiplayer_environment (id, shared_at, services_user, server_uid)
-        VALUES (1, ${sharedAt}, ${servicesUser}, ${process.getuid?.() ?? 0})
-        ON CONFLICT(id) DO UPDATE SET services_user = excluded.services_user,
-          server_uid = excluded.server_uid`.pipe(Effect.orDie);
-      yield* assign(servicesUser, null);
-      yield* saveMember({ ...owner, id: OWNER_MEMBER_ID, removed: false });
+        VALUES (1, ${sharedAt}, ${SERVICES_ID}, ${process.getuid?.() ?? 0})
+        ON CONFLICT(id) DO NOTHING`.pipe(Effect.orDie);
+      yield* saveMember({ id: OWNER_MEMBER_ID, name: ownerName, removed: false });
     }),
     saveMember,
     allThreads: () => [...threads.values()],
@@ -493,31 +478,24 @@ export class MultiplayerStore extends Context.Service<
   {
     /** False in a personal environment, where everything here answers "the owner". */
     readonly isShared: () => boolean;
-    readonly servicesUser: () => string | null;
     readonly instructions: () => string;
     readonly setInstructions: (text: string) => Effect.Effect<void>;
-    /** Why this account's work cannot start, or with null, why nobody's can. */
-    readonly problemOf: (osUser: string | null) => string | null;
-    readonly checkHost: (
-      people: ReadonlyArray<string>,
-      servicesUser: string | null,
-    ) => Effect.Effect<HostProblems>;
+    /** Why nobody's work can start, or null. */
+    readonly problem: () => string | null;
+    readonly checkHost: Effect.Effect<string | null>;
     readonly changes: PubSub.PubSub<StoreChange>;
     readonly peopleChanged: Effect.Effect<void>;
     /** Whether anyone has worked here, shared or not. */
     readonly hasThreads: Effect.Effect<boolean>;
     readonly members: () => ReadonlyArray<StoredMember>;
-    /** Every account anyone had here, by who had it last; null for shared services. */
-    readonly assignedAccounts: () => ReadonlyMap<string, string | null>;
     readonly member: (id: MemberId) => StoredMember | undefined;
     readonly accountOf: (id: MemberId) => ExecutionAccount;
     readonly servicesAccount: ExecutionAccount;
     readonly accountOfThread: (threadId: ThreadId) => Effect.Effect<ExecutionAccount>;
-    readonly share: (
-      owner: { readonly name: string; readonly osUser: string },
-      servicesUser: string,
-      checked: HostProblems,
-    ) => Effect.Effect<void>;
+    /** The folder that is a person's home. It stays when they are removed. */
+    readonly homeOf: (id: MemberId) => string;
+    /** Turns sharing on, or lets work start again once the host has been checked. */
+    readonly share: (ownerName: string) => Effect.Effect<void>;
     readonly saveMember: (member: StoredMember) => Effect.Effect<void>;
     readonly allThreads: () => ReadonlyArray<MemberThread>;
     readonly isClaimed: (threadId: ThreadId) => boolean;
@@ -560,16 +538,16 @@ export const sharedSessionId = Effect.map(
     Option.isNone(store) || !store.value.isShared()
       ? Effect.succeed(sessionId)
       : Effect.map(store.value.accountOfThread(threadId), (account) =>
-          account.osUser === undefined
+          account.home === undefined
             ? sessionId
-            : ProviderSessionId.make(`${sessionId}:${account.osUser ?? "nobody"}`),
+            : ProviderSessionId.make(`${sessionId}:${account.memberId}`),
         ),
 );
 
 const UNKNOWN_MEMBER: ExecutionAccount = {
   memberId: NOBODY,
   label: "This work",
-  osUser: null,
+  home: null,
   isOwner: false,
 };
 
@@ -641,7 +619,7 @@ export const runAsThreadOwner =
       Option.isNone(store)
         ? effect
         : Effect.flatMap(store.value.accountOfThread(threadId), (account) =>
-            runAs(account)(effect),
+            runAs(account)(effect).pipe(Effect.provideService(ExecutionThread, threadId)),
           ),
     );
 

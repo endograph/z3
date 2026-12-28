@@ -1,6 +1,11 @@
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
-import { type ExecutionAccount, ExecutionIdentity, runAs } from "@t3tools/shared/executionIdentity";
+import {
+  type ExecutionAccount,
+  ExecutionIdentity,
+  ownerLoginDetail,
+  runAs,
+} from "@t3tools/shared/executionIdentity";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -26,7 +31,7 @@ interface Checked {
 
 const asServer = runAs(undefined);
 
-/** A provider without what the server's own account says about its login and usage. */
+/** A provider without what the server itself says about its login and usage. */
 const withoutLogin = (
   {
     auth: _auth,
@@ -50,14 +55,16 @@ function providerFor(
   checked: ServerProvider | undefined,
   /** Its own CLI keeps the login. Signing in to any other would sign in the server. */
   keepsLogin: boolean,
+  /** T3 Code keeps its login, which is the owner's. */
+  isOwnersLogin: boolean,
 ): ServerProvider {
-  if (!provider.enabled) return provider;
-  const known = withoutLogin(provider, keepsLogin && account.osUser !== null);
-  if (account.osUser === null) {
+  if (!provider.enabled || (isOwnersLogin && account.isOwner)) return provider;
+  const known = withoutLogin(provider, keepsLogin && account.home !== null);
+  if (account.home === null || isOwnersLogin) {
     return {
       ...known,
       status: "error",
-      message: account.problem ?? `${account.label} has no account here to run this in.`,
+      message: account.problem ?? ownerLoginDetail(provider.displayName ?? provider.instanceId),
     };
   }
   if (checked === undefined) {
@@ -85,7 +92,7 @@ export const layer = Layer.effect(
     const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
     const scope = yield* Effect.scope;
     const changed = yield* PubSub.unbounded<string>();
-    const accounts = new Map<string, Map<ProviderInstanceId, Checked>>();
+    const people = new Map<string, Map<ProviderInstanceId, Checked>>();
     // Each check starts a CLI.
     const checks = yield* Semaphore.make(2);
 
@@ -100,17 +107,16 @@ export const layer = Layer.effect(
 
     /** Undefined where everything runs as the server: a personal environment. */
     const person = Effect.map(ExecutionIdentity, (account) =>
-      account?.osUser === undefined ? undefined : account,
+      account?.home === undefined ? undefined : account,
     );
-    const checkedFor = (osUser: string) => {
-      const known = accounts.get(osUser) ?? new Map<ProviderInstanceId, Checked>();
-      accounts.set(osUser, known);
+    const checkedFor = (memberId: string) => {
+      const known = people.get(memberId) ?? new Map<ProviderInstanceId, Checked>();
+      people.set(memberId, known);
       return known;
     };
 
     const check = Effect.fn("MemberProviders.check")(function* (
       account: ExecutionAccount,
-      osUser: string,
       instanceId: ProviderInstanceId,
     ) {
       const instance = yield* instances.getInstance(instanceId);
@@ -124,17 +130,19 @@ export const layer = Layer.effect(
         ),
         Effect.orElseSucceed(() => undefined),
       );
-      checkedFor(osUser).set(instanceId, { provider, at: yield* Clock.currentTimeMillis });
-      yield* PubSub.publish(changed, osUser);
+      checkedFor(account.memberId).set(instanceId, {
+        provider,
+        at: yield* Clock.currentTimeMillis,
+      });
+      yield* PubSub.publish(changed, account.memberId);
     });
 
     const checkStale = Effect.fnUntraced(function* (
       account: ExecutionAccount,
-      osUser: string,
       providers: ReadonlyArray<ServerProvider>,
     ) {
       const now = yield* Clock.currentTimeMillis;
-      const known = checkedFor(osUser);
+      const known = checkedFor(account.memberId);
       for (const { instanceId, enabled } of providers) {
         const last = known.get(instanceId);
         const signedOut = last?.provider?.auth.status === "unauthenticated";
@@ -142,25 +150,24 @@ export const layer = Layer.effect(
         if (!enabled || (last !== undefined && now - last.at < goodFor)) continue;
         // Taken first, so readers that arrive meanwhile do not start another.
         known.set(instanceId, { provider: last?.provider, at: now });
-        yield* Effect.forkIn(check(account, osUser, instanceId), scope);
+        yield* Effect.forkIn(check(account, instanceId), scope);
       }
     });
 
     const view = Effect.fnUntraced(function* (providers: ReadonlyArray<ServerProvider>) {
       const account = yield* person;
       if (account === undefined) return providers;
-      const known = account.osUser ? checkedFor(account.osUser) : undefined;
-      const keepLogins = new Set(
-        (yield* instances.listInstances).flatMap((instance) =>
-          instance.makePersonalAuth === undefined ? [] : [instance.instanceId],
-        ),
+      const known = account.home ? checkedFor(account.memberId) : undefined;
+      const all = new Map(
+        (yield* instances.listInstances).map((instance) => [instance.instanceId, instance]),
       );
       return providers.map((provider) =>
         providerFor(
           account,
           provider,
           known?.get(provider.instanceId)?.provider,
-          keepLogins.has(provider.instanceId),
+          all.get(provider.instanceId)?.makePersonalAuth !== undefined,
+          all.get(provider.instanceId)?.auth?.credentialBinding?.owner === "t3",
         ),
       );
     });
@@ -168,7 +175,7 @@ export const layer = Layer.effect(
     const getProviders = Effect.gen(function* () {
       const providers = yield* base.getProviders;
       const account = yield* person;
-      if (account?.osUser) yield* checkStale(account, account.osUser, providers);
+      if (account?.home) yield* checkStale(account, providers);
       return yield* view(providers);
     });
 
@@ -178,35 +185,32 @@ export const layer = Layer.effect(
       providers: ReadonlyArray<ServerProvider>,
     ) {
       const account = yield* person;
-      if (!account?.osUser) return yield* view(providers);
-      const { osUser } = account;
+      if (!account?.home) return yield* view(providers);
       yield* Effect.forEach(
         providers.filter((provider) => provider.enabled && wanted(provider)),
-        (provider) => check(account, osUser, provider.instanceId),
+        (provider) => check(account, provider.instanceId),
         { concurrency: "unbounded", discard: true },
       );
       return yield* view(providers);
     });
 
-    const personalChanges = Effect.fnUntraced(function* (
-      account: ExecutionAccount,
-      osUser: string,
-    ) {
+    const personalChanges = Effect.fnUntraced(function* (account: ExecutionAccount) {
       const own = yield* PubSub.subscribe(changed);
       const recheckSignedOut = base.getProviders.pipe(
         Effect.map((providers) =>
           providers.filter(
             ({ instanceId }) =>
-              checkedFor(osUser).get(instanceId)?.provider?.auth.status === "unauthenticated",
+              checkedFor(account.memberId).get(instanceId)?.provider?.auth.status ===
+              "unauthenticated",
           ),
         ),
-        Effect.flatMap((signedOut) => checkStale(account, osUser, signedOut)),
+        Effect.flatMap((signedOut) => checkStale(account, signedOut)),
       );
       return Stream.mergeAll(
         [
           registry.streamChanges,
           Stream.fromSubscription(own).pipe(
-            Stream.filter((who) => who === osUser),
+            Stream.filter((who) => who === account.memberId),
             Stream.mapEffect(() => base.getProviders),
           ),
           Stream.fromSchedule(Schedule.spaced(SIGNED_OUT_RECHECK)).pipe(
@@ -278,8 +282,8 @@ export const layer = Layer.effect(
       get streamChanges() {
         return Stream.unwrap(
           Effect.flatMap(person, (account) =>
-            account?.osUser
-              ? personalChanges(account, account.osUser)
+            account?.home
+              ? personalChanges(account)
               : Effect.succeed(
                   account === undefined
                     ? registry.streamChanges

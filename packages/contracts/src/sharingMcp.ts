@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { EnvironmentId, IsoDateTime, TrimmedNonEmptyString } from "./baseSchemas.ts";
-import { AssignedAccount, LinuxUser, MemberName } from "./multiplayer.ts";
+import { MemberName } from "./multiplayer.ts";
 import { OrchestratorMcpClientRequestId } from "./orchestratorMcp.ts";
 
 export const SharingMcpReadResult = Schema.Struct({
@@ -10,23 +10,16 @@ export const SharingMcpReadResult = Schema.Struct({
   people: Schema.Array(
     Schema.Struct({
       name: MemberName,
-      account: LinuxUser,
       owner: Schema.Boolean,
-      problem: Schema.NullOr(Schema.String),
     }),
   ),
-  servicesAccount: Schema.NullOr(LinuxUser),
   invitations: Schema.Array(
     Schema.Struct({
       name: MemberName,
-      account: LinuxUser,
       status: Schema.Literals(["open", "waiting_for_approval"]),
       expiresAt: IsoDateTime,
     }),
   ).annotate({ description: "Only for the owner's agents." }),
-  accountsUsedBefore: Schema.Array(AssignedAccount).annotate({
-    description: "Still hold their last holder's files and logins. Never give one to someone else.",
-  }),
   guide: Schema.optional(Schema.String).annotate({
     description: "How to prepare a machine to share. Follow it.",
   }),
@@ -44,8 +37,6 @@ export const SharingMcpRequestInput = Schema.Struct({
         description: "HTTPS or Tailscale address everyone can open.",
       }),
       ownerName: MemberName,
-      ownerAccount: LinuxUser,
-      servicesAccount: LinuxUser,
     }),
   ).annotate({
     description: "A separate machine you prepared as `t3_sharing_read` says.",
@@ -53,7 +44,6 @@ export const SharingMcpRequestInput = Schema.Struct({
   invite: Schema.optional(
     Schema.Struct({
       name: MemberName,
-      account: LinuxUser.annotate({ description: "Their own new Linux account." }),
       requiresApproval: Schema.optional(Schema.Boolean).annotate({
         description: "The user compares a code first.",
       }),

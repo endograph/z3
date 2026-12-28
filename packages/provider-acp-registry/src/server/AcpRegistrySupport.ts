@@ -14,7 +14,6 @@ import { TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
 import type { AcpRegistryDistributionPreference } from "../settings.ts";
 import type { AcpRegistrySettings } from "../settings.ts";
 import { cliArchiveTarCommand } from "@t3tools/shared/cliRelease";
-import { ExecutionIdentity } from "@t3tools/shared/executionIdentity";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   mergePathEntries,
@@ -2457,8 +2456,6 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
               // Read under the permit, so a launch from before a concurrent repair may still retry.
               const previousRepairs = npmRepairCounts.get(packageInstallRoot(agent, "npx")) ?? 0;
               if (previousRepairs >= 3) return;
-              // npm would run as that person, and their account would own what everyone's agents run.
-              if ((yield* ExecutionIdentity)?.osUser !== undefined) return;
               // Release only the failed launch's lease. Other probes or sessions may still use it.
               repairInstall = Scope.close(leaseScope, Exit.void).pipe(
                 Effect.andThen(

@@ -1019,7 +1019,7 @@ it.effect("requires provider management to send /logout through chat", () =>
   }).pipe(Effect.scoped),
 );
 
-it.effect("signs only people with a Linux account of their own in to a provider", () =>
+it.effect("signs only people with a folder of their own in to a provider", () =>
   Effect.gen(function* () {
     const tested = [WS_METHODS.providerAuthStart, WS_METHODS.serverUpdateProvider] as const;
     const group = WsRpcGroup.omit(
@@ -1032,7 +1032,7 @@ it.effect("signs only people with a Linux account of their own in to a provider"
     const handlers = group.toLayer({
       [WS_METHODS.providerAuthStart]: () =>
         ExecutionIdentity.pipe(
-          Effect.tap((account) => Effect.sync(() => handled.push(account?.osUser))),
+          Effect.tap((account) => Effect.sync(() => handled.push(account?.home))),
           Effect.as({
             instanceId: ProviderInstanceId.make("codex"),
             phase: "idle" as const,
@@ -1045,7 +1045,7 @@ it.effect("signs only people with a Linux account of their own in to a provider"
       [WS_METHODS.serverUpdateProvider]: () => Effect.die("reached a server setting"),
     });
     const attempt = Effect.fn("attempt")(function* (
-      osUser: string | null | undefined,
+      home: string | null | undefined,
       scopes: ReadonlyArray<AuthEnvironmentScope>,
       method: (typeof tested)[number] = WS_METHODS.providerAuthStart,
     ) {
@@ -1054,7 +1054,7 @@ it.effect("signs only people with a Linux account of their own in to a provider"
         Effect.provideService(ExecutionIdentity, {
           memberId: "bob",
           label: "Bob",
-          osUser,
+          home,
           isOwner: false,
         }),
       );
@@ -1067,15 +1067,15 @@ it.effect("signs only people with a Linux account of their own in to a provider"
 
     expect(yield* attempt(undefined, personal).pipe(Effect.flip)).toMatchObject(denied);
     expect(yield* attempt(null, personal).pipe(Effect.flip)).toMatchObject(denied);
-    expect(yield* attempt("bob", [AuthOrchestrationOperateScope]).pipe(Effect.flip)).toMatchObject(
-      denied,
-    );
     expect(
-      yield* attempt("bob", personal, WS_METHODS.serverUpdateProvider).pipe(Effect.flip),
+      yield* attempt("/people/bob", [AuthOrchestrationOperateScope]).pipe(Effect.flip),
+    ).toMatchObject(denied);
+    expect(
+      yield* attempt("/people/bob", personal, WS_METHODS.serverUpdateProvider).pipe(Effect.flip),
     ).toMatchObject(denied);
     expect(handled).toEqual([]);
 
-    yield* attempt("bob", personal);
-    expect(handled).toEqual(["bob"]);
+    yield* attempt("/people/bob", personal);
+    expect(handled).toEqual(["/people/bob"]);
   }).pipe(Effect.scoped),
 );

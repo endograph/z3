@@ -23,11 +23,10 @@ import * as Scope from "effect/Scope";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { createModelCapabilities } from "@t3tools/shared/model";
-import { ExecutionIdentity } from "@t3tools/shared/executionIdentity";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { parseCliArgs } from "@t3tools/shared/cliArgs";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
-import { bindLaunch } from "../multiplayer/ExecutionIdentity.ts";
+import { boundSpawner } from "../multiplayer/ExecutionIdentity.ts";
 import * as LaunchedChild from "../process/launchedChild.ts";
 import * as SpawnWorker from "../process/SpawnWorker.ts";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
@@ -294,7 +293,7 @@ export function buildClaudeCapabilitiesProbeQueryOptions(input: {
   readonly cwd: string | undefined;
   readonly managedMcpConfig: boolean;
   readonly spawnVia: LaunchedChild.Spawn | "launcher-thread" | undefined;
-  readonly settings?: string | undefined;
+  readonly settingsFile?: string | undefined;
 }): ClaudeQueryOptions {
   const { spawnVia } = input;
   return {
@@ -313,7 +312,7 @@ export function buildClaudeCapabilitiesProbeQueryOptions(input: {
     abortController: input.abortController,
     settingSources: [...CLAUDE_CAPABILITIES_PROBE_SETTING_SOURCES],
     // Keep settings for slash-command discovery, but disable hooks so health checks do not run SessionStart repeatedly.
-    settings: input.settings ?? CLAUDE_CAPABILITIES_PROBE_SETTINGS,
+    settings: input.settingsFile ?? CLAUDE_CAPABILITIES_PROBE_SETTINGS,
     allowedTools: [],
     // Exclude filesystem MCP servers; omit strict mode when managed-mcp.json already excludes them and forbids the flag.
     mcpServers: {},
@@ -634,35 +633,32 @@ const probeClaudeCapabilities = (
         })
       : 0;
     // A private file keeps launch credentials off argv and at --settings precedence, as in chat.
-    let settings: string | undefined;
+    let settingsFile: string | undefined;
     if (hasLaunchAuth || enabledPlugins !== undefined || skillOverrides !== undefined) {
-      const isPerson = (yield* ExecutionIdentity)?.osUser !== undefined;
-      const encoded = yield* encodeClaudeProbeSettingsFile({
-        ...CLAUDE_CAPABILITIES_PROBE_SETTINGS,
-        ...(hasLaunchAuth && !isPerson ? { env: launchAuthEnv } : {}),
-        ...(enabledPlugins === undefined ? {} : { enabledPlugins }),
-        ...(skillOverrides === undefined ? {} : { skillOverrides }),
-      });
-      if (isPerson) {
-        // Another account could not read the file, and gets no login to protect.
-        settings = encoded;
-      } else {
-        const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        settings = path.join(
-          yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-probe-" }),
-          "settings.json",
-        );
-        yield* fileSystem.writeFileString(settings, encoded, { mode: 0o600 });
-      }
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      settingsFile = path.join(
+        yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-probe-" }),
+        "settings.json",
+      );
+      yield* fileSystem.writeFileString(
+        settingsFile,
+        yield* encodeClaudeProbeSettingsFile({
+          ...CLAUDE_CAPABILITIES_PROBE_SETTINGS,
+          ...(hasLaunchAuth ? { env: launchAuthEnv } : {}),
+          ...(enabledPlugins === undefined ? {} : { enabledPlugins }),
+          ...(skillOverrides === undefined ? {} : { skillOverrides }),
+        }),
+        { mode: 0o600 },
+      );
     }
     const platform = yield* HostProcess.Platform;
     const spawnVia =
       platform === "win32"
         ? "launcher-thread"
         : platform === "linux"
-          ? yield* bindLaunch<LaunchedChild.LaunchOptions, ReturnType<LaunchedChild.Spawn>>(
-              LaunchedChild.makeLaunch(yield* ChildProcessSpawner.ChildProcessSpawner),
+          ? LaunchedChild.makeLaunch(
+              yield* boundSpawner(yield* ChildProcessSpawner.ChildProcessSpawner),
             )
           : undefined;
     // Load before calling the SDK: a timeout here interrupts the probe before any CLI spawns.
@@ -684,7 +680,7 @@ const probeClaudeCapabilities = (
             cwd,
             managedMcpConfig,
             spawnVia,
-            settings,
+            settingsFile,
           }),
         });
         const init = await q.initializationResult();

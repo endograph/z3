@@ -1,52 +1,94 @@
+// oxlint-disable effecttsgo/node-builtin-import -- reads the Linux account's own home, wherever HOME points.
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 
-import * as ExecutionIdentity from "./ExecutionIdentity.ts";
+/**
+ * Hidden entries that hold no logins, each with what may be in it. Everything else hidden is
+ * refused rather than listed, since programs keep logins in more places than anyone can name.
+ */
+const HARMLESS: ReadonlyMap<string, ReadonlyArray<string> | null> = new Map([
+  [".ssh", ["config", "authorized_keys"]],
+  [".config", ["systemd"]],
+  [".local", ["bin", "lib"]],
+  ...[".bashrc", ".bash_profile", ".bash_login", ".bash_logout", ".profile"].map(
+    (name) => [name, null] as const,
+  ),
+  ...[".zshrc", ".zprofile", ".zshenv", ".zlogin", ".hushlogin"].map(
+    (name) => [name, null] as const,
+  ),
+]);
 
-export interface HostProblems {
-  /** Stops everyone's work; null when the host is as it was set up. */
-  readonly environment: string | null;
-  /** By Linux account, each stopping the work of whoever has it. */
-  readonly accounts: ReadonlyMap<string, string>;
+const canWrite = (path: string) => {
+  try {
+    NodeFS.accessSync(path, NodeFS.constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const list = (path: string) => {
+  try {
+    return NodeFS.readdirSync(path);
+  } catch {
+    return [];
+  }
+};
+
+/**
+ * What is wrong with the home of the Linux account everyone's work runs as. Work is pointed at its
+ * person's folder, but what ignores that ends up here, where it must find no login and leave none.
+ */
+export function accountHomeProblem(home: string, baseDir: string): string | null {
+  const found = list(home).flatMap((name) => {
+    const path = NodePath.join(home, name);
+    if (!name.startsWith(".") || `${baseDir}/`.startsWith(`${path}/`)) return [];
+    const allowed = HARMLESS.get(name);
+    if (allowed === null) return [];
+    if (allowed === undefined) return [path];
+    return list(path).flatMap((entry) =>
+      allowed.includes(entry) ? [] : [NodePath.join(path, entry)],
+    );
+  });
+  if (found.length > 0) {
+    const named = found.slice(0, 6).join(", ");
+    const more = found.length > 6 ? ` and ${found.length - 6} more` : "";
+    return `Move or delete ${named}${more}, then try again. Everyone's work runs as T3 Code's Linux account, so its home must hold no logins.`;
+  }
+  const writable = [home, NodePath.join(home, ".ssh")].find(canWrite);
+  return writable === undefined
+    ? null
+    : `Run "sudo chown root: ${writable} && sudo chmod 755 ${writable}", then try again. Work could otherwise leave logins for everyone in that folder of T3 Code's Linux account.`;
 }
 
 /**
- * Whether this host still keeps people apart. Accounts, sudoers and folders are changed outside
- * T3 Code, so this runs when sharing is set up and whenever the server starts.
+ * Why nobody's work may start here, or null when it may. The host is changed outside T3 Code, so
+ * this runs when sharing is set up and whenever the server starts.
  */
 export const checkHost = Effect.fn("HostCheck.checkHost")(function* (
   sql: SqlClient.SqlClient,
-  folders: ExecutionIdentity.EnvironmentFolders,
-  people: ReadonlyArray<string>,
-  servicesUser: string | null,
-  serverUid = process.getuid?.() ?? 0,
-): Effect.fn.Return<HostProblems> {
+  baseDir: string,
+) {
+  if ((yield* HostProcess.Platform) !== "linux") return "Sharing needs T3 Code to run on Linux.";
+  if (process.getuid?.() === 0) {
+    return "T3 Code runs as root here. Run it as an account of its own.";
+  }
   const [link] = yield* sql<{
     label: string;
   }>`SELECT label FROM peer_environment_links LIMIT 1`.pipe(Effect.orDie);
-  const environment =
-    process.getuid?.() === 0
-      ? "T3 Code runs as root here. Run it as an account of its own."
-      : process.getuid?.() !== serverUid
-        ? "T3 Code runs as another account than when sharing was set up."
-        : link !== undefined
-          ? `This environment is linked to ${link.label}, so people here could work there. Unlink it first.`
-          : null;
-  const checkouts = yield* sql<{ workspace_root: string }>`
-    SELECT workspace_root FROM projection_projects WHERE deleted_at IS NULL`.pipe(Effect.orDie);
-  const problems = new Map<string, string>();
-  yield* Effect.forEach(
-    new Set(servicesUser === null ? people : [...people, servicesUser]),
-    Effect.fnUntraced(function* (name) {
-      const problem = yield* ExecutionIdentity.accountProblem(
-        name,
-        folders,
-        checkouts.map((project) => project.workspace_root),
-        name !== servicesUser,
-      );
-      if (problem !== null) problems.set(name, problem);
-    }),
-    { discard: true },
-  );
-  return { environment, accounts: problems };
+  if (link !== undefined) {
+    return `This environment is linked to ${link.label}, so people here could work there. Unlink it first.`;
+  }
+  const { HOME = "" } = yield* HostProcess.Environment;
+  const homes = new Set([NodeOS.userInfo().homedir, HOME]);
+  for (const home of homes) {
+    const problem = home === "" ? null : accountHomeProblem(home, baseDir);
+    if (problem !== null) return problem;
+  }
+  return null;
 });

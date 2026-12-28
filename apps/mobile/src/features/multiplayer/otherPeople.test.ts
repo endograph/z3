@@ -31,8 +31,6 @@ const id = ThreadId.make;
 const member = (memberId: MemberId, name: string) => ({
   id: memberId,
   name,
-  osUser: name.toLowerCase(),
-  problem: null,
   removed: false,
   devices: 1,
 });

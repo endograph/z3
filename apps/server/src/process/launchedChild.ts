@@ -4,7 +4,6 @@ import * as NodeEvents from "node:events";
 import * as NodeStream from "node:stream";
 
 import * as EffectNodeStream from "@effect/platform-node/NodeStream";
-import { signalLaunched } from "@t3tools/shared/accountProcesses";
 import { exitSignalFromCause } from "@t3tools/shared/AgentScope";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -69,7 +68,7 @@ class LaunchedChild extends NodeEvents.EventEmitter {
       return true;
     }
     try {
-      signalLaunched(this.pid, signal);
+      process.kill(this.pid, signal);
       return true;
     } catch {
       return false;

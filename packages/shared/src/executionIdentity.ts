@@ -1,17 +1,17 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 
-/** The person a fiber works for in a shared environment. Read when used: both fields can change. */
+/** The person a fiber works for in a shared environment. Read when used: every field can change. */
 export interface ExecutionAccount {
   readonly memberId: string;
   /** Who the work belongs to, for messages. */
   readonly label: string;
   /**
-   * Linux account commands run as. Null refuses to start anything; undefined runs as the server,
-   * which only the environment's owner may have.
+   * The folder their commands get as HOME. Null refuses to start anything; undefined runs as the
+   * server itself, which only happens in a personal environment.
    */
-  readonly osUser: string | null | undefined;
-  /** Why `osUser` is null, when the host is to blame. */
+  readonly home: string | null | undefined;
+  /** Why `home` is null, when the host is to blame. */
   readonly problem?: string | undefined;
   /** Logins saved in Settings or the server's environment are the owner's. */
   readonly isOwner: boolean;
@@ -20,6 +20,12 @@ export interface ExecutionAccount {
 /** Undefined is the server itself, which is all a personal environment ever sees. */
 export const ExecutionIdentity = Context.Reference<ExecutionAccount | undefined>(
   "@t3tools/shared/ExecutionIdentity",
+  { defaultValue: () => undefined },
+);
+
+/** The thread this fiber works for, to name it in processes that do not name one themselves. */
+export const ExecutionThread = Context.Reference<string | undefined>(
+  "@t3tools/shared/ExecutionThread",
   { defaultValue: () => undefined },
 );
 
@@ -34,7 +40,13 @@ export const usesEnvironmentLogins = Effect.map(
   (account) => account === undefined || account.isOwner,
 );
 
-/** Keeps what one account's CLI answered away from another's; empty for the server's own. */
+/** Why a login T3 Code itself keeps is refused to anyone but the owner. */
+export const ownerLoginDetail = (provider: string) =>
+  `${provider} uses the login of this environment's owner here, so it cannot work for anyone else. Choose another provider.`;
+
+/** Keeps what one person's CLI answered away from another's; empty for the server's own. */
 export const executionCacheKey = Effect.map(ExecutionIdentity, (account) =>
-  account === undefined || account.osUser === undefined ? "" : `as:${account.osUser ?? "nobody"}`,
+  account === undefined || account.home === undefined
+    ? ""
+    : `as:${account.home === null ? "nobody" : account.memberId}`,
 );

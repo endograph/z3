@@ -63,8 +63,7 @@ export function SharedServicesControl({
         </PopoverTitle>
         <p className="mt-1 text-xs text-muted-foreground">
           <T>
-            One copy runs for everyone, under the project's own account. Anyone here can start or
-            stop it.
+            One copy runs for everyone, without anyone's logins. Anyone here can start or stop it.
           </T>
         </p>
         {services.length === 0 ? null : (

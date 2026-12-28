@@ -227,7 +227,6 @@ import {
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import * as EnvironmentAuthPolicy from "./auth/EnvironmentAuthPolicy.ts";
 import * as CloudHttp from "./cloud/http.ts";
-import * as ExecutionIdentity from "./multiplayer/ExecutionIdentity.ts";
 import * as HostHandoff from "./multiplayer/HostHandoff.ts";
 import * as MemberLinks from "./multiplayer/MemberLinks.ts";
 import * as MemberProviders from "./multiplayer/MemberProviders.ts";
@@ -422,8 +421,7 @@ const layerRelayClient = Layer.unwrap(
 
 // NodeServices and NodeHttpServer each output Node's own spawner and file system, so each is
 // followed by these.
-const layerFileSystem = ExecutionIdentity.layerFileSystem.pipe(
-  Layer.provideMerge(WatchWorker.layer),
+const layerFileSystem = WatchWorker.layer.pipe(
   Layer.provide(AsarSafeFileSystem.layer),
   Layer.provide(NodeServices.layer),
 );

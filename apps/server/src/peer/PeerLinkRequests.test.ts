@@ -1058,8 +1058,8 @@ it.effect("a card about sharing takes no link, and tells the agent nothing it co
       const { id } = yield* a.requests.requestSharing(scope, {
         sharing: {
           environmentId: box.environmentId,
-          host: { url: b.url, name: "Alice", osUser: "alice", servicesUser: "services" },
-          invite: { name: "Bob", osUser: "bob", requiresApproval: true },
+          host: { url: b.url, name: "Alice" },
+          invite: { name: "Bob", requiresApproval: true },
         },
         reason: "Share the box.",
         clientRequestId: "share-box",

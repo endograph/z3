@@ -93,8 +93,6 @@ export function rememberMultiplayer(state: MultiplayerState): string {
       canManage: false,
       members: state.people.members,
       invites: [],
-      accounts: [],
-      servicesUser: null,
       services: [],
       instructions: "",
       problem: null,

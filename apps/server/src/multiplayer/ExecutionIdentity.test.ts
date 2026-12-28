@@ -2,39 +2,53 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { runAs } from "@t3tools/shared/executionIdentity";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { vi } from "vite-plus/test";
 
 import * as ExecutionIdentity from "./ExecutionIdentity.ts";
+import { accountHomeProblem } from "./HostCheck.ts";
 
-it("a person's command gets none of the server's logins", () => {
-  const { env, args } = ExecutionIdentity.memberCommand("alice", "claude", ["--version"], {
-    PATH: "/home/server/bin:/opt/tools/bin:relative",
-    HOME: "/home/server",
-    CLAUDE_CONFIG_DIR: "/home/server/.claude",
-    CLAUDE_CODE_OAUTH_TOKEN: "server-token",
-    ANTHROPIC_API_KEY: "server-token",
-    GH_TOKEN: "server-token",
-    T3CODE_HOME: "/home/server/.t3",
-    SSH_AUTH_SOCK: "/run/user/1000/agent",
-    DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus",
+const alice = { memberId: "alice", home: "/data/people/alice" };
+
+it("a person's command gets their folder and none of the server's logins", () => {
+  const env = ExecutionIdentity.personEnvironment(
+    alice,
+    {
+      PATH: "/opt/tools/bin",
+      HOME: "/home/server",
+      CLAUDE_CONFIG_DIR: "/home/server/.claude",
+      CLAUDE_CODE_OAUTH_TOKEN: "server-token",
+      ANTHROPIC_API_KEY: "server-token",
+      GH_TOKEN: "server-token",
+      T3CODE_HOME: "/home/server/.t3",
+      T3_PERSON: "bob",
+      SSH_AUTH_SOCK: "/run/user/1000/agent",
+      XDG_CONFIG_HOME: "/home/server/.config",
+      XDG_RUNTIME_DIR: "/run/user/1000",
+      CLAUDE_CODE_ENTRYPOINT: "sdk",
+      TERM: "xterm",
+    },
+    "thread",
+  );
+  expect(env).toEqual({
     CLAUDE_CODE_ENTRYPOINT: "sdk",
+    DBUS_SESSION_BUS_ADDRESS: "disabled:",
+    GIT_CONFIG_COUNT: "1",
+    GIT_CONFIG_KEY_0: "user.useConfigOnly",
+    GIT_CONFIG_VALUE_0: "true",
+    GNUPGHOME: "/data/people/alice/./.gnupg",
+    HOME: "/data/people/alice",
+    PATH: "/data/people/alice/.local/bin:/data/people/alice/bin:/data/people/alice/.npm-global/bin:/data/people/alice/.bun/bin:/opt/tools/bin",
+    SCREENDIR: "/data/people/alice/.run",
+    T3CODE_THREAD_ID: "thread",
+    T3_PERSON: "alice",
     TERM: "xterm",
+    TMUX_TMPDIR: "/data/people/alice/.run",
+    XDG_RUNTIME_DIR: "/data/people/alice/.run",
   });
-  expect(Object.keys(env).toSorted()).toEqual([
-    "CLAUDE_CODE_ENTRYPOINT",
-    "GIT_CONFIG_COUNT",
-    "GIT_CONFIG_KEY_0",
-    "GIT_CONFIG_VALUE_0",
-    "PATH",
-    "T3_MEMBER_PATH",
-    "TERM",
-  ]);
-  expect(env.T3_MEMBER_PATH?.split(":")[0]).toBe("/opt/tools/bin");
-  expect(env.T3_MEMBER_PATH).not.toContain("/home/server");
-  expect(args.join(" ")).not.toContain("server-token");
 });
 
 it("what the server was started with stays with it, and what a command is given arrives", () => {
@@ -54,9 +68,9 @@ it("what the server was started with stays with it, and what a command is given 
   };
   for (const [name, value] of Object.entries(ambient)) vi.stubEnv(name, value);
   try {
-    const none = ExecutionIdentity.memberEnvironment(process.env);
+    const none = ExecutionIdentity.personEnvironment(alice, process.env);
     expect(Object.values(none).join("\n")).not.toContain("ambient");
-    expect(none).toMatchObject({ GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "safe.directory" });
+    expect(none).toMatchObject({ GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "user.useConfigOnly" });
 
     const given = {
       T3_MCP_BEARER_TOKEN: "this-thread",
@@ -64,7 +78,7 @@ it("what the server was started with stays with it, and what a command is given 
       T3CODE_THREAD_ID: "thread",
       MCP_CONNECTION_NONBLOCKING: "1",
     };
-    const passed = ExecutionIdentity.memberEnvironment({
+    const passed = ExecutionIdentity.personEnvironment(alice, {
       ...process.env,
       ...given,
       CLAUDE_CODE_CUSTOM_HEADERS: "from settings",
@@ -77,7 +91,7 @@ it("what the server was started with stays with it, and what a command is given 
       GIT_CONFIG_COUNT: "2",
       GIT_CONFIG_KEY_0: "http.https://github.example/.extraheader",
       GIT_CONFIG_VALUE_0: "AUTHORIZATION: basic their-own",
-      GIT_CONFIG_KEY_1: "safe.directory",
+      GIT_CONFIG_KEY_1: "user.useConfigOnly",
     });
     expect(passed.CLAUDE_CODE_CUSTOM_HEADERS).toBeUndefined();
     expect(Object.values(passed).join("\n")).not.toContain("ambient");
@@ -86,15 +100,7 @@ it("what the server was started with stays with it, and what a command is given 
   }
 });
 
-it("a CLI in the server's home is looked up in the person's own", () => {
-  const { args } = ExecutionIdentity.memberCommand("alice", "/home/server/bin/claude", [], {});
-  expect(args.at(-1)).toBe("claude");
-});
-
-it.effect.each([
-  { osUser: null, case: "without an account" },
-  { osUser: "no-such-account-here", case: "whose account is gone" },
-])("a person $case starts nothing, not even as the server", ({ osUser }) => {
+it("work whose person is unknown starts nothing, not even as the server", () => {
   const started: Array<ChildProcess.Command> = [];
   const layerBase = Layer.effect(
     ChildProcessSpawner.ChildProcessSpawner,
@@ -107,16 +113,14 @@ it.effect.each([
   );
   return Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-    const launch = yield* ExecutionIdentity.bindLaunch(
-      (command: string, args: ReadonlyArray<string>, _options: { stdio: ReadonlyArray<unknown> }) =>
-        started.push(ChildProcess.make(command, args)),
-    );
-    const error = yield* Effect.flip(spawner.spawn(ChildProcess.make("true", [])));
-    expect(error.reason._tag).toBe("PermissionDenied");
-    expect(() => launch("true", [], { stdio: [] })).toThrow();
+    const later = yield* ExecutionIdentity.boundSpawner(spawner);
+    const command = ChildProcess.make("true", []);
+    expect((yield* Effect.flip(spawner.spawn(command))).reason._tag).toBe("PermissionDenied");
+    const outside = later.spawn(command).pipe(runAs(undefined));
+    expect((yield* Effect.flip(outside)).reason._tag).toBe("PermissionDenied");
     expect(started).toEqual([]);
   }).pipe(
-    runAs({ memberId: "alice", label: "Alice", osUser, isOwner: false }),
+    runAs({ memberId: "nobody", label: "This work", home: null, isOwner: false }),
     Effect.scoped,
     Effect.provide(
       ExecutionIdentity.layerSpawner.pipe(
@@ -124,5 +128,28 @@ it.effect.each([
         Layer.provide(NodeServices.layer),
       ),
     ),
+    Effect.runPromise,
   );
 });
+
+it.effect("sharing is refused while the Linux account's home holds or could get logins", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const home = yield* fs.makeTempDirectoryScoped();
+    const problem = () => accountHomeProblem(home, `${home}/.t3`);
+    for (const folder of [".t3", ".ssh", "projects"]) yield* fs.makeDirectory(`${home}/${folder}`);
+    yield* fs.writeFileString(`${home}/.ssh/config`, "");
+    yield* fs.writeFileString(`${home}/.profile`, "");
+    expect(problem()).toContain(`chown root: ${home} && `);
+    yield* fs.chmod(`${home}/.ssh`, 0o555);
+    yield* fs.chmod(home, 0o555);
+    expect(problem()).toBeNull();
+    yield* fs.chmod(home, 0o755);
+    yield* fs.makeDirectory(`${home}/.codex`);
+    yield* fs.chmod(`${home}/.ssh`, 0o755);
+    yield* fs.writeFileString(`${home}/.ssh/id_ed25519`, "");
+    yield* fs.chmod(home, 0o555);
+    expect(problem()).toContain(`${home}/.codex, ${home}/.ssh/id_ed25519`);
+    yield* fs.chmod(home, 0o755);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);

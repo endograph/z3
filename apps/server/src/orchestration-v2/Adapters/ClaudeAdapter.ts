@@ -113,9 +113,8 @@ import {
   MCP_APP_OUTPUT_KEY,
   mcpAppToolResourceUri,
 } from "@t3tools/shared/mcpApp";
-import { signalLaunched } from "@t3tools/shared/accountProcesses";
 import { AgentScope, createScopeStopper } from "@t3tools/shared/AgentScope";
-import * as ExecutionIdentity from "../../multiplayer/ExecutionIdentity.ts";
+import { boundSpawner } from "../../multiplayer/ExecutionIdentity.ts";
 import * as LaunchedChild from "../../process/launchedChild.ts";
 import * as ProviderProcesses from "../../process/providerProcesses.ts";
 import * as SpawnWorker from "../../process/SpawnWorker.ts";
@@ -654,7 +653,7 @@ function parseClaudeProcessTable(table: string): ReadonlyArray<ClaudeProcessRow>
 function killClaudeDescendant(row: ClaudeProcessRow) {
   try {
     if (row.pgid === row.pid) signalProcessGroup(row.pid, "SIGKILL");
-    else signalLaunched(row.pid, "SIGKILL");
+    else process.kill(row.pid, "SIGKILL");
   } catch {}
 }
 
@@ -1792,8 +1791,6 @@ export const makeClaudeQueryRunner = (
     const providerProcesses = yield* ProviderProcesses.ProviderProcesses;
     const platform = yield* HostProcess.Platform;
     const runFork = Effect.runForkWith(yield* Effect.context<never>());
-    // On Linux the server's spawner is the process launcher, so the CLI never forks the server.
-    const serverLaunch = platform === "linux" ? LaunchedChild.makeLaunch(spawner) : undefined;
     const hostEnvironment = yield* HostProcess.Environment;
     const portDiscovery = yield* PortScanner.PortDiscovery;
     const processRunner = yield* ProcessRunner.make();
@@ -1955,13 +1952,9 @@ export const makeClaudeQueryRunner = (
 
     // The open span below is the tracing boundary for both attempts.
     const openQuery = Effect.fnUntraced(function* (input: ClaudeAgentSdkQueryOpenInput) {
+      // On Linux the server's spawner is the process launcher, so the CLI never forks the server.
       const launchChild =
-        serverLaunch === undefined
-          ? undefined
-          : yield* ExecutionIdentity.bindLaunch<
-              LaunchedChild.LaunchOptions,
-              ReturnType<LaunchedChild.Spawn>
-            >(serverLaunch);
+        platform === "linux" ? LaunchedChild.makeLaunch(yield* boundSpawner(spawner)) : undefined;
       let sessionId = input.options.resume ?? input.options.sessionId ?? "";
       const lastExit = closing.get(sessionId);
       if (lastExit !== undefined) {

@@ -48,29 +48,13 @@ export const layer = McpToolAccess.toLayer(SharingToolkit, {
         shared: people.shared,
         problem: people.problem,
         people: people.members.flatMap((member) =>
-          member.removed
-            ? []
-            : [
-                {
-                  name: member.name,
-                  account: member.osUser,
-                  owner: member.id === OWNER_MEMBER_ID,
-                  problem: member.problem,
-                },
-              ],
+          member.removed ? [] : [{ name: member.name, owner: member.id === OWNER_MEMBER_ID }],
         ),
-        servicesAccount: people.servicesUser,
         invitations: people.invites.map((invite) => ({
           name: invite.name,
-          account: invite.osUser,
           status: invite.claim === null ? ("open" as const) : ("waiting_for_approval" as const),
           expiresAt: invite.expiresAt,
         })),
-        accountsUsedBefore: people.accounts.filter(
-          ({ osUser }) =>
-            osUser !== people.servicesUser &&
-            !people.members.some((member) => !member.removed && member.osUser === osUser),
-        ),
         ...(people.shared ? {} : { guide: HOST_GUIDE }),
       };
     }),
@@ -109,15 +93,6 @@ export const layer = McpToolAccess.toLayer(SharingToolkit, {
             "That is the environment you run in, and it stays the user's alone. Prepare a separate machine as t3_sharing_read says.",
           );
         }
-        const accounts = [host.ownerAccount, host.servicesAccount, invite?.account].filter(
-          (account) => account !== undefined,
-        );
-        if (new Set(accounts).size !== accounts.length) {
-          return yield* refuse(
-            "invalid_request",
-            "Each person, and shared services, need a Linux account of their own.",
-          );
-        }
         // Refused before there is a card that could never be finished.
         yield* Effect.succeed(host.url).pipe(
           Effect.flatMap(encryptedPeerOrigin),
@@ -134,8 +109,6 @@ export const layer = McpToolAccess.toLayer(SharingToolkit, {
               host: {
                 url: host.url,
                 name: host.ownerName,
-                osUser: host.ownerAccount,
-                servicesUser: host.servicesAccount,
               },
             }),
         ...(invite === undefined
@@ -143,7 +116,6 @@ export const layer = McpToolAccess.toLayer(SharingToolkit, {
           : {
               invite: {
                 name: invite.name,
-                osUser: invite.account,
                 requiresApproval: invite.requiresApproval ?? false,
               },
             }),

@@ -43,7 +43,7 @@ export function InviteRow({
             Invitation for <Var>{invite.name}</Var>
           </T>
         }
-        description={gt`Linux account ${{ account: invite.osUser }} · works once, until ${{
+        description={gt`Works once, until ${{
           time: formatChatTimestampTooltip(invite.expiresAt, timestampFormat),
         }}`}
       >

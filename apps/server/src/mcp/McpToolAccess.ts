@@ -388,7 +388,7 @@ const assertOwner = Effect.flatMap(usesEnvironmentLogins, (isOwner) =>
     : new OrchestratorMcpFailure({
         code: "capability_denied",
         message:
-          "This environment is shared, and only its owner can change its settings and MCP servers. Ask them, or configure the tool for yourself in your own account.",
+          "This environment is shared, and only its owner can change its settings and MCP servers. Ask them, or configure the tool for yourself in your home folder.",
       }),
 );
 

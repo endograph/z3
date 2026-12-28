@@ -902,8 +902,8 @@ export const make = Effect.gen(function* () {
       survivesRestart,
       shared,
     }) {
-      // The server's systemd user session cannot hold another account's processes.
-      if ((yield* ExecutionIdentity)?.osUser !== undefined) return { command, args };
+      // systemd-run needs the server's session bus, which a person's commands do not get.
+      if ((yield* ExecutionIdentity)?.home !== undefined) return { command, args };
       const resolved = yield* resolve(command, env ?? hostEnvironment);
       if (resolved === null) return { command, args };
       const scope = yield* systemd;

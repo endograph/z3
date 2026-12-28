@@ -40,7 +40,6 @@ import { textDirection } from "~/textDirection";
 import { WorkLogRow } from "../chat/WorkLog";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { AccountReuseWarning, accountsUsedBefore, useAccountReuse } from "./AccountReuse";
 import { InviteRow, LinkRow, useBusy } from "./InviteRows";
 import { MemberLinkOption, useMemberLinkOption } from "./MemberLinkControls";
 import { useMultiplayerAction } from "./useMultiplayerAction";
@@ -126,25 +125,21 @@ function useSharingActions({ environmentId: askedIn, item }: SharingCard) {
     invite: async (
       environmentId: EnvironmentId,
       invite: NonNullable<SharingRequest["invite"]>,
-      options: { readonly reuseAccounts?: ReadonlyArray<string>; readonly replaces?: string },
+      replaces?: string,
     ) => {
       const base = addressOf(environmentId);
       if (base === null) throw cardError(gt`This app knows no address for that environment.`);
       const { invites } = await readPeople(environmentId);
       // An earlier attempt made it, and only the card's answer failed.
       if (invites.some((earlier) => earlier.id === made?.inviteId)) return;
-      if (
-        invites.some(
-          (earlier) => earlier.osUser === invite.osUser && earlier.id !== options.replaces,
-        )
-      ) {
-        throw cardError(gt`There already is an invitation for this Linux account.`);
+      if (invites.some((earlier) => earlier.name === invite.name && earlier.id !== replaces)) {
+        throw cardError(gt`There already is an invitation for ${{ name: invite.name }}.`);
       }
       const { token, inviteId } = await act(environmentId, {
         type: "invite",
         ...invite,
         ttlMinutes: INVITE_TTL_MINUTES,
-        ...options,
+        ...(replaces === undefined ? {} : { replaces }),
       });
       setMade({
         url: setPairingTokenOnUrl(new URL(JOIN_PAGE, base), token ?? "").toString(),
@@ -229,10 +224,7 @@ function OpenInvitation({
   const actions = useSharingActions(card);
   const [busy, during] = useBusy();
   const [error, setError] = useState<string | null>(null);
-  const reuse = useAccountReuse(people === null ? [] : accountsUsedBefore(people), [invite.osUser]);
-  const open = people?.invites.find(
-    ({ osUser, name }) => osUser === invite.osUser && name === invite.name,
-  );
+  const open = people?.invites.find(({ name }) => name === invite.name);
   // Used, withdrawn or expired: the answered row says enough.
   if (people === null || !people.canManage || open === undefined) return null;
   const link = made?.inviteId === open.id ? made.url : null;
@@ -249,18 +241,17 @@ function OpenInvitation({
           <p className="text-xs text-muted-foreground">
             <T>The link was shown once, in the app that made it. A new link replaces it.</T>
           </p>
-          <AccountReuseWarning reuse={reuse} disabled={busy} />
           <CardErrorText message={error} />
           <div className="flex justify-end">
             <Button
               size="xs"
               variant="outline"
-              disabled={busy || reuse.undecided}
+              disabled={busy}
               onClick={() =>
                 void during(async () => {
                   setError(null);
                   try {
-                    await actions.invite(sharedId, invite, { ...reuse.input, replaces: open.id });
+                    await actions.invite(sharedId, invite, open.id);
                   } catch (failure) {
                     setError(cardErrorOf(failure));
                   }
@@ -343,10 +334,6 @@ function PendingForm({
   const canAnswer = useAtomValue(
     peerLinkEnvironment.answerRequest.permissionAtom(card.environmentId),
   );
-  const reuse = useAccountReuse(
-    host !== undefined || people === null ? [] : accountsUsedBefore(people),
-    invite === undefined ? [] : [invite.osUser],
-  );
   const [busy, during] = useBusy();
   const [error, setError] = useState<string | null>(null);
   // Only what the machine or the server refused is worth handing to the agent.
@@ -363,9 +350,7 @@ function PendingForm({
   const earlier =
     mismatch !== null || invite === undefined || people === null
       ? []
-      : people.invites.filter(
-          (open) => open.osUser === invite.osUser && open.id !== made?.inviteId,
-        );
+      : people.invites.filter((open) => open.name === invite.name && open.id !== made?.inviteId);
   const ready =
     sharedId !== null &&
     mismatch === null &&
@@ -382,21 +367,11 @@ function PendingForm({
     const current = await actions.readPeople(environmentId);
     if (current.shared) {
       const owner = current.members.find((member) => member.id === OWNER_MEMBER_ID);
-      if (
-        owner?.name !== host.name ||
-        owner.osUser !== host.osUser ||
-        current.servicesUser !== host.servicesUser
-      ) {
-        throw cardError(gt`That machine is already shared, with other accounts than these.`);
+      if (owner?.name !== host.name) {
+        throw cardError(gt`That machine is already shared, under another name than yours.`);
       }
     } else {
-      await actions.act(environmentId, {
-        type: "share",
-        name: host.name,
-        osUser: host.osUser,
-        servicesUser: host.servicesUser,
-        expectUnused: true,
-      });
+      await actions.act(environmentId, { type: "share", name: host.name, expectUnused: true });
     }
     // Never in the way of sharing: People in Settings says why it failed and tries again.
     if (link !== null && link.choice !== null) await linkAsMember(link.choice, environmentId);
@@ -406,7 +381,7 @@ function PendingForm({
     setFailed(false);
     try {
       await share(environmentId);
-      if (invite !== undefined) await actions.invite(environmentId, invite, reuse.input);
+      if (invite !== undefined) await actions.invite(environmentId, invite);
     } catch (failure) {
       setError(cardErrorOf(failure));
       setFailed(true);
@@ -451,11 +426,7 @@ function PendingForm({
             <dt>
               <T>You</T>
             </dt>
-            <dd>{gt`${{ name: host.name }} · Linux account ${{ account: host.osUser }}`}</dd>
-            <dt>
-              <T>Shared services</T>
-            </dt>
-            <dd>{gt`Linux account ${{ account: host.servicesUser }}`}</dd>
+            <dd>{host.name}</dd>
           </>
         )}
         {invite === undefined ? null : (
@@ -465,8 +436,8 @@ function PendingForm({
             </dt>
             <dd>
               {invite.requiresApproval
-                ? gt`${{ name: invite.name }} · Linux account ${{ account: invite.osUser }} · works once, for 1 day · asks you before they get in`
-                : gt`${{ name: invite.name }} · Linux account ${{ account: invite.osUser }} · works once, for 1 day`}
+                ? gt`${{ name: invite.name }} · works once, for 1 day · asks you before they get in`
+                : gt`${{ name: invite.name }} · works once, for 1 day`}
             </dd>
           </>
         )}
@@ -499,8 +470,8 @@ function PendingForm({
         <>
           <p className="text-xs text-muted-foreground">
             <T>
-              There already is an invitation for this Linux account. Answer or revoke it before you
-              create another.
+              There already is an invitation for <Var>{invite?.name}</Var>. Answer or revoke it
+              before you create another.
             </T>
           </p>
           <div className={ROWS_CLASSNAME}>
@@ -510,7 +481,6 @@ function PendingForm({
           </div>
         </>
       )}
-      <AccountReuseWarning reuse={reuse} disabled={busy} />
       {ready || mismatch !== null || earlier.length > 0 ? null : (
         <p className="text-xs text-muted-foreground">
           {sharedId === null ? (
@@ -550,7 +520,7 @@ function PendingForm({
           </Button>
           <Button
             size="xs"
-            disabled={busy || !ready || reuse.undecided}
+            disabled={busy || !ready}
             onClick={() => {
               if (sharedId !== null) void during(() => finish(sharedId));
             }}

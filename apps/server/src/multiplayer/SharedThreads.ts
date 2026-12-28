@@ -4,7 +4,12 @@ import type {
   OrchestrationV2AppThread,
   OrchestrationV2ServerCommand,
 } from "@t3tools/contracts/orchestrationV2";
-import { type ExecutionAccount, ExecutionIdentity, runAs } from "@t3tools/shared/executionIdentity";
+import {
+  type ExecutionAccount,
+  ExecutionIdentity,
+  ExecutionThread,
+  runAs,
+} from "@t3tools/shared/executionIdentity";
 import { orchestrationV2WorktreePending } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { ThreadFollowError } from "@t3tools/contracts/threadFollows";
@@ -210,7 +215,9 @@ export const layerExecutor = Layer.effect(
           return yield* base.execute(effect, options);
         }
         const account = yield* store.accountOfThread(effect.threadId);
-        return yield* base.execute(effect, options).pipe(runAs(account));
+        return yield* base
+          .execute(effect, options)
+          .pipe(runAs(account), Effect.provideService(ExecutionThread, effect.threadId));
       }),
     });
   }),
@@ -258,20 +265,23 @@ export const layerSessions = Layer.effect(
     return ProviderSessionManager.ProviderSessionManagerV2.of({
       ...base,
       open: Effect.fn("SharedThreads.openSession")(function* (input) {
-        if (!store.isShared()) return yield* base.open(input);
         const account = yield* store.accountOfThread(input.threadId);
-        if (account.osUser === null) {
+        if (account.home === null) {
           return yield* new ProviderSessionManager.ProviderSessionOpenError({
             instanceId: input.modelSelection.instanceId,
             providerSessionId: input.providerSessionId,
-            cause: new Error(
-              account.problem ??
-                `${account.label} cannot run agents here: no Linux account belongs to this work.`,
-            ),
+            cause: new Error(account.problem),
           });
         }
         store.openSessions.set(input.providerSessionId, account.memberId as MemberId);
-        return withInstructions(yield* base.open(input).pipe(runAs(account)));
+        if (!store.isShared()) return yield* base.open(input);
+        return withInstructions(
+          yield* base.open(input).pipe(
+            runAs(account),
+            // An agent can serve several of a person's threads, and names each where it can.
+            Effect.provideService(ExecutionThread, undefined),
+          ),
+        );
       }),
     });
   }),

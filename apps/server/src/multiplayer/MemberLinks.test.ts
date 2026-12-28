@@ -51,11 +51,8 @@ const requestWith = (headers: Record<string, string> = {}) =>
 
 const share = Effect.gen(function* () {
   const store = yield* MultiplayerStore.MultiplayerStore;
-  yield* store.share({ name: "Olive", osUser: "olive" }, "services", {
-    environment: null,
-    accounts: new Map(),
-  });
-  yield* store.saveMember({ id: alice, name: "Alice", osUser: "alice", removed: false });
+  yield* store.share("Olive");
+  yield* store.saveMember({ id: alice, name: "Alice", removed: false });
 });
 
 const linkCode = Effect.gen(function* () {
@@ -119,7 +116,7 @@ it.effect("a link works for the person who asked for it, until they are removed"
     const { sessionId } = yield* authenticate(issued.access_token);
     expect(store.linkSession(sessionId)).toEqual(link);
 
-    yield* store.saveMember({ id: alice, name: "Alice", osUser: "alice", removed: true });
+    yield* store.saveMember({ id: alice, name: "Alice", removed: true });
     yield* Effect.flip(authenticate(issued.access_token));
   }).pipe(Effect.provide(layer)),
 );
@@ -139,7 +136,7 @@ it.effect("removing a person ends the link they were in the middle of making", (
     const code = yield* linkCode;
     yield* store.bindLinkCode(MultiplayerStore.hashLinkCode(code), link, Duration.minutes(1));
     const { exchange } = yield* approveWith(code);
-    yield* store.saveMember({ id: alice, name: "Alice", osUser: "alice", removed: true });
+    yield* store.saveMember({ id: alice, name: "Alice", removed: true });
     const error = yield* Effect.flip(exchange);
     expect(error.error).toBe("invalid_grant");
   }).pipe(Effect.provide(layer)),
