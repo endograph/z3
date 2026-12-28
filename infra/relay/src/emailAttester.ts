@@ -35,7 +35,9 @@ const Identity = Schema.Struct({
 const Jwks = Schema.Struct({
   keys: Schema.Array(Schema.Struct({ kid: text, kty: Schema.Literal("RSA"), n: text, e: text })),
 });
-const decodeTargets = Schema.decodeSync(Schema.fromJsonString(Schema.Record(Schema.String, text)));
+const decodeTargets = Schema.decodeSync(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Union([text, Schema.Array(text)]))),
+);
 const decodeCallbacks = Schema.decodeSync(Schema.fromJsonString(Schema.Array(text)));
 const decodeJwks = Schema.decodeUnknownSync(Jwks);
 const headers = {
@@ -45,7 +47,7 @@ const headers = {
     "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   "x-content-type-options": "nosniff",
 };
-const deny = () => new Response("Access denied", { status: 403, headers });
+const deny = (reason = "Access denied") => new Response(reason, { status: 403, headers });
 const escape = (value: string) =>
   value
     .replaceAll("&", "&amp;")
@@ -129,13 +131,21 @@ async function handle(request: Request, env: Bindings) {
     callback = param("callback");
   const targets = decodeTargets(env.TARGETS);
   const callbacks = decodeCallbacks(env.CALLBACKS);
+  const origins = Object.hasOwn(targets, envId) ? [targets[envId] ?? []].flat() : [];
+  if (origins.length === 0)
+    return deny("This machine is not set up for email sign-in. Ask the person who runs it.");
+  if (new URL(origin).origin !== origin) return deny();
+  if (!origins.includes(origin))
+    return deny(
+      `This machine is not set up for email sign-in at ${origin}. Ask the person who runs it to allow this address, or to send a link with another one.`,
+    );
+  if (!callbacks.includes(callback))
+    return deny(
+      "The app or page that asked for this sign-in is not allowed to receive it. Ask the person who runs this machine.",
+    );
   if (
-    !Object.hasOwn(targets, envId) ||
-    targets[envId] !== origin ||
-    new URL(origin).origin !== origin ||
     !["http:", "https:"].includes(new URL(origin).protocol) ||
-    !callbacks.includes(callback) ||
-    (Object.values(targets).includes(new URL(callback).origin) &&
+    (Object.values(targets).flat().includes(new URL(callback).origin) &&
       new URL(callback).origin !== origin) ||
     !(
       callback === "z3://attest" ||
@@ -204,4 +214,6 @@ async function handle(request: Request, env: Bindings) {
   });
 }
 
-export default { fetch: (request: Request, env: Bindings) => handle(request, env).catch(deny) };
+export default {
+  fetch: (request: Request, env: Bindings) => handle(request, env).catch(() => deny()),
+};

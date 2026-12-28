@@ -140,8 +140,40 @@ it.effect(
         }
         yield* TestClock.adjust("60 seconds");
         expect(yield* Effect.isFailure(verifyEmailAttestation(pin, token, binding))).toBe(true);
-        url.searchParams.set("callback", "https://other.example.com/pair");
-        expect((yield* request(access)).status).toBe(403);
+        const answer = Effect.fnUntraced(function* (
+          change: Record<string, string>,
+          sent: Record<string, string> = access,
+        ) {
+          for (const [name, value] of Object.entries(change)) url.searchParams.set(name, value);
+          const response = yield* request(sent);
+          return [response.status, yield* Effect.promise(() => response.text())] as const;
+        });
+        const [work, relay, other] = ["work", "relay", "other"].map(
+          (name) => `https://${name}.example.com`,
+        ) as [string, string, string];
+        const at = (origin: string, callback = origin + "/pair") => ({ origin, callback });
+        const refused = (reason: string) => [403, expect.stringContaining(reason)];
+        expect(yield* answer(at(work, other + "/pair"))).toEqual(refused("not allowed to receive"));
+        expect(yield* answer(at(relay))).toEqual(refused("at https://relay.example.com"));
+
+        env.TARGETS = JSON.stringify({ env: [work, relay], sibling: other });
+        env.CALLBACKS = JSON.stringify([
+          ...[work, relay, other].map((origin) => origin + "/pair"),
+          "z3://attest",
+        ]);
+        for (const origin of [work, relay]) {
+          expect((yield* answer(at(origin)))[0]).toBe(200);
+          expect((yield* answer(at(origin, "z3://attest")))[0]).toBe(200);
+        }
+        for (const [origin, elsewhere] of [
+          [work, relay],
+          [relay, work],
+          [work, other],
+        ] as const)
+          expect(yield* answer(at(origin, elsewhere + "/pair"))).toEqual([403, "Access denied"]);
+        expect(yield* answer(at(other))).toEqual(refused("at https://other.example.com"));
+        expect(yield* answer({ envId: "unknown" })).toEqual(refused("not set up for email"));
+        expect(yield* answer({}, {})).toEqual([403, "Access denied"]);
       } finally {
         jwks.mockRestore();
         clock.mockRestore();
