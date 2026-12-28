@@ -962,7 +962,7 @@ const RootStackConfig = createWorkspaceStackNavigator({
     }),
     ShareThread: createNativeStackScreen({
       screen: ShareThreadSheet,
-      options: sheetRoute({ detent: 0.82, itemStyle: "editor" }),
+      options: sheetRoute({ detent: 0.82, header: "none", android: "card" }),
     }),
     ThreadWorkspaceFolder: createNativeStackScreen({
       screen: ThreadWorkspaceFolderRoute,

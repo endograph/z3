@@ -9,9 +9,10 @@ import {
   anonymousLinkDenial,
   FOLLOWS_WARNING,
   hasLiveLink,
-  INVITED_CAN,
   LIVE_LINK_WARNING,
-  matchingContacts,
+  type CreatedThreadLink,
+  createThreadLinkRunner,
+  suggestedInvitees,
   type ThreadPerson,
   threadPersonStatus,
   typedContact,
@@ -21,7 +22,7 @@ import type { ThreadInviteContact } from "@t3tools/contracts/multiplayer";
 import { buildThreadInviteUrl } from "@t3tools/shared/remote";
 import { msg } from "gt-i18n";
 import { useState } from "react";
-import { useRoute } from "nitro-ui-navigation";
+import { useRoute, useNavigation, type StackNavigationProp } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
@@ -31,6 +32,7 @@ import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment } from "../../state/server.ts";
 import { environmentThreadDetails } from "../../state/threads.ts";
 import { readInviteAddress, useIsFollowing, useThreadPeople } from "../../state/threadSharing.ts";
+import { Button } from "../../ui/Button.tsx";
 import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
@@ -42,68 +44,159 @@ import { useNowMinuteMs } from "../usage/UsageLimits.tsx";
 import { runMultiplayerAction, useRemoveAccess } from "./useMultiplayerAction.ts";
 
 const NAME_MAX_LENGTH = 40;
-const SHOWN_CONTACTS = 3;
+interface CreationProps {
+  readonly busy: boolean;
+  readonly runCreation: ReturnType<typeof createThreadLinkRunner>;
+  readonly onCreated: (link: CreatedThreadLink) => void;
+}
 
 /** apps/mobile's ShareThreadSheet: who can open one thread, and the ways to let someone in. */
 export function ShareThreadScreen() {
   const theme = useTheme();
   const m = useMessages();
+  const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
+  const inviting = useRoute().name === "InviteToThread";
   const { environmentId, threadId } = useRoute().params as DetailRoutes["ShareThread"];
   const [threadRef] = useState<ScopedThreadRef>(() => ({ environmentId, threadId }));
   const { access, commons, people } = useThreadPeople(threadRef);
   // An older server lets this app make a link without saying so.
   const canShare = access?.canShare ?? commons === null;
+  const [created, setCreated] = useState<CreatedThreadLink | null>(null);
+  const [pending, setPending] = useState<string | null>(null);
+  const [runCreation] = useState(() => createThreadLinkRunner(setPending));
+  const creation = {
+    busy: pending !== null,
+    runCreation,
+    onCreated: setCreated,
+  };
+  const link = canShare ? created : null;
   const invited = people.filter(({ kind }) => kind !== "member");
   const isFollowing = useIsFollowing(threadRef);
   return (
     <View layout={{ flex: 1 }} style={{ background: theme.sheetSolid }}>
-      <NavigationBar title={{ text: m(msg("Share thread")) }} />
+      <NavigationBar
+        title={{ text: inviting && !link ? m(msg("Invite someone")) : m(msg("Share thread")) }}
+      />
       <ScrollPage
+        key={link ? "result" : "overview"}
+        lazy={inviting && !link}
         gap={24}
         paddingTop={16}
         paddingBottom={24}
         paddingHorizontal={20}
         background={theme.sheetSolid}
       >
-        <Note key="about">{canShare ? m(INVITED_CAN) : m(msg("Who can open this thread."))}</Note>
-        {canShare && access !== null ? (
+        {link ? (
+          <>
+            <View layout={{ gap: 12 }}>
+              <Text fontSize={20} fontWeight="semibold" color={theme.foreground} numberOfLines={0}>
+                {link.recipient
+                  ? m(msg`Link for ${{ name: link.recipient.name }}`)
+                  : m(msg("Anonymous link"))}
+              </Text>
+              <Button
+                tone="primary"
+                fullWidth
+                icon="square.and.arrow.up"
+                label={m(msg({ context: "verb, opens the system share sheet" })`Share link`)}
+                onPress={() => shareUrl(link.url)}
+              />
+              <Button
+                fullWidth
+                icon="doc.on.doc"
+                label={m(msg("Copy link"))}
+                onPress={() => copyText(link.url)}
+              />
+              <Note>
+                {link.recipient
+                  ? m(
+                      msg`Send this link to ${{ name: link.recipient.name }}. Only they can use it, by signing in with ${{ email: link.recipient.email }}.`,
+                    )
+                  : m(
+                      msg(
+                        "The first browser that opens it can read this thread. It ends after 24 hours.",
+                      ),
+                    )}
+              </Note>
+            </View>
+            {link.isLocalOnly ? <LocalOnly /> : null}
+            {isFollowing && !link.recipient ? <Warning>{m(LIVE_LINK_WARNING)}</Warning> : null}
+            <GroupedSection>
+              <GroupedRow
+                title={m(msg("Done"))}
+                tint={theme.primaryText}
+                onPress={() => (inviting ? navigation.goBack() : setCreated(null))}
+              />
+            </GroupedSection>
+          </>
+        ) : inviting && canShare && access !== null ? (
           <InvitePerson
+            {...creation}
             key="invite"
             threadRef={threadRef}
             access={access}
             people={people}
             isFollowing={isFollowing}
           />
-        ) : null}
-        {canShare || invited.length > 0 ? (
-          <GroupedSection key="invited" separated title={m(msg("Invited to this thread"))}>
-            {invited.length === 0 ? (
-              <GroupedRow title={m(msg("Nobody yet."))} disabled />
-            ) : (
-              invited.map((person) => (
-                <InvitedRow
-                  key={person.id}
-                  threadRef={threadRef}
-                  person={person}
-                  canShare={canShare}
-                />
-              ))
+        ) : (
+          <>
+            {!canShare && commons === null && invited.length === 0 ? (
+              <Note>{m(msg("Nobody yet."))}</Note>
+            ) : null}
+            {invited.length > 0 ? (
+              <GroupedSection separated title={m(msg("Invited to this thread"))}>
+                {invited.map((person) => (
+                  <InvitedRow
+                    key={person.id}
+                    threadRef={threadRef}
+                    person={person}
+                    canShare={canShare}
+                  />
+                ))}
+              </GroupedSection>
+            ) : null}
+            {isFollowing && hasLiveLink(people) ? (
+              <Warning key="live-link">{m(LIVE_LINK_WARNING)}</Warning>
+            ) : null}
+            {commons === null ? null : (
+              <Everyone key="everyone" threadRef={threadRef} commons={commons} />
             )}
-          </GroupedSection>
-        ) : null}
-        {isFollowing && hasLiveLink(people) ? (
-          <Warning key="live-link">{m(LIVE_LINK_WARNING)}</Warning>
-        ) : null}
-        {canShare ? (
-          <CreateLink
-            key="link"
-            threadRef={threadRef}
-            isOlderServer={access === null}
-            hasLink={hasLiveLink(people)}
-          />
-        ) : null}
-        {commons === null ? null : (
-          <Everyone key="everyone" threadRef={threadRef} commons={commons} />
+            {canShare && access !== null ? (
+              <GroupedSection
+                footer={
+                  access.canInvite
+                    ? undefined
+                    : m(msg("Inviting by email is not set up on this machine."))
+                }
+              >
+                <GroupedRow
+                  icon="person.badge.plus"
+                  title={m(msg("Invite someone"))}
+                  chevron
+                  disabled={!access.canInvite || creation.busy}
+                  onPress={() => navigation.push("InviteToThread", threadRef)}
+                />
+              </GroupedSection>
+            ) : null}
+            {canShare ? (
+              <CreateLink
+                {...creation}
+                key="link"
+                threadRef={threadRef}
+                isOlderServer={access === null}
+                hasLink={hasLiveLink(people)}
+              />
+            ) : null}
+            {canShare ? (
+              <Note>
+                {m(
+                  msg(
+                    "Guests can read everything, including command output. They can’t send messages.",
+                  ),
+                )}
+              </Note>
+            ) : null}
+          </>
         )}
       </ScrollPage>
     </View>
@@ -153,11 +246,14 @@ function ShareLinkRow(props: { readonly disabled?: boolean; readonly onPress: ()
 }
 
 function InvitePerson({
+  busy,
+  runCreation,
+  onCreated,
   threadRef,
   access,
   people,
   isFollowing,
-}: {
+}: CreationProps & {
   readonly threadRef: ScopedThreadRef;
   readonly access: ThreadAccess;
   readonly people: ReadonlyArray<ThreadPerson>;
@@ -167,106 +263,86 @@ function InvitePerson({
   const m = useMessages();
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
-  // Remounts the uncontrolled fields when a known person or a finished invitation fills them.
-  const [fieldsKey, setFieldsKey] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const [created, setCreated] = useState<(ThreadInviteContact & { token: string }) | null>(null);
   const typed = typedContact(name.slice(0, NAME_MAX_LENGTH), email);
   if (!access.canInvite) {
     return (
       <GroupedSection
-        title={m(msg("Invite someone"))}
+        title={m(msg("New person"))}
         footer={m(msg("Inviting by email is not set up on this machine."))}
       >
         {null}
       </GroupedSection>
     );
   }
-  const contacts = matchingContacts(
-    access.contacts.filter((contact) => !people.some((person) => person.email === contact.email)),
-    email,
-  ).slice(0, SHOWN_CONTACTS);
-  const fill = (contact: ThreadInviteContact) => {
-    setEmail(contact.email);
-    setName(contact.name);
-    setFieldsKey((key) => key + 1);
-  };
-  const invite = async () => {
-    if (typed === null || busy) return;
-    setBusy(true);
-    const result = await runMultiplayerAction(threadRef.environmentId, {
-      type: "thread.invite",
-      threadId: threadRef.threadId,
-      ...typed,
+  const contacts = suggestedInvitees(access.contacts, people, email);
+  const invite = (contact: ThreadInviteContact | null) => {
+    if (contact === null) return;
+    return runCreation(contact.email, async () => {
+      const result = await runMultiplayerAction(threadRef.environmentId, {
+        type: "thread.invite",
+        threadId: threadRef.threadId,
+        ...contact,
+      });
+      if (result?.token === undefined) return;
+      const address = readInviteAddress(threadRef.environmentId);
+      onCreated({
+        recipient: contact,
+        url: buildThreadInviteUrl(address.url, result.token),
+        isLocalOnly: address.isLocalOnly,
+      });
     });
-    setBusy(false);
-    if (result?.token === undefined) return;
-    setCreated({ ...typed, token: result.token });
-    fill({ name: "", email: "" });
   };
-  const address = created === null ? null : readInviteAddress(threadRef.environmentId);
-  const url =
-    created === null || address === null ? null : buildThreadInviteUrl(address.url, created.token);
   return (
     <View layout={{ gap: 24 }}>
-      <GroupedSection separated title={m(msg("Invite someone"))}>
+      {contacts.length > 0 ? (
+        <GroupedSection separated title={m(msg("Create a link for"))}>
+          {contacts.map((contact) => (
+            <GroupedRow
+              key={contact.email}
+              icon="person"
+              title={contact.name}
+              subtitle={contact.email}
+              disabled={busy}
+              onPress={() => void invite(contact)}
+            />
+          ))}
+        </GroupedSection>
+      ) : null}
+      <GroupedSection
+        separated
+        title={m(msg("New person"))}
+        footer={m(msg("Send the link yourself. No email is sent."))}
+      >
         <FieldRow
-          key={`email:${fieldsKey}`}
           label={m(msg("Email"))}
           defaultValue={email}
           verbatim
           disabled={busy}
           onChange={setEmail}
         />
-        {contacts.map((contact) => (
-          <GroupedRow
-            key={contact.email}
-            icon="person"
-            title={contact.name}
-            subtitle={contact.email}
-            disabled={busy}
-            onPress={() => fill(contact)}
-          />
-        ))}
-        <FieldRow
-          key={`name:${fieldsKey}`}
-          label={m(msg("Name"))}
-          defaultValue={name}
-          disabled={busy}
-          onChange={setName}
-        />
+        <FieldRow label={m(msg("Name"))} defaultValue={name} disabled={busy} onChange={setName} />
         <GroupedRow
           key="invite"
           icon="person.badge.plus"
           tint={theme.primaryText}
-          title={m(msg({ context: "verb, let a person into this thread" })`Invite`)}
+          title={m(msg("Create link"))}
           disabled={typed === null || busy}
-          onPress={() => void invite()}
+          onPress={() => void invite(typed)}
         />
       </GroupedSection>
       {isFollowing ? <Warning>{m(FOLLOWS_WARNING)}</Warning> : null}
-      {created === null || url === null ? null : (
-        <GroupedSection
-          separated
-          title={m(msg`Link for ${{ name: created.name }}`)}
-          footer={m(
-            msg`Send this link to ${{ name: created.name }}. Only they can use it, by signing in with ${{ email: created.email }}.`,
-          )}
-        >
-          <CopyLinkRow onPress={() => copyText(url)} />
-          <ShareLinkRow onPress={() => shareUrl(url)} />
-        </GroupedSection>
-      )}
-      {address?.isLocalOnly === true ? <LocalOnly /> : null}
     </View>
   );
 }
 
 function CreateLink({
+  busy,
+  runCreation,
+  onCreated,
   threadRef,
   isOlderServer,
   hasLink,
-}: {
+}: CreationProps & {
   readonly threadRef: ScopedThreadRef;
   /** It keeps one link per thread, and a new one would silently end that. */
   readonly isOlderServer: boolean;
@@ -283,57 +359,45 @@ function CreateLink({
     environmentThreadDetails.quietThreadAtom(threadRef),
     (thread) => thread !== null,
   );
-  const [busy, setBusy] = useState(false);
-  const [url, setUrl] = useState<string | null>(null);
-  const create = async () => {
-    setBusy(true);
-    setUrl(null);
-    if (isOlderServer) {
-      const result = await runAtomCommand(
-        appAtomRegistry,
-        serverEnvironment.createGuestShare,
-        { environmentId, input: { threadId } },
-        { reportFailure: false },
-      );
-      if (result._tag === "Success") setUrl(result.value.url);
-      else if (!isAtomCommandInterrupted(result)) {
-        alert(
-          mNow(msg("Could not create a guest link.")),
-          atomCommandFailureMessage(result, mNow) ?? "",
+  const create = () =>
+    runCreation("anonymous", async () => {
+      if (isOlderServer) {
+        const result = await runAtomCommand(
+          appAtomRegistry,
+          serverEnvironment.createGuestShare,
+          { environmentId, input: { threadId } },
+          { reportFailure: false },
         );
-      }
-    } else {
-      const result = await runMultiplayerAction(environmentId, {
-        type: "thread.link.create",
-        threadId,
-      });
-      setUrl(result?.url ?? null);
-    }
-    setBusy(false);
-  };
-  return (
-    <View layout={{ gap: 24 }}>
-      <GroupedSection
-        footer={
-          denial ??
-          m(msg("The first browser that opens it can read this thread. It ends after 24 hours."))
+        if (result._tag === "Success") onCreated({ url: result.value.url });
+        else if (!isAtomCommandInterrupted(result)) {
+          alert(
+            mNow(msg("Could not create a guest link.")),
+            atomCommandFailureMessage(result, mNow) ?? "",
+          );
         }
-      >
-        <GroupedRow
-          icon="link"
-          tint={theme.primaryText}
-          title={m(msg("Create anonymous link"))}
-          disabled={denial !== null || busy || (isOlderServer && (hasLink || !isLoaded))}
-          onPress={() => void create()}
-        />
-      </GroupedSection>
-      {url === null || !hasLink ? null : (
-        <GroupedSection separated title={m(msg("Anonymous link"))}>
-          <CopyLinkRow onPress={() => copyText(url)} />
-          <ShareLinkRow onPress={() => shareUrl(url)} />
-        </GroupedSection>
-      )}
-    </View>
+      } else {
+        const result = await runMultiplayerAction(environmentId, {
+          type: "thread.link.create",
+          threadId,
+        });
+        if (result?.url) onCreated({ url: result.url });
+      }
+    });
+  return (
+    <GroupedSection
+      footer={
+        denial ??
+        m(msg("The first browser that opens it can read this thread. It ends after 24 hours."))
+      }
+    >
+      <GroupedRow
+        icon="link"
+        tint={theme.primaryText}
+        title={m(msg("Create anonymous link"))}
+        disabled={denial !== null || busy || (isOlderServer && (hasLink || !isLoaded))}
+        onPress={() => void create()}
+      />
+    </GroupedSection>
   );
 }
 

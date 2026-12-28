@@ -147,6 +147,43 @@ export function anonymousLinkDenial(
     : m(msg("Anonymous links are off. Turn on Guest links in Settings, under Labs."));
 }
 
+export interface CreatedThreadLink {
+  readonly url: string;
+  readonly recipient?: ThreadInviteContact;
+  readonly isLocalOnly?: boolean;
+}
+
+// A second tap can arrive before either creation button renders disabled.
+export function createThreadLinkRunner(setPending: (action: string | null) => void) {
+  let busy = false;
+  return async (action: string, create: () => Promise<void>) => {
+    if (busy) return;
+    busy = true;
+    setPending(action);
+    try {
+      await create();
+    } finally {
+      busy = false;
+      setPending(null);
+    }
+  };
+}
+
+const SUGGESTED = 3;
+
+export function suggestedInvitees(
+  contacts: ReadonlyArray<ThreadInviteContact>,
+  people: ReadonlyArray<ThreadPerson>,
+  email: string,
+) {
+  const others = contacts.filter(
+    (contact) => !people.some((person) => person.email === contact.email),
+  );
+  // The fields sit below these, so a short list stays put while someone types.
+  if (others.length <= SUGGESTED) return others;
+  return matchingContacts(others, email).slice(0, SUGGESTED);
+}
+
 /** People invited before whose name or email has what was typed, unless it is one of them already. */
 export function matchingContacts(
   contacts: ReadonlyArray<ThreadInviteContact>,

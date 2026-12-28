@@ -306,6 +306,11 @@ export function detailScreens(m: MessageResolver) {
         options={{ title: m(msg("Linked pull requests")) }}
       />
       <DetailStack.Screen
+        name="InviteToThread"
+        component={ShareThreadScreen}
+        options={{ title: m(msg("Invite someone")) }}
+      />
+      <DetailStack.Screen
         name="ShareThread"
         component={ShareThreadScreen}
         options={{ title: m(msg("Share thread")) }}
