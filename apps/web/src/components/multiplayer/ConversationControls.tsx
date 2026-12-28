@@ -1,8 +1,10 @@
 import { hasJoined, participantsOf } from "@t3tools/client-runtime/state/multiplayer";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { Link } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { useState } from "react";
+import { ArrowLeftIcon } from "lucide-react";
 
+import { useEnvironmentLabel } from "~/state/environments";
 import { useMultiplayer } from "~/state/multiplayer";
 import { Button } from "../ui/button";
 import {
@@ -15,26 +17,39 @@ import {
   MenuTrigger,
 } from "../ui/menu";
 import { MemberAvatar } from "./MemberAvatar";
-import { useMultiplayerAction } from "./useMultiplayerAction";
+import { useParticipation } from "./useParticipation";
 
 const SHOWN_PEOPLE = 4;
 
-/** Who takes part in a shared conversation, with the way in and out of it. */
+/** Who takes part in a shared conversation, with the way out of it or back to the others. */
 export function ConversationControls({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   const gt = useGT();
   const state = useMultiplayer(threadRef.environmentId);
-  const run = useMultiplayerAction(threadRef.environmentId);
-  const [busy, setBusy] = useState(false);
+  const { busy, leave } = useParticipation(threadRef);
+  const environment = useEnvironmentLabel(threadRef.environmentId);
   if (state === null) return null;
   const people = participantsOf(state, threadRef.threadId);
   const joined = hasJoined(state, threadRef.threadId, state.people.me);
-  const setJoined = async (next: boolean) => {
-    setBusy(true);
-    await run({ type: "participation.set", threadId: threadRef.threadId, joined: next });
-    setBusy(false);
-  };
   return (
     <div className="flex shrink-0 items-center gap-1">
+      {joined ? null : (
+        <Button
+          size="xs"
+          variant="ghost-muted"
+          render={
+            <Link
+              to="/environments/$environmentId"
+              params={{ environmentId: threadRef.environmentId }}
+            />
+          }
+          aria-label={gt`Back to all conversations`}
+        >
+          <ArrowLeftIcon aria-hidden />
+          <span className="max-w-32 truncate max-md:sr-only">
+            {environment ?? gt`All conversations`}
+          </span>
+        </Button>
+      )}
       {people.length === 0 ? null : (
         <Menu>
           <MenuTrigger
@@ -79,18 +94,13 @@ export function ConversationControls({ threadRef }: { readonly threadRef: Scoped
             {joined ? (
               <>
                 <MenuSeparator />
-                <MenuItem disabled={busy} onClick={() => void setJoined(false)}>
+                <MenuItem disabled={busy} onClick={() => void leave()}>
                   <T>Leave conversation</T>
                 </MenuItem>
               </>
             ) : null}
           </MenuPopup>
         </Menu>
-      )}
-      {joined ? null : (
-        <Button size="xs" variant="outline" disabled={busy} onClick={() => void setJoined(true)}>
-          {gt({ context: "verb, take part in this conversation" })`Join`}
-        </Button>
       )}
     </div>
   );

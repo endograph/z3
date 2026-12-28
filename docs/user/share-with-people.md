@@ -63,12 +63,15 @@ Linking never decides whether you are in. If it fails, or you left it out, use *
 
 ## Conversations
 
-- **My threads** shows conversations you take part in. **All threads** and search show everyone's.
-- Reading is quiet. Choose **Join**, or send a message, to take part. Leave from the menu on people's pictures; your history is still there when you come back.
+- The sidebar shows the conversations you take part in. For everyone's, open the environment from the row above the sidebar's search. Its page lists every conversation there, with who takes part, and you can filter by person or search. Offline, it shows the list from when it was last in sync.
+- On the phone, switch between **My threads** and **All threads** instead.
+- Reading is quiet, and you cannot write until you choose **Join**. That gives you your own thread in the conversation, with your own agent. Leave from the menu on people's pictures. If you wrote something, your history is still there when you come back.
 - Your message runs your agent, even while someone else's is working. Each agent keeps its own context and hears what the others said the next time you write to it.
 - Choose **Inspect** next to someone's agent to see its work, or **Stop** to end what it is doing now.
-- Everyone's agents work in the same folder. Once two people work in a conversation it stays in that folder; to work in a new worktree, fork the conversation or start another one.
-- Settling or snoozing a conversation does it for everyone. Questions and approvals notify only the person whose agent asks, and only they can answer. Others see that the agent waits for them.
+- Everyone's agents work in the same folder. Once a second person has written in a conversation it stays in that folder and cannot be deleted; to work in a new worktree, fork the conversation or start another one.
+- Settling, snoozing and pinning are yours alone: your list does not change when someone else settles or writes. Others see a small line that you settled your thread. Archiving a conversation still does it for everyone.
+- A conversation shows as unread when anyone's agent finishes there, until you open it.
+- Questions and approvals notify only the person whose agent asks, and only they can answer. Others see that the agent waits for them.
 
 ## Shared and personal
 

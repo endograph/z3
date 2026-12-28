@@ -51,6 +51,7 @@ import {
   readProjects,
   readThreadShell,
 } from "../state/entities";
+import { readIsUnjoined } from "../state/multiplayer";
 import { usePrimaryEnvironmentId } from "../state/environments";
 import { readLocalApi } from "../localApi";
 import { settleAndAdvance, snoozeAndAdvance } from "../settleAndAdvance";
@@ -143,11 +144,14 @@ export function useThreadActionMenu(input: {
     if (!thread) return null;
     const now = new Date();
     const configLoaded = readEnvironmentServerConfigLoaded(threadRef.environmentId);
+    // Settling, snoozing and pinning act on a person's own thread, which joining gives them.
+    const ownsPlace = configLoaded && !readIsUnjoined(threadRef);
     const supports = {
-      settlement: configLoaded,
-      autoSettleOptOut: readEnvironmentSupportsAutoSettleOptOut(threadRef.environmentId),
-      snooze: configLoaded,
-      pinning: configLoaded,
+      settlement: ownsPlace,
+      autoSettleOptOut:
+        ownsPlace && readEnvironmentSupportsAutoSettleOptOut(threadRef.environmentId),
+      snooze: ownsPlace,
+      pinning: ownsPlace,
       titleRegeneration: configLoaded,
     };
     const isRegeneratingTitle = thread.titleRegeneration != null;

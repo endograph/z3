@@ -82,6 +82,8 @@ interface StoredInvite extends Omit<MemberInvite, "claim" | "expiresAt"> {
 
 export type StoreChange =
   | { readonly type: "people" }
+  /** One is gone, which clients learn from a new snapshot. */
+  | { readonly type: "threads" }
   | { readonly type: "thread"; readonly thread: MemberThread }
   | { readonly type: "participation"; readonly participation: Participation };
 
@@ -366,6 +368,7 @@ const make = Effect.gen(function* () {
     const linked = conversations.get(thread.conversationId);
     if (linked?.get(thread.memberId)?.threadId === thread.threadId) linked.delete(thread.memberId);
     yield* sql`DELETE FROM multiplayer_threads WHERE thread_id = ${thread.threadId}`;
+    yield* publish({ type: "threads" });
   }, Effect.orDie);
 
   const setParticipation = Effect.fn("MultiplayerStore.setParticipation")(function* (
@@ -454,6 +457,9 @@ const make = Effect.gen(function* () {
       [...participation].flatMap(([conversationId, entries]) =>
         [...entries].map(([memberId, joined]) => ({ conversationId, memberId, joined })),
       ),
+    hasJoined: (conversationId, memberId) =>
+      participation.get(conversationId)?.get(memberId) ??
+      threads.get(conversationId)?.memberId === memberId,
     isClaimed: (threadId) => threads.has(threadId),
     memberThread,
     claimThread,
@@ -605,10 +611,12 @@ export class MultiplayerStore extends Context.Service<
     readonly saveMember: (member: StoredMember) => Effect.Effect<void>;
     readonly allThreads: () => ReadonlyArray<MemberThread>;
     readonly allParticipation: () => ReadonlyArray<Participation>;
+    /** Whoever started a conversation takes part until they leave. */
+    readonly hasJoined: (conversationId: ThreadId, memberId: MemberId) => boolean;
     readonly isClaimed: (threadId: ThreadId) => boolean;
     readonly memberThread: (threadId: ThreadId) => Effect.Effect<MemberThread>;
     readonly claimThread: (thread: MemberThread) => Effect.Effect<void>;
-    /** Undoes a claim whose thread could not be created. */
+    /** Undoes a claim whose thread could not be created, or was removed without work in it. */
     readonly forgetThread: (thread: MemberThread) => Effect.Effect<void>;
     /** Provider sessions opened for each person, so removing them ends their agents. */
     readonly openSessions: Map<ProviderSessionId, MemberId>;

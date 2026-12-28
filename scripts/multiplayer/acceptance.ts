@@ -212,12 +212,66 @@ try {
     (await b.projection(personal)).messages.length > 0,
   );
 
-  await b.run({ type: "participation.set", threadId: shared, joined: true });
+  const settle = (device: Device, threadId: ThreadId) =>
+    device.dispatch({ type: "thread.settle", commandId: commandId(), threadId });
+  const early = await refused(settle(b, shared));
+  check(
+    "B cannot settle what they have not joined",
+    early?.includes("Join this conversation first."),
+    early,
+  );
+  const joinedAs = (await b.run({ type: "participation.set", threadId: shared, joined: true }))
+    .threadId!;
   await until("B2 to see it", () => hasJoined(b2State()!, shared, bobId));
   check("joining shows on B2 and starts no agent", (await launches(bob.user)).length === 0);
+  const untouched = await b.projection(joinedAs);
+  check(
+    "it gives B an empty thread of their own, in the same folder",
+    joinedAs !== shared &&
+      conversationThreadId((await known(b2State))!, shared) === joinedAs &&
+      untouched.messages.length === 0 &&
+      untouched.thread.title === "Plan the demo" &&
+      untouched.thread.worktreePath === read.thread.worktreePath,
+    { joinedAs, thread: untouched.thread },
+  );
+  check(
+    "joining twice changes nothing",
+    (await b.run({ type: "participation.set", threadId: shared, joined: true })).threadId ===
+      joinedAs,
+  );
   await b.run({ type: "participation.set", threadId: shared, joined: false });
   await until("B2 to see it", () => !hasJoined(b2State()!, shared, bobId));
-  check("leaving shows on B2", true);
+  await until("the empty thread to go", () => !b2State()!.threads.has(joinedAs));
+  check("leaving shows on B2, and removes the thread B never wrote in", true);
+
+  const elsewhere = NodePath.join(lab.dir, "second-checkout");
+  await as(
+    accounts.services,
+    `cd '${lab.project}' && git worktree add -q -b second-checkout '${elsewhere}'`,
+  );
+  const moved = await a.newThread(project, "Moved before B writes");
+  await b.run({ type: "participation.set", threadId: moved, joined: true });
+  await a.dispatch({
+    type: "thread.metadata.update",
+    commandId: commandId(),
+    threadId: moved,
+    branch: "second-checkout",
+    worktreePath: elsewhere,
+  });
+  check("A can still move a conversation B only joined", true);
+  await b.send(moved, "RUN pwd");
+  const inMoved = await b.settled(conversationThreadId(bState()!, moved));
+  check("and B's agent starts where it is now", inMoved.trim().endsWith(elsewhere), inMoved);
+  const workedIn = await refused(
+    a.dispatch({ type: "thread.delete", commandId: commandId(), threadId: moved }),
+  );
+  check("A cannot delete it now that B wrote", workedIn?.includes("Archive it instead"), workedIn);
+  const unwritten = await a.newThread(project, "Deleted before B writes");
+  const unused = (await b.run({ type: "participation.set", threadId: unwritten, joined: true }))
+    .threadId!;
+  await a.dispatch({ type: "thread.delete", commandId: commandId(), threadId: unwritten });
+  await until("B's empty thread to go too", () => bState()?.threads.has(unused) === false);
+  check("A can delete one B only joined, and B's empty thread goes with it", true);
   const visited = await a.newThread(project, "Visited");
   const place = (await b.run({ type: "thread.own", threadId: visited })).threadId;
   await until("B's place for a shell", () => conversationThreadId(bState()!, visited) === place);
@@ -227,6 +281,60 @@ try {
       !hasJoined(bState()!, visited, bobId) &&
       (await launches(bob.user)).length === 0,
   );
+
+  section("Each person's own list");
+  const listed = await a.newThread(project, "Settled apart");
+  await a.send(listed, "SAY one");
+  await a.settled(listed);
+  const bListed = (await b.run({ type: "participation.set", threadId: listed, joined: true }))
+    .threadId!;
+  const isSettled = async (threadId: ThreadId) =>
+    (await a.projection(threadId)).thread.settledAt !== null;
+  const isSnoozed = async (threadId: ThreadId) =>
+    (await a.projection(threadId)).thread.snoozedUntil !== null;
+  await settle(b, listed);
+  check(
+    "settling A's thread settles B's own, not A's",
+    (await isSettled(bListed)) && !(await isSettled(listed)),
+  );
+  await a.send(listed, "SAY two");
+  await a.settled(listed, 2);
+  check("A's new turn does not reopen it for B", await isSettled(bListed));
+  await b.send(listed, "SAY three");
+  await b.settled(bListed);
+  check("B writing again does", !(await isSettled(bListed)));
+  await settle(a, listed);
+  await b.send(listed, "SAY four");
+  await b.settled(bListed, 2);
+  check("and leaves A's settled", (await isSettled(listed)) && !(await isSettled(bListed)));
+  const quiet = sharedTimelineEntries(await b.projection(listed), {
+    id: OWNER_MEMBER_ID,
+    name: "Alice",
+  });
+  check(
+    "B's timeline says that A settled",
+    quiet.filter((entry) => entry.activity.type === "settled").length === 1,
+    quiet,
+  );
+  await b.dispatch({
+    type: "thread.snooze",
+    commandId: commandId(),
+    threadId: listed,
+    snoozedUntil: new Date(Date.now() + 3_600_000).toISOString(),
+  });
+  await a.send(listed, "SAY five");
+  await a.settled(listed, 3);
+  check(
+    "snoozing is B's alone, and A's next turn does not wake it",
+    (await isSnoozed(bListed)) && !(await isSnoozed(listed)) && !(await isSettled(listed)),
+  );
+  await b.dispatch({
+    type: "thread.unsnooze",
+    commandId: commandId(),
+    threadId: listed,
+    reason: "user",
+  });
+  check("B wakes it", !(await isSnoozed(bListed)));
 
   section("One conversation, two agents at once");
   await a.send(shared, `HOLD ${hold("a")}\nSAY Alice's agent finished.`);
@@ -501,24 +609,6 @@ try {
     fork.includes(bob.user) && (await known(bState)).threads.get(forked)?.memberId === bobId,
     { fork, thread: bState()!.threads.get(forked) },
   );
-  const snoozedUntil = new Date(Date.now() + 3_600_000).toISOString();
-  const snoozed = async (threadId: ThreadId) =>
-    (await a.projection(threadId)).thread.snoozedUntil !== null;
-  await b.dispatch({
-    type: "thread.snooze",
-    commandId: commandId(),
-    threadId: shared,
-    snoozedUntil,
-  });
-  await until("the snooze", async () => (await snoozed(shared)) && (await snoozed(bobThread)));
-  await a.dispatch({
-    type: "thread.unsnooze",
-    commandId: commandId(),
-    threadId: shared,
-    reason: "user",
-  });
-  await until("its end", async () => !(await snoozed(shared)) && !(await snoozed(bobThread)));
-  check("snoozing and waking it reaches everyone's part", true);
 
   section("Shells, Git and GitHub");
   const shell = async (device: Device, threadId: ThreadId, command: string) => {

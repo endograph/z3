@@ -23,6 +23,7 @@ import {
   MemberId,
   type MultiplayerAction,
   type MultiplayerActionResult,
+  type MemberThread,
   MultiplayerError,
   type MultiplayerEvent,
   type MultiplayerPeople,
@@ -171,12 +172,12 @@ export const layer = Layer.effect(
       Stream.unwrap(
         Effect.gen(function* () {
           const live = yield* PubSub.subscribe(store.changes);
-          const snapshot: MultiplayerEvent = {
+          const snapshot = Effect.map(peopleFor(caller), (value): MultiplayerEvent => ({
             type: "snapshot",
-            people: yield* peopleFor(caller),
+            people: value,
             threads: store.allThreads(),
             participation: store.allParticipation(),
-          };
+          }));
           const people = Effect.map(peopleFor(caller), (value): MultiplayerEvent => ({
             type: "people",
             people: value,
@@ -188,10 +189,14 @@ export const layer = Layer.effect(
           );
           const changes = Stream.fromSubscription(live).pipe(
             Stream.mapEffect((change) =>
-              change.type === "people" ? people : Effect.succeed<MultiplayerEvent>(change),
+              change.type === "people"
+                ? people
+                : change.type === "threads"
+                  ? snapshot
+                  : Effect.succeed<MultiplayerEvent>(change),
             ),
           );
-          return Stream.concat(Stream.succeed(snapshot), Stream.merge(changes, devices));
+          return Stream.concat(Stream.fromEffect(snapshot), Stream.merge(changes, devices));
         }),
       );
 
@@ -493,6 +498,24 @@ export const layer = Layer.effect(
       }
     });
 
+    const openOwnThread = (thread: MemberThread, me: MemberId) =>
+      ownThreads
+        .open(thread, me, {
+          commandId: CommandId.make(`own-thread:${NodeCrypto.randomUUID()}`),
+          creationSource: "web",
+        })
+        .pipe(
+          Effect.map((own) => own.threadId),
+          Effect.mapError((error) =>
+            fail(
+              // Our own refusal says why; its wrapper only names the command.
+              error._tag === "OrchestratorCommandRejectedError" && error.cause instanceof Error
+                ? error.cause.message
+                : error.message,
+            ),
+          ),
+        );
+
     const run: Multiplayer["Service"]["run"] = Effect.fn("Multiplayer.run")(
       function* (caller, action) {
         const me = caller.memberId;
@@ -564,24 +587,26 @@ export const layer = Layer.effect(
             if (!store.isShared()) return {};
             const thread = yield* store.memberThread(action.threadId);
             yield* store.claimThread(thread);
+            if (!action.joined) {
+              yield* ownThreads
+                .leave(thread, me)
+                .pipe(Effect.mapError((error) => fail(error.message)));
+              return {};
+            }
+            // First, so that whoever cannot have a thread yet has not joined either.
+            const threadId = yield* openOwnThread(thread, me);
             yield* store.setParticipation({
               conversationId: thread.conversationId,
               memberId: me,
-              joined: action.joined,
+              joined: true,
             });
-            return {};
+            return { threadId };
           }
           case "thread.own": {
             if (!store.isShared()) return { threadId: action.threadId };
             const thread = yield* store.memberThread(action.threadId);
             if (thread.memberId === me) return { threadId: action.threadId };
-            const own = yield* ownThreads
-              .open(thread, me, {
-                commandId: CommandId.make(`own-thread:${NodeCrypto.randomUUID()}`),
-                creationSource: "web",
-              })
-              .pipe(Effect.mapError((error) => fail(error.message)));
-            return { threadId: own.threadId };
+            return { threadId: yield* openOwnThread(thread, me) };
           }
           case "service.start":
             if (!store.isShared()) return yield* fail("Turn on sharing first.");

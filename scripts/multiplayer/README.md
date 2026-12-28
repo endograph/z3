@@ -28,7 +28,8 @@ node scripts/multiplayer/links.ts
 pnpm exec playwright install chromium
 node scripts/multiplayer/screens.ts --out ./screens
 
-# Joining from inside a personal app, with the link refused, retried and declined.
+# Joining from inside a personal app, with the link refused, retried and declined, then
+# browsing both environments while the shared one is reachable, gone and syncing.
 node scripts/multiplayer/link-screens.ts --out ./link-screens
 
 # Sharing a new machine and inviting someone from a thread, with the agent's side scripted.

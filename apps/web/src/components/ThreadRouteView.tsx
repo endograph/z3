@@ -24,7 +24,7 @@ import { isElectron } from "../env";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import { useThreadPopout } from "../threadPopoutStore";
 import { useAnyEnvironmentHiding, useQuietThreadShell } from "../state/entities";
-import { useOwnConversationThread } from "../state/multiplayer";
+import { conversationOfLeftThread, useOwnConversationThread } from "../state/multiplayer";
 import { environmentUnreachableAtom } from "../state/presentation";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useEnvironmentShellStatus } from "../state/shell";
@@ -192,7 +192,16 @@ export function ThreadRouteView({
       clearPendingFileDropsForThread(target.threadRef);
       // A navigation under way, such as archive opening the project's draft, is not replaced.
       if (!background && !navigating) {
-        void navigate({ to: "/", replace: true });
+        const threadId = conversationOfLeftThread(target.threadRef);
+        void navigate(
+          threadId === undefined
+            ? { to: "/", replace: true }
+            : {
+                to: "/$environmentId/$threadId",
+                params: buildThreadRouteParams({ ...target.threadRef, threadId }),
+                replace: true,
+              },
+        );
       }
     }
   }, [background, bootstrapComplete, navigate, navigating, renderState, target]);

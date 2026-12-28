@@ -1,10 +1,14 @@
 import { CommandId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { MemberId, MemberThread } from "@t3tools/contracts/multiplayer";
-import type { OrchestrationV2ServerCommand } from "@t3tools/contracts/orchestrationV2";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2ServerCommand,
+} from "@t3tools/contracts/orchestrationV2";
 import { type ExecutionAccount, ExecutionIdentity, runAs } from "@t3tools/shared/executionIdentity";
 import { orchestrationV2WorktreePending } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -44,11 +48,6 @@ const targetOf = (command: Command): ThreadId | null =>
 /** Conversation state everyone shares. Anything else about a thread is its owner's. */
 const isSharedCommand = (command: Command) => {
   switch (command.type) {
-    case "thread.settle":
-    case "thread.unsettle":
-    case "thread.snooze":
-    case "thread.unsnooze":
-    case "thread.auto-settle.set":
     case "thread.archive":
     case "thread.unarchive":
     case "thread.tag.set":
@@ -71,6 +70,22 @@ const isSharedCommand = (command: Command) => {
   }
 };
 
+/** How a person keeps their own list. Someone else's thread stands for theirs in the conversation. */
+const isPersonalCommand = (command: Command) => {
+  switch (command.type) {
+    case "thread.settle":
+    case "thread.unsettle":
+    case "thread.snooze":
+    case "thread.unsnooze":
+    case "thread.auto-settle.set":
+    case "thread.pin":
+    case "thread.unpin":
+      return true;
+    default:
+      return false;
+  }
+};
+
 /** Whether a command would have T3 Code put a thread that works in `current` in another folder. */
 const movesCheckout = (command: Command, current: string | null) =>
   command.type === "thread.workspace.move" ||
@@ -85,17 +100,6 @@ const movesCheckout = (command: Command, current: string | null) =>
 const echoOf = (command: Command, threadId: ThreadId): Command | undefined => {
   const commandId = CommandId.make(`${command.commandId}:shared:${threadId}`);
   switch (command.type) {
-    case "thread.settle":
-      return {
-        type: command.type,
-        commandId,
-        threadId,
-        ...(command.settledAt === undefined ? {} : { settledAt: command.settledAt }),
-      };
-    case "thread.unsettle":
-    case "thread.snooze":
-    case "thread.unsnooze":
-    case "thread.auto-settle.set":
     case "thread.archive":
     case "thread.unarchive":
       return { ...command, commandId, threadId };
@@ -121,10 +125,15 @@ const settingsOf = (command: Command): FirstTurnSettings | undefined => {
   }
 };
 
-/** The person's own thread in a conversation, created the first time they need one there. */
+/** The person's own thread in a conversation, created when they join or first need one there. */
 export class OwnThreads extends Context.Service<
   OwnThreads,
   {
+    /** Ends their part in it. A thread they never wrote in goes too; one with work in it stays. */
+    readonly leave: (
+      conversation: MemberThread,
+      memberId: MemberId,
+    ) => Effect.Effect<void, Orchestrator.OrchestratorV2Error>;
     readonly open: (
       conversation: MemberThread,
       memberId: MemberId,
@@ -177,43 +186,80 @@ export const layerOrchestrator = Layer.effectContext(
         { discard: true },
       );
 
-    /** Someone is working in the conversation again, so it is no longer settled for anyone. */
-    const reopen = (command: Command, thread: MemberThread) =>
-      Effect.forEach(
-        store
-          .linkedThreads(thread.conversationId)
-          .filter((linked) => linked.threadId !== thread.threadId),
-        Effect.fnUntraced(function* (linked) {
-          const { threadId } = linked;
-          const state = yield* projections
-            .findThread(threadId)
-            .pipe(Effect.orElseSucceed(() => null));
-          if (state === null) return;
-          const id = (name: string) =>
-            CommandId.make(`${command.commandId}:shared:${name}:${threadId}`);
-          if (state.snoozedUntil != null) {
-            yield* base
-              .dispatch({
-                type: "thread.unsnooze",
-                commandId: id("wake"),
-                threadId,
-                reason: "user",
-              })
-              .pipe(Effect.ignore);
-          }
-          if (state.settledAt !== null || state.settledOverride === "settled") {
-            yield* base
-              .dispatch({
-                type: "thread.unsettle",
-                commandId: id("open"),
-                threadId,
-                reason: "user",
-              })
-              .pipe(Effect.ignore);
-          }
-        }),
-        { discard: true },
+    const othersIn = (thread: MemberThread, memberId: MemberId) => {
+      const linked = store.linkedThreads(thread.conversationId);
+      return (linked.length === 0 ? [thread] : linked).filter(
+        (other) => other.memberId !== memberId,
       );
+    };
+
+    /** Joining opens a thread without anything in it, which nobody else has to work around. */
+    const hasWork = ({ threadId }: MemberThread) =>
+      Effect.all([projections.getRunCount(threadId), projections.getMessageCount(threadId)]).pipe(
+        Effect.map((counts) => counts.some((count) => count > 0)),
+        Effect.mapError(
+          (cause) => new Orchestrator.OrchestratorProjectionError({ threadId, cause }),
+        ),
+      );
+    const haveWorked = (threads: ReadonlyArray<MemberThread>) =>
+      Effect.map(Effect.filter(threads, hasWork), (worked) => worked.length > 0);
+
+    /** Removes a joined thread nobody wrote in. A message that got in first keeps it. */
+    const dropUnused = Effect.fnUntraced(function* (thread: MemberThread, commandId: string) {
+      const { storedEvents } = yield* base.dispatch({
+        type: "thread.delete",
+        commandId: CommandId.make(`${commandId}:unused:${thread.threadId}`),
+        threadId: thread.threadId,
+        onlyIfUnused: true,
+      });
+      if (storedEvents.length > 0) yield* store.forgetThread(thread);
+    });
+
+    const requireCheckout = Effect.fnUntraced(function* (
+      conversation: MemberThread,
+      commandId: CommandId,
+    ) {
+      const asProjectionError = Effect.mapError(
+        (cause: unknown) =>
+          new Orchestrator.OrchestratorProjectionError({ threadId: conversation.threadId, cause }),
+      );
+      const source = yield* projections.getThread(conversation.threadId).pipe(asProjectionError);
+      const { runs } = yield* projections
+        .getThreadRecords(conversation.threadId, ["runs"])
+        .pipe(asProjectionError);
+      const problem =
+        source.deletedAt !== null
+          ? "This conversation was deleted."
+          : orchestrationV2WorktreePending(source.worktreePath, runs)
+            ? "This conversation's worktree is still being set up. Try again when it is ready."
+            : undefined;
+      if (problem !== undefined) {
+        return yield* new Orchestrator.OrchestratorCommandRejectedError({
+          commandId,
+          commandType: "thread.create",
+          cause: new Error(problem),
+        });
+      }
+      return source;
+    });
+
+    /** Whoever joined before anyone else wrote may find the conversation in another folder by now. */
+    const followCheckout = Effect.fnUntraced(function* (
+      conversation: MemberThread,
+      own: OrchestrationV2AppThread,
+      commandId: CommandId,
+    ) {
+      const source = yield* requireCheckout(conversation, commandId);
+      if (own.worktreePath === source.worktreePath && own.branch === source.branch) return;
+      yield* base.dispatch({
+        type: "thread.metadata.update",
+        commandId: CommandId.make(`${commandId}:checkout`),
+        threadId: own.id,
+        branch: source.branch,
+        worktreePath: source.worktreePath,
+        expectedEmpty: true,
+      });
+    });
 
     const ownThread: OwnThreads["Service"]["open"] = Effect.fn("SharedThreads.ownThread")(
       function* (conversation, memberId, first) {
@@ -225,42 +271,47 @@ export const layerOrchestrator = Layer.effectContext(
             const existing = store
               .linkedThreads(conversationId)
               .find((linked) => linked.memberId === memberId);
-            const asProjectionError = Effect.mapError(
-              (cause: unknown) =>
-                new Orchestrator.OrchestratorProjectionError({
-                  threadId: conversation.threadId,
-                  cause,
-                }),
-            );
-            if (
-              existing !== undefined &&
-              (yield* projections.findThread(existing.threadId).pipe(asProjectionError)) != null
-            ) {
-              return existing;
-            }
-            const source = yield* projections
-              .getThread(conversation.threadId)
-              .pipe(asProjectionError);
-            const { runs } = yield* projections
-              .getThreadRecords(conversation.threadId, ["runs"])
-              .pipe(asProjectionError);
-            if (orchestrationV2WorktreePending(source.worktreePath, runs)) {
-              return yield* new Orchestrator.OrchestratorCommandRejectedError({
-                commandId: first.commandId,
-                commandType: "thread.create",
-                cause: new Error(
-                  "This conversation's worktree is still being set up. Try again when it is ready.",
+            const root = yield* store.memberThread(conversationId);
+            if (existing !== undefined) {
+              const own = yield* projections.findThread(existing.threadId).pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new Orchestrator.OrchestratorProjectionError({
+                      threadId: existing.threadId,
+                      cause,
+                    }),
                 ),
-              });
+              );
+              if (own !== null && own.deletedAt === null) {
+                if (existing.threadId !== conversationId && !(yield* hasWork(existing))) {
+                  yield* followCheckout(root, own, first.commandId);
+                }
+                return existing;
+              }
+              if (existing.threadId !== conversationId) yield* store.forgetThread(existing);
             }
+            const source = yield* requireCheckout(root, first.commandId);
             const picked = firstTurnSettings.get(key);
+            const plainId = ThreadId.make(`${conversationId}:${memberId}`);
+            const taken = yield* projections
+              .findThread(plainId)
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new Orchestrator.OrchestratorProjectionError({ threadId: plainId, cause }),
+                ),
+              );
             const thread: MemberThread = {
-              threadId: ThreadId.make(`${conversationId}:${memberId}`),
+              // A deleted thread keeps its id, so whoever left and comes back gets another.
+              threadId:
+                taken === null
+                  ? plainId
+                  : ThreadId.make(`${plainId}:${yield* Clock.currentTimeMillis}`),
               conversationId,
               memberId,
             };
             // The creator's thread names the conversation and may be older than sharing.
-            yield* store.claimThread(yield* store.memberThread(conversationId));
+            yield* store.claimThread(root);
             // Claimed first, so no client sees the thread before it knows whose it is.
             yield* store.claimThread(thread);
             yield* base
@@ -287,6 +338,59 @@ export const layerOrchestrator = Layer.effectContext(
         );
       },
     );
+
+    const leave: OwnThreads["Service"]["leave"] = Effect.fn("SharedThreads.leave")(function* (
+      { conversationId },
+      memberId,
+    ) {
+      yield* store.setParticipation({ conversationId, memberId, joined: false });
+      const own = store
+        .linkedThreads(conversationId)
+        .find((linked) => linked.memberId === memberId);
+      if (own === undefined || own.threadId === conversationId) return;
+      yield* dropUnused(own, `leave:${yield* Clock.currentTimeMillis}`);
+    });
+
+    /** Where a person who joined works. Before sharing gave everyone a thread, they had none. */
+    const joinedThread = Effect.fnUntraced(function* (
+      command: Command,
+      thread: MemberThread,
+      memberId: MemberId,
+    ) {
+      if (!store.hasJoined(thread.conversationId, memberId)) {
+        return yield* reject(command, "Join this conversation first.");
+      }
+      return yield* ownThread(thread, memberId, {
+        commandId: command.commandId,
+        creationSource: "web",
+      });
+    });
+
+    const deleteThread = Effect.fnUntraced(function* (
+      command: Extract<Command, { readonly type: "thread.delete" }>,
+      thread: MemberThread,
+      others: ReadonlyArray<MemberThread>,
+    ) {
+      const isRoot = thread.threadId === thread.conversationId;
+      if ((yield* haveWorked(others)) && (isRoot || (yield* hasWork(thread)))) {
+        return yield* reject(
+          command,
+          "Other people worked in this conversation. Archive it instead, so their work stays.",
+        );
+      }
+      const result = yield* base.dispatch(command);
+      if (result.storedEvents.length === 0) return result;
+      if (isRoot) {
+        yield* Effect.forEach(others, (other) => dropUnused(other, command.commandId), {
+          discard: true,
+        });
+      } else if (others.length > 0) {
+        const { conversationId, memberId } = thread;
+        yield* store.setParticipation({ conversationId, memberId, joined: false });
+        yield* store.forgetThread(thread);
+      }
+      return result;
+    });
 
     const claimCreated = Effect.fnUntraced(function* (
       command: Command,
@@ -327,8 +431,13 @@ export const layerOrchestrator = Layer.effectContext(
     ) {
       let own = thread;
       let sent: Command = command;
-      if (caller !== undefined && caller.memberId !== thread.memberId) {
+      if (
+        caller !== undefined &&
+        (caller.memberId !== thread.memberId || thread.threadId !== thread.conversationId)
+      ) {
         own = yield* ownThread(thread, caller.memberId as MemberId, command);
+      }
+      if (own.threadId !== thread.threadId) {
         const { targetRunId: _run, ...mode } = { targetRunId: null, ...command.dispatchMode };
         const { sourcePlanRef: _plan, ...message } = command;
         sent = {
@@ -348,7 +457,6 @@ export const layerOrchestrator = Layer.effectContext(
           memberId: own.memberId,
           joined: true,
         });
-        yield* reopen(command, own);
       }
       return result;
     });
@@ -362,11 +470,13 @@ export const layerOrchestrator = Layer.effectContext(
         return yield* base.dispatch(command);
       }
       const thread = yield* store.memberThread(target);
-      const isConversation = store.linkedThreads(thread.conversationId).length > 1;
+      const foreign = caller !== undefined && caller.memberId !== thread.memberId;
+      const actor = foreign ? (caller.memberId as MemberId) : thread.memberId;
+      const others = othersIn(thread, actor);
       // Each person's agent keeps the folder it started in, so moving one would split them up.
-      if (isConversation) {
+      if (others.length > 0) {
         const state = yield* projections.findThread(target).pipe(Effect.orElseSucceed(() => null));
-        if (movesCheckout(command, state?.worktreePath ?? null)) {
+        if (movesCheckout(command, state?.worktreePath ?? null) && (yield* haveWorked(others))) {
           return yield* reject(
             command,
             "Several people work in this conversation's checkout, so it stays where it is. Fork the conversation, or start a new one in a new worktree.",
@@ -374,12 +484,12 @@ export const layerOrchestrator = Layer.effectContext(
         }
       }
       if (command.type === "message.dispatch") return yield* sendMessage(command, thread, caller);
-      const foreign = caller !== undefined && caller.memberId !== thread.memberId;
-      if (command.type === "thread.delete" && isConversation) {
-        return yield* reject(
-          command,
-          "Other people worked in this conversation. Archive it instead, so their work stays.",
-        );
+      if (command.type === "thread.delete" && !foreign) {
+        return yield* deleteThread(command, thread, others);
+      }
+      if (foreign && isPersonalCommand(command)) {
+        const own = yield* joinedThread(command, thread, actor);
+        return yield* base.dispatch({ ...command, threadId: own.threadId } as Command);
       }
       if (!foreign || isSharedCommand(command)) {
         const result = yield* base.dispatch(command);
@@ -392,6 +502,10 @@ export const layerOrchestrator = Layer.effectContext(
       }
       // Reading someone's thread must not mark it read for them.
       if (command.type === "thread.visit" || command.type === "thread.mark-unread") {
+        // Whoever joined before that gave them a thread gets it here, to read and settle for themselves.
+        if (store.hasJoined(thread.conversationId, actor)) {
+          yield* joinedThread(command, thread, actor).pipe(Effect.ignore);
+        }
         return NOTHING_CHANGED;
       }
       const settings = settingsOf(command);
@@ -416,7 +530,7 @@ export const layerOrchestrator = Layer.effectContext(
     return Context.make(
       Orchestrator.OrchestratorV2,
       Orchestrator.OrchestratorV2.of({ ...base, dispatch }),
-    ).pipe(Context.add(OwnThreads, { open: ownThread }));
+    ).pipe(Context.add(OwnThreads, { open: ownThread, leave }));
   }),
 );
 

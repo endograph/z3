@@ -3,7 +3,7 @@ import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantInsights";
 import { plural, part, useGT } from "gt-react";
-import { PanelRightOpenIcon, SquareIcon } from "lucide-react";
+import { CircleCheckIcon, PanelRightOpenIcon, SquareIcon } from "lucide-react";
 import { use, useState } from "react";
 
 import { useRightPanelStore } from "~/rightPanelStore";
@@ -38,6 +38,20 @@ export function SharedTimelineRow({ entry }: { readonly entry: SharedTimelineEnt
             ? gt`Stopped`
             : null;
 
+  if (activity.type === "settled") {
+    return (
+      <p
+        className="flex items-center justify-center gap-1.5 px-1 py-0.5 text-xs text-muted-foreground"
+        data-shared-activity="settled"
+      >
+        <CircleCheckIcon aria-hidden className="size-3.5 shrink-0" />
+        <span className="min-w-0 truncate">{gt`${{ name: member.name }} settled their thread`}</span>
+        <time dateTime={entry.createdAt} className="shrink-0">
+          {formatDayAwareTimestamp(entry.createdAt, ctx.timestampFormat)}
+        </time>
+      </p>
+    );
+  }
   return (
     <article
       className="group/shared flex min-w-0 gap-2.5 px-1 py-0.5"

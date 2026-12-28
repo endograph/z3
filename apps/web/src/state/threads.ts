@@ -16,6 +16,7 @@ import {
   createThreadEnvironmentAtoms,
   createThreadFamilyAtoms,
 } from "@t3tools/client-runtime/state/threads";
+import { createConversationActivityAtom } from "@t3tools/client-runtime/state/conversations";
 import { createMultiplayerAtoms } from "@t3tools/client-runtime/state/multiplayer";
 import { isBranchPullRequestLinkedElsewhere } from "@t3tools/client-runtime/thread-pull-requests";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -30,6 +31,7 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Stream from "effect/Stream";
 
 import { environmentCatalog } from "../connection/catalog";
+import { multiplayerMemory } from "../multiplayerMemory";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
 import { connectionAtomRuntime } from "../connection/runtime";
@@ -90,6 +92,7 @@ export const startComposerTurn: typeof threadEnvironment.startTurn = {
 export const multiplayerEnvironment = createMultiplayerAtoms(
   connectionAtomRuntime,
   environmentThreads.stateAtom,
+  multiplayerMemory,
 );
 
 export const environmentThreadShells = createEnvironmentThreadShellAtoms({
@@ -101,6 +104,7 @@ export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
   threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
   duplicateThreadIdsAtom: multiplayerEnvironment.duplicatesAtom,
+  withConversationActivityAtom: createConversationActivityAtom(multiplayerEnvironment.stateAtom),
 });
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,

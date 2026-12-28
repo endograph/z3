@@ -34,7 +34,9 @@ export function SharedMessageRow(props: {
           ? gt`Queued`
           : activity.type === "stopped"
             ? gt`Stopped`
-            : props.time;
+            : activity.type === "settled"
+              ? gt`Settled their thread`
+              : props.time;
   return (
     <View className="mb-1 flex-row gap-2.5 px-1 pb-4">
       <View

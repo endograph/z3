@@ -205,7 +205,7 @@ export function SidebarStatusDialogs({ children }: { children: ReactNode }) {
   const gt = useGT();
   const { isMobile } = useSidebarMobile();
   const expanded = useSidebarVisibility() && !isMobile;
-  const allThreads = useThreadsOfInterest(useQuietThreadShells(), false);
+  const allThreads = useThreadsOfInterest(useQuietThreadShells());
   const serverConfigs = useServerConfigEnvironmentIds();
   const { botThreadKeys } = useSidebarBots();
   const delegatedUnderParent = useDelegatedUnderParent();

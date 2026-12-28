@@ -2,9 +2,9 @@ import { type EnvironmentId, type RunId, ThreadId } from "@t3tools/contracts/bas
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   type Member,
-  type MemberId,
+  MemberId,
   type MemberThread,
-  type MultiplayerEvent,
+  MultiplayerEvent,
   type MultiplayerPeople,
   OWNER_MEMBER_ID,
   type SharedServiceOutput,
@@ -18,6 +18,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -158,7 +159,9 @@ export type SharedActivity =
   | { readonly type: "queued" }
   | { readonly type: "working"; readonly detail: string | null }
   | { readonly type: "waiting" }
-  | { readonly type: "stopped" };
+  | { readonly type: "stopped" }
+  /** They put their own thread away, which changes nobody else's. */
+  | { readonly type: "settled" };
 
 /** One thing another person or their agent said, for a timeline that shows the conversation. */
 export interface SharedTimelineEntry {
@@ -263,6 +266,24 @@ export function sharedTimelineEntries(
       activeRunId: active ? run.id : null,
     });
   }
+  // An unused thread settles too, but its person never said anything here to be done with.
+  if (
+    projection.thread.settledOverride === "settled" &&
+    projection.thread.settledAt !== null &&
+    entries.length > 0
+  ) {
+    entries.push({
+      id: `shared-settled:${threadId}`,
+      createdAt: DateTime.formatIso(projection.thread.settledAt),
+      threadId,
+      member,
+      author: "person",
+      text: "",
+      attachments: 0,
+      activity: { type: "settled" },
+      activeRunId: null,
+    });
+  }
   return entries;
 }
 
@@ -270,6 +291,50 @@ const NO_ENTRIES: ReadonlyArray<SharedTimelineEntry> = [];
 const NO_DUPLICATES: ReadonlySet<ThreadId> = new Set();
 const READ_PEOPLE_TIMEOUT = "15 seconds";
 const SERVICE_OUTPUT_LIMIT = 200_000;
+
+/** Keeps text for each environment on this device, for `createMultiplayerAtoms`. */
+export interface MultiplayerMemory {
+  readonly read: (environmentId: EnvironmentId) => string | null;
+  readonly write: (environmentId: EnvironmentId, value: string | null) => void;
+}
+
+const RememberedSnapshot = Schema.fromJsonString(MultiplayerEvent);
+const encodeRemembered = Schema.encodeSync(RememberedSnapshot);
+const decodeRemembered = Schema.decodeUnknownOption(RememberedSnapshot);
+
+/** Who takes part where. Invitations, accounts and services are for a live connection only. */
+export function rememberMultiplayer(state: MultiplayerState): string {
+  return encodeRemembered({
+    type: "snapshot",
+    people: {
+      shared: true,
+      me: state.people.me,
+      canManage: false,
+      members: state.people.members,
+      invites: [],
+      accounts: [],
+      servicesUser: null,
+      services: [],
+      instructions: "",
+      problem: null,
+      links: [],
+    },
+    threads: [...state.threads.values()],
+    participation: [...state.joined].map(([key, joined]) => {
+      const [conversationId, memberId] = key.split("\u0000");
+      return {
+        conversationId: ThreadId.make(conversationId!),
+        memberId: MemberId.make(memberId!),
+        joined,
+      };
+    }),
+  });
+}
+
+export function recallMultiplayer(text: string | null): MultiplayerState | null {
+  const snapshot = text === null ? null : Option.getOrNull(decodeRemembered(text));
+  return snapshot === null ? null : applyMultiplayerEvent(null, snapshot);
+}
 
 export const appendServiceOutput = (shown: string, output: SharedServiceOutput) =>
   output.replace ? output.text : `${shown}${output.text}`.slice(-SERVICE_OUTPUT_LIMIT);
@@ -280,6 +345,7 @@ export function createMultiplayerAtoms<R, ER, E>(
     environmentId: EnvironmentId,
     threadId: ThreadId,
   ) => Atom.Atom<AsyncResult.AsyncResult<EnvironmentThreadState, E>>,
+  memory?: MultiplayerMemory,
 ) {
   const subscription = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
     label: "environment-data:multiplayer",
@@ -290,15 +356,30 @@ export function createMultiplayerAtoms<R, ER, E>(
         Stream.drop(1),
       ),
   });
-  /** Null for a personal environment, one still loading, and a server without sharing. */
-  const stateAtom = Atom.family((environmentId: EnvironmentId) =>
-    Atom.make((get) => {
-      const state = Option.getOrNull(
+  /**
+   * Null for a personal environment, one still loading, and a server without sharing. Until the
+   * server answers, what this device remembers keeps other people's threads recognizable.
+   */
+  const stateAtom = Atom.family((environmentId: EnvironmentId) => {
+    let saved: MultiplayerState | null = null;
+    return Atom.make((get) => {
+      const live = Option.getOrNull(
         AsyncResult.value(get(subscription({ environmentId, input: {} }))),
       );
-      return state?.people.shared === true ? state : null;
-    }).pipe(Atom.withLabel(`environment-multiplayer:${environmentId}`)),
-  );
+      if (live === null) return recallMultiplayer(memory?.read(environmentId) ?? null);
+      const state = live.people.shared ? live : null;
+      if (
+        state === null ||
+        state.threads !== saved?.threads ||
+        state.joined !== saved.joined ||
+        state.people.members !== saved.people.members
+      ) {
+        saved = state;
+        memory?.write(environmentId, state === null ? null : rememberMultiplayer(state));
+      }
+      return state;
+    }).pipe(Atom.withLabel(`environment-multiplayer:${environmentId}`));
+  });
   const peopleAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make(
       (get) =>

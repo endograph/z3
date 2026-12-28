@@ -71,6 +71,7 @@ import { threadPopoutsSupported } from "../../threadPopoutStore";
 import { composerDraftHasUserContent, useComposerDraftStore } from "../../composerDraftStore";
 import { useEnvironmentScope, useEnvironmentScopeDenied } from "~/state/session";
 import { readLinkedThreadOpen } from "../../state/linkedThreadView";
+import { useIsSomeoneElses } from "../../state/multiplayer";
 import { threadTitlesRead } from "../../state/orchestration";
 import { linkedThreadRouteParams } from "../../linkedThreadSurface";
 import { threadEnvironment } from "../../state/threads";
@@ -729,7 +730,8 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     : null;
   const snoozedUntil = activeThreadShell?.snoozedUntil ?? null;
   const settledAt = activeThreadShell?.settledAt ?? null;
-  const threadStatusLine = activeThreadSnoozed ? (
+  const isSomeoneElses = useIsSomeoneElses(activeThreadRef);
+  const threadStatusLine = isSomeoneElses ? null : activeThreadSnoozed ? (
     limitRecoveryHoldsSnooze ? null : (
       <SnoozedThreadStatusLine
         snoozedUntil={snoozedUntil}

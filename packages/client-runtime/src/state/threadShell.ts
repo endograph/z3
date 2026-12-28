@@ -524,6 +524,14 @@ export function createEnvironmentThreadShellAtoms(input: {
   readonly duplicateThreadIdsAtom?: (
     environmentId: EnvironmentId,
   ) => Atom.Atom<ReadonlySet<ThreadId>>;
+  /** Marks threads with what others did in the same conversation; keeps each row's identity. */
+  readonly withConversationActivityAtom?: (
+    environmentId: EnvironmentId,
+  ) => Atom.Atom<
+    (
+      threads: ReadonlyArray<OrchestrationV2ThreadShell>,
+    ) => ReadonlyArray<OrchestrationV2ThreadShell>
+  >;
 }) {
   // Point reads and aggregate lists share values without keeping an atom alive
   // for every listed thread. Replaced source objects can be collected.
@@ -621,6 +629,9 @@ export function createEnvironmentThreadShellAtoms(input: {
           if (!copy) ungrouped.set(thread, (copy = { ...thread, group: null }));
           return copy;
         });
+      }
+      if (input.withConversationActivityAtom !== undefined) {
+        threads = get(input.withConversationActivityAtom(environmentId))(threads);
       }
       // A family changes the list and its visibility filter together. Publish inside
       // the batch so subscribers never see new children with the old hidden keys.

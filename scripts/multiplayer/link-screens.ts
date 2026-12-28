@@ -1,4 +1,4 @@
-// oxlint-disable effecttsgo/node-builtin-import -- A lab script reports to the terminal.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- A lab script reports to the terminal.
 /**
  * Joins a shared environment from inside a person's own web app, links it, and saves screenshots:
  *   node scripts/multiplayer/link-screens.ts [--dir /workspace/z3-link-screens] [--port 4360] [--out <folder>]
@@ -28,7 +28,19 @@ const shared = new Lab(options.dir, port + 10);
 const origin = `http://[${TAILNET}]:${port + 20}`;
 
 let refuseLinks = true;
+/** How the shared machine can be reached. Slow answers come one by one, so a sync can be seen. */
+let network: "up" | "slow" | "down" = "up";
+const SLOW_MS = 1_200;
+const sockets = new Set<NodeNet.Socket>();
+const setNetwork = (next: typeof network) => {
+  network = next;
+  for (const socket of sockets) socket.destroy();
+};
 const proxy = NodeHttp.createServer((request, response) => {
+  if (network === "down") {
+    request.destroy();
+    return;
+  }
   if (refuseLinks && request.url?.startsWith("/oauth/mcp/")) {
     response.writeHead(503).end();
     return;
@@ -48,14 +60,28 @@ const proxy = NodeHttp.createServer((request, response) => {
       },
     ).on("error", () => response.destroy()),
   );
-}).on("upgrade", (request, socket, head) => {
+}).on("upgrade", (request, socket: NodeNet.Socket, head) => {
+  if (network === "down") {
+    socket.destroy();
+    return;
+  }
+  sockets.add(socket);
+  socket.on("close", () => sockets.delete(socket));
   const upstream = NodeNet.connect(port + 10, shared.host, () => {
     const headers = Array.from({ length: request.rawHeaders.length / 2 }, (_, index) =>
       request.rawHeaders.slice(index * 2, index * 2 + 2).join(": "),
     );
     upstream.write(`GET ${request.url} HTTP/1.1\r\n${headers.join("\r\n")}\r\n\r\n`);
     upstream.write(head);
-    upstream.pipe(socket);
+    if (network === "slow") {
+      let due = 0;
+      upstream.on("data", (data) => {
+        due = Math.max(due, performance.now()) + SLOW_MS;
+        setTimeout(() => socket.write(data), due - performance.now());
+      });
+    } else {
+      upstream.pipe(socket);
+    }
     socket.pipe(upstream);
   });
   upstream.on("error", () => socket.destroy());
@@ -76,7 +102,7 @@ const { open, shot, failed, close } = await openBrowser(
 try {
   const alice = await shared.owner("Alice's script");
   const people = sharing(alice);
-  await alice.setUp(shared.project);
+  const project = await alice.setUp(shared.project);
   await alice.run({
     type: "share",
     name: "Alice",
@@ -206,6 +232,78 @@ try {
   await other.getByRole("button", { name: "Done", exact: true }).click();
   await other.getByText("You joined a shared environment").waitFor({ state: "detached" });
   check("declining links nothing", (await links()).length === 0);
+
+  section("Both environments in the sidebar");
+  for (const [title, text] of [
+    ["Plan the demo", "SAY The demo starts at nine."],
+    ["Check the numbers", "SAY They add up."],
+    ["Write the invitation", "SAY Here is a draft."],
+  ] as const) {
+    const thread = await alice.newThread(project, title);
+    await alice.send(thread, text);
+    await alice.settled(thread);
+  }
+  const row = bob.getByTestId("environments-row");
+  const listed = bob.getByTestId("environment-conversation");
+  const openShared = async () => {
+    await row.click();
+    await bob.getByRole("menuitem", { name: "Team machine" }).click();
+    await listed.first().waitFor();
+  };
+  const both = async (name: string) => {
+    await shot(bob, name);
+    await bob.emulateMedia({ colorScheme: "dark" });
+    await bob.waitForTimeout(500 * patience);
+    await shot(bob, `${name}-dark`);
+    await bob.emulateMedia({ colorScheme: "light" });
+    await bob.waitForTimeout(500 * patience);
+  };
+  await bob.goto(personal.origin);
+  await bob.getByText("2 environments").waitFor();
+  await row.click();
+  await bob.getByRole("menuitem", { name: "Team machine" }).waitFor();
+  await both("bob-picks-one-of-two-environments");
+  await bob.keyboard.press("Escape");
+  await openShared();
+  await bob.getByRole("button", { name: "Join Plan the demo" }).click();
+  await bob.locator('[contenteditable="true"]').last().waitFor();
+  check(
+    "joining from the list gives Bob a thread",
+    await until(
+      "Bob's thread",
+      () => [...(people()?.threads.values() ?? [])].some((thread) => thread.memberId === own.id),
+      30,
+    ),
+  );
+  await openShared();
+  await listed.filter({ hasText: "Plan the demo" }).waitFor();
+  await bob.getByText("Joined", { exact: true }).waitFor();
+  await both("bob-has-joined-one-of-three");
+
+  setNetwork("down");
+  await row.getByText("Reconnecting").waitFor();
+  await shot(bob, "the-shared-one-is-reconnecting");
+  await row.getByText("1 offline").waitFor();
+  check(
+    "offline keeps the list, without a way to join",
+    (await listed.count()) === 3 &&
+      (await bob.getByRole("button", { name: "Join Check the numbers" }).isDisabled()),
+  );
+  await both("the-shared-one-is-offline");
+  await bob.reload();
+  await bob.getByText("This is the list from when it was last in sync").waitFor();
+  await bob.getByText("Joined", { exact: true }).waitFor();
+  check("a restarted app still has the list", (await listed.count()) === 3);
+  await row.click();
+  await bob.getByRole("menuitem", { name: "Team machine" }).waitFor();
+  await shot(bob, "the-picker-says-which-is-offline");
+  await bob.keyboard.press("Escape");
+  setNetwork("slow");
+  await row.getByText("Syncing").waitFor();
+  await shot(bob, "the-shared-one-is-syncing");
+  setNetwork("up");
+  await row.getByText(/Reconnecting|Syncing|offline/).waitFor({ state: "detached" });
+  check("back in sync, the row says nothing more", true);
 
   await alice.disconnect();
   await home.disconnect();

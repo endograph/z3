@@ -371,7 +371,7 @@ import {
   useReopenedRemoteTasks,
   useThreadCheckpointSummaries,
 } from "../state/entities";
-import { useOtherPersonsThread } from "../state/multiplayer";
+import { useIsUnjoined, useOtherPersonsThread } from "../state/multiplayer";
 import { useEnvironmentShellHasSnapshot } from "../state/shell";
 import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
 import {
@@ -397,6 +397,7 @@ import type {
 import { ThreadTimeline } from "./chat/ThreadTimeline";
 import { NativeChildWorkDialog } from "./chat/NativeChildWorkDialog";
 import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
+import { JoinBar } from "./multiplayer/JoinBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveScrollToEndClearance } from "./composerFooterLayout";
 import { ChatHeader } from "./chat/ChatHeader";
@@ -731,6 +732,7 @@ export default function ChatView(props: ChatViewProps) {
         });
   // Sending here starts this person's own thread, so nothing about the other's agent may steer it.
   const otherPerson = useOtherPersonsThread(routeKind === "server" ? routeThreadRef : null);
+  const isUnjoined = useIsUnjoined(routeKind === "server" ? routeThreadRef : null);
   const serverPendingRequests = useThreadStructureValue(
     otherPerson === null ? routeThreadDetailRef : null,
     selectPendingRequests,
@@ -2164,7 +2166,9 @@ export default function ChatView(props: ChatViewProps) {
     turnDiffSummaries.some((summary) => summary.repositories !== undefined);
   // Provider-native subagents cannot take messages; approvals and questions go to the top-level parent.
   const showProviderSubagentBar = isProviderSubagent;
-  const composerMounted = !showProviderSubagentBar && !(embedded && otherPerson !== null);
+  const showJoinBar = isUnjoined && !embedded && !showProviderSubagentBar;
+  const composerMounted =
+    !showProviderSubagentBar && !showJoinBar && !(embedded && otherPerson !== null);
   const providerSubagentModels = selectedProviderEntry?.models ?? EMPTY_PROVIDER_MODELS;
   // Providers can report dated model ids or aliases.
   const providerSubagentModelSlug = selectedProviderEntry
@@ -2761,7 +2765,7 @@ export default function ChatView(props: ChatViewProps) {
     shouldShowComposerContextStrip({
       isDraftHeroState,
       persistInActiveThreads: settings.persistComposerContextStrip,
-      hasActiveProject: activeProject !== null && !showProviderSubagentBar,
+      hasActiveProject: activeProject !== null && !showProviderSubagentBar && !showJoinBar,
       workspaceModesOffered,
       showEnvironmentIndicator: showComposerEnvironmentIndicator,
     });
@@ -4555,6 +4559,7 @@ export default function ChatView(props: ChatViewProps) {
                                 }
                               />
                             ) : null}
+                            {showJoinBar ? <JoinBar threadRef={routeThreadRef} /> : null}
                             {!composerMounted ? null : (
                               <ChatComposer
                                 onPromptEdit={prepareWorktreeOnEdit}
