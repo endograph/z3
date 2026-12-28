@@ -1,0 +1,60 @@
+import { useAtomValue } from "@effect/atom-react";
+import { connectionCatalogDisplayUrl } from "@t3tools/client-runtime/connection";
+import { threadPeople } from "@t3tools/client-runtime/state/thread-access";
+import {
+  createCanShareThreadAtom,
+  inviteAddress,
+  type InviteAddress,
+} from "@t3tools/client-runtime/state/thread-sharing";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import * as Atom from "effect/reactivity/Atom";
+
+import { useThreadGuestShare } from "../features/threads/ThreadGuestShare";
+import { useNowMinuteMs } from "../lib/clock";
+import { appAtomRegistry } from "./atom-registry";
+import { readReachableMachine } from "./memberLinks";
+import { environmentPresentations } from "./presentation";
+import { serverEnvironment } from "./server";
+import { multiplayerEnvironment } from "./threads";
+
+const NOTHING = Atom.make(null);
+
+export const canShareThreadAtom = createCanShareThreadAtom({
+  multiplayer: multiplayerEnvironment,
+  configAtom: serverEnvironment.configValueAtom,
+  guestSharePermissionAtom: serverEnvironment.createGuestShare.permissionAtom,
+});
+
+/** Who can open a thread besides the viewer. */
+export function useThreadPeople(threadRef: ScopedThreadRef | null) {
+  const environmentId = threadRef?.environmentId;
+  const commons = useAtomValue(
+    environmentId === undefined ? NOTHING : multiplayerEnvironment.stateAtom(environmentId),
+  );
+  const access = useAtomValue(
+    environmentId === undefined ? NOTHING : multiplayerEnvironment.accessAtom(environmentId),
+  );
+  const guestShare = useThreadGuestShare(threadRef);
+  const now = useNowMinuteMs(
+    guestShare !== null || (access?.entries.some(({ expiresAt }) => expiresAt !== null) ?? false),
+  );
+  return {
+    commons,
+    access,
+    people:
+      threadRef === null
+        ? []
+        : threadPeople({ threadId: threadRef.threadId, commons, access, guestShare, now }),
+  };
+}
+
+export function readInviteAddress(environmentId: EnvironmentId): InviteAddress {
+  const presentation = appAtomRegistry.get(
+    environmentPresentations.presentationAtom(environmentId),
+  );
+  return inviteAddress(
+    readReachableMachine(environmentId)?.urls ?? [],
+    (presentation && connectionCatalogDisplayUrl(presentation.entry)) ?? "https://localhost",
+  );
+}

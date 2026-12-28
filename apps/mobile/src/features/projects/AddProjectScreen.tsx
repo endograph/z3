@@ -119,6 +119,7 @@ import {
   setComposerDraftText,
   waitForComposerDraftsLoaded,
 } from "../../state/use-composer-drafts";
+import { useOwn } from "../../state/invitations";
 
 interface EnvironmentOption {
   readonly environmentId: EnvironmentId;
@@ -477,7 +478,7 @@ function useEnvironmentOptions(
 ): ReadonlyArray<EnvironmentOption> {
   const serverConfigByEnvironmentId = useServerConfigs();
   const { savedConnectionsById } = useSavedRemoteConnections();
-  const { connectedEnvironments } = useRemoteConnectionStatus();
+  const connectedEnvironments = useOwn(useRemoteConnectionStatus().connectedEnvironments);
 
   return ((): ReadonlyArray<EnvironmentOption> => {
     const runtimeByEnvironmentId = new Map(

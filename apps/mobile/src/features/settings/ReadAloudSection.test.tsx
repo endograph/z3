@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   connection: { environmentId: "voice-host" },
   playback: { id: null, status: "idle" },
 }));
+vi.mock("../../state/invitations", () => ({ useOwn: <T,>(items: T) => items }));
 vi.mock("../../components/EnvironmentMachineSymbol", () => ({
   EnvironmentMachineSymbol: () => null,
 }));

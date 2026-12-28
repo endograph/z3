@@ -7,12 +7,13 @@ import {
   pullRequestFallbackEnvironment,
   type PullRequestEnvironmentTarget,
 } from "./pullRequestEnvironmentFallback";
+import { useOwn } from "../../state/invitations";
 
 export function usePullRequestEnvironmentFallback(params: PullRequestEnvironmentTarget) {
   const navigation = useNavigation();
   const projects = useProjects();
   const isReady = useConnectionsReady();
-  const environments = useWorkspaceEnvironments();
+  const environments = useOwn(useWorkspaceEnvironments());
   const fallback = isReady ? pullRequestFallbackEnvironment(params, projects, environments) : null;
   // Only while focused: a screen kept as a placeholder throws on any navigation action.
   useFocusEffect(

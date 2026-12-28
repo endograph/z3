@@ -18,6 +18,7 @@ import { useEnvironments, type EnvironmentPresentation } from "../../state/envir
 import { useProjects } from "../../state/entities";
 import { useMobileProjectGroupingSettings } from "../../state/project-grouping";
 import { toggleSettingsEnvironment } from "./settings-environment-filter.logic";
+import { useOwn } from "../../state/invitations";
 
 export type SettingsTarget = EnvironmentPresentation & {
   readonly serverConfig: NonNullable<EnvironmentPresentation["serverConfig"]>;
@@ -129,7 +130,7 @@ export function useSettingsEnvironmentFilter() {
   if (selection === null) throw new Error("Settings environment filter provider is missing.");
   const { selectedIds, selectedProjectKey, setSelectedIds, selectProject, getSelectedProjectKey } =
     selection;
-  const { environments } = useEnvironments();
+  const environments = useOwn(useEnvironments().environments);
   const projects = useProjects();
   const groupingSettings = useMobileProjectGroupingSettings();
   const groupingMode = groupingSettings.sidebarProjectGroupingMode;

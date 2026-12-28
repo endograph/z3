@@ -69,6 +69,14 @@ function withoutRequests(thread: OrchestrationV2ThreadShell): OrchestrationV2Thr
   return quiet;
 }
 
+/** A shell snapshot of an environment where this person only reads. */
+export const quietInvited = (
+  snapshot: OrchestrationV2ShellSnapshot,
+): OrchestrationV2ShellSnapshot => ({
+  ...snapshot,
+  threads: snapshot.threads.map(withoutRequests),
+});
+
 /** A shell snapshot in which only this person's own agents wait on them. */
 export function quietOtherPeople(
   state: MultiplayerState,

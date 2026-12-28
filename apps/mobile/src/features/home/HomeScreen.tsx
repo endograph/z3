@@ -138,7 +138,8 @@ import {
   useWorkspaceTabControls,
   useWorkspaceTabsSelector,
 } from "../layout/workspace/WorkspaceTabsContext";
-import { Watching } from "../multiplayer/Watching";
+import { SharedWithYou, useNothingShared, Watching } from "../multiplayer/Watching";
+import { sharedWithYouAtom, useHasOnlyInvitations } from "../../state/invitations";
 import { threadWatches } from "../../state/threadWatches";
 import { ThreadsOfInterestToggle } from "../multiplayer/ThreadsOfInterestToggle";
 import { useHasSharedEnvironment } from "../multiplayer/useMultiplayer";
@@ -631,8 +632,12 @@ export function HomeScreen(props: HomeScreenProps) {
   const homeListItems = insertThreadListShelfSpacer(threadListItems);
   const shared = useHasSharedEnvironment();
   const hasWatches = useAtomValue(threadWatches.rowsAtom, (rows) => rows.length > 0);
+  const hasSharedWithYou = useAtomValue(sharedWithYouAtom, (rows) => rows.length > 0);
+  const hasOnlyInvitations = useHasOnlyInvitations();
+  const nothingShared = useNothingShared();
   const hasAnyThreads =
     hasWatches ||
+    hasSharedWithYou ||
     shared ||
     props.threads.some((thread) => thread.archivedAt === null) ||
     props.pendingTasks.length > 0 ||
@@ -908,7 +913,7 @@ export function HomeScreen(props: HomeScreenProps) {
         titleRegenerationSupported={titleRegenerationEnvironmentIds.has(thread.environmentId)}
         canOperateThread={rowPermissions.canOperateThread}
         triageOnly={rowPermissions.triageOnly}
-        canShareWithGuest={rowPermissions.canShareWithGuest}
+        canShare={rowPermissions.canShare}
         canMoveThreads={rowPermissions.canMoveThreads}
         settlementSupported={settlementEnvironmentIds.has(thread.environmentId)}
         onSettleThread={handleSettleThread}
@@ -984,11 +989,13 @@ export function HomeScreen(props: HomeScreenProps) {
     relayEnvironmentDiscovery.stateValueAtom,
     (state) => !props.catalogState.hasConnections && state.refreshing,
   );
-  const emptyState = deriveHomeEmptyState(
-    discovering ? { ...props.catalogState, isLoadingConnections: true } : props.catalogState,
-    props.projects.length,
-    m,
-  );
+  const emptyState = nothingShared
+    ? { ...nothingShared, loading: false, showsAddEnvironment: false }
+    : deriveHomeEmptyState(
+        discovering ? { ...props.catalogState, isLoadingConnections: true } : props.catalogState,
+        props.projects.length,
+        m,
+      );
   const bottomNotice = (
     <ThreadUndoNotice
       visible={props.visible}
@@ -1069,10 +1076,11 @@ export function HomeScreen(props: HomeScreenProps) {
   const topSpacer = Platform.OS === "ios" ? undefined : <HomeTopContentSpacer />;
 
   const listHeader =
-    (shared || hasWatches) && !hasSearchQuery ? (
+    (shared || hasWatches || hasSharedWithYou) && !hasSearchQuery ? (
       <>
         {topSpacer}
         {shared ? <ThreadsOfInterestToggle /> : null}
+        <SharedWithYou onSelectThread={selectThread} />
         <Watching onSelectThread={selectThread} />
       </>
     ) : (
@@ -1110,7 +1118,7 @@ export function HomeScreen(props: HomeScreenProps) {
         detail={gt`Choose another environment or create a new task.`}
         variant={Platform.OS === "android" ? "plain" : undefined}
       />
-    ) : (
+    ) : hasOnlyInvitations ? null : (
       <EmptyState
         title={gt`No threads yet`}
         detail={
@@ -1126,7 +1134,7 @@ export function HomeScreen(props: HomeScreenProps) {
     Platform.OS === "android" &&
     threadListItems.length === 0 &&
     !showPinnedBotsBar &&
-    !(shared || hasWatches)
+    !(shared || hasWatches || hasSharedWithYou)
   ) {
     return (
       <View className={containerClassName}>

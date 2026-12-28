@@ -1,6 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { threadPeople } from "@t3tools/client-runtime/state/thread-access";
-import { createCanShareThreadAtom } from "@t3tools/client-runtime/state/thread-sharing";
+import {
+  createCanShareThreadAtom,
+  inviteAddress,
+  type InviteAddress,
+} from "@t3tools/client-runtime/state/thread-sharing";
 import type { EnvironmentThreadStructure } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -10,7 +14,7 @@ import * as Atom from "effect/reactivity/Atom";
 
 import { useNowAfterDeadlines } from "../hooks/useDeadline";
 import { readEnvironment, readPrimaryEnvironmentId } from "./environments";
-import { reachableMachine } from "./memberLinks";
+import { readReachableMachine } from "./memberLinks";
 import { serverEnvironment } from "./server";
 import { environmentThreadDetails, multiplayerEnvironment } from "./threads";
 
@@ -49,20 +53,12 @@ export function useThreadPeople(threadRef: ScopedThreadRef) {
   };
 }
 
-/** Where someone else opens this environment, and whether only this computer can. */
-export function readInviteAddress(environmentId: EnvironmentId): {
-  readonly url: string;
-  readonly isLocalOnly: boolean;
-} {
+export function readInviteAddress(environmentId: EnvironmentId): InviteAddress {
   const { hostname, origin, protocol } = window.location;
   const isServedHere = protocol.startsWith("http") && environmentId === readPrimaryEnvironmentId();
   if (isServedHere && !isLocalLoopbackHost(hostname)) return { url: origin, isLocalOnly: false };
-  const urls = reachableMachine(environmentId)?.urls ?? [];
-  const url = urls.find((candidate) => candidate.startsWith("https:")) ?? urls[0];
-  return url === undefined
-    ? {
-        url: isServedHere ? origin : (readEnvironment(environmentId)?.displayUrl ?? origin),
-        isLocalOnly: true,
-      }
-    : { url, isLocalOnly: false };
+  return inviteAddress(
+    readReachableMachine(environmentId)?.urls ?? [],
+    isServedHere ? origin : (readEnvironment(environmentId)?.displayUrl ?? origin),
+  );
 }

@@ -14,7 +14,8 @@ import * as Atom from "effect/reactivity/Atom";
 
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { serverEnvironment } from "../../state/server";
-import { quietOtherPeople, readOnlyThreadState, threadMemberId } from "./otherPeople";
+import { multiplayerMemory } from "./multiplayerMemory";
+import { quietInvited, quietOtherPeople, readOnlyThreadState, threadMemberId } from "./otherPeople";
 
 type ThreadStateAtom<E> = (
   environmentId: EnvironmentId,
@@ -30,19 +31,24 @@ const refOf = (key: string): ScopedThreadRef => {
 
 /** Who shares each environment, asked only of servers that say they can share. */
 export function createMobileMultiplayer<E>(threadStateAtom: ThreadStateAtom<E>) {
-  const server = createMultiplayerAtoms(connectionAtomRuntime);
-  const stateAtom = Atom.family((environmentId: EnvironmentId) =>
-    Atom.make((get): MultiplayerState | null =>
-      get(serverEnvironment.configValueAtom(environmentId))?.environment.capabilities
-        .multiplayer === true
-        ? get(server.stateAtom(environmentId))
-        : null,
-    ).pipe(Atom.withLabel(`mobile-multiplayer:${environmentId}`)),
-  );
+  const server = createMultiplayerAtoms(connectionAtomRuntime, multiplayerMemory);
+  /** Until the server says what it can do, what this phone remembers of it counts. */
+  const whereSupported = <A>(atom: (environmentId: EnvironmentId) => Atom.Atom<A | null>) =>
+    Atom.family((environmentId: EnvironmentId) =>
+      Atom.make((get): A | null => {
+        const config = get(serverEnvironment.configValueAtom(environmentId));
+        return config === null || config.environment.capabilities.multiplayer === true
+          ? get(atom(environmentId))
+          : null;
+      }).pipe(Atom.withLabel(`mobile-multiplayer:${environmentId}`)),
+    );
+  const stateAtom = whereSupported<MultiplayerState>(server.stateAtom);
+  const invitedThreadsAtom = whereSupported(server.invitedThreadsAtom);
   const follows = createThreadFollowAtoms(connectionAtomRuntime, {
     isSupportedAtom: Atom.family((environmentId: EnvironmentId) =>
       Atom.make(
         (get) =>
+          get(invitedThreadsAtom(environmentId)) === null &&
           get(serverEnvironment.configValueAtom(environmentId))?.environment.capabilities
             .threadFollows === true,
       ),
@@ -112,11 +118,15 @@ export function createMobileMultiplayer<E>(threadStateAtom: ThreadStateAtom<E>) 
       Atom.family((environmentId: EnvironmentId) =>
         Atom.make((get) => {
           const snapshot = get(snapshotAtom(environmentId));
+          if (snapshot === null) return null;
+          if (get(invitedThreadsAtom(environmentId)) !== null) return quietInvited(snapshot);
           const state = get(stateAtom(environmentId));
-          return snapshot === null || state === null ? snapshot : quietOtherPeople(state, snapshot);
+          return state === null ? snapshot : quietOtherPeople(state, snapshot);
         }).pipe(Atom.withLabel(`mobile-quiet-snapshot:${environmentId}`)),
       ),
     peopleAtom: server.peopleAtom,
+    accessAtom: whereSupported(server.accessAtom),
+    invitedThreadsAtom,
     watchSync: server.watchSync,
     run: server.run,
   };

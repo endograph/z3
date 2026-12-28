@@ -53,6 +53,7 @@ import {
   deviceMicrophoneOrder,
   localVoiceTranscriberAtom,
 } from "../voice-input/VoiceInputProvider";
+import { useOwn } from "../../state/invitations";
 
 type MicrophonePermission = "checking" | "granted" | "ask" | "denied";
 
@@ -230,7 +231,8 @@ function EnvironmentMethodSections({
 
 function useGrantEnvironment() {
   const grant = useAtomValue(voiceGrantAtom);
-  const { environments, isReady } = useEnvironments();
+  const { environments: allEnvironments, isReady } = useEnvironments();
+  const environments = useOwn(allEnvironments);
   const grantEnvironment = grant
     ? environments.find(
         (environment) => environment.environmentId === grant.destination.environmentId,

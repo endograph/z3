@@ -12,7 +12,11 @@ import { type M, msg } from "gt-i18n";
 
 import type { EnvironmentPresentation } from "../connection/presentation.ts";
 import { linkBatchFailureLabel, linkWithMintedCode } from "../linkBatch.ts";
-import { type LinkableMachine, offersLinkedEnvironments } from "../linkRequest.ts";
+import {
+  linkableMachines,
+  type LinkableMachine,
+  offersLinkedEnvironments,
+} from "../linkRequest.ts";
 import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
 import type { MultiplayerState } from "./multiplayer.ts";
 import { type AtomCommandResult, squashAtomCommandFailure } from "./runtime.ts";
@@ -69,6 +73,21 @@ export function createMemberLinkSourceAtoms(input: {
     }).pipe(Atom.withLabel("member-link-source:own")),
   };
 }
+
+/** One saved environment with the addresses other machines may reach it at, most preferred first. */
+export const reachableMachine = (
+  environmentId: EnvironmentId,
+  presentation: EnvironmentPresentation | null,
+  connect: Parameters<typeof linkableMachines>[0]["connect"],
+): LinkableMachine | undefined =>
+  presentation === null
+    ? undefined
+    : linkableMachines({
+        environments: [{ ...presentation, environmentId }],
+        threadEnvironmentId: null,
+        links: [],
+        connect,
+      }).find((machine) => machine.environmentId === environmentId);
 
 export type MemberLinkOutcome =
   | { readonly kind: "linked" }

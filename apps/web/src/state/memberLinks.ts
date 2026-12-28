@@ -1,9 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { linkableMachines } from "@t3tools/client-runtime/link-request";
 import { type MemberLinkStanding, memberLinkStanding } from "@t3tools/client-runtime/member-link";
 import {
   createMemberLinkSourceAtoms,
   linkAsMember,
+  reachableMachine,
   type MemberLinkChoice,
   type MemberLinkOutcome,
   type MemberLinkSource,
@@ -14,7 +14,6 @@ import { useMessages } from "gt-react";
 
 import { environmentCatalog } from "../connection/catalog";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { readEnvironment } from "./environments";
 import { peerLinkEnvironment } from "./peerLinks";
 import { environmentPresentations } from "./presentation";
 import { localEnvironmentIdAtom } from "./primaryEnvironment";
@@ -23,16 +22,12 @@ import { relayEnvironmentDiscovery } from "./relay";
 import { multiplayerEnvironment } from "./threads";
 import { useAtomCommand } from "./use-atom-command";
 
-/** Addresses other machines may reach `sharedId` at, most preferred first. */
-export function reachableMachine(sharedId: EnvironmentId) {
-  const shared = readEnvironment(sharedId);
-  return linkableMachines({
-    environments: shared === null ? [] : [shared],
-    threadEnvironmentId: null,
-    links: [],
-    connect: appAtomRegistry.get(relayEnvironmentDiscovery.stateValueAtom).environments,
-  }).find((candidate) => candidate.environmentId === sharedId);
-}
+export const readReachableMachine = (environmentId: EnvironmentId) =>
+  reachableMachine(
+    environmentId,
+    appAtomRegistry.get(environmentPresentations.presentationAtom(environmentId)),
+    appAtomRegistry.get(relayEnvironmentDiscovery.stateValueAtom).environments,
+  );
 
 /** Why the last attempt to link to a commons failed, for its settings. */
 const linkFailureAtom = Atom.family((sharedId: EnvironmentId) =>
@@ -99,7 +94,7 @@ export function useLinkAsMember() {
   });
   return async (choice: MemberLinkChoice, sharedId: EnvironmentId): Promise<MemberLinkOutcome> => {
     const outcome = await linkAsMember(choice, {
-      machine: reachableMachine(sharedId),
+      machine: readReachableMachine(sharedId),
       run,
       link,
       m,

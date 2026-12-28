@@ -30,6 +30,7 @@ import {
   resolveMobileSettingsTargets,
   uniformMobileSetting,
 } from "./settings-scoped-server";
+import { useOwn } from "../../state/invitations";
 
 export function SettingsLabsRouteScreen() {
   const m = useMessages();
@@ -344,7 +345,7 @@ function MachineBetaSection({
   readonly description: string;
 }) {
   const gt = useGT();
-  const { environments } = useEnvironments();
+  const environments = useOwn(useEnvironments().environments);
   const supported = environments.filter(
     (environment) =>
       environment.connection.phase === "connected" &&

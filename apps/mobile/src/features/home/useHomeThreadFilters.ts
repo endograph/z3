@@ -14,6 +14,7 @@ import {
   resolveHomeProjectFilterScope,
   sortHomeProjectScopes,
 } from "./homeThreadList";
+import { useOwn } from "../../state/invitations";
 
 /** The thread list's environment and project scope, with the options its filters offer. */
 export function useHomeThreadFilters(threads: ReadonlyArray<EnvironmentThreadShell>) {
@@ -24,7 +25,7 @@ export function useHomeThreadFilters(threads: ReadonlyArray<EnvironmentThreadShe
     threadListEnvironmentsAtom,
     (state) => state.machineByEnvironmentId,
   );
-  const environments = homeListFilterEnvironments(workspaceEnvironments, machines);
+  const environments = homeListFilterEnvironments(useOwn(workspaceEnvironments), machines);
   const availableEnvironmentIds = useMemo(
     () => new Set(environments.map((environment) => environment.environmentId)),
     [environments],

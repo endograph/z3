@@ -4,11 +4,13 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { Platform } from "react-native";
 import {
   NAVIGATION_TAB_LABELS,
+  NAVIGATION_TAB_ORDER,
   effectiveHiddenNavigationTabs,
   enabledNavigationTabs,
   type NavigationTab,
 } from "./navigation-tab-order";
 import type { AppSymbolName } from "../../../components/ui/AppSymbol";
+import { useHasOnlyInvitations } from "../../../state/invitations";
 import { mobilePreferencesAtom } from "../../../state/preferences";
 import { PullRequestGlyph } from "../../pull-requests/pullRequestGlyphs";
 import { useWorkspaceTabsSelector } from "./WorkspaceTabsContext";
@@ -44,6 +46,10 @@ export function useHiddenNavigationTabs() {
   const preferences = useAtomValue(mobilePreferencesAtom);
   const selected = useWorkspaceTabsSelector((state) => state.selectedTab) ?? "threads";
   const saved = AsyncResult.isSuccess(preferences) ? preferences.value : undefined;
+  // The other lists are about environments of this person's own.
+  if (useHasOnlyInvitations()) {
+    return NAVIGATION_TAB_ORDER.filter((tab) => tab !== "threads" && tab !== selected);
+  }
   return effectiveHiddenNavigationTabs(saved?.hiddenNavigationTabs, selected, saved?.sharedSlotTab);
 }
 

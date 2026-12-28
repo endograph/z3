@@ -105,6 +105,17 @@ export const createSharedWithYouAtom = (input: {
     }));
   }).pipe(Atom.withLabel("shared-with-you"));
 
+/** Where someone else opens an environment, and whether nothing but its own machine can. */
+export interface InviteAddress {
+  readonly url: string;
+  readonly isLocalOnly: boolean;
+}
+
+export function inviteAddress(reachable: ReadonlyArray<string>, fallback: string): InviteAddress {
+  const url = reachable.find((candidate) => candidate.startsWith("https:")) ?? reachable[0];
+  return url === undefined ? { url: fallback, isLocalOnly: true } : { url, isLocalOnly: false };
+}
+
 /** Whether "Share…" has anything to show: someone can be let in, or a commons already is. */
 export const createCanShareThreadAtom = (input: {
   readonly multiplayer: Pick<MultiplayerAtoms, "accessAtom" | "stateAtom">;
