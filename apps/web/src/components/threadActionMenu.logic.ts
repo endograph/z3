@@ -30,7 +30,6 @@ export type ThreadActionMenuId =
   | "regenerate-title"
   | "mark-unread"
   | "organize"
-  | "hand-off"
   | "watch"
   | "unwatch"
   | "follow"
@@ -186,7 +185,6 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
     "unwatch",
     "find",
     "organize",
-    "hand-off",
     "popout",
     "avatar:set",
     "bot:toggle",
@@ -471,19 +469,6 @@ export function buildSidebarThreadMenuItems(
         ]
       : []),
   ];
-  const handOff: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
-    ...(state.canContinueElsewhere
-      ? [
-          {
-            id: "continue-elsewhere" as const,
-            label: resolve(msg("Continue on another machine…")),
-            // A move waits for nothing: the server refuses one while a turn runs.
-            disabled: state.isRunning,
-          },
-        ]
-      : []),
-    ...(state.canShare ? [{ id: "share" as const, label: resolve(msg("Share…")) }] : []),
-  ];
   const groupedItems = joinMenuGroups([
     status,
     [
@@ -540,13 +525,17 @@ export function buildSidebarThreadMenuItems(
             },
           ]
         : []),
-      ...submenuOrSingle(
-        {
-          id: "hand-off",
-          label: resolve(msg({ context: "submenu, move or share the thread" })`Hand off`),
-        },
-        handOff,
-      ),
+      ...(state.canShare ? [{ id: "share" as const, label: resolve(msg("Share…")) }] : []),
+      ...(state.canContinueElsewhere
+        ? [
+            {
+              id: "continue-elsewhere" as const,
+              label: resolve(msg("Continue on another machine…")),
+              // A move waits for nothing: the server refuses one while a turn runs.
+              disabled: state.isRunning,
+            },
+          ]
+        : []),
       ...watchAction(state.watching, resolve),
       ...(state.canFollow
         ? [{ id: "follow" as const, label: resolve(msg("Follow a thread…")) }]
