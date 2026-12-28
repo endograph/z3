@@ -39,7 +39,7 @@ Whoever pairs this way owns the commons.
 
 For Git, GitHub and everything else that is not a coding agent, one login serves everybody: every agent, terminal, commit and pull request here uses it. Take accounts made for this commons, not anyone's personal ones, and give them access to only what the work needs.
 
-To provision the owner without printing an administrative pairing secret, use **Copy my public key** on each owner device and pass the comma-separated identifiers to `--owner` on every start. On the web, copy the key from the bottom of the sign-in page of the commons, using the browser profile you will keep. On phones, use **Add environment**. To preauthorize people, repeat `--allow` or supply a JSON array of the same strings with `--allow-file`.
+To provision the owner without printing an administrative pairing secret, use **Copy my public key** on each owner device and pass the comma-separated identifiers to `--owner` on every start. On the web, copy the key from the bottom of the sign-in page of the commons, using the browser profile you will keep. On phones, use **Add environment**, or open a key or email invitation. To preauthorize people, repeat `--allow` or supply a JSON array of the same strings with `--allow-file`.
 
 ```sh
 t3 serve --commons --owner "key:mldsa65:<owner-fingerprint>" \
@@ -67,7 +67,7 @@ Until they use it, they show as **Not connected yet**. **New link** replaces a l
 
 When you get such a link, open it. If the app doesn't open by itself, a page says which commons it is and asks where you want to use it. Nothing joins until you choose:
 
-- **Open the app** opens Z3 on an iPhone, iPad or Mac.
+- **Open the app** opens Z3 on an iPhone, iPad or Mac. The phone app shows which commons it is; tap **Join** and you are in.
 - **Get the app** says how to get Z3 if you don't have it: ask the person who invited you. Then open the same link again. Looking at the page does not use it up.
 - **Use the browser instead** joins right there. On Windows, Linux and Android this is the way in.
 

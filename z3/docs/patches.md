@@ -25,7 +25,7 @@ on `archive/tools-main`. The original build switches and focused tests are in
 | `reup-button`        | desktop | The sidebar's update button runs a scheduled task named "foxnet reup", which asks an agent to do the update, instead of T3's updater, and keeps its idle look while an update waits                                                                                                                                                                                 |
 | `multiplayer`        | server  | A commons: several people share one environment and its logins, each with their own threads, agents and coding agent accounts, and read each other's threads. Only in an environment first started with `t3 serve --commons`. Also lets any thread follow another, and starts agents through an optional launcher. See `docs/user/share-with-people.md`             |
 | `invitation-links`   | web     | The page a link into a commons opens, which asks where to join. With the two hosts in `z3/.env`, links also open Z3 when tapped on an iPhone ("Link hosts for a commons")                                                                                                                                                                                           |
-| `mobile-multiplayer` | mobile  | A link into a commons opens the pairing form, joining someone's thread, My threads / All threads, requests that only their own person can answer, the People screen, and signing in to your own coding agents                                                                                                                                                       |
+| `mobile-multiplayer` | mobile  | A link into a commons opens a join screen instead of the pairing form (in both phone apps), joining someone's thread, My threads / All threads, requests that only their own person can answer, the People screen, and signing in to your own coding agents                                                                                                         |
 
 The server build includes the server components. Both clients add the web
 components. Only the desktop build adds the desktop components. Mobile builds
@@ -91,6 +91,10 @@ server doesn't know the link host. For a link that opens the iPhone app when tap
 `/.well-known/t3/environment` says `commons: true`, so links without `shared=1` wait too. Clients
 newer than their server still go by `shared=1`. **Open the app** is only offered on iPhone, iPad and
 Mac: Z3 has no build for other systems, so add them in `z3App.ts` when it does.
+
+The web page and both phone apps share their note and error texts in
+`packages/client-runtime/src/memberJoin.ts`. The phone apps read the name of the commons from the same
+public address and send the code only on **Join**.
 
 ## A commons on Linux
 
