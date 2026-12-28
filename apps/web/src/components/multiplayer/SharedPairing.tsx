@@ -98,6 +98,7 @@ export function SharedPairing({
   return (
     <StandalonePage>
       <StandalonePageHeader
+        appName={COMMONS_APP_NAME}
         title={
           <span className="wrap-anywhere">
             <T>

@@ -12,10 +12,13 @@ export function StandalonePage({ children }: { readonly children: ReactNode }) {
 }
 
 export function StandalonePageHeader({
+  appName,
   context,
   title,
   description,
 }: {
+  /** On a page about another app than the one this page belongs to. */
+  readonly appName?: string;
   readonly context?: ReactNode;
   readonly title: ReactNode;
   readonly description: ReactNode;
@@ -23,11 +26,15 @@ export function StandalonePageHeader({
   return (
     <>
       <div className="flex items-baseline justify-between gap-3 text-muted-foreground">
-        <span className="flex items-baseline gap-1.5" role="img" aria-label="T3 Code">
-          <T3Wordmark className="h-3 w-auto shrink-0 text-foreground" aria-hidden />
-          {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product wordmark */}
-          <span className="text-lg font-medium tracking-tight">Code</span>
-        </span>
+        {appName === undefined ? (
+          <span className="flex items-baseline gap-1.5" role="img" aria-label="T3 Code">
+            <T3Wordmark className="h-3 w-auto shrink-0 text-foreground" aria-hidden />
+            {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product wordmark */}
+            <span className="text-lg font-medium tracking-tight">Code</span>
+          </span>
+        ) : (
+          <span className="text-lg font-semibold tracking-tight text-foreground">{appName}</span>
+        )}
         {context ? <span className="text-sm">{context}</span> : null}
       </div>
       <h1 className="mt-6 text-xl leading-tight font-semibold">{title}</h1>
