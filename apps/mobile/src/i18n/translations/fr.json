@@ -6524,6 +6524,7 @@
   "3d4be11b053efa4a": ["Route ", ["position"], " sur ", ["count"]],
   "ebecc712208e02ad": [["address"], " · trouvée automatiquement"],
   "369d06ab8037283f": "S’applique à la route marquée Utilisée. Les autres routes peuvent avoir des autorisations différentes et n’ont pas été vérifiées.",
+  "0f871d1b559608a5": "Uniquement pour tes propres appareils : quiconque utilise ce lien agit ici en ton nom. Pour laisser entrer quelqu’un d’autre, ajoute cette personne sur le web, dans Paramètres, sous Personnes.",
   "427ae6ae4b00ea39": ["Valeur de l’en-tête ", ["name"]],
   "9d81377ebcc1ad8c": ["Valeur de ", ["name"]],
   "305dbd9eab931373": "Retirer l’en-tête",

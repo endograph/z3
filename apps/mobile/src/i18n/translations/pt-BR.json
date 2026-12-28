@@ -6460,6 +6460,7 @@
   "3d4be11b053efa4a": ["Rota ", ["position"], " de ", ["count"]],
   "ebecc712208e02ad": [["address"], " · encontrada automaticamente"],
   "369d06ab8037283f": "Vale para a rota marcada como Em uso. As outras rotas podem ter permissões diferentes e não foram verificadas.",
+  "0f871d1b559608a5": "Somente para seus próprios dispositivos: quem usar este link age aqui como você. Para deixar outra pessoa entrar, adicione-a na web, em Configurações, em Pessoas.",
   "427ae6ae4b00ea39": ["Valor do cabeçalho ", ["name"]],
   "9d81377ebcc1ad8c": ["Valor de ", ["name"]],
   "305dbd9eab931373": "Remover cabeçalho",

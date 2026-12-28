@@ -6956,6 +6956,7 @@
   "3d4be11b053efa4a": ["Trasa ", ["position"], " z ", ["count"]],
   "ebecc712208e02ad": [["address"], " · znaleziono automatycznie"],
   "369d06ab8037283f": "Dotyczy trasy oznaczonej W użyciu. Inne trasy mogą mieć inne uprawnienia i nie zostały sprawdzone.",
+  "0f871d1b559608a5": "Tylko dla Twoich własnych urządzeń: kto użyje tego linku, działa tutaj jako Ty. Aby wpuścić kogoś innego, dodaj tę osobę w wersji internetowej, w Ustawieniach, w sekcji Osoby.",
   "427ae6ae4b00ea39": ["Wartość nagłówka ", ["name"]],
   "9d81377ebcc1ad8c": ["Wartość ", ["name"]],
   "305dbd9eab931373": "Usuń nagłówek",

@@ -6014,6 +6014,7 @@
   "3d4be11b053efa4a": ["Route ", ["position"], " of ", ["count"]],
   "ebecc712208e02ad": [["address"], " · found automatically"],
   "369d06ab8037283f": "Applies to the route marked In use. Other routes may have different permissions and have not been checked.",
+  "0f871d1b559608a5": "Only for your own devices: whoever uses this link acts as you here. To let someone else in, add them on the web, in Settings under People.",
   "427ae6ae4b00ea39": ["Value of header ", ["name"]],
   "9d81377ebcc1ad8c": ["Value of ", ["name"]],
   "305dbd9eab931373": "Remove header",

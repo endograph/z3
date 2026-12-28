@@ -58,14 +58,24 @@ export function PeopleSettings({
   const gt = useGT();
   const people = useAtomValue(multiplayerEnvironment.peopleAtom(environmentId));
   const run = useMultiplayerAction(environmentId);
-  const [link, setLink] = useState<{ readonly name: string; readonly url: string } | null>(null);
+  const [link, setLink] = useState<{
+    readonly name: string;
+    readonly url: string;
+    readonly devices: number;
+  } | null>(null);
   const [editsName, setEditsName] = useState(false);
   if (people === null || (!people.shared && !people.canManage)) return null;
 
+  const devicesOf = (name: string) =>
+    people.members.reduce((sum, member) => sum + (member.name === name ? member.devices : 0), 0);
   const createLink = async (name: string, action: MultiplayerAction) => {
     const result = await run(action);
     if (result?.token === undefined) return false;
-    setLink({ name, url: sharedPairingUrl(memberPairingUrl(baseUrl, result.token)) });
+    setLink({
+      name,
+      url: sharedPairingUrl(memberPairingUrl(baseUrl, result.token)),
+      devices: devicesOf(name),
+    });
     return true;
   };
 
@@ -113,7 +123,10 @@ export function PeopleSettings({
                 }}
               />
             ))}
-          {link === null ? null : <LinkRow key={link.url} {...link} />}
+          {/* It works once, so it goes when that person has one more device. */}
+          {link === null || devicesOf(link.name) > link.devices ? null : (
+            <LinkRow key={link.url} name={link.name} url={link.url} />
+          )}
           {editsName && people.canManage && me !== undefined ? (
             <NameForm
               label={gt`Your name`}

@@ -6496,6 +6496,7 @@
   "3d4be11b053efa4a": ["Ruta ", ["position"], " de ", ["count"]],
   "ebecc712208e02ad": [["address"], " · encontrada automáticamente"],
   "369d06ab8037283f": "Se aplica a la ruta marcada como En uso. Otras rutas pueden tener permisos distintos y no se han comprobado.",
+  "0f871d1b559608a5": "Solo para tus propios dispositivos: quien use este enlace actúa aquí como tú. Para dejar entrar a otra persona, añádela en la web, en Ajustes, en Personas.",
   "427ae6ae4b00ea39": ["Valor del encabezado ", ["name"]],
   "9d81377ebcc1ad8c": ["Valor de ", ["name"]],
   "305dbd9eab931373": "Quitar encabezado",

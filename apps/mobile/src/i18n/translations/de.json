@@ -6648,6 +6648,7 @@
   "3d4be11b053efa4a": ["Route ", ["position"], " von ", ["count"]],
   "ebecc712208e02ad": [["address"], " · automatisch gefunden"],
   "369d06ab8037283f": "Gilt für die als „In Verwendung“ markierte Route. Andere Routen können andere Berechtigungen haben und wurden nicht geprüft.",
+  "0f871d1b559608a5": "Nur für deine eigenen Geräte: Wer diesen Link verwendet, handelt hier als du. Um jemand anderen hereinzulassen, füge die Person im Web in den Einstellungen unter „Personen“ hinzu.",
   "427ae6ae4b00ea39": ["Wert des Headers ", ["name"]],
   "9d81377ebcc1ad8c": ["Wert von ", ["name"]],
   "305dbd9eab931373": "Header entfernen",

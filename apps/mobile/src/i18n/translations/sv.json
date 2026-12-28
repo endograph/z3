@@ -6266,6 +6266,7 @@
   "3d4be11b053efa4a": ["Rutt ", ["position"], " av ", ["count"]],
   "ebecc712208e02ad": [["address"], " · hittad automatiskt"],
   "369d06ab8037283f": "Gäller rutten som är markerad Används. Andra rutter kan ha andra behörigheter och har inte kontrollerats.",
+  "0f871d1b559608a5": "Endast för dina egna enheter: den som använder länken agerar här som du. Lägg till andra på webben, i Inställningar under Personer, om du vill släppa in dem.",
   "427ae6ae4b00ea39": ["Värde för headern ", ["name"]],
   "9d81377ebcc1ad8c": ["Värde för ", ["name"]],
   "305dbd9eab931373": "Ta bort header",

@@ -200,6 +200,12 @@ try {
   await movedIn(lab, script, "bob", "Bob");
   await bob.waitForTimeout(1_000 * patience);
   await shot(bob, "bob-is-in");
+  await alice.getByLabel("Link for Bob").waitFor({ state: "detached" });
+  await alice.getByRole("button", { name: "Create link" }).click();
+  await alice.getByText("Only for your own devices").waitFor();
+  await alice.waitForTimeout(500 * patience);
+  await shot(alice, "alice-is-told-whose-link-that-is");
+  await alice.keyboard.press("Escape");
   expect(
     "Bob's sidebar has only his own threads",
     (await sidebar(bob).getByText("Plan the demo").count()) === 0,

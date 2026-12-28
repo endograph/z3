@@ -8334,6 +8334,7 @@
   "463f884db1617842": ["Access level · ", ["access"]],
   "9a197c97c91dc9c2": [["source"], " cannot reach this environment right now."],
   "6e627a62da34f2f3": "Unlink",
+  "34983993f921081b": "Only for your own devices: whoever uses this link acts as you here. To let someone else in, add them under People.",
   "d6b5bcf5f6752c80": "Everyone here sees every thread. Agents and terminals use the logins of the person they work for.",
   "1758f2f4727876e7": ["Remove ", ["name"], "?\nTheir devices are signed out and their agents stop. Their messages stay."],
   "73094f71e31f4283": "Every agent here gets this text with its work. The owner writes it.",
