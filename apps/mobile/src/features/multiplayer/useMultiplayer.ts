@@ -113,7 +113,7 @@ export function useControllableThread(
 
 const joinedThreadAtom = createJoinedThreadAtom({
   multiplayerAtom: multiplayerEnvironment.stateAtom,
-  graphAtom: multiplayerEnvironment.followsAtom,
+  graphAtom: multiplayerEnvironment.follows.graphAtom,
   threadShellAtom: environmentThreadShells.quietThreadShellAtom,
 });
 

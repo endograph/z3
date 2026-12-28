@@ -95,7 +95,7 @@ export function createMobileMultiplayer<E>(threadStateAtom: ThreadStateAtom<E>) 
 
   return {
     stateAtom,
-    followsAtom: follows.graphAtom,
+    follows,
     /** A thread as this person's screens may use it; see `readOnlyThreadState`. */
     threadStateAtom: (environmentId: EnvironmentId, threadId: ThreadId) =>
       readableThreadStates(keyOf(environmentId, threadId)),
