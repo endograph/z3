@@ -3,7 +3,7 @@ import type { PeerLinkSummary } from "@t3tools/contracts/peerLink";
 import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 
-import { memberLinkStanding } from "./memberLink.ts";
+import { invitationLinks, memberLinkStanding } from "./memberLink.ts";
 
 const sourceId = EnvironmentId.make("environment-laptop");
 const sharedId = EnvironmentId.make("environment-shared");
@@ -39,4 +39,20 @@ it("calls a link this person's only when both sides have the same live one", () 
     kind: "unconfirmed",
     replaces: false,
   });
+});
+
+it("aliases only invitations for the configured server and keeps the token in the fragment", () => {
+  const links = invitationLinks("links.example", "work.example");
+  const direct = "https://work.example/join#token=a%2Bb";
+  const share = links.forSharing(direct);
+  expect(share).toBe("https://links.example/join#token=a%2Bb");
+  expect(links.read(share)).toEqual({ origin: "https://work.example", token: "a+b" });
+  expect(invitationLinks().forSharing(direct)).toBe(direct);
+  for (const url of [
+    "https://work.example/pair#token=x",
+    "https://other.example/join#token=x",
+    "http://work.example/join#token=x",
+  ]) {
+    expect(links.forSharing(url)).toBe(url);
+  }
 });

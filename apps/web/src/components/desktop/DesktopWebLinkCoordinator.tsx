@@ -1,7 +1,7 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { readInvitationUrl } from "@t3tools/client-runtime/member-link";
+import { readInvitationUrl } from "../multiplayer/invitationLinks";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,

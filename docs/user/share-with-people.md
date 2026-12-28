@@ -47,7 +47,7 @@ T3 Code checks all of this when you turn on sharing and whenever it starts. If s
 3. Enter the other person's name and Linux account and choose **Create invitation**.
 4. Send them the link. It works once and expires.
 
-The link shows what they join, who runs it and your instructions before they accept. They can open it in a browser, or paste it under **Settings → Environments → Add environment** in their own app.
+The link shows what they join, who runs it and your instructions before they accept. On iPhone, tap the link to open the invitation in Z3. If the browser opens, choose **Open in Z3** or join in the browser. You can also paste the link into **Settings → Environments → Add environment**.
 
 With **Ask me before they get in**, the other person sees a code after opening the link. Approve them when they read you the same code.
 

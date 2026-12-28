@@ -1,5 +1,5 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { readInvitationUrl } from "@t3tools/client-runtime/member-link";
+import { readInvitationUrl } from "../multiplayer/invitationLinks";
 
 import { ChevronsLeftRightEllipsisIcon, PlusIcon, TerminalIcon } from "lucide-react";
 import { useAtomValue, useAtomSet } from "@effect/atom-react";
