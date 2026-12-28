@@ -133,6 +133,8 @@ export interface CommonsLink {
   readonly name: string;
   readonly token: string;
   readonly url: string;
+  /** This browser joined before, so a used link still has somewhere to go. */
+  readonly joined: boolean;
 }
 
 type ServerAuthGateState =
@@ -335,7 +337,7 @@ function isTransportError(error: unknown): boolean {
   return HttpClientError.isHttpClientError(error) && error.reason._tag === "TransportError";
 }
 
-async function readCommonsLink(): Promise<CommonsLink | null> {
+async function readCommonsLink(): Promise<Omit<CommonsLink, "joined"> | null> {
   const url = new URL(window.location.href);
   const token = getPairingTokenFromUrl(url);
   if (token === null) return null;
@@ -404,8 +406,8 @@ export async function submitServerAuthCredential(credential: string): Promise<vo
 export async function resolveInitialServerAuthGateState(): Promise<ServerAuthGateState> {
   const commons = await readCommonsLink();
   if (commons !== null) {
-    const { auth } = await fetchSessionState();
-    return { status: "requires-auth", auth, commons };
+    const { auth, authenticated } = await fetchSessionState();
+    return { status: "requires-auth", auth, commons: { ...commons, joined: authenticated } };
   }
 
   // Preserve explicit grant replacement across the auth-gate reload triggered by token removal.

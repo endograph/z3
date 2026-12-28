@@ -66,16 +66,14 @@ export function SharedPairing({
     setHelp(null);
     setFailure(null);
     void joinHere().catch((error: unknown) => {
+      const reason = isEnrollmentCode(code)
+        ? enrollmentRefusal(code)
+        : isPairingCredentialRejected(error)
+          ? JOIN_LINK_SPENT
+          : JOIN_UNREACHABLE;
+      if (commons.joined && reason === JOIN_LINK_SPENT) return onJoined();
       setBusy(false);
-      setFailure(
-        m(
-          isEnrollmentCode(code)
-            ? enrollmentRefusal(code)
-            : isPairingCredentialRejected(error)
-              ? JOIN_LINK_SPENT
-              : JOIN_UNREACHABLE,
-        ),
-      );
+      setFailure(m(reason));
     });
   };
   const browserButton = (
