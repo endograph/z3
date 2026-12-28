@@ -129,10 +129,10 @@ code at each start, so keep its output out of the system journal.
    and update `current`. Use a unique tag for each rollout. Keep previous tags
    and protect non-fast-forward branch updates with explicit leases.
 
-**Known type errors** (`.6885`): web has five in `threadAvatars.ts` and
+**Known type errors** (`.6911`): web has five in `threadAvatars.ts` and
 `ThreadAvatarDialog.tsx`, plus upstream's own in
-`packages/client-runtime/src/connection/routes.ts` and `t3ToolSummary.ts`; mobile
-has only the last two. The server has four: one in `WorkflowStore.ts` and three in
+`packages/client-runtime/src/connection/routes.ts`; mobile has only the last one.
+The server has four: one in `WorkflowStore.ts` and three in
 `packages/source-control-tanstack-source`.
 
 ## Porting multiplayer
