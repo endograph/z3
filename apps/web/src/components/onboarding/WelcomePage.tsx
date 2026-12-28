@@ -1,3 +1,4 @@
+import { distribution } from "@t3tools/shared/distribution";
 import { useAuth } from "@clerk/react";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -455,6 +456,13 @@ function TelemetryNotice({ environmentId }: { readonly environmentId: Environmen
   const lockedOff = useTelemetryLockedOffMessage();
   const telemetryOff =
     managedTelemetryOffMessage(useManagedPolicy(environmentId), messages) ?? lockedOff;
+  if (distribution) {
+    return (
+      <p className="mt-auto pt-12 text-2xs leading-relaxed text-muted-foreground/70">
+        {distribution.notice}
+      </p>
+    );
+  }
   return (
     <p className="mt-auto pt-12 text-2xs leading-relaxed text-muted-foreground/70">
       {telemetryOff === undefined ? (

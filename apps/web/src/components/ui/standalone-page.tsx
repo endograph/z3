@@ -1,3 +1,4 @@
+import { distribution } from "@t3tools/shared/distribution";
 import type { ReactNode } from "react";
 
 import { T3Wordmark } from "../T3Wordmark";
@@ -11,8 +12,10 @@ export function StandalonePage({ children }: { readonly children: ReactNode }) {
   );
 }
 
+const OWN_NAME = distribution?.name;
+
 export function StandalonePageHeader({
-  appName,
+  appName = OWN_NAME,
   context,
   title,
   description,

@@ -1,3 +1,5 @@
+import { distribution } from "@t3tools/shared/distribution";
+
 const NIGHTLY_SERVER_VERSION_PATTERN = /^[^-+]+-(?:nightly|preview)\.\d{8}\.\d+$/;
 
 export function formatAppDisplayName(input: {
@@ -32,7 +34,8 @@ export function resolveServerBackedAppStageLabel(input: {
   readonly primaryServerVersion: string | null | undefined;
   readonly fallbackStageLabel: string;
 }): string {
-  return input.primaryServerVersion &&
+  return distribution === null &&
+    input.primaryServerVersion &&
     NIGHTLY_SERVER_VERSION_PATTERN.test(input.primaryServerVersion)
     ? // oxlint-disable-next-line t3code/no-untranslated-copy -- release channel name, part of the product name
       "Nightly"
