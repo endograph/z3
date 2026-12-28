@@ -9,7 +9,11 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   applyThreadFollowsEvent,
   createFollowedActivityAtom,
+  followEnvironments,
   followersOf,
+  followNeedsAcceptance,
+  followPause,
+  followRows,
   joinedThreadOf,
   sharedTimelineEntries,
   sourcesOf,
@@ -47,7 +51,6 @@ const state: MultiplayerState = applyMultiplayerEvent(null, {
     canManage: true,
     members: [member(OWNER_MEMBER_ID, "Alice"), member(bob, "Bob")],
     instructions: "Be kind.",
-    problem: null,
     links: [],
   },
   threads: [
@@ -184,6 +187,7 @@ it("says that someone else settled their thread, unless they never wrote in it",
   };
   const settle = (projection: typeof v2Projection, member: typeof alice | null = alice) =>
     sharedTimelineEntries(
+      environmentId,
       {
         ...projection,
         thread: { ...projection.thread, settledOverride: "settled", settledAt: at(7) },
@@ -196,6 +200,98 @@ it("says that someone else settled their thread, unless they never wrote in it",
   expect(settle(v2Projection)).toEqual([]);
   expect(settle(written, null)).toEqual([]);
   expect(
-    sharedTimelineEntries(written, alice).some(({ activity }) => activity.type === "settled"),
+    sharedTimelineEntries(environmentId, written, alice).some(
+      ({ activity }) => activity.type === "settled",
+    ),
   ).toBe(false);
+});
+
+describe("follows across environments", () => {
+  const laptop = EnvironmentId.make("laptop");
+  const mine = ThreadId.make("mine");
+  const budget = {
+    threadId: mine,
+    limits: { tokens: 50_000, turns: 20, quietSeconds: 120 },
+    usedTokens: 0,
+    usedTurns: 20,
+    paused: { until: "2026-01-02T10:00:00.000Z" },
+  };
+  const laptops = applyThreadFollowsEvent(null, {
+    type: "states",
+    follows: [
+      { threadId: mine, sourceThreadId: root, act: true, status: "active" },
+      {
+        threadId: mine,
+        sourceThreadId: root,
+        sourceEnvironmentId: environmentId,
+        act: true,
+        status: "waiting",
+        title: "Plan",
+        environment: "Team",
+      },
+    ],
+    budgets: [budget],
+  })!;
+  const graphs = new Map([
+    [laptop, laptops],
+    [environmentId, graph],
+  ]);
+
+  it("keeps a thread of the same id in another environment apart", () => {
+    expect(sourcesOf(laptops, mine)).toEqual([root]);
+    expect(
+      followRows({ environmentId: laptop, threadId: mine }, graphs).follows.map(
+        ({ other }) => other,
+      ),
+    ).toEqual([
+      { environmentId: laptop, threadId: root },
+      { environmentId, threadId: root },
+    ]);
+    const { followedBy } = followRows({ environmentId, threadId: root }, graphs);
+    expect(followedBy.map(({ other }) => other)).toEqual([
+      { environmentId: laptop, threadId: mine },
+      { environmentId, threadId: bobs },
+    ]);
+    expect(laptops.budgets.get(mine)).toEqual(budget);
+  });
+
+  it("applies a linked status change and removal without disturbing a local thread of the same id", () => {
+    const initial = applyThreadFollowsEvent(null, { type: "graph", follows: laptops.follows })!;
+    const follow = { ...initial.follows[1]!, status: "active" as const };
+    const updated = applyThreadFollowsEvent(initial, { type: "updated", follow })!;
+    expect(updated.follows).toEqual([initial.follows[0], follow]);
+    const removed = applyThreadFollowsEvent(updated, { type: "unfollowed", follow })!;
+    expect(removed.follows).toEqual([initial.follows[0]]);
+    expect(sourcesOf(removed, mine)).toEqual([root]);
+    expect(followersOf(removed, root)).toEqual([mine]);
+    expect(removed.separateBudgets).toBe(true);
+    expect(applyThreadFollowsEvent(removed, { type: "graph", follows: [] })?.follows).toEqual([]);
+  });
+
+  it("reaches along links only, and only from a server whose follows can", () => {
+    const reach = (from: EnvironmentId, direction: "follows" | "followed") =>
+      followEnvironments({ environmentId: from, threadId: root }, direction, {
+        connected: [laptop, environmentId],
+        graphOf: (id) => graphs.get(id) ?? null,
+        linksOf: () => [laptop, environmentId],
+      });
+    expect(reach(laptop, "follows")).toEqual([laptop, environmentId]);
+    expect(reach(laptop, "followed")).toEqual([laptop]);
+    expect(reach(environmentId, "follows")).toEqual([environmentId]);
+    expect(reach(environmentId, "followed")).toEqual([environmentId, laptop]);
+  });
+
+  it("needs accepting where other people write and only this person reads", () => {
+    expect(followNeedsAcceptance(state, null)).toBe(true);
+    expect(followNeedsAcceptance(state, state)).toBe(false);
+    expect(followNeedsAcceptance(null, null)).toBe(false);
+  });
+
+  it("is paused until there is room again", () => {
+    const until = Date.parse(budget.paused.until);
+    expect(followPause(budget, until - 1)).toEqual(budget.paused);
+    expect(followPause(budget, until)).toBeUndefined();
+    expect(followPause({ ...budget, paused: { until: null } }, until)).toEqual({ until: null });
+    expect(followPause(null, until)).toBeUndefined();
+  });
 });

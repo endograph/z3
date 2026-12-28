@@ -126,14 +126,29 @@ An agent can also designate a PR for review when it launches a dedicated thread.
 
 ## Follow another thread
 
-Let one thread keep up with another in the same environment. Choose **Follow a thread…** from the thread's menu or the command palette on web and desktop, and pick the thread. The same dialog also works the other way: choose which of your threads should follow this one. You can also ask an agent to do it.
+Let one thread keep up with another. Its agent hears what happened in the followed thread the next time it works, so you don't have to retell it. If you want, news can also start work by itself: tell a thread "when the API changes there, update the client here", and it does so when the news comes.
 
-- What is asked in the followed thread and what its agent answers appear between your messages, marked with that thread's title. Select the title to open it.
-- Your agent reads what is new there each time you send it a message, as background and not as a request. A followed thread never starts your agent, so two threads can follow each other.
-- The link button at the top of the thread lists what it follows and what follows it. Open or unfollow a thread there. Deleting either thread also ends it.
-- You cannot follow a thread on another machine. On mobile you see what happens in followed threads, but choose them on web or desktop.
+On web and desktop, choose **Follow a thread…** from the thread's menu, the link button at its top or the command palette, or the link button on a row of an environment's page. Pick which thread follows which, then an existing thread or **New thread that follows it**. You can also ask an agent to do it.
 
-In a [commons](./share-with-people.md) you can follow anyone's thread with one of yours.
+- **What arrives**: What is asked in the followed thread and what its agent answers. It appears between your messages with that thread's title, and your agent reads it as information. It never counts as a request from you.
+- **When**: News waits and comes along with your next message. It starts nothing.
+- **Start work on news**: Turn this on when you follow a thread, or later beside it in the list. Once the followed thread has been quiet for two minutes, everything new starts one turn. If your thread is working, that waits until it is done. A settled, archived or snoozed thread is left alone.
+- **Two threads can follow each other**: A turn that news started never starts another one elsewhere. What it said still arrives with the next turn.
+
+An agent that you ask to follow a thread turns this on only when you want something done as soon as news comes. The link button at the top of the thread lists what it follows and what follows it. Unfollow there.
+
+### Budget
+
+Where news starts work, each thread may start 20 turns a day from news and read about 50,000 tokens of it in them. Every turn also reads the thread's own conversation again, so the number of turns matters as much as the amount of news. When either is used up, news waits for your next message, and the link button's list says until when. Change both there, and how long a thread has to be quiet. An agent can lower its budget but not raise it.
+
+### Threads on other machines
+
+A thread can follow one on any machine that its own [links to](./remote-access.md#link-another-environment), including a [commons](./share-with-people.md). It works in the direction of the link only.
+
+- When other people can write in the followed thread's environment and not in yours, you have to accept that first. Their text will reach an agent that can use everything on your computer, and someone could use it to talk the agent into something you do not want. An agent can ask for such a follow, but only you can accept it. Accepting that news arrives does not accept that it starts work: you are asked again when you turn that on.
+- News from a linked machine takes up to a minute longer. If the machine is away, nothing is lost: your thread catches up when it is back. If you unlink it, news that already came is held back too, and arrives if you link it again.
+
+On mobile you see what happens in followed threads, but choose them on web or desktop.
 
 ## Open a thread beside the one you are in
 

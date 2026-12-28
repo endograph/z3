@@ -152,7 +152,11 @@ const layerContextHandoffServiceProvided = ContextHandoffService.layer.pipe(
   Layer.provide(IdAllocator.layer),
 );
 
-const layerThreadFollows = ThreadFollows.layer.pipe(Layer.provide(layerEventSink));
+const layerThreadFollows = ThreadFollows.layer.pipe(
+  // Names whose thread it is. It is optional, so leaving it out is no type error.
+  Layer.provide(MultiplayerStore.layer),
+  Layer.provide(layerEventSink),
+);
 
 // The server provides this same layer to PullRequestWatchReactor; memoized, they share one map.
 const layerProviderSessionManagerProvided = FollowedThreadSessions.layer.pipe(

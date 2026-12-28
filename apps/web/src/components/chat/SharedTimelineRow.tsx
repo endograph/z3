@@ -7,6 +7,7 @@ import { use } from "react";
 
 import { cn } from "~/lib/utils";
 import { useRightPanelStore } from "~/rightPanelStore";
+import { useEnvironmentLabel } from "~/state/environments";
 import { textDirection } from "~/textDirection";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "~/timestampFormat";
@@ -25,6 +26,7 @@ export function SharedTimelineRow({ entry }: { readonly entry: SharedTimelineEnt
   const { activity, author, member } = entry;
   const isAgent = author === "agent";
   const threadRef = ctx.threadRef;
+  const environment = useEnvironmentLabel(entry.environmentId);
   const status =
     activity.type === "working"
       ? activity.detail
@@ -85,12 +87,15 @@ export function SharedTimelineRow({ entry }: { readonly entry: SharedTimelineEnt
             {threadRef === null ? null : (
               <Link
                 to="/$environmentId/$threadId"
-                params={buildThreadRouteParams({ ...threadRef, threadId: entry.threadId })}
+                params={buildThreadRouteParams(entry)}
                 dir={textDirection(entry.title)}
                 className="min-w-0 shrink-99 truncate hover:text-foreground hover:underline"
               >
                 {entry.title}
               </Link>
+            )}
+            {environment === null || threadRef?.environmentId === entry.environmentId ? null : (
+              <span className="min-w-0 shrink-99 truncate">{environment}</span>
             )}
           </h3>
           {activity.type === "message" ? (
@@ -108,7 +113,7 @@ export function SharedTimelineRow({ entry }: { readonly entry: SharedTimelineEnt
           {threadRef !== null && entry.activeRunId !== null ? (
             <StopRunButton
               key={entry.activeRunId}
-              threadRef={{ ...threadRef, threadId: entry.threadId }}
+              threadRef={entry}
               runId={entry.activeRunId}
               name={member?.name ?? null}
             />
@@ -117,7 +122,20 @@ export function SharedTimelineRow({ entry }: { readonly entry: SharedTimelineEnt
             <Button
               size="xs"
               variant="ghost-muted"
-              onClick={() => useRightPanelStore.getState().openThread(threadRef, entry.threadId)}
+              onClick={() => {
+                const panel = useRightPanelStore.getState();
+                if (entry.environmentId === threadRef.environmentId) {
+                  panel.openThread(threadRef, entry.threadId);
+                } else {
+                  panel.openLinkedThread(threadRef, {
+                    viaEnvironmentId: threadRef.environmentId,
+                    environmentId: entry.environmentId,
+                    threadId: entry.threadId,
+                    label: environment ?? "",
+                    title: entry.title,
+                  });
+                }
+              }}
             >
               <PanelRightOpenIcon aria-hidden />
               {gt({ context: "verb, look at the work in a followed thread" })`Inspect`}

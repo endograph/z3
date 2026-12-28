@@ -109,6 +109,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // Managing people also takes being the owner, which the server checks.
   [WS_METHODS.multiplayerRun]: AuthOrchestrationOperateScope,
   [WS_METHODS.threadFollowsSet]: AuthOrchestrationOperateScope,
+  [WS_METHODS.threadFollowsSetLimits]: AuthOrchestrationOperateScope,
   [WS_METHODS.peerLinksLink]: AuthAccessWriteScope,
   [WS_METHODS.peerLinksUnlink]: AuthAccessWriteScope,
   // A link lets every agent here reach the other environment: Settings' bar.
