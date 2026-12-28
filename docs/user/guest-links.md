@@ -1,6 +1,6 @@
 # Guest links
 
-Share a single thread with a teammate in their browser—no account required. Guests see messages and agent activity stream live, and any message they send waits for your approval before running.
+Share a single thread with a teammate in their browser—no account required. Guests see messages and agent activity stream live. They can read, and nothing else.
 
 ## Prerequisites and sharing
 
@@ -9,13 +9,12 @@ Share a single thread with a teammate in their browser—no account required. Gu
 
 1. Open the thread's menu (or command palette / mobile long-press) and choose **Share with guest**.
 2. Send the copied link to one person (works in one browser and expires after 24 hours).
-3. Guest messages appear at the end of the thread (**Request** in the sidebar). Choose **Send** to run as a normal turn (in the thread's current permission mode—review text and files first) or **Dismiss**.
+3. If a guest sent a message before links became read-only, it waits at the end of the thread (**Request** in the sidebar). Choose **Send** or **Dismiss**.
 
 Choose **Stop sharing** in the thread anytime to revoke immediately. To see every thread a machine shares, open **Settings → Sharing & access** and pick the machine (on mobile: **Settings → Environments**, then the machine). **Shared threads** lists each link that has not expired, used or not, with its own **Stop sharing**. Archiving the thread, generating a new link, or unlinking T3 Connect also ends the link.
 
-## What guests can see and attach
+## What guests can see
 
 - **Visible**: Thread messages, files, agent replies, images, reasoning, plans, questions, and command output. Anything the agent printed is visible—only share threads you're comfortable exposing.
-- **Restricted**: No diffs, file browser, model switching, forking, reverting, or answering approvals/questions.
+- **Restricted**: No diffs, file browser, model switching, forking, reverting, sending messages, or answering approvals/questions.
 - **Followed threads**: Guests see nothing of the threads this one [follows](./thread-sidebar.md#follow-another-thread). While the link is open, its agent hears nothing new from them either, and their news starts no work.
-- **Attachments**: Up to 4 files (10 MB total) per message (PNG, JPEG, GIF, WebP images + other files), up to 20 MB total across pending unapproved messages. Dismissing or ending the link deletes pending files.
