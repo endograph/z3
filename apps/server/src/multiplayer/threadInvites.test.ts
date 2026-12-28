@@ -315,6 +315,10 @@ it.live("someone invited signs in with their email, and only with that one", () 
 
     const auth = yield* EnvironmentAuth.EnvironmentAuth;
     yield* Effect.flip(auth.authenticateHttpRequest(request("/api/connect/anything")));
+    // Browsers ask for the plain path, apps for the one that names its use.
+    yield* auth.authenticateHttpRequest(request("/api/auth/websocket-ticket"));
+    yield* auth.authenticateHttpRequest(request("/api/auth/websocket-ticket/rpc"));
+    yield* Effect.flip(auth.authenticateHttpRequest(request("/api/auth/websocket-ticket/media")));
     yield* Effect.flip(auth.createBrowserSession(token, { deviceType: "desktop" }));
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );

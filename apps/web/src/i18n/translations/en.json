@@ -681,6 +681,7 @@
   "8abbb805af80b2a5": "The pairing details are invalid.",
   "f0d1a3ad1f6a872f": ["That address reaches ", ["host"], ", a different machine. Add it as its own environment instead."],
   "40ef220c81e3de7d": ["This app already has access to ", ["environment"], ". Open the thread there."],
+  "8830e6f1cc3ed2c5": ["This app already opens threads on ", ["environment"], " at another address. Look for the thread under “Shared with you”."],
   "9e0bfb0117e752dd": "The environment URL is invalid.",
   "78b74c9039fcde9a": "Only saved bearer environments can be edited.",
   "3aebd53b885b54da": "The saved bearer credential is unavailable.",

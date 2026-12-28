@@ -998,6 +998,7 @@
   "8abbb805af80b2a5": "Dane parowania są nieprawidłowe.",
   "f0d1a3ad1f6a872f": ["Ten adres prowadzi do ", ["host"], ", innej maszyny. Dodaj go zamiast tego jako osobne środowisko."],
   "40ef220c81e3de7d": ["Ta aplikacja ma już dostęp do ", ["environment"], ". Otwórz wątek tam."],
+  "8830e6f1cc3ed2c5": ["Ta aplikacja otwiera już wątki na ", ["environment"], " pod innym adresem. Poszukaj wątku w sekcji „Udostępnione tobie”."],
   "9e0bfb0117e752dd": "Adres URL środowiska jest nieprawidłowy.",
   "78b74c9039fcde9a": "Edytować można tylko środowiska z zapisanym tokenem bearer.",
   "3aebd53b885b54da": "Zapisane poświadczenie bearer jest niedostępne.",

@@ -3757,6 +3757,7 @@
   "8abbb805af80b2a5": "Les informations d’appairage ne sont pas valides.",
   "f0d1a3ad1f6a872f": ["Cette adresse mène à ", ["host"], ", une autre machine. Ajoutez-la plutôt comme environnement distinct."],
   "40ef220c81e3de7d": ["Cette app a déjà accès à ", ["environment"], ". Ouvrez le fil là-bas."],
+  "8830e6f1cc3ed2c5": ["Cette app ouvre déjà des fils sur ", ["environment"], " à une autre adresse. Cherchez le fil sous « Partagé avec vous »."],
   "f4c52e7a3fc4f706": "Impossible de vérifier votre invitation. Vérifiez l’adresse e-mail et la clé publique avec le propriétaire.",
   "08e755a5a31bcd8e": "Impossible de vérifier votre invitation. Connectez-vous avec l’adresse e-mail pour laquelle elle a été créée, ou demandez un nouveau lien.",
   "9e0bfb0117e752dd": "L’URL de l’environnement n’est pas valide.",

@@ -187,10 +187,30 @@ const preparePairingRegistration = Effect.fn(
       wsBaseUrl: target.wsBaseUrl,
     }),
   };
+  const isInvite = isThreadInviteToken(target.credential);
+  if (isInvite && input.ownEnvironmentIds?.includes(descriptor.environmentId)) {
+    return yield* new ConnectionBlockedError({
+      reason: "configuration",
+      ...translatableDetail(
+        msg`This app already has access to ${{ environment: descriptor.label }}. Open the thread there.`,
+      ),
+    });
+  }
   // The registry checks again under its lease; this early check keeps a refused code unspent.
   if (input.expectedEnvironmentId === undefined) {
     const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
-    yield* registry.assertKnownAddress({ ...route, profile: Option.some(route.profile) });
+    yield* registry.assertKnownAddress({ ...route, profile: Option.some(route.profile) }).pipe(
+      Effect.mapError((error) =>
+        isInvite
+          ? new ConnectionBlockedError({
+              reason: "configuration",
+              ...translatableDetail(
+                msg`This app already opens threads on ${{ environment: descriptor.label }} at another address. Look for the thread under “Shared with you”.`,
+              ),
+            })
+          : error,
+      ),
+    );
   }
   const compatibilityError = orchestrationProtocolCompatibilityError(descriptor);
   // An outdated server is still saved so it can be updated from this client.
@@ -202,17 +222,6 @@ const preparePairingRegistration = Effect.fn(
   const signer = yield* Effect.serviceOption(ManagedRelay.ManagedRelayDpopSigner);
   let credential = target.credential;
   let threadId: ThreadId | undefined;
-  if (
-    isThreadInviteToken(credential) &&
-    input.ownEnvironmentIds?.includes(descriptor.environmentId)
-  ) {
-    return yield* new ConnectionBlockedError({
-      reason: "configuration",
-      ...translatableDetail(
-        msg`This app already has access to ${{ environment: descriptor.label }}. Open the thread there.`,
-      ),
-    });
-  }
   if (isEnrollmentCode(credential)) {
     const refusal = enrollmentRefusal(credential);
     const device = yield* Effect.serviceOption(MemberDevice);

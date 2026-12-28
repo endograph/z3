@@ -50,6 +50,8 @@ import {
   type ThreadGitControlsProps,
 } from "./ThreadGitControls";
 
+const MIN_WIDTH_FOR_SHARE_AND_FILES = 500;
+
 export function ThreadHeader(props: {
   readonly thread?: EnvironmentThreadShell;
   readonly title: string;
@@ -143,14 +145,26 @@ export function ThreadHeader(props: {
   const actions: AppBarAction[] = [];
   const shareAction = useShareAction(threadRef);
   if (shareAction) actions.push(shareAction);
-  if (props.hasThreadCwd) {
+  // On a phone, the number of people and the files button together leave no room for the title.
+  const filesInMenu =
+    shareAction !== null &&
+    gitMenu !== null &&
+    panes.contentPaneWidth < MIN_WIDTH_FOR_SHARE_AND_FILES;
+  const files = props.hasThreadCwd
+    ? {
+        label: filesVisible ? gt`Close files` : gt`Open files`,
+        icon: "folder" as const,
+        disabled: !props.gitControls.canOpenFiles,
+        onPress: filesVisible ? toggleAuxiliaryPane : props.onOpenFilesInspector,
+      }
+    : null;
+  if (files && !filesInMenu) {
+    const { label, ...action } = files;
     actions.push({
-      accessibilityLabel: filesVisible ? gt`Close files` : gt`Open files`,
-      icon: "folder",
+      ...action,
+      accessibilityLabel: label,
       selected: filesVisible,
-      disabled: !props.gitControls.canOpenFiles,
       separateBackground: false,
-      onPress: filesVisible ? toggleAuxiliaryPane : props.onOpenFilesInspector,
     });
   }
   if (props.cwd && serverConfig?.availableEditors.includes("devin")) {
@@ -173,9 +187,15 @@ export function ThreadHeader(props: {
       },
     });
   }
+  const menuItems: AppBarMenuItem[] = [];
+  if (files && filesInMenu) {
+    const { label, ...item } = files;
+    menuItems.push({ ...item, id: "thread-files", title: label });
+  }
+  if (props.activityMenu) menuItems.push(...props.activityMenu.items);
   const threadMenu =
-    gitMenu && props.activityMenu
-      ? { ...gitMenu, items: [...props.activityMenu.items, ...gitMenu.items] }
+    gitMenu && menuItems.length > 0
+      ? { ...gitMenu, items: [...menuItems, ...gitMenu.items] }
       : (gitMenu ?? props.activityMenu);
   const watching = useAtomValue(threadWatches.watching(threadRef));
   if (watching !== null)

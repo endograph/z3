@@ -690,6 +690,7 @@
   "8abbb805af80b2a5": "Os detalhes de pareamento são inválidos.",
   "f0d1a3ad1f6a872f": ["Esse endereço leva a ", ["host"], ", outra máquina. Adicione-a como um ambiente próprio."],
   "40ef220c81e3de7d": ["Este app já tem acesso a ", ["environment"], ". Abra a thread lá."],
+  "8830e6f1cc3ed2c5": ["Este app já abre threads em ", ["environment"], " por outro endereço. Procure a thread em “Compartilhado com você”."],
   "9e0bfb0117e752dd": "A URL do ambiente é inválida.",
   "78b74c9039fcde9a": "Só é possível editar ambientes bearer salvos.",
   "3aebd53b885b54da": "A credencial bearer salva não está disponível.",

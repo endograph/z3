@@ -33,6 +33,8 @@ const ASK_IN_APP =
 const INVITED_ROUTES: ReadonlySet<string> = new Set([
   "/api/auth/session",
   "/api/auth/websocket-ticket",
+  // Apps ask for a ticket by its use. The other uses stay closed.
+  "/api/auth/websocket-ticket/rpc",
 ]);
 
 /** The orchestration routes check a scope each, so a client there learns that it lacks one. */

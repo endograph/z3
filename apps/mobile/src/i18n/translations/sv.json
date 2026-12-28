@@ -3758,6 +3758,7 @@
   "8abbb805af80b2a5": "Uppgifterna för parkopplingen är ogiltiga.",
   "f0d1a3ad1f6a872f": ["Den adressen leder till ", ["host"], ", en annan dator. Lägg till den som en egen miljö i stället."],
   "40ef220c81e3de7d": ["Den här appen har redan åtkomst till ", ["environment"], ". Öppna tråden där."],
+  "8830e6f1cc3ed2c5": ["Den här appen öppnar redan trådar på ", ["environment"], " via en annan adress. Leta efter tråden under ”Delat med dig”."],
   "f4c52e7a3fc4f706": "Det gick inte att verifiera inbjudan. Kontrollera e-postadressen och den publika nyckeln med ägaren.",
   "08e755a5a31bcd8e": "Det gick inte att verifiera din inbjudan. Logga in med e-postadressen den skapades för, eller be om en ny länk.",
   "9e0bfb0117e752dd": "Miljöns URL är ogiltig.",

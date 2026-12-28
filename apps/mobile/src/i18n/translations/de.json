@@ -3792,6 +3792,7 @@
   "8abbb805af80b2a5": "Die Kopplungsdaten sind ungültig.",
   "f0d1a3ad1f6a872f": ["Diese Adresse führt zu ", ["host"], ", einem anderen Rechner. Füge sie stattdessen als eigene Umgebung hinzu."],
   "40ef220c81e3de7d": ["Diese App hat schon Zugriff auf ", ["environment"], ". Öffne den Thread dort."],
+  "8830e6f1cc3ed2c5": ["Diese App öffnet Threads auf ", ["environment"], " bereits über eine andere Adresse. Suche den Thread unter „Mit dir geteilt“."],
   "f4c52e7a3fc4f706": "Deine Einladung konnte nicht überprüft werden. Gleiche E-Mail-Adresse und öffentlichen Schlüssel mit dem Inhaber ab.",
   "08e755a5a31bcd8e": "Deine Einladung konnte nicht bestätigt werden. Melde dich mit der E-Mail-Adresse an, für die sie erstellt wurde, oder bitte um einen neuen Link.",
   "9e0bfb0117e752dd": "Die URL der Umgebung ist ungültig.",

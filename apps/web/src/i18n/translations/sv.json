@@ -684,6 +684,7 @@
   "8abbb805af80b2a5": "Uppgifterna för parkopplingen är ogiltiga.",
   "f0d1a3ad1f6a872f": ["Den adressen leder till ", ["host"], ", en annan dator. Lägg till den som en egen miljö i stället."],
   "40ef220c81e3de7d": ["Den här appen har redan åtkomst till ", ["environment"], ". Öppna tråden där."],
+  "8830e6f1cc3ed2c5": ["Den här appen öppnar redan trådar på ", ["environment"], " via en annan adress. Leta efter tråden under ”Delat med dig”."],
   "9e0bfb0117e752dd": "Miljöns URL är ogiltig.",
   "78b74c9039fcde9a": "Bara sparade bearer-miljöer kan redigeras.",
   "3aebd53b885b54da": "Den sparade bearer-uppgiften är inte tillgänglig.",

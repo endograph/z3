@@ -3764,6 +3764,7 @@
   "8abbb805af80b2a5": "Os detalhes de pareamento são inválidos.",
   "f0d1a3ad1f6a872f": ["Esse endereço leva a ", ["host"], ", outra máquina. Adicione-a como um ambiente próprio."],
   "40ef220c81e3de7d": ["Este app já tem acesso a ", ["environment"], ". Abra a thread lá."],
+  "8830e6f1cc3ed2c5": ["Este app já abre threads em ", ["environment"], " por outro endereço. Procure a thread em “Compartilhado com você”."],
   "f4c52e7a3fc4f706": "Não foi possível verificar o convite. Confirme o e-mail e a chave pública com o proprietário.",
   "08e755a5a31bcd8e": "Não foi possível verificar seu convite. Entre com o e-mail para o qual ele foi criado ou peça um novo link.",
   "9e0bfb0117e752dd": "A URL do ambiente é inválida.",

@@ -4062,6 +4062,7 @@
   "8abbb805af80b2a5": "Dane parowania są nieprawidłowe.",
   "f0d1a3ad1f6a872f": ["Ten adres prowadzi do ", ["host"], ", innej maszyny. Dodaj go jako osobne środowisko."],
   "40ef220c81e3de7d": ["Ta aplikacja ma już dostęp do ", ["environment"], ". Otwórz wątek tam."],
+  "8830e6f1cc3ed2c5": ["Ta aplikacja otwiera już wątki na ", ["environment"], " pod innym adresem. Poszukaj wątku w sekcji „Udostępnione tobie”."],
   "f4c52e7a3fc4f706": "Nie udało się zweryfikować zaproszenia. Sprawdź adres e-mail i klucz publiczny z właścicielem.",
   "08e755a5a31bcd8e": "Nie udało się zweryfikować zaproszenia. Zaloguj się adresem e-mail, dla którego je utworzono, lub poproś o nowy link.",
   "9e0bfb0117e752dd": "URL środowiska jest nieprawidłowy.",

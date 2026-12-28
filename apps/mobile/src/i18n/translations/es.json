@@ -3754,6 +3754,7 @@
   "8abbb805af80b2a5": "Los datos de emparejamiento no son válidos.",
   "f0d1a3ad1f6a872f": ["Esa dirección lleva a ", ["host"], ", otra máquina. Añádela como un entorno propio."],
   "40ef220c81e3de7d": ["Esta app ya tiene acceso a ", ["environment"], ". Abre el hilo allí."],
+  "8830e6f1cc3ed2c5": ["Esta app ya abre hilos en ", ["environment"], " desde otra dirección. Busca el hilo en «Compartido contigo»."],
   "f4c52e7a3fc4f706": "No se pudo verificar tu invitación. Confirma el correo y la clave pública con el propietario.",
   "08e755a5a31bcd8e": "No se pudo verificar tu invitación. Inicia sesión con el correo para el que se creó o pide un enlace nuevo.",
   "9e0bfb0117e752dd": "La URL del entorno no es válida.",

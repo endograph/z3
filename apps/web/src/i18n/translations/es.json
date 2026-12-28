@@ -680,6 +680,7 @@
   "8abbb805af80b2a5": "Los datos de emparejamiento no son válidos.",
   "f0d1a3ad1f6a872f": ["Esa dirección lleva a ", ["host"], ", otra máquina. Añádela como un entorno propio."],
   "40ef220c81e3de7d": ["Esta app ya tiene acceso a ", ["environment"], ". Abre el hilo allí."],
+  "8830e6f1cc3ed2c5": ["Esta app ya abre hilos en ", ["environment"], " desde otra dirección. Busca el hilo en «Compartido contigo»."],
   "9e0bfb0117e752dd": "La URL del entorno no es válida.",
   "78b74c9039fcde9a": "Solo se pueden editar los entornos bearer guardados.",
   "3aebd53b885b54da": "La credencial bearer guardada no está disponible.",
