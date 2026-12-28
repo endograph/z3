@@ -26,6 +26,7 @@ const commons: MultiplayerState = {
 };
 const entry = {
   threadId,
+  threadTitle: "Thread",
   createdAt: "2030-01-01T00:00:00.000Z",
   expiresAt: "2030-01-02T00:00:00.000Z",
 };
@@ -61,4 +62,24 @@ it("counts who can open the thread now, besides the viewer", () => {
   const later = at("2030-01-02T00:00:00.000Z");
   expect(openedCount(later)).toBe(2);
   expect(hasLiveLink(later)).toBe(false);
+});
+
+it("counts someone who is both a member and invited once, and never the viewer", () => {
+  const invited = (id: string, memberId: string) => ({
+    ...entry,
+    id,
+    kind: "invited" as const,
+    name: memberId,
+    memberId: MemberId.make(memberId),
+    opened: true,
+    expiresAt: null,
+  });
+  const people = threadPeople({
+    threadId,
+    commons,
+    access: { ...access, entries: [invited("1", "ana"), invited("2", "me"), invited("3", "new")] },
+    guestShare: null,
+    now: 0,
+  });
+  expect(openedCount(people, me)).toBe(2);
 });

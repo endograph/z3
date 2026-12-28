@@ -99,13 +99,16 @@ export const hasThreadLink = Effect.fn("ThreadLinks.has")(function* (
 export const threadLinkEntries = Effect.fn("ThreadLinks.entries")(function* (
   sql: SqlClient.SqlClient,
 ) {
-  const rows = yield* sql<LinkRow>`SELECT l.* FROM shared_thread_links l
+  const rows = yield* sql<
+    LinkRow & { readonly title: string }
+  >`SELECT l.*, t.title FROM shared_thread_links l
     JOIN orchestration_v2_projection_threads t ON t.thread_id = l.thread_id
     WHERE l.revoked_at IS NULL AND l.expires_at > ${yield* nowIso} AND t.deleted_at IS NULL
     ORDER BY l.created_at, l.number`;
   return rows.map((row): ThreadAccessEntry => ({
     id: row.id,
     threadId: ThreadId.make(row.thread_id),
+    threadTitle: row.title,
     kind: "link",
     name: `anon${row.number}`,
     ...(row.guest_name === null ? {} : { unverifiedName: row.guest_name }),

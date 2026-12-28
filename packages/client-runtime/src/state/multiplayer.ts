@@ -119,6 +119,14 @@ export function recallMultiplayer(text: string | null): MultiplayerState | null 
   return snapshot === null ? null : applyMultiplayerEvent(null, snapshot);
 }
 
+const rememberInvited = (threadIds: ReadonlyArray<ThreadId>): string =>
+  encodeRemembered({ type: "invited", threadIds });
+
+export function recallInvited(text: string | null): ReadonlyArray<ThreadId> | null {
+  const event = text === null ? null : Option.getOrNull(decodeRemembered(text));
+  return event === null ? null : (eventOf(event, "invited")?.threadIds ?? null);
+}
+
 export interface MemberWatches {
   readonly memberId: MemberId;
   readonly seen: ReadonlyMap<ThreadId, number>;
@@ -183,9 +191,10 @@ export function createMultiplayerAtoms<R, ER>(
   const stateAtom = Atom.family((environmentId: EnvironmentId) => {
     let saved: MultiplayerState | null = null;
     return Atom.make((get) => {
-      const live = get(liveAtom(environmentId))?.state ?? null;
-      if (live === null) return recallMultiplayer(memory?.read(environmentId) ?? null);
-      const state = live.people.shared ? live : null;
+      const live = get(liveAtom(environmentId));
+      if (live?.invited) return null;
+      if (!live?.state) return recallMultiplayer(memory?.read(environmentId) ?? null);
+      const state = live.state.people.shared ? live.state : null;
       if (
         state === null ||
         state.threads !== saved?.threads ||
@@ -208,9 +217,12 @@ export function createMultiplayerAtoms<R, ER>(
     ),
   );
   const invitedThreadsAtom = Atom.family((environmentId: EnvironmentId) =>
-    Atom.make((get) => get(liveAtom(environmentId))?.invited ?? null).pipe(
-      Atom.withLabel(`environment-invited-threads:${environmentId}`),
-    ),
+    Atom.make((get) => {
+      const live = get(liveAtom(environmentId));
+      if (live === null) return recallInvited(memory?.read(environmentId) ?? null);
+      if (live.invited !== null) memory?.write(environmentId, rememberInvited(live.invited));
+      return live.invited;
+    }).pipe(Atom.withLabel(`environment-invited-threads:${environmentId}`)),
   );
   const run = createEnvironmentRpcCommand(runtime, {
     label: "environment-data:multiplayer:run",
@@ -222,7 +234,10 @@ export function createMultiplayerAtoms<R, ER>(
     peopleAtom,
     /** Who was let into single threads. Null on a server without that. `threadPeople` reads it. */
     accessAtom,
-    /** The threads this person was invited to, where those are all they have. Else null. */
+    /**
+     * The threads this person was invited to, where those are all they have. Else null. Remembered,
+     * so that an invitation that ended is not taken for an environment of their own.
+     */
     invitedThreadsAtom,
     run,
     watchSync: {

@@ -25,6 +25,7 @@ export const connectPairingUrl = createRuntimeCommand(connectionAtomRuntime, {
   }) =>
     ConnectionOnboarding.ConnectionOnboarding.pipe(
       Effect.flatMap((onboarding) => onboarding.registerPairing(input)),
+      Effect.map(({ environmentId }) => environmentId),
     ),
 });
 

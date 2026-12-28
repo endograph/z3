@@ -200,11 +200,16 @@ export const inviteEntries = (sql: SqlClient.SqlClient, withEmails: boolean) =>
     sql<{
       invite_id: string;
       thread_id: string;
+      title: string;
       name: string;
       email: string;
+      member_id: MemberId | null;
       created_at: string;
       opened_at: string | null;
-    }>`SELECT i.invite_id, i.thread_id, p.name, p.email, i.created_at, i.opened_at
+    }>`SELECT i.invite_id, i.thread_id, t.title, p.name, p.email, i.created_at, i.opened_at,
+        (SELECT m.id FROM shared_grants g JOIN shared_members m ON m.id = g.member_id
+          WHERE COALESCE(g.verified_email, g.require_email) = p.email
+            AND g.revoked_at IS NULL AND m.removed = 0 LIMIT 1) AS member_id
       FROM shared_thread_invites i JOIN shared_thread_people p ON p.person_id = i.person_id
       JOIN orchestration_v2_projection_threads t ON t.thread_id = i.thread_id
       WHERE i.revoked_at IS NULL AND t.deleted_at IS NULL ORDER BY i.created_at, i.invite_id`,
@@ -212,9 +217,11 @@ export const inviteEntries = (sql: SqlClient.SqlClient, withEmails: boolean) =>
       rows.map((row): ThreadAccessEntry => ({
         id: row.invite_id,
         threadId: ThreadId.make(row.thread_id),
+        threadTitle: row.title,
         kind: "invited",
         name: row.name,
         ...(withEmails ? { email: row.email } : {}),
+        ...(row.member_id === null ? {} : { memberId: row.member_id }),
         opened: row.opened_at !== null,
         createdAt: row.created_at,
         expiresAt: null,

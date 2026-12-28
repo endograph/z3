@@ -17,7 +17,7 @@ import {
 } from "./threadShell.ts";
 
 /** How far a list from this environment can be trusted, and whether it takes changes. */
-export type EnvironmentAvailability = "online" | "syncing" | "connecting" | "offline";
+export type EnvironmentAvailability = "online" | "syncing" | "connecting" | "offline" | "ended";
 
 /** About ten seconds, which a server that only restarts does not need. */
 const FAILURES_UNTIL_OFFLINE = 3;
@@ -30,7 +30,9 @@ export function environmentAvailability(
     lastFailure,
     stage,
   }: Pick<SupervisorConnectionState, "attempt" | "lastFailure" | "stage">,
+  accessEnded = false,
 ): EnvironmentAvailability {
+  if (accessEnded) return "ended";
   switch (phase) {
     case "connected":
       return shellStatus === "live" ? "online" : "syncing";

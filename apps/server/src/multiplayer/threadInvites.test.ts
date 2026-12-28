@@ -426,8 +426,8 @@ it.live("an invited person sees their thread, and nothing of what surrounds it",
       .projection.turnItems;
     expect(items.map((item) => item.id).sort()).toEqual(["item:asked", "item:said"]);
     expect(people).toMatchObject([
-      { type: "snapshot", people: { shared: false, me: id, members: [], canManage: false } },
       { type: "invited", threadIds: [shared] },
+      { type: "snapshot", people: { shared: false, me: id, members: [], canManage: false } },
     ]);
     expect(config.providers).toEqual([]);
     const all = JSON.stringify({ shell, thread, config, people });
@@ -441,7 +441,7 @@ it.live("an invited person sees their thread, and nothing of what surrounds it",
       action: "watch",
       through: 0,
     });
-    const [watching] = yield* first(call(WS_METHODS.multiplayerSubscribe, {}), 1);
+    const [, watching] = yield* first(call(WS_METHODS.multiplayerSubscribe, {}), 2);
     expect(watching).toMatchObject({ watches: [{ threadId: shared }] });
 
     // The owner sees who can open what, a member no emails, and neither a new member.

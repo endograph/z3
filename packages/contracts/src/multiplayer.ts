@@ -176,11 +176,14 @@ export const ThreadAccessEntry = Schema.Struct({
   /** What `thread.access.link` and `thread.access.remove` take. */
   id: TrimmedNonEmptyString,
   threadId: ThreadId,
+  threadTitle: Schema.String,
   kind: Schema.Literals(["invited", "link"]),
   /** The name the owner gave a person, or a link's label such as `anon1`. */
   name: TrimmedNonEmptyString,
   /** Only for the environment's owner. */
   email: Schema.optionalKey(NormalizedEmail),
+  /** The member of this commons with the same email, so that nobody counts twice. */
+  memberId: Schema.optionalKey(MemberId),
   /** What whoever opened a link typed as their name. Nobody checked it. */
   unverifiedName: Schema.optionalKey(TrimmedNonEmptyString),
   opened: Schema.Boolean,

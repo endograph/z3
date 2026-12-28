@@ -214,7 +214,8 @@ export const layer = Layer.effect(
               change.type === "watch" ? watchEvent(id, change.threadId) : invited,
             ),
           );
-          return Stream.concat(Stream.fromEffect(snapshot), Stream.fromEffect(invited)).pipe(
+          // First, so that a client never takes the environment for one of its own in between.
+          return Stream.concat(Stream.fromEffect(invited), Stream.fromEffect(snapshot)).pipe(
             Stream.concat(changes),
           );
         }),
@@ -253,11 +254,14 @@ export const layer = Layer.effect(
               (change) =>
                 change.type !== "watch" || (syncWatches && change.memberId === caller.memberId),
             ),
-            Stream.mapEffect((change) => {
-              if (change.type === "people") return people;
-              if (change.type === "thread") return Effect.succeed<MultiplayerEvent>(change);
-              if (change.type === "access") return access;
-              return watchEvent(caller.memberId, change.threadId);
+            Stream.flatMap((change) => {
+              // Who was invited also says which of them are members.
+              if (change.type === "people") {
+                return Stream.concat(Stream.fromEffect(people), Stream.fromEffect(access));
+              }
+              if (change.type === "thread") return Stream.succeed<MultiplayerEvent>(change);
+              if (change.type === "access") return Stream.fromEffect(access);
+              return Stream.fromEffect(watchEvent(caller.memberId, change.threadId));
             }),
           );
           return Stream.concat(

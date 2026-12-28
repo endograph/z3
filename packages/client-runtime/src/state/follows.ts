@@ -225,14 +225,15 @@ export function followEnvironments(
 }
 
 /**
- * Whether the user must accept a follow first: other people write in the source's environment, and
- * the agent that reads them works somewhere that is only the user's. The server decides; an app
+ * Whether the user must accept a follow first: other people write in the source's environment, or
+ * `invited` the user to it, and the agent that reads them works somewhere that is only the user's. The server decides; an app
  * that cannot tell yet shows the follow as waiting.
  */
 export const followNeedsAcceptance = (
   source: MultiplayerState | null,
   follower: MultiplayerState | null,
-) => source?.people.shared === true && follower?.people.shared !== true;
+  invited = false,
+) => (invited || source?.people.shared === true) && follower?.people.shared !== true;
 
 /** Whether the user must first accept that news of a follow they have starts work by itself. */
 export const actingNeedsAcceptance = ({ act, othersWrite }: ThreadFollowState) =>
