@@ -46,6 +46,8 @@ export function applyMultiplayerEvent(
         threads: new Map(event.threads.map((thread) => [thread.threadId, thread])),
       };
     case "watch":
+    case "access":
+    case "invited":
       return state;
     case "people":
       return state && { ...state, people: event.people };
@@ -75,6 +77,16 @@ export const otherMemberOf = (
   const { memberId } = memberThreadOf(state, threadId);
   return memberId === state.people.me ? undefined : memberOf(state, memberId);
 };
+
+export type ThreadAccess = Extract<MultiplayerEvent, { readonly type: "access" }>;
+
+const eventOf = <Type extends "access" | "invited">(
+  event: MultiplayerEvent,
+  type: Type,
+): Extract<MultiplayerEvent, { readonly type: Type }> | null =>
+  !isUnknownUnionMember(event) && event.type === type
+    ? (event as Extract<MultiplayerEvent, { readonly type: Type }>)
+    : null;
 
 /** Keeps text for each environment on this device, for `createMultiplayerAtoms`. */
 export interface MultiplayerMemory {
@@ -143,13 +155,17 @@ export function createMultiplayerAtoms<R, ER>(
     transform: (events) =>
       events.pipe(
         Stream.scan(
-          (): { state: MultiplayerState | null; watches: MemberWatches | null } => ({
-            state: null,
-            watches: null,
-          }),
+          (): {
+            state: MultiplayerState | null;
+            watches: MemberWatches | null;
+            access: ThreadAccess | null;
+            invited: ReadonlyArray<ThreadId> | null;
+          } => ({ state: null, watches: null, access: null, invited: null }),
           (previous, event) => ({
             state: applyMultiplayerEvent(previous.state, event),
             watches: applyWatchEvent(previous.watches, event),
+            access: eventOf(event, "access") ?? previous.access,
+            invited: eventOf(event, "invited")?.threadIds ?? previous.invited,
           }),
         ),
         Stream.drop(1),
@@ -186,6 +202,16 @@ export function createMultiplayerAtoms<R, ER>(
       Atom.withLabel(`environment-multiplayer-people:${environmentId}`),
     ),
   );
+  const accessAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => get(liveAtom(environmentId))?.access ?? null).pipe(
+      Atom.withLabel(`environment-thread-access:${environmentId}`),
+    ),
+  );
+  const invitedThreadsAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => get(liveAtom(environmentId))?.invited ?? null).pipe(
+      Atom.withLabel(`environment-invited-threads:${environmentId}`),
+    ),
+  );
   const run = createEnvironmentRpcCommand(runtime, {
     label: "environment-data:multiplayer:run",
     tag: WS_METHODS.multiplayerRun,
@@ -194,12 +220,17 @@ export function createMultiplayerAtoms<R, ER>(
     stateAtom,
     /** Also set in a personal environment. */
     peopleAtom,
+    /** Who was let into single threads. Null on a server without that. `threadPeople` reads it. */
+    accessAtom,
+    /** The threads this person was invited to, where those are all they have. Else null. */
+    invitedThreadsAtom,
     run,
     watchSync: {
       watchesAtom: Atom.family((environmentId: EnvironmentId) =>
         Atom.make((get) => get(liveAtom(environmentId))?.watches ?? null),
       ),
-      permissionAtom: run.permissionAtom,
+      permissionAtom: (environmentId: EnvironmentId) =>
+        run.permissionAtom(environmentId, { type: "thread.watch" }),
       change: (
         registry: AtomRegistry.AtomRegistry,
         environmentId: EnvironmentId,

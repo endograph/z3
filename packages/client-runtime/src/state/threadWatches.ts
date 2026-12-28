@@ -1,6 +1,7 @@
 import {
   AuthOrchestrationReadScope,
   type AuthSessionState,
+  AuthThreadWatchScope,
   sessionGrantsScope,
 } from "@t3tools/contracts/auth";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -88,7 +89,10 @@ export function createThreadWatches(input: {
       const session = get(input.sessionStateAtom(id));
       if (
         !AsyncResult.isSuccess(session) ||
-        !sessionGrantsScope(session.value, AuthOrchestrationReadScope)
+        !(
+          sessionGrantsScope(session.value, AuthOrchestrationReadScope) ||
+          sessionGrantsScope(session.value, AuthThreadWatchScope)
+        )
       )
         return null;
       const config = get(input.configValueAtom(id));

@@ -4073,6 +4073,7 @@
   "8abbb805af80b2a5": "Dane parowania są nieprawidłowe.",
   "f0d1a3ad1f6a872f": ["Ten adres prowadzi do ", ["host"], ", innej maszyny. Dodaj go jako osobne środowisko."],
   "f4c52e7a3fc4f706": "Nie udało się zweryfikować zaproszenia. Sprawdź adres e-mail i klucz publiczny z właścicielem.",
+  "08e755a5a31bcd8e": "Nie udało się zweryfikować zaproszenia. Zaloguj się adresem e-mail, dla którego je utworzono, lub poproś o nowy link.",
   "9e0bfb0117e752dd": "URL środowiska jest nieprawidłowy.",
   "78b74c9039fcde9a": "Edytować można tylko środowiska z zapisanym bearer.",
   "3aebd53b885b54da": "Zapisane poświadczenie bearer jest niedostępne.",

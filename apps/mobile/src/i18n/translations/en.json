@@ -3766,6 +3766,7 @@
   "8abbb805af80b2a5": "The pairing details are invalid.",
   "f0d1a3ad1f6a872f": ["That address reaches ", ["host"], ", a different machine. Add it as its own environment instead."],
   "f4c52e7a3fc4f706": "Could not verify your invitation. Check the email and public key with the owner.",
+  "08e755a5a31bcd8e": "Could not verify your invitation. Sign in with the email it was made for, or ask for a new link.",
   "9e0bfb0117e752dd": "The environment URL is invalid.",
   "78b74c9039fcde9a": "Only saved bearer environments can be edited.",
   "3aebd53b885b54da": "The saved bearer credential is unavailable.",

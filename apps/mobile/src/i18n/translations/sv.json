@@ -3769,6 +3769,7 @@
   "8abbb805af80b2a5": "Uppgifterna för parkopplingen är ogiltiga.",
   "f0d1a3ad1f6a872f": ["Den adressen leder till ", ["host"], ", en annan dator. Lägg till den som en egen miljö i stället."],
   "f4c52e7a3fc4f706": "Det gick inte att verifiera inbjudan. Kontrollera e-postadressen och den publika nyckeln med ägaren.",
+  "08e755a5a31bcd8e": "Det gick inte att verifiera din inbjudan. Logga in med e-postadressen den skapades för, eller be om en ny länk.",
   "9e0bfb0117e752dd": "Miljöns URL är ogiltig.",
   "78b74c9039fcde9a": "Bara sparade bearer-miljöer kan redigeras.",
   "3aebd53b885b54da": "Den sparade bearer-uppgiften är inte tillgänglig.",

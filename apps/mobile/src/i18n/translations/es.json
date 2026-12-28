@@ -3765,6 +3765,7 @@
   "8abbb805af80b2a5": "Los datos de emparejamiento no son válidos.",
   "f0d1a3ad1f6a872f": ["Esa dirección lleva a ", ["host"], ", otra máquina. Añádela como un entorno propio."],
   "f4c52e7a3fc4f706": "No se pudo verificar tu invitación. Confirma el correo y la clave pública con el propietario.",
+  "08e755a5a31bcd8e": "No se pudo verificar tu invitación. Inicia sesión con el correo para el que se creó o pide un enlace nuevo.",
   "9e0bfb0117e752dd": "La URL del entorno no es válida.",
   "78b74c9039fcde9a": "Solo se pueden editar los entornos bearer guardados.",
   "3aebd53b885b54da": "La credencial bearer guardada no está disponible.",

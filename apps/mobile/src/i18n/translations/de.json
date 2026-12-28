@@ -3803,6 +3803,7 @@
   "8abbb805af80b2a5": "Die Kopplungsdaten sind ungültig.",
   "f0d1a3ad1f6a872f": ["Diese Adresse führt zu ", ["host"], ", einem anderen Rechner. Füge sie stattdessen als eigene Umgebung hinzu."],
   "f4c52e7a3fc4f706": "Deine Einladung konnte nicht überprüft werden. Gleiche E-Mail-Adresse und öffentlichen Schlüssel mit dem Inhaber ab.",
+  "08e755a5a31bcd8e": "Deine Einladung konnte nicht bestätigt werden. Melde dich mit der E-Mail-Adresse an, für die sie erstellt wurde, oder bitte um einen neuen Link.",
   "9e0bfb0117e752dd": "Die URL der Umgebung ist ungültig.",
   "78b74c9039fcde9a": "Nur gespeicherte Bearer-Umgebungen können bearbeitet werden.",
   "3aebd53b885b54da": "Die gespeicherten Bearer-Zugangsdaten sind nicht verfügbar.",

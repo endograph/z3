@@ -14,6 +14,7 @@ import {
   parseMemberKeys,
   type EnrollmentBinding,
 } from "@t3tools/shared/memberIdentity";
+import { isThreadInviteToken } from "@t3tools/shared/remote";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
@@ -21,7 +22,10 @@ import * as Schema from "effect/Schema";
 import type { ManagedRelayDpopSigner } from "./relay/managedRelay.ts";
 
 export const isEnrollmentCode = (code: string) =>
-  code === "z3m_key" || code === "z3m_email" || /^z3[ei]_[A-Za-z0-9_-]{43}$/u.test(code);
+  code === "z3m_key" ||
+  code === "z3m_email" ||
+  /^z3[ei]_[A-Za-z0-9_-]{43}$/u.test(code) ||
+  isThreadInviteToken(code);
 
 export function memberInvitation(
   name: string,
@@ -158,17 +162,20 @@ export const enrollMember = Effect.fn("MemberEnrollment.enroll")(function* (inpu
   const inviteToken = code.startsWith("z3m_") ? undefined : code;
   const dpopJkt = signer ? yield* signer.thumbprint : undefined;
   if (!dpopJkt && (!inviteToken || !origin.startsWith("http:"))) return yield* invalid();
-  const keyProof = dpopJkt
-    ? yield* Effect.tryPromise({
-        try: async () =>
-          (await device.identity()).sign({
-            environmentId: challenge.environmentId,
-            nonce: challenge.nonce,
-            dpopJkt,
-          }),
-        catch: invalid,
-      })
-    : undefined;
+  // Someone invited to a thread is known by email alone, so no lasting key of theirs is sent.
+  const needsEmail = code === "z3m_email" || code.startsWith("z3e_") || isThreadInviteToken(code);
+  const keyProof =
+    dpopJkt && !isThreadInviteToken(code)
+      ? yield* Effect.tryPromise({
+          try: async () =>
+            (await device.identity()).sign({
+              environmentId: challenge.environmentId,
+              nonce: challenge.nonce,
+              dpopJkt,
+            }),
+          catch: invalid,
+        })
+      : undefined;
   const submit = Effect.fnUntraced(function* (emailJwt?: string) {
     const proof = signer
       ? yield* signer.createProof({ method: "POST", url: origin + MEMBER_ENROLL_PATH })
@@ -179,7 +186,7 @@ export const enrollMember = Effect.fn("MemberEnrollment.enroll")(function* (inpu
       proof,
     );
   });
-  if (!input.resume && code !== "z3m_email" && !code.startsWith("z3e_")) {
+  if (!input.resume && !needsEmail) {
     const result = yield* submit();
     if (result.status === 200) return yield* decodeResult(result.data);
     if (!needsFactor(result.data) || result.data.required !== "email") return yield* invalid();
