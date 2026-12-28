@@ -40,6 +40,11 @@ import * as OpenCodeServerLedger from "./OpenCodeServerLedger.ts";
 import { collectStreamAsString } from "@t3tools/provider-core/server/snapshotProbe";
 import * as NetService from "@t3tools/shared/Net";
 import { trackAgentProcess, AgentScope } from "@t3tools/shared/AgentScope";
+import {
+  ExecutionThread,
+  ownerLoginDetail,
+  usesEnvironmentLogins,
+} from "@t3tools/shared/executionIdentity";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
@@ -688,6 +693,8 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
         }),
       )
       .pipe(
+        // It serves several threads, so it carries no thread's name.
+        Effect.provideService(ExecutionThread, undefined),
         Effect.provideService(Scope.Scope, runtimeScope),
         Effect.mapError(
           (cause) =>
@@ -868,7 +875,7 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
         external: true,
         ...(input.serverPassword !== undefined ? { serverPassword: input.serverPassword } : {}),
       });
-      return createOpenCodeSdkClient({
+      const connected = createOpenCodeSdkClient({
         baseUrl: serverUrl,
         directory: input.directory,
         ...(serverPassword !== undefined ? { serverPassword } : {}),
@@ -881,6 +888,15 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
           exitCode: null,
           external: true,
         })),
+      );
+      // Whoever runs that server signed it in.
+      return Effect.flatMap(usesEnvironmentLogins, (isOwner) =>
+        isOwner
+          ? connected
+          : new OpenCodeRuntimeError({
+              operation: "connectToOpenCodeServer",
+              detail: ownerLoginDetail("OpenCode"),
+            }),
       );
     }
 

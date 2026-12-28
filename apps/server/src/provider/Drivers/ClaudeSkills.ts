@@ -9,6 +9,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { parseCliArgs, tokenizeCliArgs } from "@t3tools/shared/cliArgs";
+import { usesEnvironmentLogins } from "@t3tools/shared/executionIdentity";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
 import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
 
@@ -1018,6 +1019,17 @@ const decodeClaudeLaunchArgSettings = Schema.decodeUnknownEffect(
  * relative to the thread's cwd (the project or its worktree).
  * makeClaudeQueryOptions merges the result beneath T3's own settings.
  */
+/** What can sign Claude in from a settings file. In launch arguments that login is the owner's. */
+const withoutLogins = ({
+  env: _env,
+  apiKeyHelper: _apiKeyHelper,
+  awsAuthRefresh: _awsAuthRefresh,
+  awsCredentialExport: _awsCredentialExport,
+  gcpAuthRefresh: _gcpAuthRefresh,
+  otelHeadersHelper: _otelHeadersHelper,
+  ...settings
+}: ClaudeSdkSettings): ClaudeSdkSettings => settings;
+
 export const readClaudeLaunchArgSettings = Effect.fn("ClaudeAdapter.readLaunchArgSettings")(
   function* (input: {
     readonly settings: Pick<ClaudeSettings, "launchArgs"> | undefined;
@@ -1047,6 +1059,9 @@ export const readClaudeLaunchArgSettings = Effect.fn("ClaudeAdapter.readLaunchAr
       Effect.mapError((cause) => new ClaudeSettingsLaunchArgError({ path: filePath, cause })),
     )) as ClaudeSdkSettings;
   },
+  Effect.zipWith(usesEnvironmentLogins, (settings, isOwner) =>
+    settings === undefined || isOwner ? settings : withoutLogins(settings),
+  ),
 );
 
 // Claude's --plugin-dir is repeatable; parseCliArgs keeps only the last one.

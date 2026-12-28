@@ -5,6 +5,7 @@ import * as Layer from "effect/Layer";
 import { expect, it } from "@effect/vitest";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { ProviderSetupError, type ProviderAuthState } from "@t3tools/contracts/providerSetup";
+import { runAs } from "@t3tools/shared/executionIdentity";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
@@ -92,6 +93,28 @@ const phase = (auth: Auth, phase: ProviderAuthState["phase"], session = owner) =
   );
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("CursorAuth", (it) => {
+  it.effect("keeps the owner's saved key from the other people of a shared environment", () =>
+    Effect.gen(function* () {
+      const saved = yield* makeHarness();
+      yield* Effect.promise(() => saved.store.save(saved.credentials));
+      const configured = yield* makeHarness({ apiKey: "configured-key" });
+      const person = (memberId: string) =>
+        runAs({
+          memberId,
+          label: memberId,
+          home: `/people/${memberId}`,
+          isOwner: memberId === "owner",
+        });
+      expect(yield* saved.auth.requireApiKey.pipe(person("owner"))).toBe("browser-key");
+      for (const { auth } of [saved, configured]) {
+        for (const access of [auth.requireApiKey, auth.readApiKey, auth.withAccess(Effect.void)]) {
+          const refused = yield* access.pipe(person("alice"), Effect.scoped, Effect.exit);
+          expect(Exit.isFailure(refused)).toBe(true);
+        }
+      }
+    }),
+  );
+
   it.effect("closes SDK sessions and interrupts in-flight credential work before signing out", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness();

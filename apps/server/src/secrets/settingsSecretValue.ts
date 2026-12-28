@@ -5,6 +5,7 @@ import {
   withSettingsSecrets,
   type SettingsSecretValue,
 } from "@t3tools/contracts/settingsSecretValue";
+import { usesEnvironmentLogins } from "@t3tools/shared/executionIdentity";
 import type * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as Effect from "effect/Effect";
 import type * as Schema from "effect/Schema";
@@ -38,6 +39,9 @@ export const requireSettingsSecret = Effect.fn("SettingsSecrets.require")(functi
   resolver: SecretResolver.SecretResolver["Service"],
   value: SettingsSecretValue,
 ) {
+  if (value !== "" && !(yield* usesEnvironmentLogins)) {
+    return yield* new SettingsSecretUnresolvedError({ provider: "", ownerOnly: true });
+  }
   if (!isSecretReference(value)) return value;
   const [secret] = yield* resolver.read([value]);
   if (secret === undefined || secret.trim() === "") {

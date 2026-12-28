@@ -6,6 +6,7 @@ import {
   type ProviderAuthResponse,
   type ProviderAuthState,
 } from "@t3tools/contracts/providerSetup";
+import { ownerLoginDetail, usesEnvironmentLogins } from "@t3tools/shared/executionIdentity";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -226,6 +227,12 @@ export const make = Effect.fn("ProviderAuthFlow.make")(function* (options: {
     withAccess: (task) =>
       Effect.uninterruptibleMask((restore) =>
         Effect.gen(function* () {
+          if (options.credentialBinding.owner === "t3" && !(yield* usesEnvironmentLogins))
+            return yield* new ProviderSetupError({
+              instanceId: options.instanceId,
+              operation: "session",
+              detail: ownerLoginDetail("This provider"),
+            });
           const parent = yield* Scope.Scope;
           const child = yield* lock.withPermit(
             Effect.gen(function* () {

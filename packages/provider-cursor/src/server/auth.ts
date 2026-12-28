@@ -17,6 +17,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import { isCursorSdkError, loadCursorSdk } from "./sdk.ts";
 import type { ProviderAuthController } from "@t3tools/provider-core/server/auth";
+import { ownerLoginDetail, usesEnvironmentLogins } from "@t3tools/shared/executionIdentity";
 
 const AUTH_TIMEOUT_MS = 300_000;
 
@@ -84,7 +85,17 @@ export const makeCursorAuth = Effect.fn("makeCursorAuth")(function* (options: Cu
       state: { ...current.state, ...patch },
     }));
 
+  const requireOwner = Effect.gen(function* () {
+    if (yield* usesEnvironmentLogins) return;
+    return yield* new ProviderSetupError({
+      instanceId: options.instanceId,
+      operation: "credentials",
+      detail: ownerLoginDetail("Grok Build"),
+    });
+  });
+
   const readApiKey = Effect.gen(function* () {
+    yield* requireOwner;
     if (configuredKey) return configuredKey;
     const credentials = yield* Effect.tryPromise({
       try: () => options.store.load(),
@@ -104,6 +115,7 @@ export const makeCursorAuth = Effect.fn("makeCursorAuth")(function* (options: Cu
   });
 
   const requireApiKey = Effect.gen(function* () {
+    yield* requireOwner;
     if (operation !== "idle") {
       return yield* new ProviderSetupError({
         instanceId: options.instanceId,
@@ -126,6 +138,7 @@ export const makeCursorAuth = Effect.fn("makeCursorAuth")(function* (options: Cu
   const withAccess: CursorAuth["withAccess"] = (task) =>
     Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
+        yield* requireOwner;
         const parent = yield* Scope.Scope;
         const child = yield* lock.withPermits(1)(
           Effect.gen(function* () {

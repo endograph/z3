@@ -32,9 +32,16 @@ export function settingsSecretLiteral(value: SettingsSecretValue | undefined): s
 
 export class SettingsSecretUnresolvedError extends Schema.TaggedError<SettingsSecretUnresolvedError>()(
   "SettingsSecretUnresolvedError",
-  { provider: Schema.String },
+  {
+    provider: Schema.String,
+    /** Someone else in a shared environment asked for it. */
+    ownerOnly: Schema.optional(Schema.Boolean),
+  },
 ) {
   override get message(): string {
+    if (this.ownerOnly === true) {
+      return "This uses a login the owner of this environment saved in Settings, so it works for the owner only.";
+    }
     return `Could not read the credential from the secret provider "${this.provider}". Unlock or fix it in Settings, then try again.`;
   }
 }
