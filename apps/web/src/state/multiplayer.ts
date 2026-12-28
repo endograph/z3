@@ -103,6 +103,13 @@ export const accessEndedAtom = Atom.family((environmentId: EnvironmentId) =>
 export const useAccessEnded = (environmentId: EnvironmentId) =>
   useAtomValue(accessEndedAtom(environmentId));
 
+/** Whether this person may no longer open one thread, though others here may still be shared. */
+export function useThreadAccessEnded({ environmentId, threadId }: ScopedThreadRef): boolean {
+  const environmentEnded = useAccessEnded(environmentId);
+  const threadIds = useInvitedEnvironments().get(environmentId);
+  return environmentEnded || (threadIds !== undefined && !threadIds.includes(threadId));
+}
+
 /** Environments several people work in, by id. */
 export const useSharedEnvironmentIds = (): Pick<ReadonlySet<EnvironmentId>, "has" | "size"> =>
   useAtomValue(sharedEnvironmentsAtom);

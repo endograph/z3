@@ -98,7 +98,12 @@ function ShareThreadDialog({
         <DialogPanel>
           <div className="flex flex-col gap-6">
             {canShare && access !== null ? (
-              <InvitePerson threadRef={threadRef} access={access} isFollowing={isFollowing} />
+              <InvitePerson
+                threadRef={threadRef}
+                access={access}
+                people={people}
+                isFollowing={isFollowing}
+              />
             ) : null}
             {canShare || invited.length > 0 ? (
               <Section title={<T>Invited to this thread</T>}>
@@ -190,10 +195,12 @@ const LocalOnly = () => (
 function InvitePerson({
   threadRef,
   access,
+  people,
   isFollowing,
 }: {
   readonly threadRef: ScopedThreadRef;
   readonly access: ThreadAccess;
+  readonly people: ReadonlyArray<ThreadPerson>;
   readonly isFollowing: boolean;
 }) {
   const gt = useGT();
@@ -206,7 +213,11 @@ function InvitePerson({
   const [busy, setBusy] = useState(false);
   const [created, setCreated] = useState<(ThreadInviteContact & { token: string }) | null>(null);
   const typed = typedContact(name, email);
-  const contacts = matchingContacts(access.contacts, email);
+  const [suggesting, setSuggesting] = useState(false);
+  const contacts = matchingContacts(
+    access.contacts.filter((contact) => !people.some((person) => person.email === contact.email)),
+    email,
+  );
 
   if (!access.canInvite) {
     return (
@@ -223,6 +234,7 @@ function InvitePerson({
     const result = await run({ type: "thread.invite", threadId: threadRef.threadId, ...typed });
     setBusy(false);
     if (result?.token === undefined) return;
+    setSuggesting(false);
     setCreated({ ...typed, token: result.token });
     setEmail("");
     setName("");
@@ -247,6 +259,8 @@ function InvitePerson({
               itemToStringValue={(contact: ThreadInviteContact) => contact.email}
               mode="none"
               openOnInputClick
+              open={suggesting}
+              onOpenChange={setSuggesting}
               value={email}
               onValueChange={(value) => {
                 setEmail(value);

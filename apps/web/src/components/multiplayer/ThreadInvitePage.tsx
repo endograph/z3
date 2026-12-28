@@ -1,9 +1,9 @@
 import { enrollmentRefusal } from "@t3tools/client-runtime/member-join";
 import { ACCESS_ENDED } from "@t3tools/client-runtime/state/thread-access";
 import { T, useGT, useMessages, Var } from "gt-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
-import { browserEnroll, browserReturn } from "../../cloud/memberDevice";
+import { browserEnroll, browserReturn, finishBrowserReturn } from "../../cloud/memberDevice";
 import type { CommonsLink } from "../../environments/primary";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
@@ -22,13 +22,21 @@ export function ThreadInvitePage({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const [resume] = useState(browserReturn);
+  const [opening, setOpening] = useState(() => browserReturn() !== undefined);
   const [os] = useState(readClientOs);
   const [help, setHelp] = useState<"get" | "stuck" | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  const appLink = resume ? null : commonsAppLink(invite.url, os);
-  const canStay = invite.joined && !resume;
+  const appLink = commonsAppLink(invite.url, os);
+  const canStay = invite.joined;
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- goes on with the sign-in that a page load brought back, which no event here starts
+  useEffect(() => {
+    finishBrowserReturn()?.catch(() => {
+      setOpening(false);
+      setFailure(m(enrollmentRefusal(invite.token)));
+    });
+  }, [invite.token, m]);
 
   const signIn = () => {
     setHelp(null);
@@ -40,30 +48,37 @@ export function ThreadInvitePage({
     }
     setBusy(true);
     setFailure(null);
-    void browserEnroll(invite.token, resume).catch(() => {
+    void browserEnroll(invite.token, undefined).catch(() => {
       setBusy(false);
       setFailure(m(enrollmentRefusal(invite.token)));
     });
   };
 
+  if (opening) {
+    return (
+      <StandalonePage>
+        <StandalonePageHeader
+          appName={COMMONS_APP_NAME}
+          title={<T>Your email is confirmed</T>}
+          description={<T>Opening the thread…</T>}
+        />
+      </StandalonePage>
+    );
+  }
   return (
     <StandalonePage>
       <StandalonePageHeader
         appName={COMMONS_APP_NAME}
-        title={resume ? <T>Your email is confirmed</T> : <T>You are invited to a thread</T>}
+        title={<T>You are invited to a thread</T>}
         description={
-          resume ? (
-            <T>One more step and the thread opens.</T>
-          ) : (
-            <T>
-              Someone shared one thread on{" "}
-              <bdi>
-                <Var>{invite.name}</Var>
-              </bdi>{" "}
-              with you. You can read it, not write in it. Sign in with the email address you were
-              invited with.
-            </T>
-          )
+          <T>
+            Someone shared one thread on{" "}
+            <bdi>
+              <Var>{invite.name}</Var>
+            </bdi>{" "}
+            with you. You can read it, not write in it. Sign in with the email address you were
+            invited with.
+          </T>
         }
       />
       <div className="mt-6 flex flex-col gap-2">
@@ -115,13 +130,7 @@ export function ThreadInvitePage({
           disabled={busy}
           onClick={signIn}
         >
-          {resume ? (
-            <T>Open the thread</T>
-          ) : canStay ? (
-            <T>Use the invitation instead</T>
-          ) : (
-            <T>Continue in browser</T>
-          )}
+          {canStay ? <T>Use the invitation instead</T> : <T>Continue in browser</T>}
         </Button>
         {failure === null ? null : (
           <Alert variant="error">

@@ -6,7 +6,7 @@ import { useState } from "react";
 
 import { useEnvironmentAvailability } from "~/state/environmentPage";
 import { useLinkAsMember, useOwnLinkSource } from "~/state/memberLinks";
-import { useAccessEnded } from "~/state/multiplayer";
+import { useThreadAccessEnded } from "~/state/multiplayer";
 import { followThreadDialog, useFollowEnvironments } from "~/state/threadFollows";
 import {
   ReadOnlyComposerBar,
@@ -22,7 +22,7 @@ import { WatchButton } from "./Watching";
 export function InvitedBar({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   const gt = useGT();
   const m = useMessages();
-  const ended = useAccessEnded(threadRef.environmentId);
+  const ended = useThreadAccessEnded(threadRef);
   const availability = useEnvironmentAvailability(threadRef.environmentId) ?? "offline";
   return (
     <ReadOnlyComposerBar

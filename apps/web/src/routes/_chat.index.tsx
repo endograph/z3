@@ -45,7 +45,8 @@ function ChatIndexRouteView() {
   }
 
   // They have nothing to start a thread in, so what was shared with them is their home.
-  const [invitedTo] = invited.keys();
+  // Spread, since the React Compiler keeps the iterator, which gives its values once.
+  const invitedTo = [...invited.keys()][0];
   if (hasOnlyInvitations && invitedTo !== undefined) {
     return (
       <Navigate

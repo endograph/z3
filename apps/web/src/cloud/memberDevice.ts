@@ -168,6 +168,11 @@ export async function browserEnroll(code: string, resume: ReturnType<typeof brow
   window.location.replace("/");
 }
 
+let finishing: Promise<void> | undefined;
+/** Goes on with the email this browser just confirmed. A confirmation counts once, so this runs once. */
+export const finishBrowserReturn = () =>
+  pendingReturn && (finishing ??= browserEnroll(pendingReturn.code, pendingReturn));
+
 export function forwardBrowserReturn() {
   if (window.location.pathname !== "/pair") return;
   pendingReturn = readBrowserReturn();
