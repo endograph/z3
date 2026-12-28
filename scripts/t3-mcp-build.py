@@ -60,9 +60,12 @@ PATCHES = {
     # Client patches change apps/web, built separately from the server. A
     # `web` patch goes into the client fox serves to browsers (`web-sync`) and
     # into ringtail's desktop app; a `desktop` patch only into the desktop app
-    # (`desktop-prepare`, t3-desktop-update.sh). None are `web` since
-    # sidebar-workgroups was dropped (2026-10-14), so browsers get the
-    # published client.
+    # (`desktop-prepare`, t3-desktop-update.sh).
+    # Tappable invitations, on multiplayer. In browsers too, because the invitation page is
+    # the shared server's own web client. The hosts come from .env (link_hosts below); the
+    # iPhone's half is in mobile-multiplayer. A port runs its tests by hand: client-runtime's
+    # memberLink.test.ts, and JoinPage.browser.test.tsx, which needs a browser.
+    'invitation-links': (True, 'web', []),
     # Stacked on bots (its working tree commits that patch first).
     # Also runs the web tests of thread-avatars and bots: they are server patches, and
     # the server build doesn't install apps/web.

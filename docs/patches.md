@@ -13,6 +13,7 @@ kinds and focused tests for the ones the server and desktop builds use are in
 | `thread-avatars` | server | An avatar per thread: emoji, Lucide icon, monogram, or an image. Kept as an `avatar:*` thread tag, so it syncs; images are stored by the server. Agents can set one with `t3_thread_organize` |
 | `bots` | server | Threads marked as bots get their own section, never auto-settle, and show a status summary. Also Tide, the small strip that shows which threads are running, asking or need attention. Kept as a `bot` thread tag |
 | `multiplayer` | server | Several people share one environment on a Linux machine. Each works as their own Linux account, with their own agents, sign-ins and links, and opens each other's conversations. Off until someone sets sharing up. The branch's `docs/user/share-with-people.md` describes it |
+| `invitation-links` | web | Invitations use a link host that opens Z3 when tapped on an iPhone, and the invitation page offers **Open in Z3** beside joining in the browser. Off without the two hosts in `.env` ("Invitation link hosts") |
 | `reup-button` | desktop | The sidebar's update button runs a scheduled task named "foxnet reup", which asks an agent to do the update, instead of T3's updater |
 | `quiet-update` | desktop | That button keeps its idle look while an update waits |
 | `mobile-bots` | mobile | Bots, Tide and thread avatars in the iOS app. A pull from the right edge opens Attention, up picks Bots and down Home; the distances are constants in `edge/edgeGeometry.ts` |
@@ -22,7 +23,8 @@ kinds and focused tests for the ones the server and desktop builds use are in
 | `mobile-multiplayer` | mobile | Joining a shared environment from an invitation, who takes part in a thread, My threads / All threads, and requests that only their own person can answer. Setting up sharing stays on web and desktop |
 
 Kinds: **server** patches go into the server and every client we build;
-**desktop** ones only into the desktop app; **mobile** ones only into the iOS app,
+**web** ones into the web client and the desktop app; **desktop** ones only into
+the desktop app; **mobile** ones only into the iOS app,
 which is built from the whole branch. Server patches come first because client
 builds start from the server-patched tree.
 
