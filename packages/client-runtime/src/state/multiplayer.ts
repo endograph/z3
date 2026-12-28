@@ -13,6 +13,7 @@ import {
   OWNER_MEMBER_ID,
 } from "@t3tools/contracts/multiplayer";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
+import type { ServerConfig } from "@t3tools/contracts/server";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -152,6 +153,22 @@ export function applyWatchEvent(
   else seen.set(event.threadId, event.seen);
   return { memberId: previous.memberId, seen };
 }
+
+/**
+ * Asks only servers that say they can share. Until one says what it can do, what this device
+ * remembers of it counts.
+ */
+export const createSharingGate =
+  (label: string, configAtom: (environmentId: EnvironmentId) => Atom.Atom<ServerConfig | null>) =>
+  <A>(atom: (environmentId: EnvironmentId) => Atom.Atom<A | null>) =>
+    Atom.family((environmentId: EnvironmentId) =>
+      Atom.make((get): A | null => {
+        const config = get(configAtom(environmentId));
+        return config === null || config.environment.capabilities.multiplayer === true
+          ? get(atom(environmentId))
+          : null;
+      }).pipe(Atom.withLabel(`${label}-multiplayer:${environmentId}`)),
+    );
 
 export function createMultiplayerAtoms<R, ER>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, ER>,

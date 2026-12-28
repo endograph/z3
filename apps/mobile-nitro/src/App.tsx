@@ -57,6 +57,7 @@ import {
 import { SplitEmptyDetail } from "./navigation/SplitEmptyDetail.tsx";
 import { subscribeTabSplitLayout } from "./navigation/splitView.ts";
 import type { RootRoutes, TabRoutes, TabStackRoutes, UsageRoutes } from "./routes.ts";
+import { invitations } from "./state/multiplayer.ts";
 import { beginNewChat, restoreUnsentNewChats } from "./state/newChat.ts";
 import { preferencesAtom, preferencesLoadedAtom } from "./state/preferences.ts";
 import { installIdleThreadPages } from "./state/threads.ts";
@@ -77,9 +78,12 @@ const UsageStack = createStackNavigator<UsageRoutes>();
 const TabStack = createSheetSplitNavigator<TabStackRoutes>();
 
 /** Selector-scoped visible tab list so unrelated preference changes never re-render TabsScreen. */
-const visibleTabsKeyAtom = Atom.map(preferencesAtom, (prefs) =>
-  visibleNavigationTabs(prefs.navigationTabOrder, prefs.hiddenNavigationTabs).join(","),
-).pipe(Atom.keepAlive);
+const visibleTabsKeyAtom = Atom.make((get) => {
+  // The other lists are about environments of this person's own.
+  if (get(invitations.hasOnlyInvitationsAtom)) return "threads";
+  const prefs = get(preferencesAtom);
+  return visibleNavigationTabs(prefs.navigationTabOrder, prefs.hiddenNavigationTabs).join(",");
+}).pipe(Atom.keepAlive);
 
 function ChatsTab() {
   const m = useMessages();

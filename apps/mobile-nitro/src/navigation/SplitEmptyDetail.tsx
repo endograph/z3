@@ -6,7 +6,7 @@ import { Text, View } from "nitro-ui-renderer";
 import { forgeListAtom } from "../features/forge/forgeList.tsx";
 import { useMessages } from "../i18n/messages.ts";
 import { beginNewChat } from "../state/newChat.ts";
-import { workspaceConnections } from "../state/threadList.ts";
+import { ownEnvironmentsAtom } from "../state/threadList.ts";
 import { Button } from "../ui/Button.tsx";
 import { isDuoUnfoldedPosture, useIOSChromePosture } from "../ui/chromePosture.ts";
 import { Icon } from "../ui/Icon.tsx";
@@ -33,7 +33,7 @@ export function SplitEmptyDetail(props: { readonly kind: SplitEmptyDetailKind })
 
 function ChatsEmptyDetail() {
   const m = useMessages();
-  const environments = useAtomValue(workspaceConnections.environmentsAtom);
+  const environments = useAtomValue(ownEnvironmentsAtom);
   const posture = useIOSChromePosture();
   const duoDetailCompose = Platform.OS === "ios" && isDuoUnfoldedPosture(posture);
   // Matches apps/mobile's WorkspaceEmptyDetail: the unfolded Duo keeps compose in its sidebar;

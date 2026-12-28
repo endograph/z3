@@ -11,7 +11,7 @@ import { Platform } from "nitro-ui-core";
 import { Text, View } from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
-import { environmentPresentations } from "../../state/environments.ts";
+import { ownPresentationsAtom } from "../../state/environments.ts";
 import {
   preferencesAtom,
   preferencesLoadedAtom,
@@ -44,7 +44,7 @@ const updateSettings = (environmentId: EnvironmentId, patch: ServerSettingsPatch
   });
 
 function useConnectedEnvironments(): ReadonlyArray<LabsEnvironment> {
-  const presentations = useAtomValue(environmentPresentations.presentationsAtom);
+  const presentations = useAtomValue(ownPresentationsAtom);
   const environments: LabsEnvironment[] = [];
   for (const [environmentId, presentation] of presentations) {
     if (presentation.connection.phase !== "connected" || presentation.serverConfig === null) {

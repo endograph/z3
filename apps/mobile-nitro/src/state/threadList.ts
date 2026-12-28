@@ -35,6 +35,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { connectionAtomRuntime } from "../connection/runtime.ts";
 import { useSyncExternalStoreWhileVisible } from "../lib/useAtomValueWhileVisible.ts";
 import { environmentCatalog, environmentPresentations, environmentShell } from "./environments.ts";
+import { ownOnly } from "./multiplayer.ts";
 import { appAtomRegistry } from "./registry.ts";
 import { environmentSession, serverEnvironment, sessionHasScope } from "./server.ts";
 import { olderSettledThreads, threadFamilies } from "./threads.ts";
@@ -95,6 +96,9 @@ export const workspaceConnections = createWorkspaceConnectionAtoms({
   networkStatusValueAtom: environmentCatalog.networkStatusValueAtom,
   presentationAtom: environmentPresentations.presentationAtom,
 });
+
+/** The environments this person can work in, for what starts, filters or lists their own work. */
+export const ownEnvironmentsAtom = ownOnly(workspaceConnections.environmentsAtom);
 
 export const threadShellSyncAtom = Atom.make((get) => {
   const catalog = get(environmentCatalog.catalogValueAtom);

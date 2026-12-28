@@ -3,7 +3,12 @@ import {
   resolveComposerDispatchMode,
 } from "@t3tools/client-runtime/state/composer-dispatch";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
-import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import {
+  parseScopedProjectKey,
+  parseScopedThreadKey,
+  scopedProjectKey,
+  scopedThreadKey,
+} from "@t3tools/client-runtime/environment";
 import { createEnvironmentProjectAtoms } from "@t3tools/client-runtime/state/projects";
 import {
   createAppReturningAtom,
@@ -46,6 +51,7 @@ import { connectionAtomRuntime } from "../connection/runtime.ts";
 import { currentAppState, onAppStateChange } from "../platform/deviceSignals.ts";
 import { randomUUID } from "../platform/native.ts";
 import { environmentCatalog, environmentPresentations, environmentShell } from "./environments.ts";
+import { invitations, ownOnly } from "./multiplayer.ts";
 import { readPreferences } from "./preferences.ts";
 import { appAtomRegistry } from "./registry.ts";
 import { serverEnvironment } from "./server.ts";
@@ -256,21 +262,32 @@ export function useSidebarRowThreadKey(openThreadKey: string | null): string | n
 }
 
 /** The threads that lists arrange; see `steadyShellsHoldingAtom`. Search reads the live rows. */
-export const steadyNavigationThreadShellsAtom = createEnvironmentThreadShellAtoms({
-  catalogValueAtom: environmentCatalog.catalogValueAtom,
-  connectionPhaseAtom: shownConnectionPhaseAtom,
-  snapshotAtom: steadyShells.snapshotAtom,
-  shellStateAtom: environmentShell.stateValueAtom,
-  threadFamilyAtom: threadFamilies.familyAtom,
-  hiddenThreadTagsAtom: () => NO_HIDDEN_TAGS,
-  threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
-}).navigationThreadShellsAtom;
+export const steadyNavigationThreadShellsAtom = ownOnly(
+  createEnvironmentThreadShellAtoms({
+    catalogValueAtom: environmentCatalog.catalogValueAtom,
+    connectionPhaseAtom: shownConnectionPhaseAtom,
+    snapshotAtom: steadyShells.snapshotAtom,
+    shellStateAtom: environmentShell.stateValueAtom,
+    threadFamilyAtom: threadFamilies.familyAtom,
+    hiddenThreadTagsAtom: () => NO_HIDDEN_TAGS,
+    threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
+  }).navigationThreadShellsAtom,
+);
+/** The same threads as they are now, for search. */
+export const searchThreadShellsAtom = ownOnly(
+  environmentThreadShells.liveNavigationThreadShellsAtom,
+);
 
-export const environmentProjects = createEnvironmentProjectAtoms({
+const allProjects = createEnvironmentProjectAtoms({
   serverConfigValueAtom: serverEnvironment.configValueAtom,
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   snapshotAtom: threadEnvironment.snapshotAtom,
 });
+export const environmentProjects = {
+  ...allProjects,
+  /** Not those of threads this person was invited to, where they can start nothing. */
+  projectsAtom: ownOnly(allProjects.projectsAtom),
+};
 
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,
@@ -279,6 +296,16 @@ export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
 
 const NO_PROJECT = Atom.make<EnvironmentProject | null>(null);
 
+/** Null for a thread this person was invited to: its project is a name, with no folder behind it. */
+const ownProjectAtom = Atom.family((key: string) => {
+  const ref = parseScopedProjectKey(key)!;
+  return Atom.make((get) =>
+    get(invitations.environmentsAtom).has(ref.environmentId)
+      ? null
+      : get(environmentProjects.projectAtom(ref)),
+  );
+});
+
 /** A project's atom, or a null one while its id is unknown (an empty id fails validation). */
 export function projectAtomOrNone(
   environmentId: EnvironmentId,
@@ -286,7 +313,7 @@ export function projectAtomOrNone(
 ) {
   return projectId == null
     ? NO_PROJECT
-    : environmentProjects.projectAtom({ environmentId, projectId });
+    : ownProjectAtom(scopedProjectKey({ environmentId, projectId }));
 }
 
 type ThreadRef = { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };

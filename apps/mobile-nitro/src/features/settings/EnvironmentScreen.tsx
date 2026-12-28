@@ -11,6 +11,7 @@ import { View } from "nitro-ui-renderer";
 import { useMessages } from "../../i18n/messages.ts";
 import type { SettingsRoutes } from "../../routes.ts";
 import { environmentPresentations } from "../../state/environments.ts";
+import { useIsInvited } from "../../state/multiplayer.ts";
 import { environmentSession } from "../../state/server.ts";
 import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import { useTheme } from "../../ui/theme.ts";
@@ -29,6 +30,8 @@ export function EnvironmentScreen() {
   const presentation = useAtomValue(environmentPresentations.presentationAtom(environmentId));
   const sessionResult = useAtomValue(environmentSession.sessionStateAtom(environmentId));
   const [expanded, setExpanded] = useState(false);
+  // Only the connection is theirs to manage here.
+  const isInvited = useIsInvited(environmentId);
 
   if (presentation === null) {
     return (
@@ -82,30 +85,38 @@ export function EnvironmentScreen() {
           onChange={(pinned) => setEnvironmentPinned(environmentId, pinned)}
         />
       </GroupedSection>
-      <RoutesSection environmentId={environmentId} />
-      <GroupedSection>
-        <GroupedRow
-          icon="person.2"
-          title={m(msg("Sharing & access"))}
-          subtitle={m(msg("Clients and pairing links"))}
-          chevron
-          onPress={() => {
-            selectOnlySettingsEnvironment(environmentId);
-            navigation.push("Access");
-          }}
-        />
-      </GroupedSection>
-      {connected ? <SharedThreadsSection environmentId={environmentId} /> : null}
-      {outdated ? (
-        <ServerUpdateSection environmentId={environmentId} connected={connected} outdated />
-      ) : null}
-      {permissionNotice === null ? null : <Note>{permissionNotice}</Note>}
-      {presentation.serverConfig !== null && !outdated ? (
-        <ServerUpdateSection environmentId={environmentId} connected={connected} outdated={false} />
-      ) : null}
-      {presentation.serverConfig !== null && !outdated ? (
-        <ProvidersSection environmentId={environmentId} />
-      ) : null}
+      {isInvited ? null : (
+        <>
+          <RoutesSection environmentId={environmentId} />
+          <GroupedSection>
+            <GroupedRow
+              icon="person.2"
+              title={m(msg("Sharing & access"))}
+              subtitle={m(msg("Clients and pairing links"))}
+              chevron
+              onPress={() => {
+                selectOnlySettingsEnvironment(environmentId);
+                navigation.push("Access");
+              }}
+            />
+          </GroupedSection>
+          {connected ? <SharedThreadsSection environmentId={environmentId} /> : null}
+          {outdated ? (
+            <ServerUpdateSection environmentId={environmentId} connected={connected} outdated />
+          ) : null}
+          {permissionNotice === null ? null : <Note>{permissionNotice}</Note>}
+          {presentation.serverConfig !== null && !outdated ? (
+            <ServerUpdateSection
+              environmentId={environmentId}
+              connected={connected}
+              outdated={false}
+            />
+          ) : null}
+          {presentation.serverConfig !== null && !outdated ? (
+            <ProvidersSection environmentId={environmentId} />
+          ) : null}
+        </>
+      )}
     </SettingsPage>
   );
 }

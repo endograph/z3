@@ -163,7 +163,6 @@ import { useHardwareKeyboardCommand } from "../keyboard/hardwareKeyboardCommands
 import { prewarmMarkdown } from "../markdown/Markdown.tsx";
 import { PendingReviewComments } from "../review/PendingReviewComments.tsx";
 import { ThreadReviewScreen } from "../review/ThreadReviewScreen.tsx";
-import { settingsTargetsAtom } from "../settings/EnvironmentPicker.tsx";
 import { ThreadTerminalScreen } from "../terminal/ThreadTerminalScreen.tsx";
 import { useThreadTerminalMenu } from "../terminal/useThreadTerminalMenu.ts";
 import { ChildThreadApprovals } from "./ChildThreadApprovals.tsx";
@@ -171,6 +170,15 @@ import { Composer, insertComposerCitation, useComposerQuoteLocked } from "./Comp
 import { useThreadContentInsets, useTimelineEmbedWidth } from "./embedWidth.ts";
 import { GitOverviewScreen } from "./git/GitOverviewScreen.tsx";
 import { useThreadGitMenu } from "./git/useThreadGitMenu.ts";
+import { canShareThreadAtom, useThreadPeople } from "../../state/threadSharing.ts";
+import { useIsInvited, useThreadAccessEnded } from "../../state/multiplayer.ts";
+import {
+  ACCESS_ENDED,
+  ACCESS_ENDED_DETAIL,
+  openedCount,
+} from "@t3tools/client-runtime/state/thread-access";
+import { HomeEmptyState } from "../home/ThreadListParts.tsx";
+import { InvitedBar } from "../multiplayer/InvitedBar.tsx";
 import { watchReader } from "../../state/threadWatches.ts";
 import { useThreadTitleMenu } from "./useThreadTitleMenu.ts";
 import { LinkedThreadScreen } from "./LinkedThreadScreen.tsx";
@@ -188,8 +196,7 @@ import {
   type ThreadInspectorPreviewTarget,
 } from "./threadInspectorContext.ts";
 import { BackgroundWorkLines } from "./ThreadBackgroundWorkScreen.tsx";
-import { ThreadGuestShareBar, useThreadGuestShare } from "./ThreadGuestShareBar.tsx";
-import { useCanShareWithGuest } from "./ThreadGuestShareScreen.tsx";
+import { useThreadGuestShare } from "./ThreadGuestShare.tsx";
 import { ThreadHandoffCard } from "./ThreadHandoffCard.tsx";
 import {
   showThreadHostPressureNote,
@@ -479,24 +486,42 @@ function useSyncingMessages(threadRef: ScopedThreadRef, hasDetail: boolean) {
 }
 
 export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspectorPreviewProps }) {
+  const params = useRoute().params as DetailRoutes["Thread"];
+  const { environmentId, threadId, title } = props?.inspectorPreview ?? params;
+  const accessEnded = useThreadAccessEnded({ environmentId, threadId });
+  const m = useMessages();
+  return accessEnded ? (
+    <View layout={{ flex: 1 }}>
+      <NavigationBar title={{ text: title }} />
+      <HomeEmptyState title={m(ACCESS_ENDED)} detail={m(ACCESS_ENDED_DETAIL)} />
+    </View>
+  ) : (
+    <ThreadContent {...props} />
+  );
+}
+
+function ThreadContent(props: { readonly inspectorPreview?: ThreadInspectorPreviewProps }) {
   const theme = useTheme();
   const bottomInset = useBottomInset();
   const contentSides = useThreadContentInsets();
   const posture = useIOSChromePosture();
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const routeParams = useRoute().params as DetailRoutes["Thread"];
-  const inspectorPreview = props?.inspectorPreview;
+  const inspectorPreview = props.inspectorPreview;
   const params = inspectorPreview ?? routeParams;
   const { environmentId, threadId } = params;
-  const canUseInspectorColumn = useCanUseSplitInspector() && inspectorPreview === undefined;
-  const canUseInspector = useCanUseInspectorSheet() && inspectorPreview === undefined;
+  const isInvited = useIsInvited(environmentId);
+  const hasInspector = inspectorPreview === undefined && !isInvited;
+  const canUseInspectorColumn = useCanUseSplitInspector() && hasInspector;
+  const canUseInspector = useCanUseInspectorSheet() && hasInspector;
   const split = useOptionalSplitView();
   const [chosenInspectorMode, setChosenInspectorMode] = useState<ThreadInspectorMode | null>(null);
   const [inspectorTerminalId, setInspectorTerminalId] = useState<string | undefined>(undefined);
   const [previewTarget, setPreviewTarget] = useState<ThreadInspectorPreviewTarget | null>(null);
   const environmentLabel = useAtomValue(
-    settingsTargetsAtom,
-    (targets) => targets.find((entry) => entry.environmentId === environmentId)?.label,
+    environmentPresentations.presentationAtom(environmentId),
+    (presentation) =>
+      presentation?.connection.phase === "connected" ? presentation.entry.target.label : undefined,
   );
   const [threadRef] = useState<ScopedThreadRef>(() => ({ environmentId, threadId }));
   useAtomMount(threadStreamHaptics(threadRef));
@@ -708,10 +733,11 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
         }
       : {}),
   });
-  const canShareWithGuest = useCanShareWithGuest(environmentId);
+  const canShare = useAtomValue(canShareThreadAtom(environmentId));
+  const { commons, people } = useThreadPeople(threadRef);
   const { totalCount: linkedPullRequests, hasOverflow: hasLinkedPullRequestOverflow } =
     gitMenu.linkedPullRequests;
-  const hasSubagents = useThreadHasSubagents(threadRef);
+  const hasSubagents = useThreadHasSubagents(threadRef) && !isInvited;
   const openAgents = useCallback(() => {
     if (canUseInspectorColumn) toggleInspectorMode("agents");
     else navigation.push("ThreadAgents", threadRef);
@@ -758,7 +784,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
   const sideChats = useAtomValue(environmentThreadShells.sideChatsAtom(threadRef));
   const pendingSideChats = sideChats.filter(resolveThreadRequest);
   const backgroundTasks = shell?.pendingBackgroundTasks ?? [];
-  const hasComposer = !isProviderSubagent && !handoffClosesComposer;
+  const hasComposer = !isProviderSubagent && !handoffClosesComposer && !isInvited;
   // Work waiting on the user always shows its own line; the toggle is for the rest.
   const canShowBackground =
     hasComposer && backgroundTasks.some((task) => task.needsUserAction !== true);
@@ -842,13 +868,13 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           },
         ]
       : []),
-    ...(canShareWithGuest
+    ...(canShare
       ? [
           {
-            id: "thread-share-guest",
-            title: m(msg("Share with guest")),
+            id: "thread-share",
+            title: m(msg("Share…")),
             icon: "person.badge.plus",
-            onPress: () => navigation.push("ThreadGuestShare", threadRef),
+            onPress: () => navigation.push("ShareThread", threadRef),
           },
         ]
       : []),
@@ -875,13 +901,13 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
         ]
       : []),
   ];
-  const serverBrowserEnabled = useServerBrowserEnabled(environmentId);
+  const serverBrowserEnabled = useServerBrowserEnabled(environmentId) && !isInvited;
   const browserTabCount = useThreadServerBrowserTabCount({
     environmentId,
     threadId,
     enabled: serverBrowserEnabled,
   });
-  const deviceSupportEnabled = useDeviceSupportEnabled(environmentId);
+  const deviceSupportEnabled = useDeviceSupportEnabled(environmentId) && !isInvited;
   const devicePreviewCount = useThreadDevicePreviewCount({
     environmentId,
     threadId,
@@ -1129,6 +1155,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
         ],
       };
 
+  const openedBy = openedCount(people, commons?.people.me);
   // apps/mobile shows these beside its floating working control; here they are header buttons.
   const headerActions = [
     ...(inspectorPreview?.onBackToAgents === undefined
@@ -1180,6 +1207,20 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           },
         ]
       : []),
+    ...(inspectorPreview !== undefined || isInvited || (commons === null && people.length === 0)
+      ? []
+      : [
+          {
+            id: "share",
+            title:
+              openedBy === 0
+                ? m(msg("Nobody else can open this thread yet"))
+                : m(
+                    msg`${plural({ count: openedBy }, { one: part`${{ count: openedBy }} other person can open this thread`, other: part`${{ count: openedBy }} other people can open this thread` })}`,
+                  ),
+            systemImage: "person.2",
+          },
+        ]),
     ...(cwd === null || inspectorPreview !== undefined
       ? []
       : [
@@ -1318,9 +1359,6 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           />
         ) : null}
         <ChildThreadApprovals threadRef={threadRef} />
-        {guestShare !== null ? (
-          <ThreadGuestShareBar threadRef={threadRef} canOperateThread={canOperate} />
-        ) : null}
         {sideChatsShown.length > 0 ? (
           <ThreadSideChatsRow
             sideChats={sideChatsShown}
@@ -1360,7 +1398,6 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       canOperate,
       canUseInspectorColumn,
       environmentId,
-      guestShare,
       hasSubagents,
       hideAccessory,
       missingWorkspace,
@@ -1387,28 +1424,30 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
             subtitle: header.subtitle,
             ...(titleMenu ? { menu: titleMenu } : {}),
           }}
-          {...(inspectorPreview !== undefined
-            ? { menu: { title: m(msg("More actions")), items: activityMenuItems } }
-            : {
-                menus: [
-                  {
-                    id: "git",
-                    title: gitMenu.title,
-                    icon: "point.topleft.down.curvedto.point.bottomright.up",
-                    items: [...gitMenu.items, ...threadMenuItems],
-                  },
-                  ...(terminalMenuItems.length === 0
-                    ? []
-                    : [
-                        {
-                          id: "terminal",
-                          title: m(msg("Terminal")),
-                          icon: "terminal",
-                          items: terminalMenuItems,
-                        },
-                      ]),
-                ],
-              })}
+          {...(isInvited
+            ? {}
+            : inspectorPreview !== undefined
+              ? { menu: { title: m(msg("More actions")), items: activityMenuItems } }
+              : {
+                  menus: [
+                    {
+                      id: "git",
+                      title: gitMenu.title,
+                      icon: "point.topleft.down.curvedto.point.bottomright.up",
+                      items: [...gitMenu.items, ...threadMenuItems],
+                    },
+                    ...(terminalMenuItems.length === 0
+                      ? []
+                      : [
+                          {
+                            id: "terminal",
+                            title: m(msg("Terminal")),
+                            icon: "terminal",
+                            items: terminalMenuItems,
+                          },
+                        ]),
+                  ],
+                })}
           {...(headerActions.length === 0
             ? {}
             : {
@@ -1421,6 +1460,8 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
                       inspectorPreview?.onMaximize();
                     } else if (id === "host-pressure" && hostPressure !== null) {
                       showThreadHostPressureNote(hostPressure);
+                    } else if (id === "share") {
+                      navigation.push("ShareThread", threadRef);
                     } else if (id === "devices") {
                       openDevicePreview();
                     } else if (id === "browser") {
@@ -1465,7 +1506,18 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
             onOpen={openBrowserPreview}
           />
         ) : null}
-        {isProviderSubagent && shell ? (
+        {isInvited ? (
+          <View
+            layout={{
+              position: "absolute",
+              left: contentSides.left + 12,
+              right: contentSides.right + 12,
+              bottom: bottomInset + 8,
+            }}
+          >
+            <InvitedBar threadRef={threadRef} />
+          </View>
+        ) : isProviderSubagent && shell ? (
           <View
             layout={{
               position: "absolute",

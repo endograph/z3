@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { hasRelayRoute } from "@t3tools/client-runtime/connection";
-import { memberLinkHosts } from "@t3tools/client-runtime/member-link";
+import { isThreadInviteUrl, memberLinkHosts } from "@t3tools/client-runtime/member-link";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import * as Cause from "effect/Cause";
 import { msg } from "gt-i18n";
@@ -29,6 +29,7 @@ import { FieldRow } from "./controls.tsx";
 import { CloudEnvironmentRows } from "./EnvironmentRows.tsx";
 import { JoinCommonsScreen } from "./JoinCommonsScreen.tsx";
 import { buildPairingUrl, extractPairingUrlFromQrPayload, parsePairingUrl } from "./pairing.ts";
+import { ThreadInviteScreen } from "./ThreadInviteScreen.tsx";
 import { openAccount } from "./T3ConnectProfilePage.tsx";
 
 const SCAN_CARD_HEIGHT = 250;
@@ -41,25 +42,33 @@ function firstError(cause: Cause.Cause<unknown>): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-const { intoCommons } = memberLinkHosts();
+const { invitation } = memberLinkHosts();
 
-/** The form, or for a link into a commons a plain question with the form behind it. */
+/** The form, or for an invitation a plain question. Behind one into a commons is the form. */
 export function AddEnvironmentScreen() {
   const linked = (useRoute().params as SettingsRoutes["AddEnvironment"])?.pairingUrl ?? "";
   const [asked, setAsked] = useState(linked);
-  const [joining, setJoining] = useState(() => intoCommons(linked));
+  const [joining, setJoining] = useState(() => invitation(linked));
   // A second link over the open screen replaces its params; ask about that one.
   if (linked !== asked) {
     setAsked(linked);
-    setJoining(intoCommons(linked));
+    setJoining(invitation(linked));
   }
   const [details, setDetails] = useState<string | null>(null);
   const m = useMessages();
   const navigation = useNavigation<StackNavigationProp<SettingsRoutes>>();
-  const title = joining === null ? m(msg("Add Environment")) : m(msg("Join a commons"));
+  const isThreadInvite = joining !== null && isThreadInviteUrl(joining);
+  const title =
+    joining === null
+      ? m(msg("Add Environment"))
+      : isThreadInvite
+        ? m(msg("Invitation"))
+        : m(msg("Join a commons"));
   useLayoutEffect(() => navigation.setOptions({ title }), [navigation, title]);
   return joining === null ? (
-    <AddEnvironmentForm filledFrom={details} onCommonsScanned={setJoining} />
+    <AddEnvironmentForm filledFrom={details} onInvitation={setJoining} />
+  ) : isThreadInvite ? (
+    <ThreadInviteScreen key={joining} pairingUrl={joining} />
   ) : (
     <JoinCommonsScreen
       key={joining}
@@ -74,11 +83,11 @@ export function AddEnvironmentScreen() {
 
 function AddEnvironmentForm({
   filledFrom,
-  onCommonsScanned,
+  onInvitation,
 }: {
   /** A link into a commons whose person chose the form instead. */
   readonly filledFrom: string | null;
-  readonly onCommonsScanned: (pairingUrl: string) => void;
+  readonly onInvitation: (pairingUrl: string) => void;
 }) {
   const theme = useTheme();
   const m = useMessages();
@@ -126,6 +135,11 @@ function AddEnvironmentForm({
   const onHostChange = (value: string) => {
     // Split a pasted link only: refilling remounts the fields, which would end typing mid-link.
     const pasted = value.length - host.length > 1;
+    const invitationUrl = pasted ? invitation(value) : null;
+    if (invitationUrl !== null) {
+      onInvitation(invitationUrl);
+      return;
+    }
     const pairing = parsePairingUrl(value);
     if (pasted && pairing.code) fill(pairing);
     else setHost(value);
@@ -149,9 +163,9 @@ function AddEnvironmentForm({
 
   const onScan = (data: string) => {
     if (scannerPaused) return;
-    const commonsUrl = intoCommons(data);
-    if (commonsUrl !== null) {
-      onCommonsScanned(commonsUrl);
+    const invitationUrl = invitation(data);
+    if (invitationUrl !== null) {
+      onInvitation(invitationUrl);
       return;
     }
     try {

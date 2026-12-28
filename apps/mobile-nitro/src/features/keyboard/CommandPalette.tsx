@@ -1,6 +1,7 @@
 import { watchLabel } from "@t3tools/client-runtime/state/thread-watches";
+import { canShareThreadAtom } from "../../state/threadSharing.ts";
+import { invitations } from "../../state/multiplayer.ts";
 import { threadWatches } from "../../state/threadWatches.ts";
-import { canShareWithGuest } from "@t3tools/client-runtime/state/guest-share";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { threadCanChangeProject } from "@t3tools/client-runtime/state/peerLinks";
 import { homeProjectGroupOrder } from "@t3tools/client-runtime/state/home-project-scopes";
@@ -381,13 +382,10 @@ function OpenCommandPaletteContent() {
     appAtomRegistry.get(serverEnvironment.configValueAtom(triageEnvironmentId))?.environment
       .capabilities.triage === true;
   const canTriage = triagePermitted && triageCapable;
-  const guestSharePermitted = useAtomValue(
-    serverEnvironment.createGuestShare.permissionAtom(activeThreadRef?.environmentId ?? null),
-  );
-  // Selected, so a provider status push that replaces the config leaves the palette alone.
-  const shareWithGuestAllowed = useAtomValue(
-    serverEnvironment.configValueAtom(activeThreadRef?.environmentId ?? null),
-    (config) => canShareWithGuest(guestSharePermitted, config ?? undefined),
+  const canShare = useAtomValue(canShareThreadAtom(activeThreadRef?.environmentId ?? null));
+  const isInvited = useAtomValue(
+    invitations.environmentsAtom,
+    (invited) => activeThreadRef !== null && invited.has(activeThreadRef.environmentId),
   );
   const watching = useAtomValue(threadWatches.watching(activeThreadRef));
   const canMoveWorkspace = useCanMoveThreadWorkspace(activeThreadRef?.environmentId ?? null);
@@ -589,7 +587,7 @@ function OpenCommandPaletteContent() {
         ["copyThreadReference", m(msg("Copy PR link or thread")), ["mr", "reference", "clipboard"]],
       ] as const;
       actions.push(
-        ...threadActions.map(([command, title, searchTerms]) => ({
+        ...(isInvited ? [] : threadActions).map(([command, title, searchTerms]) => ({
           key: command,
           kind: "action" as const,
           title,
@@ -597,13 +595,13 @@ function OpenCommandPaletteContent() {
           run: () => runCommand(command),
         })),
       );
-      if (shareWithGuestAllowed) {
+      if (canShare) {
         actions.push({
-          key: "shareWithGuest",
+          key: "shareThread",
           kind: "action",
-          title: m(msg("Share with guest")),
+          title: m(msg("Share…")),
           searchTerms: ["share", "guest", "invite", "link", "teammate"],
-          run: () => openTabDetail("Chats", "ThreadGuestShare", activeThreadRef),
+          run: () => openTabDetail("Chats", "ShareThread", activeThreadRef),
         });
       }
       if (
@@ -687,7 +685,8 @@ function OpenCommandPaletteContent() {
     watching,
     boringSidebarEnabled,
     canMoveWorkspace,
-    shareWithGuestAllowed,
+    canShare,
+    isInvited,
     canTriage,
     labelByEnvironmentId,
     m,

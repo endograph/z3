@@ -31,7 +31,7 @@ import { connectionAtomRuntime } from "../../connection/runtime.ts";
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { openUrl } from "../../platform/native.ts";
 import { managedRelayQueries, relayEnvironmentDiscovery } from "../../state/cloud.ts";
-import { environmentPresentations } from "../../state/environments.ts";
+import { ownPresentationsAtom } from "../../state/environments.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { environmentSession, serverEnvironment } from "../../state/server.ts";
 import { Icon } from "../../ui/Icon.tsx";
@@ -48,7 +48,7 @@ const linkStateAtom = createCloudLinkStateAtom(connectionAtomRuntime);
 
 const settingsAtom = createAccessSettingsAtom({
   accessEnvironmentsAtom,
-  presentationsAtom: environmentPresentations.presentationsAtom,
+  presentationsAtom: ownPresentationsAtom,
   preparedConnectionValueAtom: environmentSession.preparedConnectionValueAtom,
   linkStateAtom,
   relayDiscoveryAtom: relayEnvironmentDiscovery.stateValueAtom,

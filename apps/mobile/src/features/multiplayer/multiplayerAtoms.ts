@@ -1,6 +1,7 @@
 import { createThreadFollowAtoms } from "@t3tools/client-runtime/state/follows";
 import {
   createMultiplayerAtoms,
+  createSharingGate,
   type MultiplayerState,
 } from "@t3tools/client-runtime/state/multiplayer";
 import type { EnvironmentThreadState } from "@t3tools/client-runtime/state/threads";
@@ -32,16 +33,7 @@ const refOf = (key: string): ScopedThreadRef => {
 /** Who shares each environment, asked only of servers that say they can share. */
 export function createMobileMultiplayer<E>(threadStateAtom: ThreadStateAtom<E>) {
   const server = createMultiplayerAtoms(connectionAtomRuntime, multiplayerMemory);
-  /** Until the server says what it can do, what this phone remembers of it counts. */
-  const whereSupported = <A>(atom: (environmentId: EnvironmentId) => Atom.Atom<A | null>) =>
-    Atom.family((environmentId: EnvironmentId) =>
-      Atom.make((get): A | null => {
-        const config = get(serverEnvironment.configValueAtom(environmentId));
-        return config === null || config.environment.capabilities.multiplayer === true
-          ? get(atom(environmentId))
-          : null;
-      }).pipe(Atom.withLabel(`mobile-multiplayer:${environmentId}`)),
-    );
+  const whereSupported = createSharingGate("mobile", serverEnvironment.configValueAtom);
   const stateAtom = whereSupported<MultiplayerState>(server.stateAtom);
   const invitedThreadsAtom = whereSupported(server.invitedThreadsAtom);
   const follows = createThreadFollowAtoms(connectionAtomRuntime, {

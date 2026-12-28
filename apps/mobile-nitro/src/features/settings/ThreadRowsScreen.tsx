@@ -40,7 +40,7 @@ import { Text, View } from "nitro-ui-renderer";
 
 import { type MessageResolver, useMessages } from "../../i18n/messages.ts";
 import { preferencesAtom, readPreferences, savePreferences } from "../../state/preferences.ts";
-import { threadListEnvironmentsAtom, workspaceConnections } from "../../state/threadList.ts";
+import { threadListEnvironmentsAtom, ownEnvironmentsAtom } from "../../state/threadList.ts";
 import { Button } from "../../ui/Button.tsx";
 import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import { Icon } from "../../ui/Icon.tsx";
@@ -236,7 +236,7 @@ export function ThreadRowsScreen() {
   };
 
   // The shared sample threads cover every status; Randomize draws a mix the layout was not tuned for.
-  const environments = useAtomValue(workspaceConnections.environmentsAtom);
+  const environments = useAtomValue(ownEnvironmentsAtom);
   const listEnvironments = useAtomValue(threadListEnvironmentsAtom);
   const [several, setSeveral] = useState<boolean | null>(null);
   const [seed, setSeed] = useState<number | null>(null);

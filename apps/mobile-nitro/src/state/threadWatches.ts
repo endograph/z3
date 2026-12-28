@@ -1,13 +1,11 @@
-import { createMultiplayerAtoms } from "@t3tools/client-runtime/state/multiplayer";
 import { createThreadWatches } from "@t3tools/client-runtime/state/thread-watches";
 
-import { connectionAtomRuntime } from "../connection/runtime.ts";
 import { t3Platform } from "../platform/native.ts";
+import { multiplayerEnvironment } from "./multiplayer.ts";
 import { environmentSession, serverEnvironment } from "./server.ts";
 import { connectedEnvironmentIdsAtom } from "./threadList.ts";
 import { environmentThreadShells } from "./threads.ts";
 
-const multiplayerEnvironment = createMultiplayerAtoms(connectionAtomRuntime);
 const file = "thread-watches.json";
 export const threadWatches = createThreadWatches({
   read: () => t3Platform().readCacheFileSync(file),

@@ -167,6 +167,9 @@ export const hasAccessEnded = (
   invitedThreads !== null && phase === "blocked" && lastFailure?.reason === "authentication";
 
 export const ACCESS_ENDED = msg("Your access has ended");
+export const ACCESS_ENDED_DETAIL = msg(
+  "What was shared with you here is no longer open to you. Ask for a new invitation.",
+);
 
 const decodeContact = Schema.decodeUnknownOption(ThreadInviteContact);
 
