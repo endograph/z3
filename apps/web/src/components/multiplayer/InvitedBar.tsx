@@ -83,10 +83,10 @@ function FollowFromOwnButton({ threadRef }: { readonly threadRef: ScopedThreadRe
   };
   return (
     <Button size="sm" variant="outline" disabled={busy} onClick={() => void follow()}>
-      <span className="@max-[560px]/composer-surface:hidden">
+      <span className="@max-[760px]/composer-surface:hidden">
         <T>Follow with one of my threads…</T>
       </span>
-      <span className="@min-[560px]/composer-surface:hidden">
+      <span className="@min-[760px]/composer-surface:hidden">
         <T context="verb, short label of a button">Follow…</T>
       </span>
     </Button>

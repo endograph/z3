@@ -269,7 +269,7 @@ function FollowListRow({
         : status === "unreachable"
           ? gt`Can’t be reached, trying again`
           : status === "deleted"
-            ? gt({ context: "status of a thread that is followed" })`Deleted there`
+            ? gt({ context: "status of a thread that is followed" })`No longer available`
             : gt`The link to it ended`,
     otherPerson?.name,
     other.environmentId === here ? undefined : label,

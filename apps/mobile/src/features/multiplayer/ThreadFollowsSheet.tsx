@@ -131,7 +131,7 @@ function Relationship({ row, outgoing }: { row: FollowRow; outgoing: boolean }) 
       : status === "unreachable"
         ? gt`Can’t be reached, trying again`
         : status === "deleted"
-          ? gt({ context: "status of a thread that is followed" })`Deleted there`
+          ? gt({ context: "status of a thread that is followed" })`No longer available`
           : status === "unlinked"
             ? gt`The link to it ended`
             : undefined;
