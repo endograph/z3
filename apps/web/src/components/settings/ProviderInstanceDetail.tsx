@@ -10,7 +10,7 @@ import {
   providerEnvironmentWithoutNames,
 } from "@t3tools/client-runtime/provider-environment-variables";
 import {
-  canManageProviderAccount,
+  maySignInToProvider,
   managedInstanceLocks,
   managedProviderEnableDenial,
   withGenericProviderEnvironment,
@@ -53,7 +53,6 @@ import { useStableCallback } from "../../hooks/useStableCallback";
 import { cn } from "../../lib/utils";
 import { normalizeProviderAccentColor } from "../../providerInstances";
 import { useManagedPolicy } from "../../state/managedPolicy";
-import { useMultiplayer } from "../../state/multiplayer";
 import { ManagedControl, ManagedNotice } from "../ManagedPolicy";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "../ui/alert";
 import { Badge } from "../ui/badge";
@@ -263,15 +262,11 @@ export function ProviderInstanceDetail({
   const { advisory, isReinstall, isUpdating, progress, problem, restartNotice, run } = version;
   const canRunUpdate = run !== null && onRunUpdate !== undefined;
   const strongAdvisory = view.hasCompatibilityWarning || isReinstall;
-  const isShared = useMultiplayer(environmentId) !== null;
   // The account rows below offer the install or the sign-in.
   const fixedByAccountRow =
     provider !== undefined &&
     (provider.installed
-      ? provider.auth.status === "unauthenticated" &&
-        (readOnly
-          ? isShared && provider.setup?.canAuthenticate === true
-          : canManageProviderAccount(provider))
+      ? provider.auth.status === "unauthenticated" && maySignInToProvider(provider, !readOnly)
       : !readOnly && provider.setup?.canInstall === true);
   const showsProblem =
     (tone === "warning" || tone === "danger") && !fixedByAccountRow && !isReinstall && !progress;

@@ -1,5 +1,6 @@
 import { providerUpdateCheckFailed } from "@t3tools/client-runtime/provider-update";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { needsPersonalSignIn } from "@t3tools/client-runtime/provider-instance-settings";
 import { isProviderCheckPending } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
   refusedUpdateReason,
@@ -47,6 +48,7 @@ import {
   canUpdateEnvironmentProvider,
   supportsEnvironmentUpdate,
 } from "./environment-maintenance";
+import { pushSettingsPage } from "./settings-navigation";
 import { environmentReleaseCheckAtom, releaseCheckValue } from "./environmentUpdateCheck";
 
 export function SettingsEnvironmentDetailRouteScreen({
@@ -509,6 +511,19 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                             </Text>
                           ) : null}
                         </View>
+                        {needsPersonalSignIn(provider) ? (
+                          <SettingsActionRow
+                            icon="person.crop.circle"
+                            label={gt`Sign in to ${{ provider: provider.displayName ?? provider.driver }}`}
+                            disabled={!connected}
+                            onPress={() =>
+                              pushSettingsPage(navigation, "SettingsProvider", {
+                                environmentId,
+                                instanceId: provider.instanceId,
+                              })
+                            }
+                          />
+                        ) : null}
                         {canUpdateEnvironmentProvider(provider) ? (
                           <SettingsActionRow
                             icon="arrow.up.circle"

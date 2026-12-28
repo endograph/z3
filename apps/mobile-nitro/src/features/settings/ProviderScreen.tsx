@@ -1,11 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
-  canManageProviderAccount,
   classifyProviderEnvironmentAccess,
   describeProviderInstance,
   isProviderSwitchFixed,
+  maySignInToProvider,
   providerEnvironmentUnavailableText,
   providerInstanceRemovalPrompt,
+  providerReadOnlyNote,
   readCodexSetupMode,
   resolveRemoteOperateAccess,
   selectedProjectIds,
@@ -303,6 +304,7 @@ function ProviderDetail(props: {
   const canRemove = !row.isDefault || row.explicitInstance !== undefined;
 
   const status = providerPageStatus(provider, enablement, instance.config, m);
+  const maySignIn = provider !== undefined && maySignInToProvider(provider, !locked);
   const restartNotice =
     provider && enablement.enabled && !isProviderUpdateActive(provider)
       ? getProviderRestartNotice(provider)
@@ -318,11 +320,7 @@ function ProviderDetail(props: {
       separated
       {...footerOf(
         restartNotice ?? undefined,
-        readOnly
-          ? m(
-              msg`This session can view ${{ environment: environment.label }}'s providers but can't change their settings.`,
-            )
-          : undefined,
+        readOnly ? m(providerReadOnlyNote(environment.label, maySignIn)) : undefined,
         denied
           ? enableDenial
           : (enablementNote ??
@@ -381,13 +379,14 @@ function ProviderDetail(props: {
         locked={locked}
       />
     ) : null,
-    !locked && provider && canManageProviderAccount(provider) ? (
+    provider && maySignIn ? (
       <ProviderAccount
         key="account"
         environmentId={environmentId}
         environmentLabel={environment.label}
         provider={provider}
-        signInKey={signInKey}
+        signInKey={locked ? null : signInKey}
+        canInstall={!locked}
       />
     ) : signInKey === null ? null : (
       <ProviderSignInKeySection key="account" signInKey={signInKey} />
