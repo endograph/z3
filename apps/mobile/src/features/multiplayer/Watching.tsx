@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { ACCESS_ENDED } from "@t3tools/client-runtime/state/thread-access";
+import { ACCESS_ENDED, ACCESS_ENDED_DETAIL } from "@t3tools/client-runtime/state/thread-access";
 import { watchLabel, watchingLabel } from "@t3tools/client-runtime/state/thread-watches";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useGT, useMessages } from "gt-react-native";
@@ -68,7 +68,7 @@ export function useNothingShared(): { readonly title: string; readonly detail: s
   return hasEnded
     ? {
         title: m(ACCESS_ENDED),
-        detail: gt`What was shared with you here is no longer open to you. Ask for a new invitation.`,
+        detail: m(ACCESS_ENDED_DETAIL),
       }
     : {
         title: gt`Shared with you`,

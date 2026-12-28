@@ -1,5 +1,5 @@
 import { enrollmentRefusal } from "@t3tools/client-runtime/member-join";
-import { ACCESS_ENDED } from "@t3tools/client-runtime/state/thread-access";
+import { ACCESS_ENDED, ACCESS_ENDED_DETAIL } from "@t3tools/client-runtime/state/thread-access";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { useEffect, useState } from "react";
 
@@ -150,9 +150,7 @@ export function AccessEndedPage() {
       <StandalonePageHeader
         appName={COMMONS_APP_NAME}
         title={m(ACCESS_ENDED)}
-        description={
-          <T>What was shared with you here is no longer open to you. Ask for a new invitation.</T>
-        }
+        description={m(ACCESS_ENDED_DETAIL)}
       />
     </StandalonePage>
   );

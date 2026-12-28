@@ -1,5 +1,5 @@
 import * as Dialog from "../../components/ui/Dialog";
-import { ACCESS_ENDED } from "@t3tools/client-runtime/state/thread-access";
+import { ACCESS_ENDED, ACCESS_ENDED_DETAIL } from "@t3tools/client-runtime/state/thread-access";
 import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import { type EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -622,10 +622,7 @@ function LiveThreadRouteController(props: ThreadRouteScreenProps) {
   }
   if (accessEnded) {
     return withInspectorHeader(
-      <ThreadRouteMessage
-        title={m(ACCESS_ENDED)}
-        detail={gt`What was shared with you here is no longer open to you. Ask for a new invitation.`}
-      />,
+      <ThreadRouteMessage title={m(ACCESS_ENDED)} detail={m(ACCESS_ENDED_DETAIL)} />,
     );
   }
 
