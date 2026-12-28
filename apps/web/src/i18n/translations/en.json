@@ -2649,6 +2649,7 @@
   "3de978c3bdd21ee5": "Cloning",
   "a43f59dc4c63b58f": "Toggle",
   "31b2ff2fd55d999b": "Select",
+  "6247480c0f5f18a0": "Join in browser",
   "fbe4817d2282af64": ["Open in ", ["app"]],
   "dacf5e91681c0bf1": "Back",
   "187648445dbb3bbb": "Enter a Git clone URL and press Enter to continue.",

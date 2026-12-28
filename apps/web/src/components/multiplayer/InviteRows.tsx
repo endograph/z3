@@ -7,6 +7,7 @@ import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { formatChatTimestampTooltip } from "~/timestampFormat";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { shareInvitationUrl } from "./invitationLinks";
 import { MultiplayerItemRow } from "./MultiplayerItemRow";
 
 /** Keeps a button off until the server answered. */
@@ -84,8 +85,15 @@ export function InviteRow({
 }
 
 /** A link that is a credential, shown to this person only. */
-export function LinkRow({ label, url }: { readonly label: string; readonly url: string }) {
+export function LinkRow({
+  label,
+  url: directUrl,
+}: {
+  readonly label: string;
+  readonly url: string;
+}) {
   const gt = useGT();
+  const url = shareInvitationUrl(directUrl);
   const { copyToClipboard, isCopied } = useCopyToClipboard();
   return (
     <MultiplayerItemRow title={label} description={<T>Opens once. Send it to that person only.</T>}>

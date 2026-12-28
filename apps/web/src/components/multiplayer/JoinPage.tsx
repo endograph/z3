@@ -1,3 +1,5 @@
+import { invitationAppLink, JOIN_PAGE } from "@t3tools/client-runtime/member-link";
+import { buildPairingAppLink, setPairingTokenOnUrl } from "@t3tools/shared/remote";
 import { useGT, Var, T } from "gt-react";
 import { useState } from "react";
 
@@ -52,6 +54,16 @@ export function JoinPage() {
       </StandalonePage>
     );
   }
+  const { origin, token } = invitation;
+  const desktopMac = navigator.platform === "MacIntel" && navigator.maxTouchPoints === 0;
+  const appUrl =
+    token &&
+    (desktopMac
+      ? buildPairingAppLink(setPairingTokenOnUrl(new URL(JOIN_PAGE, origin), token).href).replace(
+          /^t3code:/,
+          "z3:",
+        )
+      : invitationAppLink({ origin, token }));
   return (
     <StandalonePage>
       <StandalonePageHeader
@@ -65,16 +77,23 @@ export function JoinPage() {
       <div className="mt-6">
         <InvitationDetails invitation={state.invitation} />
       </div>
-      <Button
-        className="mt-6"
-        disabled={state.step === "joining"}
-        onClick={() => {
-          stripPairingTokenFromUrl();
-          join();
-        }}
-      >
-        {gt({ context: "verb, accept an invitation" })`Join`}
-      </Button>
+      <div className="mt-6 flex flex-wrap gap-2">
+        {appUrl && state.step === "invited" ? (
+          <Button render={<a href={appUrl} rel="noreferrer" />}>
+            {gt`Open in ${{ app: "Z3" }}`}
+          </Button>
+        ) : null}
+        <Button
+          variant="outline"
+          disabled={state.step === "joining"}
+          onClick={() => {
+            stripPairingTokenFromUrl();
+            join();
+          }}
+        >
+          {gt`Join in browser`}
+        </Button>
+      </div>
     </StandalonePage>
   );
 }

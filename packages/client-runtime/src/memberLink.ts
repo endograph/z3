@@ -7,7 +7,7 @@ import {
   type MemberLinkAccess,
 } from "@t3tools/contracts/multiplayer";
 import type { PeerLinkSummary } from "@t3tools/contracts/peerLink";
-import { getPairingTokenFromUrl } from "@t3tools/shared/remote";
+import { getPairingTokenFromUrl, setPairingTokenOnUrl } from "@t3tools/shared/remote";
 import { parseUrl } from "@t3tools/shared/url";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
@@ -29,6 +29,36 @@ export function readInvitationUrl(value: string): Invitation | null {
   if (url.pathname.replace(/\/$/, "") !== JOIN_PAGE) return null;
   const token = getPairingTokenFromUrl(url);
   return token === null ? null : { origin: url.origin, token };
+}
+
+/** The public link host serves no API. Only its paired HTTPS environment can use the alias. */
+export function invitationLinks(joinHost?: string, sharedHost?: string) {
+  const enabled = Boolean(joinHost && sharedHost);
+  const linkOrigin = `https://${joinHost}`;
+  const serverOrigin = `https://${sharedHost}`;
+  function read(value: string) {
+    const invitation = readInvitationUrl(value);
+    return enabled && invitation?.origin === linkOrigin
+      ? { origin: serverOrigin, token: invitation.token }
+      : invitation;
+  }
+  function forSharing(value: string) {
+    const invitation = readInvitationUrl(value);
+    return enabled && invitation?.origin === serverOrigin
+      ? setPairingTokenOnUrl(new URL(JOIN_PAGE, linkOrigin), invitation.token).href
+      : value;
+  }
+  function forNavigation(value: string) {
+    if (!enabled || !value.startsWith("https://")) return value;
+    const invitation = read(value);
+    return invitation?.origin === serverOrigin ? invitationAppLink(invitation) : value;
+  }
+  return { read, forSharing, forNavigation };
+}
+
+export function invitationAppLink(invitation: Invitation) {
+  const url = setPairingTokenOnUrl(new URL(JOIN_PAGE, invitation.origin), invitation.token);
+  return `z3://join?invitation=${encodeURIComponent(url.href)}`;
 }
 
 const JOIN_TIMEOUT = "20 seconds";
