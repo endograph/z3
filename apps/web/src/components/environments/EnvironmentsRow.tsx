@@ -62,7 +62,7 @@ export function EnvironmentsRow() {
           )}
         </span>
       </MenuTrigger>
-      <MenuPopup align="start" className="w-(--anchor-width) min-w-56">
+      <MenuPopup side="top" align="start" className="w-(--anchor-width) min-w-56">
         <MenuGroup>
           <MenuGroupLabel>
             <T>Open an environment</T>
