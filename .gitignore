@@ -51,3 +51,12 @@ node_modules/
 .pnpm-store/
 
 /packages/ssh/.ssh-launcher-test-*/
+
+# Z3 operator files and the previous nested source worktree
+/t3code/
+/private/
+/z3/private/
+*.local
+*.local.*
+__pycache__/
+*.pyc
