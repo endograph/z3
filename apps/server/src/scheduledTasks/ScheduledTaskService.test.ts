@@ -1207,6 +1207,57 @@ it.effect(
     }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 
+it.effect("runs nothing for a member who was removed, not even a check script", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* MultiplayerStore.recordShared(sql);
+    const scriptRan = yield* Deferred.make<void>();
+    const members = MultiplayerStore.layer.pipe(
+      Layer.provide(ProjectionStore.layer),
+      Layer.provide(NodeCrypto.layerDigest),
+      Layer.provide(Layer.succeed(SqlClient.SqlClient, sql)),
+    );
+    const layer = makeScheduledTaskServiceLayer({
+      sql,
+      processRunner: {
+        run: () =>
+          Effect.andThen(Deferred.succeed(scriptRan, undefined), Effect.die("No script here")),
+      },
+    }).pipe(Layer.provideMerge(members));
+    yield* Effect.gen(function* () {
+      const service = yield* ScheduledTaskService.ScheduledTaskService;
+      const store = yield* MultiplayerStore.MultiplayerStore;
+      const bob = { id: MemberId.make("bob"), name: "Bob", removed: false };
+      yield* store.saveMember(bob);
+      yield* service
+        .upsert({
+          title: "Review",
+          prompt: "Review the open pull requests.",
+          enabled: true,
+          schedule: { type: "interval", everyMs: 60_000 },
+          projectId: ProjectId.make("project:test"),
+          workspaceStrategy: { type: "root" },
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          gateScript: "test -f ready",
+        })
+        .pipe(runAs(bob));
+      yield* store.saveMember({ ...bob, removed: true });
+      yield* TestClock.adjust("66 seconds");
+      const after = yield* service.subscribeList().pipe(
+        Stream.filter((list) => list.tasks[0]?.lastRunStatus === "failed"),
+        Stream.runHead,
+      );
+      assert.equal(
+        Option.getOrThrow(after).tasks[0]?.lastRunError,
+        "The person this task belongs to no longer has access here.",
+      );
+      assert.isFalse(yield* Deferred.isDone(scriptRan));
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
 it.effect("a one-time task is removed once its turn completes", () =>
   Effect.gen(function* () {
     yield* TestClock.setTime(Date.parse("2026-11-01T07:00:00.000Z"));

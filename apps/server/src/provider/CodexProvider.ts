@@ -62,6 +62,7 @@ import {
   type CodexResetCreditsSummary,
 } from "./codexUsageLimits.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { isAccountFolder } from "../multiplayer/accountFolders.ts";
 import packageJson from "../../package.json" with { type: "json" };
 const isCodexAppServerSpawnError = Schema.is(CodexErrors.CodexAppServerSpawnError);
 
@@ -854,7 +855,14 @@ export const probeCodexAppServerProvider = Effect.fn("probeCodexAppServerProvide
       return {
         account: accountResponse,
         version,
-        models: [],
+        // Else the models of other people's threads read "Unavailable" to who has not signed in here.
+        models:
+          input.homePath !== undefined && isAccountFolder(input.homePath)
+            ? ((yield* withCodexDiscoveryDeadline(
+                requestAllCodexModels(client),
+                spawnedAtMs + input.probeTimeoutMs - CODEX_DISCOVERY_MARGIN_MS,
+              ).pipe(Effect.orElseSucceed(() => undefined))) ?? [])
+            : [],
         skills: [],
       } satisfies CodexAppServerProviderSnapshot;
     }
@@ -1267,9 +1275,10 @@ function accountProbeStatus(
     return {
       status: "error",
       auth: { status: "unauthenticated" },
-      message: codexHome
-        ? `Codex CLI is not signed in. Sign in from Codex's provider settings, or run \`codex login\` with CODEX_HOME set to ${quotePath(codexHome)}.`
-        : "Codex CLI is not signed in. Sign in from Codex's provider settings, or run `codex login`.",
+      message:
+        codexHome && !isAccountFolder(codexHome)
+          ? `Codex CLI is not signed in. Sign in from Codex's provider settings, or run \`codex login\` with CODEX_HOME set to ${quotePath(codexHome)}.`
+          : "Codex CLI is not signed in. Sign in from Codex's provider settings, or run `codex login`.",
     };
   }
 

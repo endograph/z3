@@ -15,6 +15,7 @@ import * as Path from "effect/Path";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import * as ServerConfig from "../config.ts";
+import * as CommandPolicy from "../orchestration-v2/CommandPolicy.ts";
 import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -50,6 +51,37 @@ export class SharedThreadJoins extends Context.Service<
     ) => Effect.Effect<ThreadId, ThreadFollowError>;
   }
 >()("t3/multiplayer/SharedThreads/SharedThreadJoins") {}
+
+/**
+ * An agent finds its own sessions in its account folder, so a fork of someone else's thread starts
+ * from what the thread says instead.
+ */
+export const layerPolicy = Layer.effect(
+  CommandPolicy.CommandPolicyV2,
+  Effect.gen(function* () {
+    const base = yield* CommandPolicy.CommandPolicyV2;
+    const store = yield* MultiplayerStore.MultiplayerStore;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    if (!store.isShared()) return base;
+    return CommandPolicy.CommandPolicyV2.of({
+      ...base,
+      decideForkExecution: Effect.fn("SharedThreads.decideForkExecution")(function* (input) {
+        const fork = yield* projections
+          .findThread(input.threadId)
+          .pipe(Effect.orElseSucceed(() => null));
+        const source = fork?.lineage.parentThreadId ?? null;
+        const isOwn =
+          source !== null &&
+          (yield* store.memberThread(source)).memberId ===
+            (yield* store.memberThread(input.threadId)).memberId;
+        return yield* base.decideForkExecution({
+          ...input,
+          sameProvider: input.sameProvider && isOwn,
+        });
+      }),
+    });
+  }),
+);
 
 /**
  * Keeps people out of each other's threads. Commands reach this from clients, agents and T3
@@ -168,20 +200,24 @@ export const layerOrchestrator = Layer.effectContext(
       const caller = yield* CurrentPerson;
       yield* claimCreated(command, caller);
       const target = targetOf(command);
+      if (target === null) return yield* base.dispatch(command);
+      const { memberId } = yield* store.memberThread(target);
+      // Whoever asks, the work and the coding agent it reaches are the thread owner's.
+      const asOwner = runAs(store.personOf(memberId));
       if (
-        target === null ||
         caller === undefined ||
+        memberId === caller.id ||
         command.type === "thread.create" ||
         command.type === "thread.fork"
       ) {
-        return yield* base.dispatch(command);
+        return yield* base.dispatch(command).pipe(asOwner);
       }
-      const { memberId } = yield* store.memberThread(target);
-      if (memberId === caller.id) return yield* base.dispatch(command);
       switch (command.type) {
         // One run, named by its id. Their thread, their queue and their agent's process stay theirs.
         case "run.interrupt":
-          return yield* base.dispatch({ ...command, reason: `${caller.name} stopped this.` });
+          return yield* base
+            .dispatch({ ...command, reason: `${caller.name} stopped this.` })
+            .pipe(asOwner);
         // Reading someone's thread must not mark it read for them.
         case "thread.visit":
         case "thread.mark-unread":
