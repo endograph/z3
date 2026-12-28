@@ -9,7 +9,6 @@ import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 
 import { CommandId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { OWNER_MEMBER_ID } from "@t3tools/contracts/multiplayer";
 import type { Page } from "playwright-core";
 
 import { openBrowser } from "./browser.ts";
@@ -29,7 +28,7 @@ await lab.prepare();
 await lab.start();
 
 const { open, shot, failed, close } = await openBrowser(out);
-const { environmentId } = await lab.descriptor();
+let { environmentId } = await lab.descriptor();
 const expect = (what: string, ok: boolean) => {
   if (!ok) throw new Error(`Expected: ${what}`);
   console.log(`   PASS  ${what}`);
@@ -93,21 +92,21 @@ const openThread = async (page: Page, threadId: ThreadId) => {
 };
 
 try {
-  const script = await lab.owner("Lab script");
-  const project = await script.setUp(lab.project);
-  const thread = await script.newThread(project, "Plan the demo", "approval-required");
-  await script.send(thread, "SAY The demo starts at nine.");
-  await script.settled(thread);
-  const second = await script.newThread(project, "Second topic");
-  await script.send(second, "SAY Something else");
-  await script.settled(second);
-  // The first is the oldest, so a list of the latest reaches it last.
-  for (let index = 30; index > 0; index -= 1) {
-    const threadId = await script.newThread(project, `Settled topic ${index}`);
-    await settle(script, threadId, "thread.settle");
-  }
+  /** Two threads that were worked in, as either kind of environment has them. */
+  const begin = async (device: Device) => {
+    const project = await device.setUp(lab.project);
+    const thread = await device.newThread(project, "Plan the demo", "approval-required");
+    await device.send(thread, "SAY The demo starts at nine.");
+    await device.settled(thread);
+    const second = await device.newThread(project, "Second topic");
+    await device.send(second, "SAY Something else");
+    await device.settled(second);
+    return { project, thread };
+  };
+  let script = await lab.owner("Lab script");
+  await begin(script);
 
-  const alice = await open("alice");
+  let alice = await open("alice");
   const link = await script.run({ type: "device.link" });
   await alice.goto(`${lab.origin}/pair#token=${link.token}`);
   await alice.getByText("Plan the demo").first().waitFor();
@@ -144,39 +143,59 @@ try {
   );
 
   await alice.goto(`${lab.origin}/settings/access`);
+  await alice.getByRole("button", { name: "Set up with an agent" }).waitFor();
+  await alice.waitForTimeout(500 * patience);
+  await shot(alice, "alice-reads-what-sharing-is");
   await alice.getByRole("button", { name: "Set up with an agent" }).click();
-  await composer(alice).getByText("Help me set up a Linux machine").waitFor();
+  await composer(alice).getByText("Help me set up a shared").waitFor();
   await shot(alice, "alice-asks-an-agent-to-prepare-a-machine");
+  await script.disconnect();
+  await alice.context().close();
+  await lab.stop();
 
+  await lab.prepare();
+  script = await lab.share();
+  ({ environmentId } = await lab.descriptor());
+  const { project, thread } = await begin(script);
+  // The first is the oldest, so a list of the latest reaches it last.
+  for (let index = 30; index > 0; index -= 1) {
+    const threadId = await script.newThread(project, `Settled topic ${index}`);
+    await settle(script, threadId, "thread.settle");
+  }
+
+  // What the owner is called until they say otherwise.
+  await script.run({ type: "name.set", name: "Owner" });
+  alice = await open("alice");
+  const again = await script.run({ type: "device.link" });
+  await alice.goto(`${lab.origin}/pair#token=${again.token}`);
+  await alice.getByText("Plan the demo").first().waitFor();
   await alice.goto(`${lab.origin}/settings/access`);
+  await alice.getByRole("button", { name: "Change name" }).click();
   await alice.getByLabel("Your name").fill("Alice");
-  await alice.getByRole("button", { name: "Turn on sharing" }).click();
-  await alice.getByText("must hold no logins").first().waitFor();
-  await shot(alice, "alice-is-told-of-logins-in-the-account");
-  await lab.emptyAccount();
-  await shot(alice, "alice-turns-on-sharing");
-  await alice.getByRole("button", { name: "Turn on sharing" }).click();
-  await lab.moveIn("alice", OWNER_MEMBER_ID);
-  await alice.getByLabel("Name", { exact: true }).fill("Bob");
-  await alice.getByText("Ask me before they get in").click();
+  await alice.getByLabel("Your name").press("Enter");
+  await alice.getByLabel("Your name").waitFor({ state: "detached" });
   await alice
     .getByLabel("Instructions for agents here")
     .fill("Ask before changing the database schema.");
-  await alice.getByRole("button", { name: "Save", exact: true }).click();
-  await alice.getByRole("button", { name: "Create invitation" }).click();
-  const invitation = await alice.getByLabel("Invitation for Bob").inputValue();
-  await shot(alice, "alice-invites-bob");
+  await alice.getByRole("button", { name: "Save", exact: true }).last().click();
+  await alice.getByLabel("Name", { exact: true }).fill("Bob");
+  await alice.waitForTimeout(500 * patience);
+  await shot(alice, "alice-adds-bob");
+  await alice.getByRole("button", { name: "Add person" }).click();
+  const invitation = await alice.getByLabel("Link for Bob").inputValue();
+  await alice.getByText("Not connected yet").waitFor();
+  await alice.waitForTimeout(500 * patience);
+  await shot(alice, "alice-gets-a-link-for-bob");
+  await alsoDarkAndNarrow(alice, "alice-gets-a-link-for-bob");
 
   const bob = await open("bob");
   await bob.goto(invitation);
-  await bob.locator("[data-invitation]").waitFor();
-  await shot(bob, "bob-reads-the-invitation");
-  await bob.getByRole("button", { name: "Join" }).click();
-  const code = await bob.locator("[data-join-code]").innerText();
-  await shot(bob, "bob-waits");
-  await alice.getByText(code).waitFor();
-  await shot(alice, "alice-sees-the-code");
-  await alice.getByRole("button", { name: "Approve", exact: true }).click();
+  await bob.getByText("Work here with other people").waitFor();
+  await shot(bob, "bob-opens-the-link");
+  await bob.setViewportSize({ width: 420, height: 800 });
+  await shot(bob, "bob-opens-the-link-narrow");
+  await bob.setViewportSize({ width: 1280, height: 800 });
+  await bob.getByRole("button", { name: "Continue in browser" }).click();
   await bob.getByTestId("environments-row").waitFor();
   await movedIn(lab, script, "bob", "Bob");
   await bob.waitForTimeout(1_000 * patience);
@@ -296,25 +315,6 @@ try {
   await shot(bob, "bob-has-read-it");
   await row(bob, "Plan the demo", true).click();
   await composer(bob).waitFor();
-
-  await alice.getByRole("button", { name: /Shared services/ }).click();
-  await alice.getByRole("button", { name: "Web", exact: true }).click();
-  await alice.getByText("Listening as services").waitFor();
-  await shot(alice, "alice-starts-the-service");
-  await bob.getByRole("button", { name: /Shared services/ }).click();
-  await bob.getByText("Running, started by Alice").waitFor();
-  await bob.waitForTimeout(500 * patience);
-  await shot(bob, "bob-sees-the-service");
-  await bob.getByRole("button", { name: "Stop", exact: true }).click();
-  await alice.getByText("Stopped", { exact: true }).waitFor();
-  await bob.getByLabel("Command to run for everyone").fill("date; exit 3");
-  await bob.keyboard.press("Enter");
-  await alice.getByText("Ended with code 3").waitFor();
-  await shot(alice, "bobs-command-ran-for-everyone");
-  await alice.keyboard.press("Escape");
-  await bob.keyboard.press("Escape");
-  // The shortcut does nothing while a popup is still closing.
-  await bob.getByLabel("Command to run for everyone").waitFor({ state: "detached" });
 
   await composer(bob).click();
   await bob.keyboard.press("Control+j");

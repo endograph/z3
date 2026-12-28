@@ -1,4 +1,4 @@
-// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date, effecttsgo/global-fetch -- A lab script reports to the terminal.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- A lab script reports to the terminal.
 /**
  * The multiplayer acceptance run over real HTTP and WebSocket clients:
  *   node scripts/multiplayer/acceptance.ts [--dir /tmp/z3-lab] [--port 4310]
@@ -60,7 +60,7 @@ try {
 
   section("Personal environment");
   let a = await lab.owner("A");
-  const project = await a.setUp(lab.project);
+  let project = await a.setUp(lab.project);
   let aState = sharing(a);
   check("sharing is off in a new environment", (await known(aState)).people.shared === false);
   const personal = await a.newThread(project, "Before sharing");
@@ -137,129 +137,85 @@ try {
   await until("the other follow to go", () => aFollows(research).length === 0);
   check("its agent can unfollow, and deleting a thread ends its follows", true);
 
-  section("Membership");
-  const share = () => a.run({ type: "share", name: "Alice" });
-  const withLogins = await refused(share());
+  section("A shared environment is new");
+  await a.disconnect();
+  await lab.stop();
+  await lab.emptyAccount();
+  const inUse = await lab.refusesToServe("--shared");
   check(
-    "sharing is refused while the account's home holds logins, and names them",
+    "one that someone works in cannot become shared",
+    inUse?.includes("Someone already works in"),
+    inUse,
+  );
+  await lab.prepare();
+  const withLogins = await lab.refusesToServe("--shared");
+  check(
+    "nor can one whose account holds logins, which are named",
     withLogins?.includes("must hold no logins") && withLogins.includes("account/.gh-double"),
     withLogins,
   );
   await lab.emptyAccount();
   NodeFS.chmodSync(lab.accountHome, 0o700);
-  const writable = await refused(share());
+  const writable = await lab.refusesToServe("--shared");
   check(
-    "and while work could leave some there",
+    "or where work could leave some",
     writable?.includes(`sudo chown root: ${lab.accountHome}`),
     writable,
   );
-  await lab.share(a);
-  const modeOf = (path: string) => (NodeFS.statSync(path).mode & 0o777).toString(8);
-  check("the owner's folder is theirs alone", modeOf(folderOf(alice.user).home) === "700");
+  await lab.start();
+  a = await lab.owner("A");
   check(
-    "the owner turns sharing on",
-    (await until("sharing", () => aState()?.people.shared)) === true,
+    "a refusal shares nothing",
+    (await known(sharing(a))).people.shared === false &&
+      (await refused(a.run({ type: "member.add", name: "Bob" })))?.includes("not shared"),
   );
-  await a.send(personal, WHO);
-  check(
-    "an agent that ran before sharing starts again with the owner's own logins",
-    (await a.settled(personal, 2)).includes(alice.user),
-  );
-  const invite = (requiresApproval: boolean, name = "Bob") =>
-    a.run({ type: "invite", name, requiresApproval, ttlMinutes: 10 });
-  const expired = await invite(false);
   await a.disconnect();
   await lab.stop();
-  const { DatabaseSync } = await import("node:sqlite");
-  const db = new DatabaseSync(NodePath.join(lab.home, "userdata/statev2.sqlite"));
-  const stored = db.prepare("SELECT * FROM multiplayer_invites").all();
-  // Stands in for waiting ten minutes.
-  db.exec("UPDATE multiplayer_invites SET expires_at = expires_at - 3600000");
-  db.close();
+  a = await lab.share();
+  project = await a.setUp(lab.project);
+  aState = sharing(a);
+  aFollows = following(a);
+  check(
+    "once started for sharing it is shared, with the name the owner gave",
+    (await known(aState)).people.members[0]?.name === "Alice" && aState()!.people.shared,
+    aState()?.people,
+  );
+  const modeOf = (path: string) => (NodeFS.statSync(path).mode & 0o777).toString(8);
+  check("the owner's folder is theirs alone", modeOf(folderOf(alice.user).home) === "700");
+
+  section("Membership");
+  const addBob = async () => (await a.run({ type: "member.add", name: "Bob" })).token!;
+  const lost = await addBob();
+  const added = await until("B's entry", () =>
+    aState()?.people.members.find((member) => member.name === "Bob"),
+  );
+  check("someone added is listed, and not connected yet", added.devices === 0, added);
+  const { token: sent, expiresAt } = await a.run({ type: "device.link", memberId: added.id });
+  const hours = (Date.parse(expiresAt!) - Date.now()) / 3_600_000;
+  check("their link lasts a day", hours > 23 && hours <= 24, hours);
+  check("a new link ends the one before", (await lab.pair(lost)) === undefined);
+  await a.disconnect();
+  await lab.stop();
   await lab.start();
   a = await lab.owner("A");
   aState = sharing(a);
   aFollows = following(a);
-  await known(aState);
   check(
-    "only a hash of an invitation is stored",
-    stored.length === 1 && !JSON.stringify(stored).includes(expired.token!),
-    stored,
+    "it is still shared without the flag, and the link still works",
+    (await known(aState)).people.shared,
   );
-  check(
-    "an expired invitation is refused",
-    (await lab.join({ token: expired.token! })).status === "refused",
-  );
-  check(
-    "an unknown invitation is refused",
-    (await lab.join({ token: "nope" })).status === "refused",
-  );
-
-  const denied = await invite(true);
-  const deniedClaim = await lab.join({ token: denied.token! });
-  const deniedInvite = await until("the claim", () =>
-    aState()?.people.invites.find((entry) => entry.claim?.code === deniedClaim.code),
-  );
-  check("approval: the device waits and both sides see one code", deniedClaim.status === "waiting");
-  check(
-    "approval: a wrong code cannot approve",
-    await refused(
-      a.run({ type: "invite.answer", inviteId: deniedInvite.id, approve: true, code: "wrong" }),
-    ),
-  );
-  await a.run({
-    type: "invite.answer",
-    inviteId: deniedInvite.id,
-    approve: false,
-    code: deniedInvite.claim!.code,
-  });
-  check(
-    "approval: a denied device gets nothing",
-    (await lab.join({ claim: deniedClaim.claim! })).status === "refused",
-  );
-
-  const invited = await invite(true);
-  const claim = await lab.join({ token: invited.token! });
-  check(
-    "approval: no access before the owner answers",
-    claim.status === "waiting" && claim.credential === undefined,
-  );
-  check(
-    "an invitation opens once",
-    (await lab.join({ token: invited.token! })).status === "refused",
-  );
-  const waiting = await until("the claim", () =>
-    aState()?.people.invites.find((entry) => entry.claim?.code === claim.code),
-  );
-  const replaced = await refused(
-    a.run({
-      type: "invite",
-      name: "Bob",
-      requiresApproval: true,
-      ttlMinutes: 10,
-      replaces: waiting.id,
-    }),
-  );
-  check(
-    "a new link does not turn away someone who already waits",
-    replaced?.includes("opened that link") &&
-      (await lab.join({ claim: claim.claim! })).status === "waiting" &&
-      aState()?.people.invites.length === 1,
-    { replaced, invites: aState()?.people.invites },
-  );
-  await a.run({ type: "invite.answer", inviteId: waiting.id, approve: true, code: claim.code! });
-  const admitted = await lab.join({ claim: claim.claim! });
-  check("approval: the approved device is admitted", admitted.status === "ready", admitted);
-  check("a claim is redeemed once", (await lab.join({ claim: claim.claim! })).status === "refused");
-  const bobToken = (await lab.pair(admitted.credential!))!;
+  const bobToken = (await lab.pair(sent!))!;
+  check("a link pairs once", (await lab.pair(sent!)) === undefined);
   let b = await Device.connect(lab, "B", bobToken);
   let bState = sharing(b);
   const bobId = (await known(bState)).people.me;
   await lab.moveIn("bob", bobId);
   check(
-    "B is a member of their own",
-    bobId !== OWNER_MEMBER_ID &&
-      !aState()?.people.members.find((member) => member.id === bobId)?.removed,
+    "B is a member of their own, and shows as connected",
+    bobId === added.id &&
+      (await until("B's device", () =>
+        aState()?.people.members.some((member) => member.id === bobId && member.devices === 1),
+      )),
   );
 
   const link = await b.run({ type: "device.link" });
@@ -269,15 +225,9 @@ try {
   check("a second device is the same person", (await known(b2State)).people.me === bobId);
   check("a device link pairs once", (await lab.pair(link.token!)) === undefined);
   check(
-    "the member cannot invite",
-    await refused(
-      b.run({
-        type: "invite",
-        name: "Eve",
-        requiresApproval: false,
-        ttlMinutes: 5,
-      }),
-    ),
+    "the member cannot add people, or link another person's device",
+    (await refused(b.run({ type: "member.add", name: "Eve" }))) &&
+      (await refused(b.run({ type: "device.link", memberId: OWNER_MEMBER_ID }))),
   );
   check(
     "the member cannot remove people",
@@ -315,10 +265,7 @@ try {
       (await launches(bob.user)).length === 0,
     { beforeVisit, launches: await launches(bob.user) },
   );
-  check(
-    "B sees the thread sharing started from as A's",
-    (await b.projection(personal)).messages.length > 0,
-  );
+  const plans = await a.newThread(project, "Plans");
   const settle = (device: Device, threadId: ThreadId) =>
     device.dispatch({ type: "thread.settle", commandId: commandId(), threadId });
   const others = {
@@ -331,7 +278,7 @@ try {
       title: "B's title",
     }),
     delete: b.dispatch({ type: "thread.delete", commandId: commandId(), threadId: shared }),
-    follow: follow(b, shared, personal),
+    follow: follow(b, shared, plans),
     shell: b.call((client) =>
       client["terminal.open"]({ threadId: shared, terminalId: "b", cwd: lab.project }),
     ),
@@ -686,82 +633,6 @@ try {
   const uncompacted = await a.settled(shared, 7);
   check("A's is not", uncompacted.includes("remember 6 messages"), uncompacted);
 
-  section("Shared services");
-  const { serviceId } = await a.run({
-    type: "service.start",
-    threadId: shared,
-    run: { scriptId: "web" },
-  });
-  const web = { serviceId: serviceId! };
-  const url = `http://127.0.0.1:${lab.port + 1}`;
-  const answers = () =>
-    fetch(url).then(
-      (response) => response.text(),
-      () => undefined,
-    );
-  await until("the project server", answers);
-  const output = b.watch((client) => client["multiplayer.serviceOutput"](web));
-  await until("its output", () => output.some((chunk) => chunk.text.includes("Listening")));
-  check(
-    "B inspects the output of what A started; it runs in a folder of its own",
-    output
-      .map((chunk) => chunk.text)
-      .join("")
-      .includes("Listening as services"),
-    output,
-  );
-  check(
-    "both see who started it",
-    [aState, bState].every((state) => state()?.people.services[0]?.startedBy === OWNER_MEMBER_ID),
-  );
-  await b.run({ type: "service.stop", ...web });
-  await until("the port to close", async () => (await answers()) === undefined);
-  check("B stops it", true);
-  await b.run({ type: "service.restart", ...web });
-  await until("the project server again", answers);
-  check(
-    "B restarts it, under the same entry",
-    bState()!.people.services.length === 1 &&
-      bState()!.people.services[0]?.startedBy === bobId &&
-      bState()!.people.services[0]?.cwd === lab.project,
-    bState()!.people.services,
-  );
-  await a.run({ type: "service.dismiss", ...web });
-  check("a running one cannot be dismissed", (await answers()) !== undefined);
-  await a.run({ type: "service.stop", ...web });
-  await until("its end", () => aState()!.people.services[0]?.status === "exited");
-  await a.run({ type: "service.dismiss", ...web });
-  await until("its removal", () => bState()!.people.services.length === 0);
-  const typed = await b.run({
-    type: "service.start",
-    threadId: bobThread,
-    run: {
-      command:
-        'echo "user=$(cat ~/.who)"; gh auth token; git config user.email; echo "secret=$AGENT_DOUBLE_TOKEN"; exit 3',
-    },
-  });
-  const typedOutput = a.watch((client) =>
-    client["multiplayer.serviceOutput"]({ serviceId: typed.serviceId! }),
-  );
-  const ended = await until("the typed command", () =>
-    aState()!.people.services.find(
-      (entry) => entry.id === typed.serviceId && entry.status === "exited",
-    ),
-  );
-  await until("its output", () => typedOutput.some((chunk) => chunk.text.includes("secret=")));
-  const typedText = typedOutput.map((chunk) => chunk.text).join("");
-  check(
-    "a typed command runs there too, and shows how it ended",
-    ended.exitCode === 3 && typedText.includes("user=services"),
-    { ended, typedText },
-  );
-  check(
-    "without anyone's logins or the server's secrets",
-    !/token-of-|@lab/.test(typedText) && /^secret=\s*$/m.test(typedText),
-    typedText,
-  );
-  await b.run({ type: "service.dismiss", serviceId: typed.serviceId! });
-
   section("Forking");
   const forked = ThreadId.make(NodeCrypto.randomUUID());
   await b.dispatch({
@@ -1013,24 +884,17 @@ try {
     (await prompts()) === promptsThen && aState()!.people.problem?.includes(netrc),
     aState()!.people,
   );
-  check("checking again finds it still there", (await refused(share()))?.includes(netrc));
   NodeFS.chmodSync(lab.accountHome, 0o700);
   NodeFS.rmSync(netrc);
   NodeFS.chmodSync(lab.accountHome, 0o500);
-  await share();
-  await until("the check", () => bState()!.people.problem === null);
+  await restart();
   await b.send(bobThread, "SAY back again");
   check(
-    "once it is gone and checked, work goes on",
+    "once it is gone and T3 Code starts again, work goes on",
     (await b.settled(bobThread, 1)).includes("back again"),
   );
 
   section("Removing B mid-turn");
-  const lasting = await b.run({
-    type: "service.start",
-    threadId: bobThread,
-    run: { command: `echo $$ > '${lab.dir}/lasting'; exec sleep 98765` },
-  });
   await b.send(bobThread, `HOLD ${hold("never")}`);
   await until("B's agent", async () => (await lastPrompt(bob.user)).includes("never"));
   await a.run({ type: "member.remove", memberId: bobId });
@@ -1067,27 +931,19 @@ try {
       ...(await ghLog(bob.user)).map((entry) => [entry, bob.user] as const),
     ].every(([entry, user]) => entry.user === folderOf(user).memberId),
   );
-  check(
-    "what B started for everyone goes on until someone stops it",
-    aState()!.people.services.find((entry) => entry.id === lasting.serviceId)?.status === "running",
-    aState()!.people.services,
-  );
-  await a.run({ type: "service.stop", serviceId: lasting.serviceId! });
-  const lastingPid = NodeFS.readFileSync(NodePath.join(lab.dir, "lasting"), "utf8").trim();
-  await until("its process to end", () => !NodeFS.existsSync(`/proc/${lastingPid}`));
 
-  section("Inviting B again");
-  const again = await lab.join({ token: (await invite(false)).token! });
+  section("Adding B again");
+  const again = await lab.pair(await addBob());
   const newId = (await until("B's new entry", () =>
     aState()!.people.members.find((member) => member.name === "Bob" && !member.removed),
   ))!.id;
   check(
     "B starts over with an empty folder, and the old one is kept",
-    again.status === "ready" &&
+    again !== undefined &&
       newId !== bobId &&
       NodeFS.readdirSync(NodePath.join(lab.home, "people", newId, ".ssh")).length === 0 &&
       (await agentLog(bob.user)).length === promptsBefore,
-    { again, newId },
+    { newId },
   );
   await a.disconnect();
 } catch (error) {

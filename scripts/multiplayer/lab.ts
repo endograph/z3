@@ -251,16 +251,19 @@ export class Lab {
     );
   }
 
-  async share(owner: Device) {
+  /** Starts a shared environment nobody has used, and signs in its owner. */
+  async share() {
     await this.emptyAccount();
-    await owner.run({ type: "share", name: "Alice" });
+    await this.start("--shared");
+    const owner = await this.owner("A");
+    await owner.run({ type: "name.set", name: "Alice" });
     await this.moveIn("alice", OWNER_MEMBER_ID);
-    await sh("echo services > .who", NodePath.join(this.home, "people/services"));
+    return owner;
   }
 
-  /** What ran for nobody in particular: in the account's own home, or in the one for services. */
+  /** What ran for nobody in particular: in the account's own home, or in the server's folder. */
   async serverLog() {
-    const logs = [this.accountHome, NodePath.join(this.home, "people/services")].map((home) =>
+    const logs = [this.accountHome, NodePath.join(this.home, "people/server")].map((home) =>
       NodePath.join(home, ".agent-double/log.ndjson"),
     );
     return logs.flatMap((log) =>
@@ -293,7 +296,20 @@ export class Lab {
     return stdout.trim();
   }
 
-  async start() {
+  /** Runs `t3 serve` with these flags until it ends, and answers what it printed. */
+  async refusesToServe(...flags: ReadonlyArray<string>) {
+    return execFile(
+      process.execPath,
+      ["apps/server/src/bin.ts", "serve", ...flags, "--base-dir", this.home],
+      { cwd: REPO, env: this.env(), timeout: 60_000 * patience },
+    ).then(
+      () => undefined,
+      (error: { readonly stdout: string; readonly stderr: string }) =>
+        `${error.stdout}${error.stderr}`,
+    );
+  }
+
+  async start(...flags: ReadonlyArray<string>) {
     const out = NodeFS.openSync(NodePath.join(this.dir, "server.log"), "a");
     this.server = NodeChildProcess.spawn(
       process.execPath,
@@ -308,6 +324,7 @@ export class Lab {
         String(this.port),
         "--base-dir",
         this.home,
+        ...flags,
       ],
       { cwd: REPO, env: this.env(), stdio: ["ignore", out, out] },
     );
@@ -345,27 +362,6 @@ export class Lab {
       await this.cli(["auth", "session", "issue", "--token-only", "--label", label]),
     );
   }
-
-  /** Reads or opens an invitation as a new browser would. */
-  join = (
-    body: { readonly invitation: string } | { readonly token: string } | { readonly claim: string },
-  ) =>
-    fetch(`${this.origin}/api/multiplayer/join`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify("token" in body ? { ...body, device: "Lab device" } : body),
-    }).then((response) => response.json()) as Promise<{
-      readonly status: "invited" | "ready" | "waiting" | "refused";
-      readonly credential?: string;
-      readonly claim?: string;
-      readonly code?: string;
-      readonly message?: string;
-      readonly environment?: string;
-      readonly environmentId?: string;
-      readonly owner?: string;
-      readonly instructions?: string;
-      readonly requiresApproval?: boolean;
-    }>;
 
   descriptor = () =>
     fetch(`${this.origin}/.well-known/t3/environment`).then((response) =>

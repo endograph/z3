@@ -9,6 +9,7 @@ import * as NodeUtil from "node:util";
 
 import type { Page } from "playwright-core";
 
+import { memberPairingUrl } from "../../packages/client-runtime/src/memberLink.ts";
 import { openBrowser } from "./browser.ts";
 import { check, finish, movedIn, section, stopped } from "./checks.ts";
 import { as, Lab, TAILNET, takeTailnetAddress, until, type Person } from "./lab.ts";
@@ -25,7 +26,6 @@ const lab = new Lab(options.dir, Number(options.port), TAILNET);
 
 await takeTailnetAddress();
 await lab.prepare();
-await lab.start();
 const { open, shot, failed, close } = await openBrowser(
   options.out ?? NodePath.join(options.dir, "screens"),
 );
@@ -33,27 +33,20 @@ const loginOf = (user: Person) => as(user, "cat ~/.agent-double/login 2>/dev/nul
 const signOut = (user: Person) => as(user, "rm ~/.agent-double/login");
 
 try {
-  const script = await lab.owner("Lab script");
+  const script = await lab.share();
   await script.call((client) =>
     client["server.updateSettings"]({ patch: { environmentName: "Team machine" } }),
   );
   await script.setUp(lab.project);
-  await lab.share(script);
   await signOut("alice");
   const alice = await open("alice");
   await alice.goto(`${lab.origin}/pair#token=${(await script.run({ type: "device.link" })).token}`);
   await alice.getByText("sample").first().waitFor();
-  const { token } = await script.run({
-    type: "invite",
-    name: "Bob",
-    requiresApproval: false,
-    ttlMinutes: 10,
-  });
+  const { token } = await script.run({ type: "member.add", name: "Bob" });
   const bob = await open("bob");
-  await bob.goto(`${lab.origin}/join#token=${token}`);
-  await bob.getByRole("button", { name: "Join in browser" }).click();
+  await bob.goto(memberPairingUrl(lab.origin, token!));
+  await bob.getByRole("button", { name: "Continue in browser" }).click();
   await bob.getByText("sample").first().waitFor();
-  await bob.waitForURL((url) => !url.pathname.startsWith("/join"));
   await movedIn(lab, script, "bob", "Bob");
   await signOut("bob");
 

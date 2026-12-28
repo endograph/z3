@@ -33,12 +33,9 @@ node scripts/multiplayer/links.ts
 pnpm exec playwright install chromium
 node scripts/multiplayer/screens.ts --out ./screens
 
-# Joining from inside a personal app, with the link refused, retried and declined, then
+# Adding a shared environment to a personal app, with the link refused and retried, then
 # browsing both environments while the shared one is reachable, gone and syncing.
 node scripts/multiplayer/link-screens.ts --out ./link-screens
-
-# Sharing a new machine and inviting someone from a thread, with the agent's side scripted.
-node scripts/multiplayer/ask-screens.ts --out ./ask-screens
 
 # Two people signing in and out of Claude and Codex from Settings.
 node scripts/multiplayer/sign-in-screens.ts --out ./sign-in-screens
@@ -57,6 +54,6 @@ node scripts/multiplayer/demo.ts
 | api.github.com      | `doubles/github.mjs`, loaded into the server; other hosts are refused  |
 | `ssh` to github.com | `doubles/ssh.mjs`, which serves a bare repository in the lab's folder  |
 
-The link, ask and sign-in scripts give the machine's loopback interface one more address, in Tailscale's range, because a machine an agent names is reached over nothing else without HTTPS. It is gone after a restart.
+The link and sign-in scripts give the machine's loopback interface one more address, in Tailscale's range, because T3 Code links to nothing else without HTTPS. It is gone after a restart.
 
 The server, its database, everyone's folders, processes, terminals, Git and sockets are real. Nothing here shows that a real provider, GitHub, push notifications or a native client work.

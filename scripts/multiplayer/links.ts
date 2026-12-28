@@ -15,7 +15,7 @@ import { CommandId, type EnvironmentId, type ThreadId } from "@t3tools/contracts
 import { type MemberLinkAccess, OWNER_MEMBER_ID } from "@t3tools/contracts/multiplayer";
 import { PEER_LINK_THREAD_STREAM_ROUTE } from "@t3tools/contracts/peerLink";
 
-import { check, finish, known, refused, section, sharing, stopped } from "./checks.ts";
+import { add, check, finish, known, refused, section, sharing, stopped } from "./checks.ts";
 import {
   agentLog,
   Device,
@@ -173,15 +173,14 @@ try {
   await new Promise<void>((resolve) => gate.listen(port + 20, TAILNET, resolve));
   await shared.prepare();
   await personal.prepare();
-  await shared.start();
   await personal.start();
+  let a = await shared.share();
   const personalId = (await personal.descriptor()).environmentId;
   const { environmentId: sharedId } = await shared.descriptor();
 
   const home = await personal.owner("Bob's laptop app");
   const homeProject = await home.setUp(personal.project);
   const work = await home.newThread(homeProject, "On the laptop");
-  let a = await shared.owner("A");
   const project = await a.setUp(shared.project);
   const linkFrom = (code: string, access: MemberLinkAccess, expected: EnvironmentId = sharedId) =>
     home.call((client) =>
@@ -205,68 +204,24 @@ try {
       })
     ).token!;
 
-  section("Before sharing");
   const codeForShared = () =>
     codeFrom(personal, home.token, { purpose: "peer-link", access: "auto" });
-  const outward = async (code: string) =>
+  const outward = (code: string) =>
     a.call((client) =>
       client["peerLinks.link"]({ url: gateUrl, pairingCode: code, access: "auto" }),
     );
-  await outward(await codeForShared());
-  check("a personal environment links outward, through the counted address", arrived.length > 0);
-  const heldBack = await refused(a.run({ type: "share", name: "Alice" }));
-  check("an environment with an outgoing link cannot be shared", heldBack?.includes("linked to"), {
-    heldBack,
-  });
-  await a.call((client) => client["peerLinks.unlink"]({ environmentId: personalId }));
-  const earlier = await (
-    await signIn(
-      {
-        _tag: "pairing-code",
-        access: "auto",
-        code: await codeFrom(shared, a.token, { access: "auto" }),
-      },
-      undefined,
-    )
-  ).exchange();
-  check("an outside agent signs in", (await mcpStatus(shared.origin, earlier!)) === 200);
-  await shared.share(a);
   check(
-    "once shared, that agent is refused",
-    (await mcpStatus(shared.origin, earlier!)) === 401,
-    await mcpStatus(shared.origin, earlier!),
+    "the counted address leads to the laptop",
+    (await fetch(`${gateUrl}/.well-known/t3/environment`)).ok && arrived.length > 0,
   );
   const settled = arrived.length;
 
   section("Joining");
-  await a.run({ type: "instructions.set", text: "Reply in formal English." });
-  const invite = async () =>
-    (
-      await a.run({
-        type: "invite",
-        name: "Bob",
-        requiresApproval: false,
-        ttlMinutes: 10,
-      })
-    ).token!;
-  const invitation = await invite();
-  const preview = await shared.join({ invitation });
-  check(
-    "the invitation says what it is for before it is used",
-    preview.status === "invited" &&
-      preview.environmentId === sharedId &&
-      preview.owner === "Alice" &&
-      preview.instructions === "Reply in formal English.",
-    preview,
-  );
-  const admit = async (token: string) =>
-    (await shared.pair((await shared.join({ token })).credential!))!;
-  const bobToken = await admit(invitation);
-  let b = await Device.connect(shared, "B", bobToken);
+  let b = await add(shared, a, "bob");
   let bState = sharing(b);
   let aState = sharing(a);
+  const bobToken = b.token;
   const bobId = (await known(bState)).people.me;
-  await shared.moveIn("bob", bobId);
   let b2 = await Device.connect(
     shared,
     "B2",
@@ -374,7 +329,7 @@ try {
   );
   await sleep(500);
   check(
-    "a link offered while joining never replaces the one that is there",
+    "a link offered to someone new never replaces the one that is there",
     late.every((reason) => reason !== undefined) &&
       bState()?.people.links.length === 1 &&
       bState()?.people.links[0]?.access === "approval-required" &&
@@ -698,7 +653,7 @@ try {
 
   section("Removing B during live work");
   await Promise.all([b.disconnect(), b2.disconnect()]);
-  b = await Device.connect(shared, "B", await admit(await invite()));
+  b = await add(shared, a, "bob");
   b2 = await Device.connect(
     shared,
     "B2",
@@ -706,7 +661,6 @@ try {
   );
   bState = sharing(b);
   const again = (await known(bState)).people.me;
-  await shared.moveIn("bob", again);
   check("B joins again as a new member", again !== bobId && again !== OWNER_MEMBER_ID);
   await linkFrom(await beginLink(b, "auto"), "auto");
   const raw = (await (

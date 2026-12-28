@@ -14,7 +14,7 @@ import { CommandId, type RunId, type ThreadId } from "@t3tools/contracts/baseSch
 
 import type { ProviderAuthState } from "@t3tools/contracts/providerSetup";
 
-import { check, finish, known, refused, section, sharing, stopped } from "./checks.ts";
+import { add, check, finish, known, refused, section, sharing, stopped } from "./checks.ts";
 import {
   agentLog,
   as,
@@ -84,21 +84,10 @@ const prompted = (user: Person, provider: string, text: string) =>
 
 try {
   await lab.prepare();
-  await lab.start();
-  const a = await lab.owner("A");
+  const a = await lab.share();
   const project = await a.setUp(lab.project);
-  await lab.share(a);
   await a.run({ type: "instructions.set", text: "Reply in formal English." });
-  const invite = await a.run({
-    type: "invite",
-    name: "Bob",
-    requiresApproval: false,
-    ttlMinutes: 10,
-  });
-  const joined = await lab.join({ token: invite.token! });
-  const b = await Device.connect(lab, "B", (await lab.pair(joined.credential!))!);
-  const bState = sharing(b);
-  await lab.moveIn("bob", (await known(bState)).people.me);
+  const b = await add(lab, a, "bob");
 
   section("Whose login a provider reports");
   await as(bob.user, "mv ~/.agent-double/login ~/.agent-double/away");
@@ -254,7 +243,7 @@ try {
   check(
     "the server itself neither signed in nor out, and has no login",
     servers.every((entry) => !entry.event.startsWith("sign-") && entry.home !== lab.accountHome) &&
-      !NodeFS.existsSync(NodePath.join(lab.home, "people/services/.agent-double/login")) &&
+      !NodeFS.existsSync(NodePath.join(lab.home, "people/server/.agent-double/login")) &&
       NodeFS.readdirSync(lab.accountHome).length === 0,
     servers,
   );
@@ -466,7 +455,7 @@ try {
     await a.send(thread, `HOLD ${hold("shutdown")}`);
     await prompted(alice.user, provider, "release-shutdown");
   }
-  await a.run({ type: "member.remove", memberId: (await known(bState)).people.me });
+  await a.run({ type: "member.remove", memberId: (await known(sharing(b))).people.me });
   check("removing B ends every process of theirs", await gone(bob.user), processes(bob.user));
   check("A's three agents go on", running(alice.user, "sleep 100000") === 3, processes(alice.user));
   await a.disconnect();

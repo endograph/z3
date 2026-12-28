@@ -13,7 +13,7 @@ import * as NodeUtil from "node:util";
 
 import { CommandId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 
-import { check, finish, known, refused, section, sharing, stopped } from "./checks.ts";
+import { add, check, finish, refused, section, sharing, stopped } from "./checks.ts";
 import {
   agentLog,
   as,
@@ -142,25 +142,11 @@ const startSshd = async () => {
 try {
   await lab.prepare();
   NodeFS.writeFileSync(inLab("probe.sh"), PROBE);
-  await lab.start();
-  const a = await lab.owner("A");
+  const a = await lab.share();
   const project = await a.setUp(lab.project);
-  await lab.share(a);
   const aState = sharing(a);
-  const join = async (user: Person) => {
-    const { token } = await a.run({
-      type: "invite",
-      name: user,
-      requiresApproval: false,
-      ttlMinutes: 10,
-    });
-    const { credential } = await lab.join({ token: token! });
-    const device = await Device.connect(lab, user, (await lab.pair(credential!))!);
-    await lab.moveIn(user, (await known(sharing(device))).people.me);
-    return device;
-  };
-  const b = await join("bob");
-  const c = await join("carol");
+  const b = await add(lab, a, "bob");
+  const c = await add(lab, a, "carol");
   await as("carol", "rm -r .agent-double/login .gh-double .gitconfig");
   await startSshd();
   const threads = {

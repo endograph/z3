@@ -16,28 +16,20 @@ const { values: options } = NodeUtil.parseArgs({
 });
 const lab = new Lab(options.dir, Number(options.port));
 await lab.prepare();
-await lab.start();
 
-const alice = await lab.owner("Lab script");
+const alice = await lab.share();
 const project = await alice.setUp(lab.project);
-await lab.share(alice);
 const thread = await alice.newThread(project, "Plan the demo");
 await alice.send(thread, "SAY The demo starts at nine.");
 await alice.settled(thread);
 
-const page = (path: string, token: string | undefined) => `${lab.origin}${path}#token=${token}`;
+const page = (token: string | undefined) => `${lab.origin}/pair#token=${token}`;
 const owner = await alice.run({ type: "device.link" });
-const invite = await alice.run({
-  type: "invite",
-  name: "Bob",
-  requiresApproval: true,
-  ttlMinutes: 60,
-});
+const bob = await alice.run({ type: "member.add", name: "Bob" });
 console.log(`
 Open each link in a browser profile of its own; each works once.
-  Alice: ${page("/pair", owner.token)}
-  Bob:   ${page("/join", invite.token)}
-         Alice approves Bob under Settings > Sharing & access > People.
+  Alice: ${page(owner.token)}
+  Bob:   ${page(bob.token)}&shared=1
 
 The agent is a double that follows its prompt, one instruction a line:
   SAY <text>    HOLD ${lab.dir}/release (works until that file exists)

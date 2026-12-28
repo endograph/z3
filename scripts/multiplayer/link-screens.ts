@@ -1,6 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- A lab script reports to the terminal.
 /**
- * Joins a shared environment from inside a person's own web app, links it, and saves screenshots:
+ * Adds a shared environment to a person's own web app, links the two, and saves screenshots:
  *   node scripts/multiplayer/link-screens.ts [--dir /tmp/z3-link-screens] [--port 4360] [--out <folder>]
  * The shared server is only reachable through a proxy that can refuse just the link.
  */
@@ -9,6 +9,7 @@ import * as NodeNet from "node:net";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 
+import { memberPairingUrl } from "../../packages/client-runtime/src/memberLink.ts";
 import { openBrowser } from "./browser.ts";
 import { check, finish, section, sharing, stopped } from "./checks.ts";
 import { Lab, patience, TAILNET, takeTailnetAddress, until } from "./lab.ts";
@@ -89,7 +90,6 @@ const proxy = NodeHttp.createServer((request, response) => {
 await takeTailnetAddress();
 await shared.prepare();
 await personal.prepare();
-await shared.start();
 await personal.start();
 await new Promise<void>((resolve) => proxy.listen(port + 20, TAILNET, resolve));
 const { open, shot, failed, close } = await openBrowser(
@@ -97,11 +97,9 @@ const { open, shot, failed, close } = await openBrowser(
 );
 
 try {
-  const alice = await shared.owner("Alice's script");
+  const alice = await shared.share();
   const people = sharing(alice);
   const project = await alice.setUp(shared.project);
-  await shared.share(alice);
-  await alice.run({ type: "instructions.set", text: "Say what you changed, and why." });
   const home = await personal.owner("Bob's script");
   for (const [device, environmentName] of [
     [alice, "Team machine"],
@@ -127,54 +125,37 @@ try {
     await host.fill(url);
   };
 
-  section("Joining inside the app");
+  section("Adding it in the app");
   const bob = await signIn("bob");
-  const { token } = await alice.run({
-    type: "invite",
-    name: "Bob",
-    requiresApproval: true,
-    ttlMinutes: 10,
-  });
+  const { token } = await alice.run({ type: "member.add", name: "Bob" });
+  const link = memberPairingUrl(origin, token!);
   const guest = await open("guest");
-  await guest.goto(`${origin}/join#token=${token}`);
-  await guest.locator("[data-invitation]").waitFor();
-  await shot(guest, "the-invitation-in-a-browser");
-  check(
-    "the environment's own page guesses no environment to link",
-    (await guest.locator("[data-member-link-option]").count()) === 0,
-  );
-  await add(bob, `${origin}/join#token=${token}`);
-  await bob.locator("[data-invitation]").waitFor();
-  const option = bob.locator("[data-member-link-option]");
-  await option.waitFor();
+  await guest.goto(link);
+  await guest.getByText("Work here with other people").waitFor();
+  await shot(guest, "the-link-in-a-browser");
+  await guest.emulateMedia({ colorScheme: "dark" });
+  await guest.setViewportSize({ width: 420, height: 800 });
+  await guest.reload();
+  await guest.getByText("Work here with other people").waitFor();
+  await shot(guest, "the-link-in-a-browser-dark-narrow");
+  await add(bob, link);
   await bob.waitForTimeout(500 * patience);
-  await shot(bob, "bob-reads-the-invitation");
-  const read = await bob.locator("[data-invitation]").innerText();
-  check(
-    "it names the owner and gives the instructions",
-    read.includes("Alice") && read.includes("Say what you changed, and why."),
-    read,
-  );
-  check(
-    "linking is offered and on, with every action approved",
-    (await option.getByRole("checkbox").isChecked()) &&
-      (await option.innerText()).includes("Supervised"),
-    await option.innerText(),
-  );
-  await bob.getByRole("button", { name: "Join", exact: true }).click();
-  const code = await bob.locator("[data-join-code]").innerText();
-  await shot(bob, "bob-waits-inside-his-app");
-  const invite = await until("the waiting device", () =>
-    people()?.people.invites.find((entry) => entry.claim?.code === code),
-  );
-  await alice.run({ type: "invite.answer", inviteId: invite.id, approve: true, code });
-  await bob.getByText("is not linked").waitFor();
-  await shot(bob, "bob-is-in-without-a-link");
-  check("a refused link leaves the membership", (await links()).length === 0);
-
-  section("Trying the link again");
+  await shot(bob, "bob-adds-it-in-his-app");
+  await bob.getByRole("dialog").getByRole("button", { name: "Add environment" }).click();
+  await bob.getByText("Backend added").waitFor();
+  check("looking at the link did not use it up", true);
   const { environmentId: sharedId } = await shared.descriptor();
   const { environmentId: personalId } = await personal.descriptor();
+  await bob.goto(`${personal.origin}/environments/${sharedId}`);
+  await bob.getByRole("button", { name: "Link", exact: true }).waitFor();
+  await bob.waitForTimeout(500 * patience);
+  await shot(bob, "bob-is-in-and-can-link");
+  check("adding it links nothing by itself", (await links()).length === 0);
+  await bob.getByRole("button", { name: "Link", exact: true }).click();
+  await bob.getByText("Not linked:").waitFor();
+  await shot(bob, "bob-sees-why-it-did-not-link");
+
+  section("Trying the link again");
   await bob.goto(`${personal.origin}/settings/access?machine=${sharedId}`);
   await bob.getByRole("button", { name: "Link", exact: true }).click();
   await bob.getByText("Not linked:").waitFor();
@@ -210,20 +191,7 @@ try {
   await bob.getByRole("button", { name: "Link", exact: true }).waitFor();
   check("unlinking ends it", (await links()).length === 0);
 
-  section("Another app of Bob's");
   const own = people()!.people.members.find((member) => member.name === "Bob")!;
-  const other = await signIn("bob-again");
-  const { token: pairing } = await alice.run({ type: "device.link", memberId: own.id });
-  await add(other, `${origin}/pair#token=${pairing}`);
-  await other.getByRole("dialog").getByRole("button", { name: "Add environment" }).click();
-  await other.getByText("You joined a shared environment").waitFor();
-  await other.waitForTimeout(500 * patience);
-  await shot(other, "bob-is-offered-a-link");
-  await other.locator("[data-member-link-option]").getByRole("checkbox").click();
-  await other.getByRole("button", { name: "Done", exact: true }).click();
-  await other.getByText("You joined a shared environment").waitFor({ state: "detached" });
-  check("declining links nothing", (await links()).length === 0);
-
   section("Both environments in the sidebar");
   for (const [title, text] of [
     ["Plan the demo", "SAY The demo starts at nine."],
