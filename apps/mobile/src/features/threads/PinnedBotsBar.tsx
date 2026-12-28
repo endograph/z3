@@ -6,6 +6,7 @@
 import { isBotThread } from "@t3tools/contracts/botThreads";
 import { secondTick, toServerClock } from "@t3tools/client-runtime/clock";
 import {
+  resolveThreadListProviderStack,
   resolveThreadListRowStatus,
   threadHasUnseenCompletion,
 } from "@t3tools/client-runtime/state/thread-list";
@@ -18,9 +19,13 @@ import {
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { layoutBotRow } from "@t3tools/client-runtime/state/bots";
 import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
-import { resolveSubagentMetadata } from "@t3tools/client-runtime/state/subagent-display";
+import {
+  providerInstanceNameLabel,
+  resolveThreadProviderInstance,
+} from "@t3tools/client-runtime/state/thread-provider-instance";
 import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 import { BOT_ROW_DOT } from "@t3tools/shared/statusSizing";
+import { useAtomValue } from "@effect/atom-react";
 import { BlurView } from "expo-blur";
 import { part, plural, useGT, useMessages } from "gt-react-native";
 import {
@@ -70,7 +75,7 @@ import {
   useThreadStatusSummaries,
   type ThreadStatusSummaryEntry,
 } from "../../state/threadStatusSummary";
-import { useServerConfigs } from "../../state/entities";
+import { threadListEnvironmentsAtom } from "../../state/presentation";
 import { useSavedEnvironmentLabels } from "../../state/use-remote-environment-registry";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { ThreadFace } from "./ThreadFace";
@@ -93,6 +98,11 @@ import {
   STATUS_MODAL_RADIUS,
   type BotFlightSlot,
 } from "./statusRailMorph";
+import {
+  threadRowItemNode,
+  useThreadRowMetrics,
+  type ThreadRowItemContent,
+} from "./thread-list-items";
 import { useBotMenu } from "./use-bot-menu";
 
 export {
@@ -349,6 +359,64 @@ interface StatusModalThreadRowProps {
     | undefined;
 }
 
+/** The machine and provider, drawn by the thread list's own row items. */
+function StatusModalThreadMetadata({ thread }: { readonly thread: EnvironmentThreadShell }) {
+  const m = useMessages();
+  const metrics = useThreadRowMetrics();
+  const environmentLabels = useSavedEnvironmentLabels();
+  const { providersByEnvironmentId, machineByEnvironmentId } = useAtomValue(
+    threadListEnvironmentsAtom,
+  );
+  const providers = providersByEnvironmentId.get(thread.environmentId);
+  const instance = resolveThreadProviderInstance(providers, thread);
+  const providerStack = resolveThreadListProviderStack(thread, providers);
+  const iconUrl = providerStack.at(-1)?.iconUrl;
+  const content: ThreadRowItemContent = {
+    environmentId: thread.environmentId,
+    title: thread.title,
+    titleClassName: "",
+    project: null,
+    projectDisplayName: null,
+    branch: null,
+    issues: undefined,
+    pr: null,
+    environmentLabel:
+      environmentLabels.size > 1 ? (environmentLabels.get(thread.environmentId) ?? null) : null,
+    environmentMachine: machineByEnvironmentId.get(thread.environmentId),
+    agents: instance
+      ? {
+          instance,
+          iconUrl,
+          nameLabel: providerInstanceNameLabel({
+            provider: instance.driverKind,
+            iconUrl,
+            displayName: instance.displayName,
+            showBadge: instance.showBadge,
+          }),
+          earlier: providerStack.slice(0, -1),
+        }
+      : null,
+    subagents: 0,
+    timeLabel: "",
+    metrics,
+    tone: {
+      text: "text-foreground-muted",
+      icon: "accent-foreground-muted",
+      mutedIcon: "accent-foreground-muted",
+      time: "text-foreground-muted",
+      providerSurfaceColor: undefined,
+    },
+  };
+  return (
+    <View className="min-h-4 flex-row items-center justify-between gap-2">
+      <View className="min-w-0 shrink">
+        {threadRowItemNode({ id: "environment", form: null, key: "environment" }, content, m)}
+      </View>
+      {threadRowItemNode({ id: "agents", form: null, key: "agents" }, content, m)}
+    </View>
+  );
+}
+
 /** Shared 3-row status card for Attention & Bots modals (safe inside FullWindowOverlay). */
 const StatusModalThreadRow = memo(function StatusModalThreadRow(props: StatusModalThreadRowProps) {
   const gt = useGT();
@@ -382,22 +450,6 @@ const StatusModalThreadRow = memo(function StatusModalThreadRow(props: StatusMod
     replyText ??
     recentText ??
     (summaryEntry?.loading === true ? gt`Summarizing…` : gt`No recent activity`);
-
-  const environmentLabels = useSavedEnvironmentLabels();
-  const provider = useServerConfigs()
-    .get(thread.environmentId)
-    ?.providers.find(({ instanceId }) => instanceId === thread.modelSelection.instanceId);
-  const { modelLabel } = resolveSubagentMetadata(
-    { model: thread.modelSelection.model, provider },
-    resolve,
-  );
-  const metadataText = [
-    project?.title,
-    environmentLabels.size > 1 ? environmentLabels.get(thread.environmentId) : null,
-    modelLabel,
-  ]
-    .filter(Boolean)
-    .join(" · ");
 
   const botMenu = useBotMenu(
     thread,
@@ -528,9 +580,7 @@ const StatusModalThreadRow = memo(function StatusModalThreadRow(props: StatusMod
           {summaryText}
         </Text>
 
-        <Text numberOfLines={1} className="text-xs text-foreground-muted">
-          {metadataText}
-        </Text>
+        <StatusModalThreadMetadata thread={thread} />
       </View>
     </Pressable>
   );

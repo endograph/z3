@@ -10,7 +10,6 @@ import {
   type EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/models";
 import { asLaunchingThread, isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
-import { resolveSubagentMetadata } from "@t3tools/client-runtime/state/subagent-display";
 import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 import { useMyThreads } from "../../state/multiplayer";
 import {
@@ -43,6 +42,7 @@ import {
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { useThreadRouteRef } from "~/hooks/useThreadRouteTarget";
 import { cn, isMacPlatform } from "~/lib/utils";
+import { textDirection } from "~/textDirection";
 import { useNativeTitlebarHeight } from "~/lib/windowControlsOverlay";
 import {
   resolveBotStatusDot,
@@ -60,6 +60,7 @@ import {
   useProjects,
   useQuietThreadShells,
   useServerConfigEnvironmentIds,
+  useServerConfigs,
 } from "../../state/entities";
 import {
   extractInstantThreadPreview,
@@ -67,17 +68,20 @@ import {
   useThreadStatusSummaries,
 } from "../../state/threadStatusSummary";
 import { environmentPresentations } from "../../state/presentation";
-import { useEnvironments } from "../../state/environments";
+import { useEnvironmentIdentities, useEnvironmentMachines } from "../../state/environments";
+import { deriveProviderEntriesByEnvironment } from "../../providerInstances";
 import { resolveThreadAvatar, useThreadAvatars } from "../../threadAvatars";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import { useUiStateStore } from "../../uiStateStore";
+import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { ThreadAvatar } from "../ThreadAvatar";
 import { Dialog, DialogBackdrop, DialogPortal, DialogTitle, DialogTrigger } from "../ui/dialog";
 import { DIALOG_POPUP_CLASS } from "../ui/dialog-styles";
 import { Kbd } from "../ui/kbd";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { SidebarProviderStack } from "./SidebarThreadRow";
 
 export const BotsDialogContext = createContext<DialogPrimitive.Handle<unknown> | null>(null);
 const TideContext = createContext<ReactNode>(null);
@@ -395,7 +399,6 @@ function StatusDialogBody({
   };
 }) {
   const gt = useGT();
-  const messages = useMessages();
   const router = useRouter();
   const nativeTitlebarHeight = useNativeTitlebarHeight();
   const threadAvatars = useThreadAvatars();
@@ -405,11 +408,17 @@ function StatusDialogBody({
   const projectByKey = new Map(
     projects.map((project) => [`${project.environmentId}:${project.id}`, project] as const),
   );
-  const { environments } = useEnvironments();
   const environmentLabelById = new Map(
-    environments.map((environment) => [environment.environmentId, environment.label] as const),
+    useEnvironmentIdentities().map((environment) => [environment.environmentId, environment.label]),
   );
+  const environmentMachineById = useEnvironmentMachines();
   const providersByEnvironment = useAtomValue(environmentPresentations.providersByEnvironmentAtom);
+  const providerEntriesByEnvironment = deriveProviderEntriesByEnvironment(
+    [...useServerConfigs()].map(
+      ([environmentId, config]) =>
+        [environmentId, providersByEnvironment.get(environmentId) ?? [], config.settings] as const,
+    ),
+  );
   const summariesByKey = useThreadStatusSummaries();
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const modalBodyRef = useRef<HTMLDivElement | null>(null);
@@ -595,26 +604,11 @@ function StatusDialogBody({
                       replyText ??
                       summaryEntry?.recentSummary ??
                       extractInstantThreadPreview(thread);
-                    const { modelLabel } = resolveSubagentMetadata(
-                      {
-                        model: thread.modelSelection.model,
-                        provider: providersByEnvironment
-                          .get(thread.environmentId)
-                          ?.find(
-                            ({ instanceId }) => instanceId === thread.modelSelection.instanceId,
-                          ),
-                      },
-                      messages,
-                    );
-                    const metadataText = [
-                      project?.title,
+                    const environmentLabel =
                       environmentLabelById.size > 1
                         ? environmentLabelById.get(thread.environmentId)
-                        : null,
-                      modelLabel,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ");
+                        : undefined;
+                    const providerEntries = providerEntriesByEnvironment.get(thread.environmentId);
 
                     return (
                       <li key={threadKey} role="option" aria-selected={isCurrentRoute}>
@@ -739,8 +733,32 @@ function StatusDialogBody({
                               </span>
                             </span>
 
-                            <span className="block h-4 min-w-0 truncate text-xs leading-4 text-muted-foreground">
-                              {metadataText}
+                            <span className="flex h-4 min-w-0 items-center gap-1.5 text-secondary-label text-xs">
+                              {environmentLabel ? (
+                                <>
+                                  <EnvironmentMachineIcon
+                                    aria-hidden
+                                    kind={
+                                      environmentMachineById.get(thread.environmentId) ?? "server"
+                                    }
+                                    className="size-3.5 shrink-0 text-icon-muted"
+                                  />
+                                  <span
+                                    className="min-w-0 truncate"
+                                    dir={textDirection(environmentLabel)}
+                                  >
+                                    {environmentLabel}
+                                  </span>
+                                </>
+                              ) : null}
+                              {providerEntries ? (
+                                <span className="ml-auto inline-flex shrink-0 items-center">
+                                  <SidebarProviderStack
+                                    thread={thread}
+                                    providerEntryByInstanceId={providerEntries}
+                                  />
+                                </span>
+                              ) : null}
                             </span>
                           </span>
                         </button>
