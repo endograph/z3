@@ -1,4 +1,8 @@
 import {
+  showInvitations,
+  type ThreadFilter,
+} from "@t3tools/client-runtime/state/thread-workspaces";
+import {
   createListedThreadGroupsCache,
   createThreadGroupDestinationsCache,
 } from "@t3tools/client-runtime/state/thread-groups";
@@ -155,9 +159,9 @@ interface HomeScreenProps {
   readonly onSelectionChange: (
     next: ThreadSelectionState | ((current: ThreadSelectionState) => ThreadSelectionState),
   ) => void;
-  readonly onHasSelectableThreadsChange?: (hasSelectableThreads: boolean) => void;
   readonly bulkActions: BulkThreadListHandlers;
   readonly onOpenThread: OpenThread;
+  readonly filter: ThreadFilter;
   readonly projects: ReadonlyArray<EnvironmentProject>;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly pendingTasks: ReadonlyArray<PendingNewTask>;
@@ -172,8 +176,6 @@ interface HomeScreenProps {
   readonly projectSortOrder: HomeProjectSortOrder;
   readonly projectGroupingMode: SidebarProjectGroupingMode;
   readonly onSearchQueryChange: (query: string) => void;
-  readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
-  readonly onProjectChange: (projectKey: string | null) => void;
   readonly onAddConnection: () => void;
   readonly onOpenSettings: () => void;
   readonly onStartNewTask: () => void;
@@ -474,7 +476,7 @@ export function HomeScreen(props: HomeScreenProps) {
   const handleUnsettleThread = props.onUnsettleThread;
   const [noticeClearance, setNoticeClearance] = useState(0);
   const [settledVisibleCount, setSettledVisibleCount] = useState(THREAD_LIST_SETTLED_INITIAL_COUNT);
-  const settledResetKey = `${props.selectedEnvironmentId ?? "all"}:${projectScopeKey ?? "all"}:${props.searchQuery.trim()}`;
+  const settledResetKey = JSON.stringify([props.filter, projectScopeKey, props.searchQuery.trim()]);
   const [lastSettledResetKey, setLastSettledResetKey] = useState(settledResetKey);
   if (lastSettledResetKey !== settledResetKey) {
     setLastSettledResetKey(settledResetKey);
@@ -606,12 +608,6 @@ export function HomeScreen(props: HomeScreenProps) {
   const visibleThreads = threadListItems.flatMap((item) =>
     item.type === "list-thread" ? [item.item.thread] : [],
   );
-  const hasVisibleThreads = visibleThreads.length > 0;
-  const { onHasSelectableThreadsChange } = props;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mirrors filtered visible thread availability up to HomeRouteScreen's Android header filter menu
-  useEffect(() => {
-    onHasSelectableThreadsChange?.(hasVisibleThreads);
-  }, [hasVisibleThreads, onHasSelectableThreadsChange]);
   const { selectionMode, selectedThreadKeys, startSelection, toggleSelection, selectionBar } =
     useThreadListSelection({
       selection: props.selection,
@@ -627,7 +623,8 @@ export function HomeScreen(props: HomeScreenProps) {
       onBeforeEnterSelection: () => openSwipeableRef.current?.close(),
     });
   const homeListItems = insertThreadListShelfSpacer(threadListItems);
-  const hasSharedWithYou = useAtomValue(sharedWithYouAtom, (rows) => rows.length > 0);
+  const hasSharedWithYou =
+    useAtomValue(sharedWithYouAtom, (rows) => rows.length > 0) && showInvitations(props.filter);
   const hasOnlyInvitations = useHasOnlyInvitations();
   const nothingShared = useNothingShared();
   const hasAnyThreads =

@@ -16,7 +16,7 @@ export const NAVIGATION_TAB_LABELS: Readonly<Record<NavigationTab, string | Msg>
   threads: msg({ context: "navigation tab, list of chat threads" })`Chats`,
   pullRequests: msg({ context: "navigation tab, pull requests" })`PRs`,
   issues: msg({ context: "navigation tab, issues from an issue tracker" })`Issues`,
-  environments: msg("Environments"),
+  environments: msg("Workspaces"),
   usage: msg({ context: "navigation tab, provider usage limits" })`Usage`,
 };
 
@@ -24,7 +24,7 @@ export const NAVIGATION_TAB_SETTINGS_LABELS: Readonly<Record<NavigationTab, stri
   threads: msg({ context: "navigation tab, list of chat threads" })`Chats`,
   pullRequests: msg("Pull requests"),
   issues: msg({ context: "navigation tab, issues from an issue tracker" })`Issues`,
-  environments: msg("Environments"),
+  environments: msg("Workspaces"),
   usage: msg({ context: "navigation tab, provider usage limits" })`Usage`,
 };
 

@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { type NavigationTab } from "./navigation-tab-order";
 import { NativeStackScreenOptions } from "../../../native/StackHeader";
 import { UsageRouteScreen } from "../../usage/UsageRouteScreen";
-import { EnvironmentsScreen } from "../../multiplayer/EnvironmentsScreen";
+import { WorkspacesScreen } from "../../home/WorkspacesScreen";
 import { WorkflowsScreen } from "../../workflows/WorkflowsScreen";
 
 export function WorkspaceExtraTab(props: {
@@ -13,7 +13,7 @@ export function WorkspaceExtraTab(props: {
     <>
       <NativeStackScreenOptions options={{ headerSearchBarOptions: undefined }} />
       {props.tab === "environments" ? (
-        <EnvironmentsScreen />
+        <WorkspacesScreen />
       ) : props.tab === "workflows" ? (
         <WorkflowsScreen />
       ) : (

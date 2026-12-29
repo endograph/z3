@@ -95,13 +95,13 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
           search.onActiveChange?.(true);
         },
       }}
-      menus={
+      actions={
         connectionState.hasConnections
           ? [
               {
-                title: gt`Filter threads`,
-                icon: workspaceListFilterIcon(props.filter.customized),
-                items: props.filter.items,
+                accessibilityLabel: gt`Filter threads`,
+                icon: workspaceListFilterIcon(props.customized),
+                onPress: () => navigation.navigate("ThreadFilters"),
               },
             ]
           : undefined

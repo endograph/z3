@@ -1,4 +1,7 @@
-import { withWatchedThreads } from "@t3tools/client-runtime/state/thread-watches";
+import {
+  workspaceThreads,
+  type ThreadFilter,
+} from "@t3tools/client-runtime/state/thread-workspaces";
 import { threadWatches } from "../../state/threadWatches";
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -57,15 +60,16 @@ export const useHasSharedEnvironment = () => useAtomValue(sharedEnvironmentsAtom
 export const useMultiplayer = (environmentId: EnvironmentId | null) =>
   useAtomValue(environmentId === null ? NOTHING : multiplayerEnvironment.stateAtom(environmentId));
 
-/** A search looks through every thread, so it passes `showEverything`. */
 export function useThreadsOfInterest(
-  threads: ReadonlyArray<EnvironmentThreadShell>,
-  showEverything: boolean,
+  threads: readonly EnvironmentThreadShell[],
+  filter: ThreadFilter,
 ) {
-  const shared = useAtomValue(sharedEnvironmentsAtom);
-  const watched = useAtomValue(threadWatches.rowsAtom);
-  const own = useOwn(threads);
-  return withWatchedThreads(showEverything ? own : myThreads(shared, own), watched);
+  return workspaceThreads(
+    filter,
+    useOwn(threads),
+    useAtomValue(sharedEnvironmentsAtom),
+    useAtomValue(threadWatches.rowsAtom),
+  );
 }
 
 /** Only this person's own agents wait on them. */

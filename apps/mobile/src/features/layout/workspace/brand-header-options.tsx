@@ -1,3 +1,4 @@
+import { WorkspaceTitle } from "../../home/WorkspaceTitle";
 import type { NativeStackNavigationOptions } from "@react-navigation/native-stack";
 import { mSource, msg } from "gt-react-native";
 import { Platform } from "react-native";
@@ -35,7 +36,11 @@ export function getConnectionAwareBrandHeaderOptions(opts: {
     ...getCompactBrandHeaderOptions(opts.fallbackTitleStyle, opts.resolve),
     headerTitle: () => (
       <WorkspaceConnectionTitle
-        brand={<CompactBrandTitle />}
+        brand={
+          <WorkspaceTitle>
+            <CompactBrandTitle />
+          </WorkspaceTitle>
+        }
         maxWidth={maxWidth}
         onPress={opts.onOpenEnvironments}
         statusOffset={brandTitleOffset()}

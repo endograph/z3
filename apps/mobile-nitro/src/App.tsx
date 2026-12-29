@@ -11,8 +11,8 @@ import {
 
 import pullRequestIcon from "./assets/pull-request.png";
 import barChartFillIcon from "./ui/icons/pierre/bar-chart-fill.svg";
-import serverIcon from "./ui/icons/pierre-android/server.svg";
-import { EnvironmentThreadsScreen } from "./features/multiplayer/EnvironmentThreadsScreen.tsx";
+import gridIcon from "./ui/icons/pierre-android/grid.svg";
+import { WorkspacesScreen } from "./features/home/WorkspacesScreen.tsx";
 import barChartIcon from "./ui/icons/pierre/bar-chart.svg";
 import commentFillIcon from "./ui/icons/pierre/comment-fill.svg";
 import commentIcon from "./ui/icons/pierre/comment.svg";
@@ -363,12 +363,12 @@ function TabsScreen() {
                 <Tabs.Screen
                   key="EnvironmentsTab"
                   name="EnvironmentsTab"
-                  component={EnvironmentThreadsScreen}
+                  component={WorkspacesScreen}
                   options={{
                     title: m(NAVIGATION_TAB_LABELS.environments),
                     tabBarIcon: Platform.select({
-                      ios: { sfSymbol: "server.rack" },
-                      android: serverIcon,
+                      ios: { sfSymbol: "square.grid.2x2" },
+                      android: gridIcon,
                     }),
                   }}
                 />

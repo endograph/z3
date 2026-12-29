@@ -25,7 +25,7 @@ import { Note, SettingsPage } from "./controls.tsx";
 export const NAVIGATION_TAB_ICONS: Readonly<Record<NavigationTab, string>> = {
   threads: "text.bubble",
   pullRequests: "arrow.triangle.branch",
-  environments: "server.rack",
+  environments: "square.grid.2x2",
   usage: "chart.bar.xaxis",
   issues: "smallcircle.filled.circle",
 };

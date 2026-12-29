@@ -1,3 +1,4 @@
+import { applyFilter, defaultFilter } from "@t3tools/client-runtime/state/thread-workspaces";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import {
@@ -27,24 +28,22 @@ import {
   environmentConnectedAtom,
   pairEnvironment,
 } from "../../state/use-remote-environment-registry";
-import { useHomeListOptions } from "../home/home-list-options";
+import { useThreadWorkspaces } from "../home/home-list-options";
 import { useWorkspaceTabControls } from "../layout/workspace/WorkspaceTabsContext";
 import { memberIdentity } from "../multiplayer/memberDevice";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { buildPairingUrl, parsePairingUrl } from "./pairing";
 
 const NOT_CONNECTED = Atom.make(false);
-const NO_ENVIRONMENTS: ReadonlySet<EnvironmentId> = new Set();
 
 /** Shows the threads of one environment, whatever was open before. */
 function useOpenEnvironmentThreads() {
   const navigation = useNavigation();
   const tabs = useWorkspaceTabControls();
-  const { setSelectedEnvironmentId, setSelectedProjectKey } = useHomeListOptions(NO_ENVIRONMENTS);
+  const { list, update } = useThreadWorkspaces();
   return (environmentId: EnvironmentId) => {
     if (appAtomRegistry.get(environmentCatalog.catalogValueAtom).entries.size > 1) {
-      setSelectedEnvironmentId(environmentId);
-      setSelectedProjectKey(null);
+      void update(applyFilter(list, { ...defaultFilter, environments: [environmentId] }));
     }
     tabs?.dispatch({ type: "select", tab: "threads" });
     resetRootStack(navigation, (state) => ({

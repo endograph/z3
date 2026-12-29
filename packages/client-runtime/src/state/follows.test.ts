@@ -1,3 +1,14 @@
+import {
+  applyFilter,
+  activeFilter,
+  defaultFilter,
+  emptyList,
+  filterChoices,
+  pageWorkspace,
+  removeWorkspace,
+  workspaceIndex,
+  workspaceThreads,
+} from "./threadWorkspaces.ts";
 import type { AuthSessionState } from "@t3tools/contracts/auth";
 import { EnvironmentId, MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { MemberId, OWNER_MEMBER_ID, type ThreadWatchAction } from "@t3tools/contracts/multiplayer";
@@ -91,6 +102,47 @@ const shell = (
 });
 const present = (threads: ReadonlyArray<OrchestrationV2ThreadShell>) =>
   threads.map((thread) => presentThreadShell(environmentId, thread));
+
+it("keeps watches under Me, scoped to the selected projects and environments, without duplicating them under Everyone", () => {
+  const second = EnvironmentId.make("second");
+  const shared = new Map([
+    [environmentId, state],
+    [second, state],
+  ]);
+  const [hers, mine] = present([shell(root), shell(bobs)]);
+  const rows = [hers!, mine!, presentThreadShell(second, shell(root))];
+  const watched = [{ thread: hers!, ref: { environmentId, threadId: root } }];
+  const choices = filterChoices(
+    [
+      { environmentId, label: "Team" },
+      { environmentId: second, label: "Team" },
+    ],
+    [],
+    shared,
+  );
+  const visible = (users: readonly string[]) =>
+    workspaceThreads({ ...defaultFilter, users }, rows, shared, watched);
+  expect(visible(["me"])).toEqual([mine, hers]);
+  expect(visible([])).toEqual(rows);
+  expect(visible([choices.users[1]!.key])).toEqual([rows[2]]);
+  expect(
+    workspaceThreads({ ...defaultFilter, environments: [second] }, rows, shared, watched),
+  ).toEqual([]);
+  expect(
+    workspaceThreads({ ...defaultFilter, projects: ["other"] }, rows, shared, watched),
+  ).toEqual([]);
+});
+
+it("pages through saved filters and returns to Me when the active workspace is removed", () => {
+  const one = applyFilter(emptyList, { ...defaultFilter, users: [] }, "Everyone");
+  const two = applyFilter(one, { ...defaultFilter, environments: [environmentId] }, "Team");
+  expect(pageWorkspace(two, 12, 80)).toBe(two);
+  expect(workspaceIndex(pageWorkspace(two, 80, 0))).toBe(1);
+  expect(workspaceIndex(pageWorkspace(two, -80, 0))).toBe(0);
+  const next = removeWorkspace(two, 1);
+  expect(activeFilter(next)).toEqual(defaultFilter);
+  expect(next.saved).toEqual(one.saved);
+});
 
 describe("unread state of a thread that follows someone else's", () => {
   const activityAtom = createFollowedActivityAtom(

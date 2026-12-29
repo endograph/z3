@@ -1,3 +1,4 @@
+import { useNavigation } from "@react-navigation/native";
 import { useGT, useMessages } from "gt-react-native";
 import { useEffect, useRef } from "react";
 import type { SearchBarCommands } from "react-native-screens";
@@ -22,6 +23,7 @@ function SidebarColumnHeader(
   },
 ) {
   const gt = useGT();
+  const navigation = useNavigation();
   const m = useMessages();
   const { search, sidebar } = props;
   const searchBarRef = useRef<SearchBarCommands>(null);
@@ -47,9 +49,8 @@ function SidebarColumnHeader(
   const items = createWorkspaceListHeaderItems({
     filter: {
       accessibilityLabel: gt`Filter threads`,
-      icon: workspaceListFilterIcon(props.filter.customized),
-      title: gt`Thread list options`,
-      items: props.filter.items,
+      icon: workspaceListFilterIcon(props.customized),
+      onPress: () => navigation.navigate("ThreadFilters"),
     },
     onOpenSettings: props.onOpenSettings,
     resolve: m,
