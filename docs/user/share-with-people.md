@@ -37,7 +37,7 @@ Any machine with Linux or macOS works, such as a virtual machine or a server. Us
 
 Whoever pairs this way owns the commons.
 
-For Git, GitHub and everything else that is not a coding agent, one login serves everybody: every agent, terminal, commit and pull request here uses it. Take accounts made for this commons, not anyone's personal ones, and give them access to only what the work needs.
+For Git, GitHub and everything else that is not a coding agent, one login serves everybody: every agent, terminal, commit and pull request here uses it. Take accounts made for this commons, not anyone's personal ones, and give them access to only what the work needs. You can also [limit what a tool does there](#limit-a-command-line-tool).
 
 To provision the owner without printing an administrative pairing secret, use **Copy my public key** on each owner device and pass the comma-separated identifiers to `--owner` on every start. On the web, copy the key from the bottom of the sign-in page of the commons, using the browser profile you will keep. On phones, use **Add environment**, or open a key or email invitation. To preauthorize people, repeat `--allow` or supply a JSON array of the same strings with `--allow-file`.
 
@@ -133,6 +133,20 @@ A coding agent account is for the person who has it, so everyone uses their own.
 This works with Claude, Codex, Antigravity and Grok Build. The others keep one sign-in for a whole computer account, so they are not available in a commons, not even to its owner.
 
 The owner chooses which of these are turned on and how they run, for everybody. An account folder, key or variable set for a provider has no effect here, because it would sign everybody in as one person. Signing in to `claude` or `codex` outside T3 Code, for example over SSH, does not sign anyone in here either.
+
+## Limit a command-line tool
+
+You may want a commons where nobody signs in to GitHub with their own account, or where `gh` only works with some repositories. T3 Code has no setting for this. A commons is an ordinary machine, so ask an agent to set it up, for example:
+
+> In this commons, nobody should sign in to GitHub with a personal account. Set up `gh` so that it refuses to and says why.
+
+There are three ways, and you can combine them:
+
+- **Sign the tool in to an account made for this commons**, with access to only what the work needs. Then nobody has a reason to use their own. If the commons doesn't need the tool, don't install it.
+- **Write the rule under [Instructions for agents here](#add-people).** Agents then know it. People in a terminal don't see it.
+- **Put a wrapper in front of the tool**: a small program with the same name that refuses or changes some commands and passes on the rest. It works for agents and for people in a terminal. An administrator of the machine has to install it, so that nobody changes it by accident.
+
+This prevents mistakes. It does not stop someone who uses another copy of the tool, a token or an SSH key. For that, limit what the account can access, or block the service in the machine's firewall.
 
 ## Start agents through your own launcher
 
