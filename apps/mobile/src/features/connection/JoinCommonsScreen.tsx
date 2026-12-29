@@ -8,6 +8,7 @@ import {
   COMMONS_NOTE,
   isPersonalInvitation,
   joinFailure,
+  PERSONAL_TOOLS_NOTE,
 } from "@t3tools/client-runtime/member-join";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { COMMONS_LINK_PATH, COMMONS_SIGN_IN_CODE } from "@t3tools/shared/remote";
@@ -196,6 +197,7 @@ export function JoinCommonsScreen({
                 </View>
               ))}
               <Text className="text-sm text-foreground-muted">{gt`Devices that can manage this computer can join as you. Agents need approval.`}</Text>
+              <Text className="text-sm text-foreground-muted">{m(PERSONAL_TOOLS_NOTE)}</Text>
             </View>
           ) : null}
           <Text className="text-center text-sm leading-normal text-foreground-muted">

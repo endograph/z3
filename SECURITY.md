@@ -43,6 +43,14 @@ Peer links can also read thread streams and request client pairing within their 
 The [Git bridge](docs/internals/05_remote.md#peer-links) accepts only full-access member
 links on a commons. Personal environments initiate both sends and receives.
 
+A personal environment also runs calls to its own project MCP servers for its person's threads in a
+commons it linked. Whoever controls the commons's OS account can use those tools until the person
+unlinks it or matches the project with none; that is accepted. The sign-in is never sent there, and a
+result that repeats it verbatim or in a common encoding is withheld; a server that returns it in part
+or transformed is outside what T3 Code can detect. Another member's thread getting those tools, a call
+for an unmatched project or over an ended link, or T3 Code itself passing a credential to the commons,
+is a finding.
+
 ## Commons enrollment
 
 A member can authorize a personal computer to enroll other devices as that member. This trusts the computer with the member’s device grant even when its agents have read-only access. Agent access alone does not grant enrollment. The commons checks the link, key and membership at issuance. Removing the member or originating key cuts off derived access. Unlinking ends future enrollment through that link, while already enrolled devices have independent sessions.

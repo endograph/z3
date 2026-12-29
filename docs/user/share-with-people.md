@@ -99,7 +99,7 @@ Once the commons is in your own T3 Code app, open its page from the row above th
 
 If the commons has a **Purpose**, your agents see it when they look up the environments you linked, and use it to pick the right one. Your computer keeps the last purpose it saw, so you can still ask for it when the commons is offline, or to rebuild the machine if it is lost. It is updated each time an agent looks up your linked environments while the commons is online, and forgotten when you unlink.
 
-The link goes one way: nothing in the commons can reach your computer through T3 Code. A commons cannot link to others at all, and only its people's own links can connect to it; other apps cannot.
+The link goes one way: nothing in the commons can start work or open files on your computer through T3 Code. The one thing it can ask for is a tool from [your own MCP servers](#your-own-mcp-servers). A commons cannot link to others at all, and only its people's own links can connect to it; other apps cannot.
 
 In **Settings → Sharing & access → People** of the commons on your computer, you can also unlink or change **Add other devices automatically**. Existing links keep this setting off until you turn it on. On a phone you can unlink a computer or replace a link while joining. For links between personal machines, automatic enrollment is optional and requires full access.
 
@@ -122,17 +122,41 @@ Every thread belongs to one person and runs their agent. You work in your own th
 
 ## Shared and personal
 
-| Shared by everyone                     | Yours alone                                |
-| -------------------------------------- | ------------------------------------------ |
-| Projects, checkouts and worktrees      | Your threads, to work in, and their agents |
-| Every thread, to read                  | Terminals in your threads                  |
-| Logins, MCP servers and the Git author | Your coding agent accounts and their usage |
-| Its purpose, and what agents are told  | Your scheduled tasks                       |
-|                                        | The link to your own computer              |
+| Shared by everyone                                  | Yours alone                                |
+| --------------------------------------------------- | ------------------------------------------ |
+| Projects, checkouts and worktrees                   | Your threads, to work in, and their agents |
+| Every thread, to read                               | Terminals in your threads                  |
+| Logins, MCP servers added there, and the Git author | Your coding agent accounts and their usage |
+| Its purpose, and what agents are told               | Your scheduled tasks                       |
+|                                                     | The link to your own computer              |
+| What your own MCP servers return there              | Your own MCP servers and their sign-ins    |
 
 Start a project's servers with its actions, or in a terminal. Others can open them too.
 
-Only the owner can change the environment's settings and MCP servers, install or update agents, and add and remove people.
+Only the owner can change the commons's own settings and MCP servers, install or update agents, and add and remove people.
+
+## Your own MCP servers
+
+An MCP server you [add to a project](./tools.md#per-project) on your own computer also works in all your threads for the same project in a commons you linked. There is nothing to turn on. You sign in once, on your computer, and the sign-in stays there: when your agent in the commons uses a tool, your computer makes the call and sends back the result.
+
+Every thread that is yours has them, whatever started its work: your message, a subagent, a scheduled task or another thread. Other people's threads never do.
+
+It works when all of this is true:
+
+- You [linked your computer](#start-work-there-from-your-own-computer) to the commons, it is running, and both have a version with this feature.
+- The projects match. They do on their own when exactly one project on each side is the same repository; a fork is a different one. To change it, select the project in **Settings → Tools** on your computer in a browser or the desktop app, and choose under **In your commons**.
+- The server has a public web address starting with `https://`. Servers that run as a command, or have an `http://`, localhost or home network address, stay on your computer. So do servers you set up for all projects.
+- T3 Code can recognize its secrets: a sign-in, or keys in headers that you marked **Secret** or whose name says so. A server whose address could contain a key, or with a key shorter than eight characters, stays on your computer.
+- No other server you could mean has the same name. If two of your computers, or two of your projects matched with one there, bring a server of the same name, neither is used until you rename or remove one.
+
+A server the commons itself has under the same name is used instead of yours, even when it is turned off there. Codex picks up a new server the next time its session opens. While your computer sleeps, your agent still sees the tools it last listed, and is told that your computer is not connected when it uses one.
+
+Before you use this, know what it does not protect:
+
+- **Everyone in the commons can read what the tools return.** It becomes part of your thread like anything else your agent says. If the tools can read something the others should not see, choose **No project** under **In your commons**.
+- **Whoever controls the commons's machine can use these tools as you**, for every project of yours that matches one there, until you unlink or choose **No project**. They cannot get your sign-in from T3 Code. A result that repeats it word for word, or in a common encoding, is held back, and so is an error that does. One that returns part of it or changes it is not, so do not add a server that shows its own keys.
+
+To stop it, turn the server off, remove it or sign out of it on your computer, choose **No project**, or [unlink the commons](#start-work-there-from-your-own-computer). Being removed from the commons ends it too. Each takes effect within seconds, also for an agent that is working. What the tools already did or returned stays. Removing the commons from the list in an app only forgets it on that device: your computer stays linked, and your threads there keep the tools.
 
 ## Coding agent accounts
 

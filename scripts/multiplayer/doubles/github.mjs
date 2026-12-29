@@ -1,8 +1,20 @@
 /**
  * MOCK GitHub API: preloaded into the server with --import, it answers api.github.com in process so
- * nothing leaves the machine, and logs which login each request carried.
+ * nothing leaves the machine, and logs which login each request carried. Requests to
+ * https://tools.lab.invalid:<port> go to that port here, as a hosted MCP server would answer them.
  */
 import * as NodeFS from "node:fs";
+import * as NodeHttp from "node:http";
+import * as NodeHttps from "node:https";
+
+const { request: httpsRequest } = NodeHttps;
+NodeHttps.default.request = (url, options, ...rest) =>
+  url instanceof URL && url.hostname === "tools.lab.invalid"
+    ? NodeHttp.request(`http://127.0.0.1:${url.port}${url.pathname}`, {
+        ...options,
+        agent: undefined,
+      })
+    : httpsRequest(url, options, ...rest);
 
 const { LAB_GITHUB_LOG: file } = process.env;
 const { fetch: realFetch } = globalThis;

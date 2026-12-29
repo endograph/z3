@@ -26,6 +26,10 @@ node scripts/multiplayer/launcher.ts
 # A personal environment, a commons and the one-way link between them.
 node scripts/multiplayer/links.ts
 
+# Someone's own MCP server in their threads there: Claude and Codex, subagents, a schedule and
+# another agent's message, what others get, and how each way of taking it back ends a call.
+node scripts/multiplayer/personal-tools.ts
+
 # Threads that follow threads here and across the link: the warning, automatic turns, loops, the
 # budget, a machine that is away, a restart and the end of the link. With another checkout,
 # its server also opens the database, as after going one build back. Takes about five minutes.
@@ -71,6 +75,7 @@ A double is signed in as the name in the file `login` of its account folder, whi
 | Codex and Claude    | `doubles/codex.mjs` and `doubles/claude.mjs`, behind the real adapters |
 | `gh` and its login  | `doubles/gh.mjs`, whose token names its account                        |
 | api.github.com      | `doubles/github.mjs`, loaded into the server; other hosts are refused  |
+| A hosted MCP server | One in `personal-tools.ts`, reached without its TLS and address check  |
 | `ssh` to github.com | `doubles/ssh.mjs`, which serves a bare repository in the lab's folder  |
 
 The link and sign-in scripts give the machine's loopback interface one more address, in Tailscale's range, because T3 Code links to nothing else without HTTPS. It is gone after a restart.

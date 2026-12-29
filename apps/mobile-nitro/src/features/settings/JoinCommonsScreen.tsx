@@ -3,6 +3,7 @@ import { ToggleRow } from "./controls.tsx";
 import { useAtomValue } from "@effect/atom-react";
 import {
   COMMONS_NOTE,
+  PERSONAL_TOOLS_NOTE,
   isPersonalInvitation,
   joinFailure,
 } from "@t3tools/client-runtime/member-join";
@@ -218,6 +219,9 @@ export function JoinCommonsScreen({
             ))}
             <Text fontSize={14} color={theme.secondary} numberOfLines={0}>
               {m(msg`Devices that can manage this computer can join as you. Agents need approval.`)}
+            </Text>
+            <Text fontSize={14} color={theme.secondary} numberOfLines={0}>
+              {m(PERSONAL_TOOLS_NOTE)}
             </Text>
           </View>
         ) : null}

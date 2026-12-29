@@ -1,7 +1,11 @@
 // Agents reach the HTTP MCP servers T3 signed in to through T3's own endpoint,
 // /mcp/up/<name>. Provider config holds only that URL and the session's T3 bearer; T3 adds
 // the upstream's token on the last hop (McpGatewayHttp).
-import type { McpHttpTransport, ResolvedMcpServer } from "@t3tools/contracts/agentTools";
+import {
+  type McpHttpTransport,
+  McpServerName,
+  type ResolvedMcpServer,
+} from "@t3tools/contracts/agentTools";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerSettings } from "@t3tools/contracts/settings";
@@ -36,6 +40,8 @@ interface ThreadBinding {
   readonly candidates: ReadonlyMap<string, McpGatewayUpstream>;
   /** The subset the session was pointed at the gateway for. */
   readonly routed: ReadonlySet<string>;
+  /** In a commons: servers the thread's owner brings, by name, with the link each came from. */
+  readonly personal: ReadonlyMap<string, string>;
   /** Upstream MCP session ids each routed server issued to this credential. */
   readonly sessions: Map<string, Set<string>>;
   /** Routed servers T3 holds no usable grant for, as the relay last found. */
@@ -53,6 +59,7 @@ export interface McpGatewayRouteInput {
   readonly endpoint: string;
   readonly authorizationHeader: string;
   readonly tools: McpProviderSessionTools;
+  readonly personal?: ReadonlyMap<string, string>;
 }
 
 export interface McpGatewayRoute {
@@ -92,6 +99,11 @@ export class McpGateway extends Context.Service<
       scope: McpThreadInvocationScope,
       name: string,
     ) => Effect.Effect<McpGatewayRoute | undefined>;
+    /** The link behind a personal server a session credential was given; undefined refuses it. */
+    readonly personal: (
+      scope: McpThreadInvocationScope,
+      name: string,
+    ) => Effect.Effect<string | undefined>;
     /** Whether the thread's routed server waits on a T3 sign-in. */
     readonly signInRequired: (threadId: ThreadId, name: string) => Effect.Effect<boolean>;
     /** Whether the thread's current route sends this server through the gateway. */
@@ -108,6 +120,9 @@ export class McpGateway extends Context.Service<
     readonly threadsOffering: (name: string) => Effect.Effect<ReadonlyArray<ThreadId>>;
   }
 >()("t3/mcp/McpGateway") {}
+
+const PERSONAL_PATH = "/own/";
+const NO_PERSONAL: ReadonlyMap<string, string> = new Map();
 
 const asUpstream = (server: ResolvedMcpServer): McpGatewayUpstream | undefined =>
   server.transport.type === "http" && parseCredentialDestination(server.transport.url) !== undefined
@@ -194,19 +209,33 @@ const make = Effect.gen(function* () {
         },
       });
     }
+    const personal = input.personal ?? NO_PERSONAL;
+    for (const name of personal.keys()) {
+      servers.push({
+        name: McpServerName.make(name),
+        transport: {
+          type: "http",
+          url: `${input.endpoint}${PERSONAL_PATH}${name}`,
+          headers: [{ name: "Authorization", value: input.authorizationHeader, sensitive: true }],
+        },
+      });
+    }
     const freshRevoked = yield* Deferred.make<void>();
     const displaced = yield* Ref.modify(bindings, (map) => {
       const previous = map.get(input.threadId);
       const sameSession =
         previous?.credentialId === input.credentialId &&
         previous.providerInstanceId === input.providerInstanceId;
-      if (sameSession && sameUpstreams(previous, candidates, routed))
-        return [undefined, map] as const;
+      // Only what its owner brings can differ, which must not end sessions with the other servers.
+      if (sameSession && sameUpstreams(previous, candidates, routed)) {
+        return [undefined, new Map(map).set(input.threadId, { ...previous, personal })] as const;
+      }
       const binding: ThreadBinding = {
         credentialId: input.credentialId,
         providerInstanceId: input.providerInstanceId,
         candidates,
         routed,
+        personal,
         stdio: sameSession ? previous.stdio : new StdioRoutes(),
         sessions: new Map(),
         signInRequired: new Set(),
@@ -269,6 +298,15 @@ const make = Effect.gen(function* () {
     } satisfies McpGatewayRoute;
   });
 
+  const personal = Effect.fn("McpGateway.personal")(function* (
+    scope: McpThreadInvocationScope,
+    name: string,
+  ) {
+    const binding = (yield* Ref.get(bindings)).get(scope.thread.threadId);
+    if (binding?.credentialId !== scope.thread.providerSessionId) return undefined;
+    return binding.personal.get(name);
+  });
+
   const policyChanged = Effect.fn("McpGateway.policyChanged")(function* (settings: ServerSettings) {
     const fresh = yield* Deferred.make<void>();
     const ended = yield* Ref.getAndSet(policyEpoch, fresh);
@@ -300,6 +338,7 @@ const make = Effect.gen(function* () {
     }),
     signInTarget,
     upstream,
+    personal,
     signInRequired: Effect.fn("McpGateway.signInRequired")(function* (
       threadId: ThreadId,
       name: string,

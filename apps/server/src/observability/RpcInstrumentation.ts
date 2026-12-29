@@ -306,6 +306,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.threadFollowsSubscribe]: "orchestration",
   [WS_METHODS.threadFollowsSet]: "orchestration",
   [WS_METHODS.threadFollowsSetLimits]: "orchestration",
+  [WS_METHODS.personalToolsMatches]: "orchestration",
+  [WS_METHODS.personalToolsSetMatch]: "orchestration",
 } as const satisfies Readonly<Record<WsRpcMethod, string>>;
 
 /** Every RPC method name. A method tag outside this set is not a name from the code. */

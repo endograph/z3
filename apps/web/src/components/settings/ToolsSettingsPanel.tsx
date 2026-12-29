@@ -19,7 +19,7 @@ import { isAgentMcpServerOff } from "@t3tools/shared/agentTools";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { BuildingIcon, CheckIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useState } from "react";
 
 import { resolveThreadOpenRoute } from "../../lib/sideChatPane";
 import { readThreadShell } from "../../state/entities";
@@ -51,6 +51,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { useMcpServerDialog } from "./McpServerDialog";
+import { PersonalToolsSection } from "./PersonalToolsSection";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
 import {
@@ -266,29 +267,33 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
         const own = projectMcpServerConfigs(settings, project.id);
         if (settings === null || Object.keys(own).length === 0) return null;
         return (
-          <McpServerRows
-            key={project.id}
-            environmentId={environmentId}
-            project={project}
-            configs={own}
-            canManage={canManage}
-            canEdit={canChange}
-            editDisabledReason={writeDisabledReason}
-            lockedReason={lockedReason}
-            {...(canEditProjectServers
-              ? { onEdit: (name, config) => servers.edit(name, config, project.id) }
-              : {})}
-            sectionId={`project-mcp-servers-${project.id}`}
-            title={gt`This project's servers`}
-            description={
-              <>
-                <T>Only agents working in this project get these.</T>
-                {projects.length > 1 ? (
-                  <span className="block truncate font-mono text-xs">{project.workspaceRoot}</span>
-                ) : null}
-              </>
-            }
-          />
+          <Fragment key={project.id}>
+            <McpServerRows
+              environmentId={environmentId}
+              project={project}
+              configs={own}
+              canManage={canManage}
+              canEdit={canChange}
+              editDisabledReason={writeDisabledReason}
+              lockedReason={lockedReason}
+              {...(canEditProjectServers
+                ? { onEdit: (name, config) => servers.edit(name, config, project.id) }
+                : {})}
+              sectionId={`project-mcp-servers-${project.id}`}
+              title={gt`This project's servers`}
+              description={
+                <>
+                  <T>Only agents working in this project get these.</T>
+                  {projects.length > 1 ? (
+                    <span className="block truncate font-mono text-xs">
+                      {project.workspaceRoot}
+                    </span>
+                  ) : null}
+                </>
+              }
+            />
+            <PersonalToolsSection environmentId={environmentId} projectId={project.id} />
+          </Fragment>
         );
       })}
       <McpServerRows

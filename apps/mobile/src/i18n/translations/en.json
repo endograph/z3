@@ -7881,6 +7881,7 @@
   "d0e591f300bfefff": "Sign-in",
   "bbb57d41a79888e0": "Invite link",
   "f6262d032990235e": "A commons is a separate machine you share with people who were invited. Everyone in it can see and change everything there. Each person signs in to their own coding agents. All other logins saved there, such as GitHub, are for everyone.",
+  "71b760fea45bd4d6": "Hosted MCP servers you add to a project on your own server also work in all your threads for the same project in a commons you linked. Your sign-ins stay on your server, but everyone in the commons can read what the tools return. Someone who controls the commons's machine could also use the tools until you unlink your computer.",
   "33541d7a93c46711": "This link was already used or has expired. Ask for a new one.",
   "4228bada19232a1a": "Could not reach the commons. Check your connection, or open the link in a browser.",
   "ff8d6b1e787ba9ce": "Check the email address and public keys.",

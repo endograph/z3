@@ -8337,6 +8337,7 @@
   "d0e591f300bfefff": "Login",
   "bbb57d41a79888e0": "Link de convite",
   "f6262d032990235e": "Um commons é uma máquina separada que você compartilha com pessoas convidadas. Lá, todos podem ver e alterar tudo. Cada pessoa entra nos próprios agentes de código. Todos os outros logins salvos lá, como o do GitHub, são para todos.",
+  "71b760fea45bd4d6": "Os servidores MCP hospedados que você adiciona a um projeto no seu próprio servidor também funcionam em todas as suas threads do mesmo projeto em um commons que você vinculou. Seus logins ficam no seu servidor, mas todos no commons podem ler o que as ferramentas retornam. Quem controlar a máquina do commons também poderia usar as ferramentas até você desvincular seu computador.",
   "33541d7a93c46711": "Este link já foi usado ou expirou. Peça um novo.",
   "4228bada19232a1a": "Não foi possível acessar o commons. Verifique sua conexão ou abra o link em um navegador.",
   "ff8d6b1e787ba9ce": "Verifique o endereço de e-mail e as chaves públicas.",

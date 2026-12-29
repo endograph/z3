@@ -9008,6 +9008,7 @@
   "d0e591f300bfefff": "Logowanie",
   "bbb57d41a79888e0": "Link z zaproszeniem",
   "f6262d032990235e": "Commons to osobny komputer, który współdzielisz z zaproszonymi osobami. Każdy może tam wszystko zobaczyć i zmienić. Każda osoba loguje się do własnych agentów kodujących. Wszystkie inne zapisane tam loginy, na przykład do GitHuba, są dla wszystkich.",
+  "71b760fea45bd4d6": "Hostowane serwery MCP, które dodasz do projektu na własnym serwerze, działają też we wszystkich twoich wątkach tego samego projektu w połączonym przez ciebie commons. Twoje loginy zostają na twoim serwerze, ale każdy w commons może przeczytać to, co zwracają narzędzia. Osoba, która kontroluje maszynę commons, mogłaby też używać narzędzi, dopóki nie odłączysz swojego komputera.",
   "33541d7a93c46711": "Ten link został już użyty lub wygasł. Poproś o nowy.",
   "4228bada19232a1a": "Nie udało się połączyć z commons. Sprawdź połączenie lub otwórz link w przeglądarce.",
   "ff8d6b1e787ba9ce": "Sprawdź adres e-mail i klucze publiczne.",

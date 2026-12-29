@@ -269,6 +269,13 @@ export class McpClientOAuth extends Context.Service<
       refused?: string,
     ) => Effect.Effect<string | undefined>;
     readonly holdsToken: (server: ResolvedMcpServer) => Effect.Effect<boolean>;
+    /**
+     * For callers that must never go on without the sign-in. `expected` while there is one, even
+     * if it cannot be used now; `generation` changes with every sign-in and its end.
+     */
+    readonly grant: (
+      server: ResolvedMcpServer,
+    ) => Effect.Effect<{ readonly expected: boolean; readonly generation: number }>;
     /** Forgets T3's sign-in to the server, and any sign-in still waiting for its address. */
     readonly signOut: (server: ResolvedMcpServer) => Effect.Effect<void, McpClientOAuthError>;
   }
@@ -419,9 +426,16 @@ const make = Effect.gen(function* () {
     const text = yield* encodeStored(token);
     yield* store.set(yield* keyOf(server), new TextEncoder().encode(text));
   });
+  const generations = new Map<string, number>();
+  const changed = (key: string) => void generations.set(key, (generations.get(key) ?? 0) + 1);
   const forget = (server: ResolvedMcpServer) =>
     keyOf(server).pipe(
-      Effect.tap((key) => Effect.sync(() => unsaved.delete(key))),
+      Effect.tap((key) =>
+        Effect.sync(() => {
+          changed(key);
+          unsaved.delete(key);
+        }),
+      ),
       Effect.flatMap(store.remove),
       Effect.ignore,
     );
@@ -662,6 +676,7 @@ const make = Effect.gen(function* () {
         yield* writeStored(server, grant).pipe(
           Effect.mapError(() => fail(server, `Couldn't save the sign-in to ${server.name}.`)),
         );
+        changed(key);
         unsaved.delete(key);
         // A newer sign-in may have started while this one saved; leave its attempt alone.
         if (pending.get(key) === attempt) pending.delete(key);
@@ -839,6 +854,15 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const grant = Effect.fn("McpClientOAuth.grant")(function* (server: ResolvedMcpServer) {
+    const key = yield* keyOf(server);
+    const expected = yield* store.get(key).pipe(
+      Effect.map((stored) => unsaved.has(key) || Option.isSome(stored)),
+      Effect.orElseSucceed(() => true),
+    );
+    return { expected, generation: generations.get(key) ?? 0 };
+  });
+
   const signOut = Effect.fn("McpClientOAuth.signOut")(function* (server: ResolvedMcpServer) {
     const key = yield* keyOf(server);
     yield* refreshLock.withLock(
@@ -852,13 +876,22 @@ const make = Effect.gen(function* () {
           .pipe(Effect.mapError(() => fail(server, `Couldn't sign out of ${server.name}.`)));
         // Only now: if the removal failed, a rotated grant held here is still the current one.
         unsaved.delete(key);
+        changed(key);
         backgroundGrants.delete(key);
         yield* FiberMap.remove(backgroundRefreshes, key);
       }).pipe(Effect.uninterruptible),
     );
   });
 
-  return McpClientOAuth.of({ start, complete, status, accessToken, holdsToken, signOut });
+  return McpClientOAuth.of({
+    start,
+    complete,
+    status,
+    accessToken,
+    holdsToken,
+    grant,
+    signOut,
+  });
 });
 
 export const layer = Layer.effect(McpClientOAuth, make);

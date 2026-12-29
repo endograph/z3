@@ -8133,6 +8133,7 @@
   "d0e591f300bfefff": "Inloggning",
   "bbb57d41a79888e0": "Inbjudningslänk",
   "f6262d032990235e": "Ett commons är en egen dator som du delar med inbjudna personer. Alla i det kan se och ändra allt där. Var och en loggar in på sina egna kodagenter. Alla andra inloggningar som sparats där, till exempel för GitHub, är för alla.",
+  "71b760fea45bd4d6": "Hostade MCP-servrar som du lägger till i ett projekt på din egen server fungerar också i alla dina trådar för samma projekt i ett commons som du har länkat. Dina inloggningar stannar på din server, men alla i commons kan läsa vad verktygen returnerar. Den som kontrollerar maskinen för commons skulle också kunna använda verktygen tills du tar bort länken till din dator.",
   "33541d7a93c46711": "Länken har redan använts eller gått ut. Be om en ny.",
   "4228bada19232a1a": "Det gick inte att nå commons. Kontrollera anslutningen eller öppna länken i en webbläsare.",
   "ff8d6b1e787ba9ce": "Kontrollera e-postadressen och de offentliga nycklarna.",

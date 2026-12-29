@@ -8373,6 +8373,7 @@
   "d0e591f300bfefff": "Inicio de sesión",
   "bbb57d41a79888e0": "Enlace de invitación",
   "f6262d032990235e": "Un commons es una máquina aparte que compartes con personas invitadas. Allí todos pueden ver y cambiar todo. Cada persona inicia sesión en sus propios agentes de programación. Los demás inicios de sesión guardados allí, como el de GitHub, son para todos.",
+  "71b760fea45bd4d6": "Los servidores MCP alojados que añades a un proyecto en tu propio servidor también funcionan en todos tus hilos del mismo proyecto en un commons que hayas vinculado. Tus inicios de sesión se quedan en tu servidor, pero todos en el commons pueden leer lo que devuelven las herramientas. Quien controle la máquina del commons también podría usarlas hasta que desvincules tu ordenador.",
   "33541d7a93c46711": "Este enlace ya se usó o ha caducado. Pide uno nuevo.",
   "4228bada19232a1a": "No se pudo conectar con el commons. Comprueba tu conexión o abre el enlace en un navegador.",
   "ff8d6b1e787ba9ce": "Revisa la dirección de correo y las claves públicas.",
