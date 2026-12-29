@@ -15,6 +15,9 @@ export const BETA_PASS_COMMONS_AUDIENCE = "z3-commons";
 /** Opens the app for a store reviewer. No commons accepts it. */
 export const BETA_PASS_APP_AUDIENCE = "z3-app";
 export const BETA_PASS_LIFETIME_SECONDS = 72 * 3600;
+/** How long a device stays signed in without renewing its pass, and at most. */
+export const BETA_RENEWAL_IDLE_SECONDS = 30 * 24 * 3600;
+export const BETA_RENEWAL_ABSOLUTE_SECONDS = 90 * 24 * 3600;
 export const BETA_PASS_NATIVE_CALLBACK = "z3://attest";
 /** A request shows its pass here, whatever else signs the request in. */
 export const BETA_PASS_HEADER = "x-z3-beta-pass";

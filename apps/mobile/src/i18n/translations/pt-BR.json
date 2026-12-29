@@ -3773,6 +3773,7 @@
   "f5ab5f07f6647836": ["O perfil de conexão ", ["connectionId"], " não está disponível."],
   "1b71a62f4551088c": ["A credencial de conexão ", ["connectionId"], " não está disponível."],
   "14c3786a3f156c23": ["Este endereço agora executa outra instalação do T3 Code (", ["actual"], ", não ", ["expected"], "). Remova esta conexão e adicione-a novamente."],
+  "b6a1628424b493e5": "Entre novamente no beta do Z3 para usar este ambiente.",
   "6a7eefcdebd51956": "A credencial do ambiente é inválida.",
   "0a923bdf389555ac": "A credencial do ambiente não concede o acesso necessário.",
   "b554ce38015db36b": "O ambiente rejeitou a solicitação de autenticação.",

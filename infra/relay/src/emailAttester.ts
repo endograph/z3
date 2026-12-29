@@ -5,6 +5,8 @@ import {
   BETA_PASS_LIFETIME_SECONDS,
   BETA_PASS_REQUEST_TYP,
   BETA_PASS_TYP,
+  BETA_RENEWAL_ABSOLUTE_SECONDS,
+  BETA_RENEWAL_IDLE_SECONDS,
   verifyBetaPassRequest,
 } from "@t3tools/shared/betaPass";
 import { verifyDpopProof } from "@t3tools/shared/dpop";
@@ -35,10 +37,6 @@ interface Bindings {
   REVIEWER_CODE_HASH?: string;
   REVIEWER_CODE_EXPIRES?: string;
 }
-
-const DAY_SECONDS = 24 * 3600;
-const RENEWAL_IDLE_SECONDS = 30 * DAY_SECONDS;
-const RENEWAL_ABSOLUTE_SECONDS = 90 * DAY_SECONDS;
 
 const bytes = (value: string) => new TextEncoder().encode(value);
 const digest = async (value: string | Uint8Array<ArrayBuffer>) =>
@@ -391,8 +389,8 @@ async function handle(request: Request, env: Bindings) {
     if (
       renewal === undefined ||
       renewal.jkt !== proof.thumbprint ||
-      renewal.renewed + RENEWAL_IDLE_SECONDS <= now ||
-      renewal.issued + RENEWAL_ABSOLUTE_SECONDS <= now
+      renewal.renewed + BETA_RENEWAL_IDLE_SECONDS <= now ||
+      renewal.issued + BETA_RENEWAL_ABSOLUTE_SECONDS <= now
     )
       return refused();
     const listed = await isListed(renewal.email, env);
