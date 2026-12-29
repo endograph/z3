@@ -41,7 +41,7 @@ import type { EdgePull } from "./useEdgePull";
 
 const AnimatedGlassSurface = Reanimated.createAnimatedComponent(GlassSurface);
 
-const REST_SPRING = { damping: 15, stiffness: 240, mass: 0.8 } as const;
+const REST_SPRING = { damping: 25, stiffness: 240, mass: 0.8 } as const;
 const FADE = { duration: 180, easing: Easing.out(Easing.quad) } as const;
 const POOL_MERGE_SPACING = 26;
 const POOL_WIDTH = 40;

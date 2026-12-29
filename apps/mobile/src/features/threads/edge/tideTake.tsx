@@ -21,12 +21,12 @@ const REST_WIDTH = 8;
 const REST_HEIGHT = 20 + (MAX_TICKS + 1) * TIDE_TICK_PITCH;
 /** Far enough right to start past the edge. */
 const OFFSCREEN = 14;
-/** How far a new tick darts in before it springs back to rest. */
-const OVERSHOOT = -12;
-const STAGGER_MS = 50;
+/** How far a new tick darts in before it settles at rest. */
+const OVERSHOOT = -4;
+const STAGGER_MS = 30;
 
-const SETTLE_SPRING = { damping: 9, stiffness: 190, mass: 0.7 } as const;
-const MOVE = LinearTransition.springify().damping(16).stiffness(200).mass(0.8);
+const SETTLE_SPRING = { damping: 25, stiffness: 320, mass: 0.7 } as const;
+const MOVE = LinearTransition.springify().damping(26).stiffness(240).mass(0.8);
 
 function slideIn(index: number) {
   return () => {
@@ -40,7 +40,7 @@ function slideIn(index: number) {
             translateX: withDelay(
               delay,
               withSequence(
-                withTiming(OVERSHOOT, { duration: 190, easing: Easing.out(Easing.cubic) }),
+                withTiming(OVERSHOOT, { duration: 150, easing: Easing.out(Easing.cubic) }),
                 withSpring(0, SETTLE_SPRING),
               ),
             ),
