@@ -211,9 +211,10 @@ export function EdgeStatusLayer(props: {
           shouldStartEdgeDrag(false, gesture.dx, gesture.dy),
         onPanResponderGrant: (_event, gesture) => runOnUI(begin)(gesture.y0),
         onPanResponderMove: (_event, gesture) => runOnUI(move)(gesture.dx, gesture.dy),
-        onPanResponderRelease: (_event, gesture) => runOnUI(end)(gesture.dx, gesture.vx, false),
+        onPanResponderRelease: (_event, { dx, dy, vx, vy }) =>
+          runOnUI(end)({ dx, dy, vx, vy, canceled: false }),
         onPanResponderTerminationRequest: () => false,
-        onPanResponderTerminate: () => runOnUI(end)(0, 0, true),
+        onPanResponderTerminate: () => runOnUI(end)({ dx: 0, dy: 0, vx: 0, vy: 0, canceled: true }),
       }),
     [begin, end, move],
   );

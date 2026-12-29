@@ -5,11 +5,13 @@ import {
   edgeCardOffset,
   edgeDragProgress,
   edgeOpenAfterDrag,
+  edgeOpenAfterPull,
   type EdgeTarget,
   resolveEdgeCardRect,
   resolveEdgeCenterY,
   resolveEdgeDragBand,
   resolveEdgeTarget,
+  resolveReleasedEdgeTarget,
   shouldStartEdgeDrag,
 } from "./edgeGeometry";
 
@@ -63,7 +65,7 @@ describe("resolveEdgeTarget", () => {
   it("stays on Attention through a thumb's arc, up or down", () => {
     const radius = 300;
     for (const direction of [1, -1]) {
-      const arc = Array.from({ length: 21 }, (_, step) => {
+      const arc = Array.from({ length: 18 }, (_, step) => {
         const x = step * 10;
         return [-x, direction * (radius - Math.sqrt(radius ** 2 - x ** 2))] as const;
       });
@@ -85,37 +87,37 @@ describe("resolveEdgeTarget", () => {
     expect(
       pull([
         [-50, -20],
-        [-60, -52],
+        [-60, -32],
         [-60, 0],
-        [-60, 52],
-        [-60, -52],
+        [-60, 32],
+        [-60, -32],
       ]),
     ).toEqual(["attention", "bots", "attention", "workspaces", "bots"]);
   });
 
   it("reaches both targets with the card fully out", () => {
-    expect(pull([[-380, -92]])).toEqual(["bots"]);
-    expect(pull([[-380, 92]])).toEqual(["workspaces"]);
+    expect(pull([[-380, -62]])).toEqual(["bots"]);
+    expect(pull([[-380, 62]])).toEqual(["workspaces"]);
   });
 
   it("holds a target through jitter and a longer pull, until the finger is nearly level", () => {
     expect(
       pull([
-        [-60, -51],
-        [-60, -48],
-        [-200, -45],
-        [-200, -33],
-        [-200, -31],
-        [-60, -45],
+        [-60, -31],
+        [-60, -28],
+        [-200, -25],
+        [-200, -17],
+        [-200, -15],
+        [-60, -25],
       ]),
     ).toEqual(["bots", "bots", "bots", "bots", "attention", "attention"]);
   });
 
   it("needs less travel near the top or bottom, and still tells the targets apart", () => {
     const nearTop = { above: 50, below: 700 };
-    expect(pull([[-60, -31]], nearTop)).toEqual(["bots"]);
-    expect(pull([[-60, 31]], nearTop)).toEqual(["attention"]);
-    expect(pull([[-60, 31]], { above: 700, below: 50 })).toEqual(["workspaces"]);
+    expect(pull([[-60, -29]], { above: 40, below: 700 })).toEqual(["bots"]);
+    expect(pull([[-60, 29]], nearTop)).toEqual(["attention"]);
+    expect(pull([[-60, 29]], { above: 700, below: 40 })).toEqual(["workspaces"]);
     const noRoom = { above: 0, below: 800 };
     expect(
       pull(
@@ -128,6 +130,31 @@ describe("resolveEdgeTarget", () => {
         noRoom,
       ),
     ).toEqual(["attention", "bots", "bots", "attention"]);
+  });
+});
+
+describe("letting go of a pull", () => {
+  const room = { roomAbove: 375, roomBelow: 400 };
+  const released = (dx: number, dy: number, vx: number, vy: number) =>
+    resolveReleasedEdgeTarget({ current: "attention", dx, dy, vx, vy, ...room });
+
+  it("lands a fast steep flick on the target it was heading for", () => {
+    expect(released(-30, -18, -0.5, -0.8)).toBe("bots");
+    expect(released(-30, 18, 0.1, 0.8)).toBe("workspaces");
+  });
+
+  it("leaves a flick across on Attention, however much it drifts", () => {
+    expect(released(-95, -30, -1.5, -0.5)).toBe("attention");
+    expect(released(-60, -20, -0.3, 0.6)).toBe("attention");
+  });
+
+  it("keeps a picked target through the slide back at the end of a flick", () => {
+    const end = { target: "bots", dx: -40, vx: 0.3, vy: -0.9, canceled: false } as const;
+    expect(edgeOpenAfterPull(end)).toBe(true);
+    expect(edgeOpenAfterPull({ ...end, canceled: true })).toBe(true);
+    expect(edgeOpenAfterPull({ ...end, vx: 0.8, vy: -0.1 })).toBe(false);
+    expect(edgeOpenAfterPull({ ...end, dx: -8 })).toBe(false);
+    expect(edgeOpenAfterPull({ ...end, target: "attention", vx: 0.3, vy: 0 })).toBe(false);
   });
 });
 

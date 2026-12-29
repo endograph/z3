@@ -15,9 +15,10 @@ import {
   EDGE_GUIDE_DELAY_MS,
   EDGE_GUIDE_DISTANCE,
   edgeDragProgress,
-  edgeOpenAfterDrag,
+  edgeOpenAfterPull,
   type EdgeTarget,
   resolveEdgeTarget,
+  resolveReleasedEdgeTarget,
 } from "./edgeGeometry";
 
 /** Bots waits above Attention and Workspaces below it. */
@@ -35,8 +36,14 @@ export interface EdgePull {
   readonly begin: (y: number) => void;
   /** Travel since `begin`. */
   readonly move: (dx: number, dy: number) => void;
-  /** `vx` is in points per millisecond. */
-  readonly end: (dx: number, vx: number, canceled: boolean) => void;
+  /** Velocities are in points per millisecond. */
+  readonly end: (pull: {
+    readonly dx: number;
+    readonly dy: number;
+    readonly vx: number;
+    readonly vy: number;
+    readonly canceled: boolean;
+  }) => void;
   /** Turns the card to a target with no pull. Runs on either thread. */
   readonly show: (target: EdgeTarget, animated: boolean) => void;
 }
@@ -86,17 +93,18 @@ export function useEdgePull(input: {
       show("attention", false);
       runOnJS(onStart)();
     };
+    const room = () => {
+      "worklet";
+      return {
+        roomAbove: startY.get() - topInset,
+        roomBelow: windowHeight - bottomInset - startY.get(),
+      };
+    };
     const move = (dx: number, dy: number) => {
       "worklet";
       progress.set(edgeDragProgress(false, dx, span));
       const current = target.get();
-      const next = resolveEdgeTarget({
-        current,
-        dx,
-        dy,
-        roomAbove: startY.get() - topInset,
-        roomBelow: windowHeight - bottomInset - startY.get(),
-      });
+      const next = resolveEdgeTarget({ current, dx, dy, ...room() });
       if (next !== current) {
         show(next, true);
         guideShown.set(true);
@@ -107,10 +115,18 @@ export function useEdgePull(input: {
         guideOpacity.set(withDelay(EDGE_GUIDE_DELAY_MS, fadeGuide(1), ReduceMotion.Never));
       }
     };
-    const end = (dx: number, vx: number, canceled: boolean) => {
+    const end: EdgePull["end"] = (pull) => {
       "worklet";
       guideOpacity.set(fadeGuide(0));
-      runOnJS(onEnd)(!canceled && edgeOpenAfterDrag(false, dx, vx), target.get());
+      const current = target.get();
+      const next = pull.canceled
+        ? current
+        : resolveReleasedEdgeTarget({ current, ...pull, ...room() });
+      if (next !== current) {
+        show(next, true);
+        runOnJS(onTarget)(next);
+      }
+      runOnJS(onEnd)(edgeOpenAfterPull({ target: next, ...pull }), next);
     };
     return { page, guideOpacity, startY, begin, move, end, show };
   }, [

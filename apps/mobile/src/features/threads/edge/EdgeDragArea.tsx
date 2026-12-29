@@ -80,7 +80,13 @@ function EdgeDragDetector(props: { readonly drag: EdgeDrag; readonly children: R
     },
     onDeactivate: (event) => {
       // Gesture Handler reports points per second, PanResponder points per millisecond.
-      end(event.translationX, event.velocityX / 1000, event.canceled);
+      end({
+        dx: event.translationX,
+        dy: event.translationY,
+        vx: event.velocityX / 1000,
+        vy: event.velocityY / 1000,
+        canceled: event.canceled,
+      });
     },
   });
   return (

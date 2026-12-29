@@ -13,6 +13,13 @@ export const EDGE_DRAG_WIDTH = 36;
 const DRAG_BAND_SHARE = 0.5;
 const DRAG_DISTANCE = 32;
 const DRAG_FLICK = 0.15;
+/** Bots or Workspaces, once picked, closes only on a clear flick back or a return near the edge. */
+const PICKED_FLICK = 0.4;
+const PICKED_DISTANCE = 16;
+/** A flick counts for as far as it would carry the finger in this many milliseconds... */
+const TARGET_FLICK_MS = 80;
+/** ...if it is at least this steep. A flatter one is a pull to Attention that drifts. */
+const TARGET_FLICK_SLOPE = 0.6;
 
 export function shouldStartEdgeDrag(open: boolean, dx: number, dy: number): boolean {
   const distance = open ? dx : -dx;
@@ -30,6 +37,24 @@ export function edgeOpenAfterDrag(open: boolean, dx: number, vx: number): boolea
   return open ? dx < DRAG_DISTANCE : dx <= -DRAG_DISTANCE;
 }
 
+/** Whether a pull from the edge leaves the card open. Velocities are in points per millisecond. */
+export function edgeOpenAfterPull(input: {
+  readonly target: EdgeTarget;
+  readonly dx: number;
+  readonly vx: number;
+  readonly vy: number;
+  readonly canceled: boolean;
+}): boolean {
+  "worklet";
+  const { dx, vx } = input;
+  // A thumb flicking up or down also slides back a little, which is not a wish to close.
+  const back = vx > Math.abs(input.vy);
+  if (input.target === "attention") {
+    return !input.canceled && edgeOpenAfterDrag(false, dx, vx > 0 && !back ? 0 : vx);
+  }
+  return input.canceled || (dx <= -PICKED_DISTANCE && !(back && vx >= PICKED_FLICK));
+}
+
 export function edgeCardOffset(span: number, progress: number): number {
   "worklet";
   return span * (1 - Math.max(0, Math.min(1, progress)));
@@ -39,13 +64,13 @@ export function edgeCardOffset(span: number, progress: number): number {
 export type EdgeTarget = "attention" | "bots" | "workspaces";
 
 /** Vertical travel, in points, that turns a short pull to Bots or Workspaces. */
-export const EDGE_TARGET_ENTER = 50;
+export const EDGE_TARGET_ENTER = 30;
 /** Back within this much vertical travel returns to Attention. The gap to entering stops flicker. */
-export const EDGE_TARGET_EXIT = 32;
+export const EDGE_TARGET_EXIT = 16;
 /** A thumb swings in an arc, so on a long pull entering takes this share of the horizontal travel. */
-export const EDGE_TARGET_DRIFT = 0.5;
+export const EDGE_TARGET_DRIFT = 0.35;
 /** The most that share can ask for, so the targets stay reachable with the card fully out. */
-export const EDGE_TARGET_ENTER_MAX = 90;
+export const EDGE_TARGET_ENTER_MAX = 60;
 /** Entering never takes more than this share of the screen left above or below the start. */
 export const EDGE_TARGET_ROOM_SHARE = 0.6;
 /** Entering never takes less than this, however little room there is. */
@@ -84,6 +109,17 @@ export function resolveEdgeTarget(input: {
       ? Math.min(EDGE_TARGET_EXIT, reachable * (EDGE_TARGET_EXIT / EDGE_TARGET_ENTER))
       : Math.min(pastDrift, reachable);
   return Math.abs(input.dy) >= threshold ? toward : "attention";
+}
+
+/** The target a pull ends on: a steep flick lands where it was heading, not where it was let go. */
+export function resolveReleasedEdgeTarget(
+  input: Parameters<typeof resolveEdgeTarget>[0] & { readonly vx: number; readonly vy: number },
+): EdgeTarget {
+  "worklet";
+  const { current, dy, vx, vy } = input;
+  if (current !== "attention" || dy * vy <= 0) return current;
+  if (Math.abs(vy) < Math.abs(vx) * TARGET_FLICK_SLOPE) return current;
+  return resolveEdgeTarget({ ...input, dy: dy + vy * TARGET_FLICK_MS });
 }
 
 const HEADER_CLEARANCE = 56;
