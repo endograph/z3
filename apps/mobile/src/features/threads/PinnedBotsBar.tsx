@@ -3,11 +3,14 @@
  * extends the title bar's frosted scroll-edge mist seamlessly through the bots row (no separate
  * pill box below the header), and lifts avatars straight out of the header into a glass modal on pull.
  */
+import { type AttentionBranch, resolveTideStatus } from "@t3tools/client-runtime/state/bots";
+import { threadFamilies } from "../../state/threads";
+import { threadFamilyRead } from "@t3tools/client-runtime/state/threads";
+import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { isBotThread } from "@t3tools/contracts/botThreads";
 import { secondTick, toServerClock } from "@t3tools/client-runtime/clock";
 import {
   resolveThreadListProviderStack,
-  resolveThreadListRowStatus,
   threadHasUnseenCompletion,
 } from "@t3tools/client-runtime/state/thread-list";
 import {
@@ -25,7 +28,6 @@ import {
 } from "@t3tools/client-runtime/state/thread-provider-instance";
 import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 import { BOT_ROW_DOT } from "@t3tools/shared/statusSizing";
-import { useAtomValue } from "@effect/atom-react";
 import { BlurView } from "expo-blur";
 import { part, plural, useGT, useMessages } from "gt-react-native";
 import {
@@ -158,7 +160,7 @@ function resolveModalStatusPill(
   wasLatchedRunning: boolean,
   gt: ReturnType<typeof useGT>,
 ): ModalStatusPill | null {
-  const status = resolveThreadListRowStatus(thread);
+  const status = resolveTideStatus(thread);
   if (status === "input" || status === "action") {
     return {
       label: status === "input" ? gt`Question` : gt`Needs you`,
@@ -342,6 +344,8 @@ function useActiveSecondClock(enabled: boolean, select: (nowMs: number) => numbe
 }
 
 interface StatusModalThreadRowProps {
+  readonly branch?: AttentionBranch | undefined;
+  readonly onToggleBranch?: (() => void) | undefined;
   readonly thread: EnvironmentThreadShell;
   readonly project: EnvironmentProject | null;
   readonly selected: boolean;
@@ -429,7 +433,7 @@ const StatusModalThreadRow = memo(function StatusModalThreadRow(props: StatusMod
   const waiting = dot === "waiting";
   const isUnread = !working && threadHasUnseenCompletion(thread);
   const statusPill = resolveModalStatusPill(thread, wasLatchedRunning, gt);
-  const subagentCount = thread.runningSubagentCount ?? 0;
+  const subagentCount = props.branch?.count ?? thread.runningSubagentCount ?? 0;
 
   const startedAt = working ? resolveThreadWorkingStartedAt(thread) : null;
   const startedAtMs = startedAt !== null ? Date.parse(startedAt) : Number.NaN;
@@ -460,21 +464,22 @@ const StatusModalThreadRow = memo(function StatusModalThreadRow(props: StatusMod
   );
 
   const rowContent = (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={gt`Open ${{ title }}`}
-      onPress={() => props.onSelect(thread)}
+    <View
       className={cn(
         "flex-row items-start gap-3 px-4 py-2.5",
         props.selected && "bg-foreground/10",
         props.showDivider && "border-b border-foreground/10",
       )}
-      style={({ pressed }) => ({
-        minHeight: MODAL_ROW_MIN_HEIGHT,
-        opacity: pressed ? 0.65 : 1,
-      })}
+      style={{ minHeight: MODAL_ROW_MIN_HEIGHT }}
     >
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={gt`Open ${{ title }}`}
+        onPress={() => props.onSelect(thread)}
+        className="absolute inset-0 active:bg-foreground/5"
+      />
       <View
+        pointerEvents="none"
         className="relative mt-0.5 items-center justify-center"
         style={{ width: 32, height: 32, opacity: props.hideAvatar ? 0 : 1 }}
       >
@@ -489,11 +494,12 @@ const StatusModalThreadRow = memo(function StatusModalThreadRow(props: StatusMod
         ) : null}
       </View>
 
-      <View className="min-w-0 flex-1 gap-1">
+      <View pointerEvents="box-none" className="min-w-0 flex-1 gap-1">
         {/* Header line: Title (+ Bot pill) | Subagents · Status pill · Duration/Time */}
-        <View className="flex-row items-center justify-between gap-2">
-          <View className="min-w-0 flex-1 flex-row items-center gap-1.5">
+        <View pointerEvents="box-none" className="flex-row items-center justify-between gap-2">
+          <View pointerEvents="box-none" className="min-w-0 flex-1 flex-row items-center gap-1.5">
             <Text
+              pointerEvents="none"
               numberOfLines={1}
               className={cn(
                 "min-w-0 shrink font-t3-semibold text-[14px]",
@@ -505,15 +511,38 @@ const StatusModalThreadRow = memo(function StatusModalThreadRow(props: StatusMod
               {title}
             </Text>
             {props.showBotPill && isBot ? (
-              <View className="shrink-0 rounded bg-foreground/10 px-1.5 py-0.5">
-                <Text className="font-t3-medium text-[10px] text-foreground-muted">{gt`Bot`}</Text>
+              <View
+                pointerEvents="box-none"
+                className="shrink-0 rounded bg-foreground/10 px-1.5 py-0.5"
+              >
+                <Text
+                  pointerEvents="none"
+                  className="font-t3-medium text-[10px] text-foreground-muted"
+                >{gt`Bot`}</Text>
               </View>
             ) : null}
           </View>
 
-          <View className="shrink-0 flex-row items-center gap-1.5">
+          <View pointerEvents="box-none" className="shrink-0 flex-row items-center gap-1.5">
             {subagentCount > 0 ? (
-              <View
+              <Pressable
+                disabled={!props.branch}
+                pointerEvents={props.branch ? "auto" : "none"}
+                accessibilityRole={props.branch ? "button" : undefined}
+                accessibilityState={props.branch ? { expanded: props.branch.expanded } : undefined}
+                style={
+                  props.branch
+                    ? {
+                        minWidth: 44,
+                        height: 44,
+                        marginTop: -8,
+                        marginBottom: -18,
+                        paddingBottom: 10,
+                        justifyContent: "center",
+                      }
+                    : undefined
+                }
+                onPress={props.onToggleBranch}
                 accessibilityLabel={gt`${plural(
                   { count: subagentCount },
                   {
@@ -521,28 +550,47 @@ const StatusModalThreadRow = memo(function StatusModalThreadRow(props: StatusMod
                     other: part`${{ count: subagentCount }} subagents`,
                   },
                 )}`}
-                className="flex-row items-center gap-0.5 rounded-full border border-foreground/12 bg-foreground/8 px-1.5 py-0.5"
               >
-                <SymbolView
-                  name="robot"
-                  size={10}
-                  tintColorClassName="accent-foreground-secondary"
-                  type="monochrome"
-                />
-                <Text className="font-t3-medium text-[10px] tabular-nums text-foreground-secondary">
-                  {subagentCount}
-                </Text>
-              </View>
+                <View className="flex-row items-center justify-center gap-0.5 rounded-full border border-foreground/12 bg-foreground/8 px-1.5 py-0.5">
+                  <SymbolView
+                    name="robot"
+                    size={10}
+                    tintColorClassName="accent-foreground-secondary"
+                    type="monochrome"
+                  />
+                  <Text
+                    pointerEvents="none"
+                    className="font-t3-medium text-[10px] tabular-nums text-foreground-secondary"
+                  >
+                    {subagentCount}
+                  </Text>
+                  {props.branch ? (
+                    <SymbolView
+                      name={props.branch.expanded ? "chevron.down" : "chevron.right"}
+                      size={10}
+                      tintColorClassName="accent-foreground-secondary"
+                      type="monochrome"
+                    />
+                  ) : null}
+                </View>
+              </Pressable>
             ) : null}
             {statusPill ? (
-              <View className={cn("rounded-full border px-1.5 py-0.5", statusPill.badgeClassName)}>
-                <Text className={cn("font-t3-semibold text-[10px]", statusPill.textClassName)}>
+              <View
+                pointerEvents="box-none"
+                className={cn("rounded-full border px-1.5 py-0.5", statusPill.badgeClassName)}
+              >
+                <Text
+                  pointerEvents="none"
+                  className={cn("font-t3-semibold text-[10px]", statusPill.textClassName)}
+                >
                   {statusPill.label}
                 </Text>
               </View>
             ) : null}
             {working && durationLabel.length > 0 ? (
               <Text
+                pointerEvents="none"
                 className={cn(
                   "font-t3-medium text-xs tabular-nums",
                   waiting ? "text-foreground-muted" : "text-adaptive-sky-600-400",
@@ -551,12 +599,15 @@ const StatusModalThreadRow = memo(function StatusModalThreadRow(props: StatusMod
                 {durationLabel}
               </Text>
             ) : !working && timeText.length > 0 ? (
-              <Text className="text-xs tabular-nums text-foreground-muted">{timeText}</Text>
+              <Text pointerEvents="none" className="text-xs tabular-nums text-foreground-muted">
+                {timeText}
+              </Text>
             ) : null}
           </View>
         </View>
 
         <Text
+          pointerEvents="none"
           numberOfLines={1}
           className={cn(
             "text-[13px] leading-[17px]",
@@ -567,6 +618,7 @@ const StatusModalThreadRow = memo(function StatusModalThreadRow(props: StatusMod
         >
           {replyText !== null ? (
             <Text
+              pointerEvents="none"
               className={cn(
                 "font-t3-semibold text-[13px]",
                 isUnread || wasLatchedRunning
@@ -580,9 +632,11 @@ const StatusModalThreadRow = memo(function StatusModalThreadRow(props: StatusMod
           {summaryText}
         </Text>
 
-        <StatusModalThreadMetadata thread={thread} />
+        <View pointerEvents="none">
+          <StatusModalThreadMetadata thread={thread} />
+        </View>
       </View>
-    </Pressable>
+    </View>
   );
 
   if (botMenu.actions.length === 0) return rowContent;
@@ -599,7 +653,30 @@ const StatusModalThreadRow = memo(function StatusModalThreadRow(props: StatusMod
   );
 });
 
+function ExpandedAgents({ thread, empty }: { thread: EnvironmentThreadShell; empty: boolean }) {
+  const gt = useGT();
+  useAtomMount(threadFamilies.mountAtom(thread.environmentId, thread.id, "attention"));
+  const state = threadFamilyRead(
+    useAtomValue(threadFamilies.familyAtom(thread.environmentId, thread.id)),
+  );
+  if (!empty) return null;
+  const description = thread.pendingBackgroundTasks.find(
+    (task) => task.kind === "subagent",
+  )?.description;
+  return (
+    <Text
+      numberOfLines={1}
+      style={{ height: 32 }}
+      className="ml-5 border-l border-foreground/10 pt-2 pl-3 text-xs text-foreground-muted"
+    >
+      {description || (state === "pending" ? gt`Loading…` : gt`No recent activity`)}
+    </Text>
+  );
+}
+
 export const RunningCurtainRow = memo(function RunningCurtainRow(props: {
+  readonly branch?: AttentionBranch | undefined;
+  readonly onToggleBranch: () => void;
   readonly thread: EnvironmentThreadShell;
   readonly project: EnvironmentProject | null;
   readonly selected: boolean;
@@ -615,21 +692,28 @@ export const RunningCurtainRow = memo(function RunningCurtainRow(props: {
     | undefined;
 }) {
   return (
-    <StatusModalThreadRow
-      thread={props.thread}
-      project={props.project}
-      selected={props.selected}
-      canOperate={props.canOperate}
-      autoSettleOptOutSupported={props.autoSettleOptOutSupported}
-      showDivider={props.showDivider}
-      activeClock={props.activeClock}
-      hideAvatar={false}
-      showBotPill
-      wasLatchedRunning={props.wasLatchedRunning ?? false}
-      summaryEntry={props.summaryEntry ?? null}
-      onSelect={props.onSelect}
-      onSetAutoSettle={props.onSetAutoSettle}
-    />
+    <>
+      <StatusModalThreadRow
+        branch={props.branch}
+        onToggleBranch={props.onToggleBranch}
+        thread={props.thread}
+        project={props.project}
+        selected={props.selected}
+        canOperate={props.canOperate}
+        autoSettleOptOutSupported={props.autoSettleOptOutSupported}
+        showDivider={props.showDivider}
+        activeClock={props.activeClock}
+        hideAvatar={false}
+        showBotPill
+        wasLatchedRunning={props.wasLatchedRunning ?? false}
+        summaryEntry={props.summaryEntry ?? null}
+        onSelect={props.onSelect}
+        onSetAutoSettle={props.onSetAutoSettle}
+      />
+      {props.branch?.expanded ? (
+        <ExpandedAgents thread={props.thread} empty={props.branch.empty} />
+      ) : null}
+    </>
   );
 });
 

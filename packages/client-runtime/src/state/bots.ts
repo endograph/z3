@@ -2,9 +2,13 @@ import { isBotThread } from "@t3tools/contracts/botThreads";
 import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { effectiveSnoozed } from "./threadSettled.ts";
-import type { EnvironmentThreadShell } from "./models.ts";
+import { subagentParent, type EnvironmentThreadShell } from "./models.ts";
 import { toSortableTimestamp } from "./threadSort.ts";
-import { resolveThreadListStatus, type ThreadListStatus } from "./threadStatus.ts";
+import {
+  resolveThreadListRowStatus,
+  resolveThreadListStatus,
+  type ThreadListStatus,
+} from "./threadStatus.ts";
 
 /** A bot unused for longer than this moves behind the active ones. 32 days outlasts a monthly run. */
 export const BOT_ACTIVE_WINDOW_MS = 32 * 24 * 60 * 60 * 1000;
@@ -157,4 +161,79 @@ export function partitionBotThreads(input: {
     };
   }
   return { bots, nonBots };
+}
+
+export function resolveTideStatus(
+  thread: Parameters<typeof resolveThreadListRowStatus>[0] &
+    Pick<EnvironmentThreadShell, "runningSubagentCount" | "hasWorkingDescendant">,
+): ThreadListStatus {
+  const status = resolveThreadListRowStatus(thread);
+  return status === "waiting" &&
+    ((thread.runningSubagentCount ?? 0) > 0 || thread.hasWorkingDescendant)
+    ? "working"
+    : status;
+}
+
+export interface AttentionBranch {
+  readonly depth: number;
+  readonly count: number;
+  readonly expanded: boolean;
+  readonly empty: boolean;
+}
+
+export function toggleAttentionBranch(previous: ReadonlySet<string>, key: string) {
+  const next = new Set(previous);
+  if (!next.delete(key)) next.add(key);
+  return next;
+}
+
+/** Only the returned rows participate in summary generation and keyboard navigation. */
+export function attentionTree(
+  roots: readonly EnvironmentThreadShell[],
+  shells: readonly EnvironmentThreadShell[],
+  expanded: ReadonlySet<string>,
+) {
+  const children = new Map<string, EnvironmentThreadShell[]>();
+  const rootKeys = new Set(roots.map(threadKey));
+  for (const shell of shells) {
+    const parent = subagentParent(shell.environmentId, shell);
+    if (
+      !parent ||
+      shell.archivedAt !== null ||
+      shell.lineage.sideChat ||
+      rootKeys.has(threadKey(shell))
+    )
+      continue;
+    const key = `${parent.environmentId}:${parent.threadId}`;
+    const siblings = children.get(key);
+    if (siblings) siblings.push(shell);
+    else children.set(key, [shell]);
+  }
+
+  const branches = new Map<string, AttentionBranch>();
+  const rows: EnvironmentThreadShell[] = [];
+  let emptyBranches = 0;
+  function visit(thread: EnvironmentThreadShell, depth: number) {
+    const key = threadKey(thread);
+    if (branches.has(key)) return;
+    rows.push(thread);
+    const start =
+      thread.latestRun?.startedAt ??
+      thread.latestRun?.requestedAt ??
+      thread.runtime?.activityStartedAt;
+    const agents = (children.get(key) ?? []).filter(
+      (child) =>
+        child.hasWorkingDescendant ||
+        resolveTideStatus(child) !== "ready" ||
+        (start && Date.parse(child.latestRun?.completedAt ?? child.updatedAt) >= Date.parse(start)),
+    );
+    const count = Math.max(agents.length, thread.runningSubagentCount ?? 0);
+    const open = count > 0 && expanded.has(key);
+    branches.set(key, { depth, count, expanded: open, empty: agents.length === 0 });
+    if (!open) return;
+    if (!agents.length) emptyBranches++;
+    for (const child of agents) visit(child, depth + 1);
+  }
+  for (const root of roots) visit(root, 0);
+  return { rows, branches, emptyBranches };
 }

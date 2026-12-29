@@ -43,8 +43,10 @@ export function computeStatusRailCurtainMetrics(
   windowHeight: number,
   activeCount: number,
   handleHeight = MODAL_HANDLE_HEIGHT,
+  extraHeight = 0,
 ) {
-  const bodyHeight = activeCount === 0 ? MODAL_EMPTY_HEIGHT : activeCount * MODAL_ROW_HEIGHT;
+  const bodyHeight =
+    activeCount === 0 ? MODAL_EMPTY_HEIGHT : activeCount * MODAL_ROW_HEIGHT + extraHeight;
   const maxCurtainHeight = Math.min(
     Math.max(240, Math.round(windowHeight * 0.72)),
     MODAL_HEADER_HEIGHT + bodyHeight + handleHeight,

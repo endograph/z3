@@ -31,6 +31,16 @@ vi.mock(import("../state/server"), async (original) => {
 // The thread list needs live environments; the shortcut lives in the shell around it.
 vi.mock(import("./Sidebar"), () => ({ default: (() => null) as never }));
 
+vi.mock(import("../state/entities"), async (original) => ({
+  ...(await original()),
+  useQuietThreadShells: vi.fn(() => []),
+}));
+vi.mock(import("../state/threadStatusSummary"), async (original) => ({
+  ...(await original()),
+  requestThreadStatusSummaries: vi.fn(),
+}));
+import { useQuietThreadShells } from "../state/entities";
+import { requestThreadStatusSummaries } from "../state/threadStatusSummary";
 import { AppSidebarLayout } from "./AppSidebarLayout";
 import { SidebarStatusDialogs, SidebarTide } from "./sidebar/StatusRailPopover";
 import { SidebarBotsHeader } from "./sidebar/SidebarBotsHeader";
@@ -119,6 +129,53 @@ it.each([true, false])("keeps Bots separate from Attention (collapsed: %s)", asy
   await vi.waitFor(() => expect(dialog()?.textContent).toContain("Attention"));
   await userEvent.keyboard("{Escape}");
   await vi.waitFor(() => expect(dialog()).toBeNull());
+});
+
+it("requests subagent summaries only while their Attention branch is open", async () => {
+  const parent = makeThreadFixture({ title: "Startup review" });
+  const runtime = {
+    status: "running" as const,
+    providerInstanceId: parent.providerInstanceId,
+    activeRunId: null,
+    providerName: null,
+    lastError: null,
+    updatedAt: parent.updatedAt,
+  };
+  const child = makeThreadFixture({
+    id: ThreadId.make("agent"),
+    title: "Database timings",
+    runtime,
+    lineage: {
+      relationshipToParent: "subagent",
+      parentThreadId: parent.id,
+      rootThreadId: parent.id,
+    },
+  });
+  const shells = vi.mocked(useQuietThreadShells);
+  shells.mockReturnValue([{ ...parent, runtime, runningSubagentCount: 1 }, child]);
+  try {
+    await using screen = await render(
+      <SidebarProvider>
+        <SidebarStatusDialogs>
+          <SidebarTide />
+        </SidebarStatusDialogs>
+      </SidebarProvider>,
+    );
+    await userEvent.click(screen.getByTestId("sidebar-tide"));
+    const summaryRows = () =>
+      vi.mocked(requestThreadStatusSummaries).mock.lastCall?.[0].map((t) => t.id);
+    await vi.waitFor(() => expect(summaryRows()).toEqual([parent.id]));
+    const toggle = page.getByRole("button", { name: "1 subagent" });
+    await userEvent.click(toggle);
+    await vi.waitFor(() => expect(summaryRows()).toEqual([parent.id, child.id]));
+    await expect.element(page.getByRole("button", { name: child.title })).toBeVisible();
+    await userEvent.click(toggle);
+    await userEvent.keyboard("r");
+    await vi.waitFor(() => expect(summaryRows()).toEqual([parent.id]));
+    expect(vi.mocked(requestThreadStatusSummaries).mock.lastCall?.[1]).toEqual({ force: true });
+  } finally {
+    shells.mockReturnValue([]);
+  }
 });
 
 describe("sidebar toggle shortcut", () => {

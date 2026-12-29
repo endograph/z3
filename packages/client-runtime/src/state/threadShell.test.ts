@@ -1,3 +1,4 @@
+import { attentionTree, resolveTideStatus } from "./bots.ts";
 import {
   EnvironmentId,
   ProjectId,
@@ -528,6 +529,55 @@ describe("v2 thread shell lists", () => {
     disposeNavigation();
     disposeInputs();
     disposeParent();
+    registry.dispose();
+  });
+
+  it("keeps Tide working through a waiting remote delegate until its last child stops", () => {
+    const { registry, threads, snapshotAtom } = makeHarness([environmentId, remoteEnvironmentId]);
+    const waiting = {
+      ...v2ThreadShell,
+      status: "running" as const,
+      latestRunId: RunId.make("waiting-run"),
+      activityRunStatus: "running" as const,
+      blockedOnThreadWait: true,
+    };
+    const delegate = {
+      ...waiting,
+      id: ThreadId.make("delegate"),
+      delegatedFrom: { environmentId, threadId: waiting.id, title: waiting.title },
+    };
+    const child = {
+      ...waiting,
+      id: ThreadId.make("child"),
+      blockedOnThreadWait: false,
+      lineage: {
+        relationshipToParent: "subagent" as const,
+        parentThreadId: delegate.id,
+        rootThreadId: delegate.id,
+      },
+    };
+    registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: [waiting] });
+    for (const active of [true, false]) {
+      registry.set(snapshotAtom(remoteEnvironmentId), {
+        ...v2ShellSnapshot,
+        threads: active ? [delegate, child] : [delegate],
+      });
+      const row = registry
+        .get(threads.navigationThreadShellsAtom)
+        .find((t) => t.id === waiting.id)!;
+      expect(resolveThreadListRowStatus(row)).toBe("waiting");
+      expect(resolveTideStatus(row)).toBe(active ? "working" : "waiting");
+      expect(resolveTideStatus({ ...row, runningSubagentCount: 1 })).toBe("working");
+      expect(resolveTideStatus({ ...row, hasPendingUserInput: true })).toBe("input");
+      const expanded = new Set([
+        `${environmentId}:${row.id}`,
+        `${remoteEnvironmentId}:${delegate.id}`,
+      ]);
+      const tree = attentionTree([row], registry.get(threads.quietThreadShellsAtom), expanded);
+      expect(tree.rows.map((t) => t.id)).toEqual(
+        active ? [row.id, delegate.id, child.id] : [row.id, delegate.id],
+      );
+    }
     registry.dispose();
   });
 

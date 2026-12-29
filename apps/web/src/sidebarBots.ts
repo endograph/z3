@@ -5,7 +5,7 @@
 import { isBotThread, planBotTagChanges } from "@t3tools/contracts/botThreads";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { sortBotThreads } from "@t3tools/client-runtime/state/bots";
+import { resolveTideStatus, sortBotThreads } from "@t3tools/client-runtime/state/bots";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import {
   isThreadWorking,
@@ -18,7 +18,6 @@ import {
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import {
   hasUnseenCompletion,
-  resolveThreadListRowStatus,
   type ThreadListStatusInput,
 } from "@t3tools/client-runtime/state/thread-status";
 import * as Schema from "effect/Schema";
@@ -141,8 +140,7 @@ export interface BotStatusThreadInput extends ThreadListStatusInput {
 
 /** True when a bot has active/attention status that stays promoted above the quiet facepile. */
 export function isBotActiveInStatusMode(
-  thread: Parameters<typeof resolveThreadListRowStatus>[0] &
-    Parameters<typeof hasUnseenCompletion>[0],
+  thread: Parameters<typeof resolveTideStatus>[0] & Parameters<typeof hasUnseenCompletion>[0],
 ): boolean {
   return resolveBotStatusDot(thread) !== null;
 }
@@ -291,10 +289,9 @@ const ACTIVITY_ORDER = ["input", "attention", "failed", "working", "waiting", "u
 export type BotStatusDot = (typeof ACTIVITY_ORDER)[number];
 
 export function resolveBotStatusDot(
-  thread: Parameters<typeof resolveThreadListRowStatus>[0] &
-    Parameters<typeof hasUnseenCompletion>[0],
+  thread: Parameters<typeof resolveTideStatus>[0] & Parameters<typeof hasUnseenCompletion>[0],
 ): BotStatusDot | null {
-  const status = resolveThreadListRowStatus(thread);
+  const status = resolveTideStatus(thread);
   if (status === "input" || status === "action") return "input";
   if (status === "approval" || status === "request" || status === "limited") {
     return "attention";

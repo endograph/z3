@@ -1,7 +1,13 @@
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
 import { useAtomValue } from "@effect/atom-react";
 
-import { botOrderTimeMs, sortBotThreads } from "@t3tools/client-runtime/state/bots";
+import {
+  attentionTree,
+  toggleAttentionBranch,
+  botOrderTimeMs,
+  sortBotThreads,
+} from "@t3tools/client-runtime/state/bots";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
@@ -51,6 +57,7 @@ import { DEFAULT_THREAD_ROW_PERMISSIONS } from "../../state/thread-row-permissio
 import { threadRowPermissionsAtom } from "../../state/thread-row-permissions-atom";
 import {
   startOpeningEnvironmentThread,
+  environmentThreadShells,
   steadyNavigationThreadShellsAtom,
   threadEnvironment,
 } from "../../state/threads";
@@ -85,6 +92,7 @@ import { useEdgePull } from "./edge/useEdgePull";
 import { useThreadListNow } from "./use-thread-list-now";
 
 const NO_THREADS: ReadonlyArray<EnvironmentThreadShell> = [];
+const noShellsAtom = Atom.make(NO_THREADS);
 // Runs only under Reduce Motion, where Reanimated would otherwise skip the crossfade.
 const REDUCED_MOTION_FADE = { duration: 240, reduceMotion: ReduceMotion.Never } as const;
 const HIDDEN_SCROLL_EDGE_EFFECTS = {
@@ -248,7 +256,7 @@ export const GlobalStatusOrbHost = memo(function GlobalStatusOrbHost(props: {
   }, [threads]);
 
   const latchedRunningKeySet = useMemo(() => new Set(latchedRunningKeys), [latchedRunningKeys]);
-  const runningRows = useMemo(
+  const parentRows = useMemo(
     () =>
       mergeLatchedRunningRows({
         open: modalOpen,
@@ -259,6 +267,20 @@ export const GlobalStatusOrbHost = memo(function GlobalStatusOrbHost(props: {
     [activityThreads, allThreadsByKey, latchedRunningKeys, modalOpen],
   );
 
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const attentionOpen = modalOpen && target === "attention";
+  const shells = useMyThreads(
+    useAtomValue(attentionOpen ? environmentThreadShells.quietThreadShellsAtom : noShellsAtom),
+  );
+  const tree = useMemo(
+    () => (attentionOpen ? attentionTree(parentRows, shells, expanded) : null),
+    [attentionOpen, parentRows, shells, expanded],
+  );
+  const runningRows = tree?.rows ?? parentRows;
+  const toggleBranch = useCallback(
+    (key: string) => setExpanded((previous) => toggleAttentionBranch(previous, key)),
+    [],
+  );
   const unsortedBots = useMemo(
     () =>
       modalOpen
@@ -283,7 +305,12 @@ export const GlobalStatusOrbHost = memo(function GlobalStatusOrbHost(props: {
   const isRefreshingSummaries = shownRows.some(
     (thread) => summariesByKey.get(scopedThreadKey(thread.environmentId, thread.id))?.loading,
   );
-  const attentionMetrics = computeStatusRailCurtainMetrics(windowHeight, runningRows.length, 0);
+  const attentionMetrics = computeStatusRailCurtainMetrics(
+    windowHeight,
+    runningRows.length,
+    0,
+    (tree?.emptyBranches ?? 0) * 32,
+  );
   const botsMetrics = computeStatusRailCurtainMetrics(windowHeight, bots.length, 0);
   const savedCount = useThreadWorkspaces().list.saved?.length ?? 0;
   const workspacesHeight = workspaceListHeight(savedCount);
@@ -367,6 +394,7 @@ export const GlobalStatusOrbHost = memo(function GlobalStatusOrbHost(props: {
     setModalOpen(false);
     setTarget("attention");
     setLatchedRunningKeys([]);
+    setExpanded(new Set());
   }, []);
 
   const canOperateEnvironment = useCallback(
@@ -458,22 +486,31 @@ export const GlobalStatusOrbHost = memo(function GlobalStatusOrbHost(props: {
           const threadKey = scopedThreadKey(thread.environmentId, thread.id);
           const project =
             projectByKey.get(scopedProjectKey(thread.environmentId, thread.projectId)) ?? null;
-          const wasLatchedRunning = !isThreadWorking(thread) && latchedRunningKeySet.has(threadKey);
+          const branch = tree?.branches.get(threadKey);
+          const wasLatchedRunning =
+            !isThreadWorking(thread) && (latchedRunningKeySet.has(threadKey) || !!branch?.depth);
           return (
-            <RunningCurtainRow
+            <View
               key={threadKey}
-              thread={thread}
-              project={project}
-              selected={threadKey === activeThreadKey}
-              canOperate={canOperateEnvironment(thread.environmentId)}
-              autoSettleOptOutSupported={autoSettleOptOutEnvironmentIds.has(thread.environmentId)}
-              showDivider={index < runningRows.length - 1}
-              activeClock={modalOpen && target === "attention"}
-              wasLatchedRunning={wasLatchedRunning}
-              summaryEntry={summariesByKey.get(threadKey) ?? null}
-              onSelect={handleSelectThread}
-              onSetAutoSettle={handleSetThreadAutoSettle}
-            />
+              style={{ marginStart: Math.min(branch?.depth ?? 0, 3) * 14 }}
+              className={cn(branch?.depth && "border-l border-foreground/10")}
+            >
+              <RunningCurtainRow
+                branch={branch}
+                onToggleBranch={() => toggleBranch(threadKey)}
+                thread={thread}
+                project={project}
+                selected={threadKey === activeThreadKey}
+                canOperate={canOperateEnvironment(thread.environmentId)}
+                autoSettleOptOutSupported={autoSettleOptOutEnvironmentIds.has(thread.environmentId)}
+                showDivider={index < runningRows.length - 1}
+                activeClock={modalOpen && target === "attention"}
+                wasLatchedRunning={wasLatchedRunning}
+                summaryEntry={summariesByKey.get(threadKey) ?? null}
+                onSelect={handleSelectThread}
+                onSetAutoSettle={handleSetThreadAutoSettle}
+              />
+            </View>
           );
         })
       )}
@@ -571,7 +608,11 @@ export const GlobalStatusOrbHost = memo(function GlobalStatusOrbHost(props: {
               {title}
             </Text>
             <Text className="text-xs tabular-nums text-adaptive-sky-600-400">
-              {target === "workspaces" ? savedCount + 1 : shownRows.length}
+              {target === "workspaces"
+                ? savedCount + 1
+                : target === "attention"
+                  ? parentRows.length
+                  : shownRows.length}
             </Text>
           </View>
           <View className="flex-row items-center gap-1.5">

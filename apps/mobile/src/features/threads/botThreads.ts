@@ -5,6 +5,7 @@
  */
 export { partitionBotThreads } from "@t3tools/client-runtime/state/bots";
 
+import { resolveTideStatus } from "@t3tools/client-runtime/state/bots";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
@@ -13,7 +14,6 @@ import {
 } from "@t3tools/client-runtime/state/thread-inbox";
 import {
   filterVisibleThreadListThreads,
-  resolveThreadListRowStatus,
   threadHasUnseenCompletion,
 } from "@t3tools/client-runtime/state/thread-list";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
@@ -26,7 +26,7 @@ export function isNeedsYouStatus(status: BotStatusDot): boolean {
 
 /** The statuses that wait on the user, or null for one that doesn't. */
 function resolveNeedsYouDot(
-  status: ReturnType<typeof resolveThreadListRowStatus>,
+  status: ReturnType<typeof resolveTideStatus>,
 ): "input" | "attention" | "failed" | null {
   if (status === "input" || status === "action") return "input";
   if (status === "approval" || status === "request" || status === "limited") return "attention";
@@ -35,7 +35,7 @@ function resolveNeedsYouDot(
 
 /** Status indicator dot for a bot thread face and modal row, or null when quiet. */
 export function resolveBotStatusDot(thread: EnvironmentThreadShell): BotStatusDot | null {
-  const status = resolveThreadListRowStatus(thread);
+  const status = resolveTideStatus(thread);
   const needsYou = resolveNeedsYouDot(status);
   if (needsYou !== null) return needsYou;
   if (status === "working" || status === "preparing") return "working";
@@ -96,7 +96,7 @@ function resolveActivityStatus(
   thread: EnvironmentThreadShell,
   isWorking: (thread: EnvironmentThreadShell) => boolean,
 ): BotStatusDot | null {
-  const needsYou = resolveNeedsYouDot(resolveThreadListRowStatus(thread));
+  const needsYou = resolveNeedsYouDot(resolveTideStatus(thread));
   if (needsYou !== null) return needsYou;
   const dot = resolveBotStatusDot(thread);
   if (isWorking(thread)) return dot === "waiting" ? "waiting" : "working";

@@ -1,6 +1,11 @@
+import {
+  attentionTree,
+  toggleAttentionBranch,
+  resolveTideStatus,
+} from "@t3tools/client-runtime/state/bots";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { secondTick, toServerClock } from "@t3tools/client-runtime/clock";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
@@ -12,14 +17,12 @@ import {
 import { asLaunchingThread, isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
 import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 import { useMyThreads } from "../../state/multiplayer";
-import {
-  hasUnseenCompletion,
-  resolveThreadListRowStatus,
-} from "@t3tools/client-runtime/state/thread-status";
+import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
 import { TIDE_TICK, TIDE_TICK_PITCH } from "@t3tools/shared/statusSizing";
 import { useRouter } from "@tanstack/react-router";
 import { part, plural, T, useGT, useMessages, Var } from "gt-react";
 import {
+  ChevronRightIcon,
   CircleDashedIcon,
   CornerDownRightIcon,
   FolderIcon,
@@ -67,6 +70,8 @@ import {
   requestThreadStatusSummaries,
   useThreadStatusSummaries,
 } from "../../state/threadStatusSummary";
+import { threadFamilies } from "../../state/threads";
+import { threadFamilyRead } from "@t3tools/client-runtime/state/threads";
 import { environmentPresentations } from "../../state/presentation";
 import { useEnvironmentIdentities, useEnvironmentMachines } from "../../state/environments";
 import { deriveProviderEntriesByEnvironment } from "../../providerInstances";
@@ -140,7 +145,7 @@ function resolveStatusBadge(
   resolvedWhileOpen: boolean,
   gt: ReturnType<typeof useGT>,
 ): { readonly label: string; readonly className: string } | null {
-  const status = resolveThreadListRowStatus(thread);
+  const status = resolveTideStatus(thread);
   if (status === "input" || status === "action") {
     return {
       label: status === "action" ? gt`Needs you` : gt`Needs input`,
@@ -370,6 +375,7 @@ export function SidebarStatusDialogs({ children }: { children: ReactNode }) {
             rows={latchedActiveRows}
             closeModal={() => handleAttentionChange(false)}
             attention={{
+              shells: threads,
               latchedActiveKeys,
               botThreadKeys,
               shortcutLabel,
@@ -382,9 +388,25 @@ export function SidebarStatusDialogs({ children }: { children: ReactNode }) {
   );
 }
 
+function ExpandedAgents({ thread, empty }: { thread: EnvironmentThreadShell; empty: boolean }) {
+  useAtomMount(threadFamilies.mountAtom(thread.environmentId, thread.id, "attention"));
+  const state = threadFamilyRead(
+    useAtomValue(threadFamilies.familyAtom(thread.environmentId, thread.id)),
+  );
+  if (!empty) return null;
+  const description = thread.pendingBackgroundTasks.find(
+    (task) => task.kind === "subagent",
+  )?.description;
+  return (
+    <div className="ml-6 border-l pl-3 py-2 text-xs text-muted-foreground">
+      {description || (state === "pending" ? <T>Loading…</T> : <T>No recent activity</T>)}
+    </div>
+  );
+}
+
 function StatusDialogBody({
   open,
-  rows,
+  rows: roots,
   closeModal,
   attention,
 }: {
@@ -392,6 +414,7 @@ function StatusDialogBody({
   rows: readonly EnvironmentThreadShell[];
   closeModal: () => void;
   attention?: {
+    shells: readonly EnvironmentThreadShell[];
     latchedActiveKeys: readonly string[];
     botThreadKeys: ReadonlySet<string>;
     shortcutLabel: string;
@@ -424,6 +447,9 @@ function StatusDialogBody({
   const modalBodyRef = useRef<HTMLDivElement | null>(null);
   const rowRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const tree = attention && open ? attentionTree(roots, attention.shells, expanded) : null;
+  const rows = tree?.rows ?? roots;
   const latchedKeySet = new Set(attention?.latchedActiveKeys);
   const clampedHighlight = rows.length === 0 ? -1 : Math.min(highlightedIndex, rows.length - 1);
 
@@ -458,17 +484,30 @@ function StatusDialogBody({
   };
 
   const handleModalKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if ((event.key === "ArrowRight" || event.key === "ArrowLeft") && tree) {
+      const row = rows[clampedHighlight];
+      if (!row) return;
+      const key = sidebarBotsThreadKey(row);
+      const branch = tree.branches.get(key);
+      if (branch?.count && branch.expanded !== (event.key === "ArrowRight")) {
+        event.preventDefault();
+        setExpanded((previous) => toggleAttentionBranch(previous, key));
+      }
+      return;
+    }
     if (event.key === "ArrowDown") {
       event.preventDefault();
       if (rows.length > 0) {
-        setHighlightedIndex((prev) => (prev + 1) % rows.length);
+        modalBodyRef.current?.focus({ preventScroll: true });
+        setHighlightedIndex((clampedHighlight + 1) % rows.length);
       }
       return;
     }
     if (event.key === "ArrowUp") {
       event.preventDefault();
       if (rows.length > 0) {
-        setHighlightedIndex((prev) => (prev - 1 + rows.length) % rows.length);
+        modalBodyRef.current?.focus({ preventScroll: true });
+        setHighlightedIndex((clampedHighlight - 1 + rows.length) % rows.length);
       }
       return;
     }
@@ -527,7 +566,7 @@ function StatusDialogBody({
                   />
                 ) : null}
                 <DialogTitle size="sm">{attention ? <T>Attention</T> : <T>Bots</T>}</DialogTitle>
-                <span className="text-xs text-muted-foreground tabular-nums">{rows.length}</span>
+                <span className="text-xs text-muted-foreground tabular-nums">{roots.length}</span>
               </div>
               <div className="flex items-center gap-1.5">
                 {rows.length > 0 ? (
@@ -568,11 +607,12 @@ function StatusDialogBody({
                   {attention ? <T>No active threads</T> : <T>No bots pinned</T>}
                 </div>
               ) : (
-                <ul role="listbox" className="flex flex-col gap-1.5">
+                <ul className="flex flex-col gap-1.5">
                   {rows.map((thread, index) => {
                     const threadKey = scopedThreadKey(
                       scopeThreadRef(thread.environmentId, thread.id),
                     );
+                    const branch = tree?.branches.get(threadKey);
                     const isCurrentRoute = activeThreadKey === threadKey;
                     const isHighlighted = index === clampedHighlight;
                     const isBot = attention?.botThreadKeys.has(threadKey);
@@ -581,7 +621,7 @@ function StatusDialogBody({
                     const waiting = dot === "waiting";
                     const isUnread = !working && hasUnseenCompletion(thread);
                     const resolvedWhileOpen =
-                      !working && dot === null && latchedKeySet.has(threadKey);
+                      !working && dot === null && (latchedKeySet.has(threadKey) || !!branch?.depth);
                     const statusBadge = resolveStatusBadge(thread, resolvedWhileOpen, gt);
                     const resolvedAvatar = resolveThreadAvatar(
                       threadAvatars,
@@ -596,8 +636,18 @@ function StatusDialogBody({
                       projectByKey.get(`${thread.environmentId}:${thread.projectId}`) ?? null;
                     const startedAt = working ? resolveThreadWorkingStartedAt(thread) : null;
                     const startedMs = startedAt !== null ? Date.parse(startedAt) : Number.NaN;
-                    const subagentCount = thread.runningSubagentCount ?? 0;
+                    const subagentCount = branch?.count ?? thread.runningSubagentCount ?? 0;
 
+                    const agentLabel =
+                      subagentCount > 0
+                        ? gt`${plural(
+                            { count: subagentCount },
+                            {
+                              one: part`${{ count: subagentCount }} subagent`,
+                              other: part`${{ count: subagentCount }} subagents`,
+                            },
+                          )}`
+                        : null;
                     const summaryEntry = summariesByKey.get(threadKey);
                     const replyText = working ? null : (summaryEntry?.finalResponseSummary ?? null);
                     const summaryText =
@@ -611,16 +661,15 @@ function StatusDialogBody({
                     const providerEntries = providerEntriesByEnvironment.get(thread.environmentId);
 
                     return (
-                      <li key={threadKey} role="option" aria-selected={isCurrentRoute}>
-                        <button
-                          ref={(node) => {
-                            rowRefs.current[index] = node;
-                          }}
-                          type="button"
+                      <li
+                        key={threadKey}
+                        style={{ marginInlineStart: Math.min(branch?.depth ?? 0, 4) * 20 }}
+                        className={cn(branch?.depth && "border-s border-border/70 ps-1")}
+                      >
+                        <div
                           onMouseEnter={() => setHighlightedIndex(index)}
-                          onClick={() => handleSelectRow(thread)}
                           className={cn(
-                            "flex w-full cursor-pointer items-start gap-3 rounded-lg px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
+                            "relative flex w-full items-start gap-3 rounded-lg px-3 py-2.5 text-left transition-colors",
                             isCurrentRoute
                               ? "bg-sidebar-row-selected/75 text-foreground"
                               : isHighlighted
@@ -628,6 +677,17 @@ function StatusDialogBody({
                                 : "text-foreground/90 hover:bg-accent/60",
                           )}
                         >
+                          <button
+                            type="button"
+                            aria-label={displayTitle}
+                            aria-current={isCurrentRoute}
+                            ref={(node) => {
+                              rowRefs.current[index] = node;
+                            }}
+                            onFocus={() => setHighlightedIndex(index)}
+                            onClick={() => handleSelectRow(thread)}
+                            className="absolute inset-0 z-10 cursor-pointer rounded-lg focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+                          />
                           <span className="relative mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md bg-sidebar-row-hover/60">
                             {resolvedAvatar ? (
                               <ThreadAvatar
@@ -669,15 +729,29 @@ function StatusDialogBody({
                               </span>
                               <span className="flex shrink-0 items-center gap-1.5">
                                 {subagentCount > 0 ? (
-                                  <span className="rounded-full border border-border/70 bg-muted/50 px-1.5 py-0.5 text-3xs font-medium text-muted-foreground tabular-nums">
-                                    {gt`${plural(
-                                      { count: subagentCount },
-                                      {
-                                        one: part`${{ count: subagentCount }} subagent`,
-                                        other: part`${{ count: subagentCount }} subagents`,
-                                      },
-                                    )}`}
-                                  </span>
+                                  branch ? (
+                                    <button
+                                      type="button"
+                                      aria-expanded={branch.expanded}
+                                      onFocus={() => setHighlightedIndex(index)}
+                                      onClick={() =>
+                                        setExpanded((previous) =>
+                                          toggleAttentionBranch(previous, threadKey),
+                                        )
+                                      }
+                                      className="relative z-20 flex cursor-pointer items-center gap-0.5 rounded-full border border-border/70 bg-muted/50 px-1.5 py-0.5 text-3xs font-medium text-muted-foreground tabular-nums hover:bg-accent hover:text-foreground"
+                                    >
+                                      <ChevronRightIcon
+                                        aria-hidden
+                                        className={cn("size-3", branch.expanded && "rotate-90")}
+                                      />
+                                      {agentLabel}
+                                    </button>
+                                  ) : (
+                                    <span className="rounded-full border border-border/70 bg-muted/50 px-1.5 py-0.5 text-3xs font-medium text-muted-foreground tabular-nums">
+                                      {agentLabel}
+                                    </span>
+                                  )
                                 ) : null}
                                 {statusBadge ? (
                                   <span
@@ -761,7 +835,10 @@ function StatusDialogBody({
                               ) : null}
                             </span>
                           </span>
-                        </button>
+                        </div>
+                        {branch?.expanded ? (
+                          <ExpandedAgents thread={thread} empty={branch.empty} />
+                        ) : null}
                       </li>
                     );
                   })}
