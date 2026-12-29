@@ -8,6 +8,8 @@ Develop on `main`. See [Z3 development](z3/README.md) for the build tools,
 upstream rebases and release checkpoints. The original T3 Code documentation
 follows. Its downloads and hosted services are upstream's.
 
+Questions or feedback about Z3: [z3app@outlook.com](mailto:z3app@outlook.com).
+
 ---
 
 <p align="center">
