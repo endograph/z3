@@ -31,7 +31,8 @@ export const betaPass = makeBetaPass({
     },
     write: (value) =>
       SecureStore.setItemAsync(PASS_KEY, value, {
-        keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+        // A renewal may finish after the phone locked.
+        keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
       }),
   },
   signer: () =>
