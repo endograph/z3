@@ -57,6 +57,7 @@ import {
 import { SidebarUpdateReleaseNotes } from "./SidebarUpdateReleaseNotes";
 import { SidebarUpdateCapsule } from "./SidebarUpdateCapsule";
 import {
+  type FoxnetReupTask,
   foxnetReupConfirmationMessage,
   foxnetReupTooltip,
   shouldRequestFoxnetReup,
@@ -299,6 +300,38 @@ function ManualUpdateNotice({
 const HAS_REUP_BUTTON = import.meta.env.VITE_Z3_REUP_BUTTON === "1";
 const useReupTask = HAS_REUP_BUTTON ? useFoxnetReupTask : () => null;
 
+// Outside the component because the React Compiler skips one with this much inside a `try`.
+/* oxlint-disable t3code/no-untranslated-copy -- only where the developer's own task exists */
+async function confirmReup(
+  { task }: FoxnetReupTask,
+  version: string | null,
+  run: () => Promise<{ readonly _tag: string }>,
+) {
+  try {
+    if (!(await ensureLocalApi().dialogs.confirm(foxnetReupConfirmationMessage(version)))) return;
+    if ((await run())._tag !== "Success") return;
+    toastManager.add(
+      stackedThreadToast({
+        type: "success",
+        title: "Reup requested",
+        description:
+          task.threadId === null
+            ? "An agent picked it up in a new foxnet thread on fox."
+            : "Sent to the reup thread on fox.",
+      }),
+    );
+  } catch (error) {
+    toastManager.add(
+      stackedThreadToast({
+        type: "error",
+        title: "Could not request a reup",
+        description: error instanceof Error ? error.message : "An unexpected error occurred.",
+      }),
+    );
+  }
+}
+/* oxlint-enable t3code/no-untranslated-copy */
+
 export function SidebarUpdatePill() {
   return <SidebarUpdateControl />;
 }
@@ -425,40 +458,13 @@ function SidebarUpdateControl() {
   }
 
   const requestReup = async () => {
-    if (reupTask === null) return;
+    // The constant lets a browser build drop everything the button says.
+    if (!HAS_REUP_BUTTON || reupTask === null) return;
     setIsActionPending(true);
-    try {
-      const confirmed = await ensureLocalApi().dialogs.confirm(
-        foxnetReupConfirmationMessage(localUpdateVersion),
-      );
-      if (!confirmed) return;
-      const result = await runReupTask({
-        environmentId: reupTask.environmentId,
-        input: { id: reupTask.task.id },
-      });
-      if (result._tag === "Success") {
-        toastManager.add(
-          stackedThreadToast({
-            type: "success",
-            title: "Reup requested",
-            description:
-              reupTask.task.threadId === null
-                ? "An agent picked it up in a new foxnet thread on fox."
-                : "Sent to the reup thread on fox.",
-          }),
-        );
-      }
-    } catch (error) {
-      toastManager.add(
-        stackedThreadToast({
-          type: "error",
-          title: "Could not request a reup",
-          description: error instanceof Error ? error.message : "An unexpected error occurred.",
-        }),
-      );
-    } finally {
-      setIsActionPending(false);
-    }
+    await confirmReup(reupTask, localUpdateVersion, () =>
+      runReupTask({ environmentId: reupTask.environmentId, input: { id: reupTask.task.id } }),
+    );
+    setIsActionPending(false);
   };
 
   const handleAction = async () => {
@@ -665,7 +671,8 @@ function SidebarUpdateControl() {
       );
     } else {
       // foxnet: a waiting update looks idle until hovered (see ./foxnetQuietUpdate).
-      const quiet = isElectron && !showCheckIcon && isQuietUpdateStatus(iconStatus, isActionPending);
+      const quiet =
+        isElectron && !showCheckIcon && isQuietUpdateStatus(iconStatus, isActionPending);
       const showsUpdateIconState = showUpdateIconState && !quiet;
       const updateButton = (
         <button
