@@ -414,6 +414,25 @@ it.live("a slow answer or write never undoes what the person did since", () =>
     step.release();
     await Promise.all([signingIn, signedOut]);
     expect(test.stored()).toBe("{}");
+
+    const third = await test.confirm(betaPass);
+    step = holdNext("write");
+    const leaving = betaPass.signOut();
+    await step.entered;
+    accepted = betaPass.acceptCallback(third);
+    step.release();
+    await leaving;
+    expect(await accepted).toBe(false);
+
+    step = holdNext("write");
+    const entering = betaPass.enterCode("code");
+    await step.entered;
+    const leavingAgain = betaPass.signOut();
+    step.release();
+    expect(await entering).toBe("unavailable");
+    await leavingAgain;
+    expect(betaPass.status()).toBe("signed-out");
+    expect(test.stored()).toBe("{}");
   }),
 );
 

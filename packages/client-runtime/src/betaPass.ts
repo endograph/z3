@@ -197,11 +197,12 @@ export function makeBetaPass(options: BetaPassOptions): BetaPass {
   const save = (change: (now: Stored) => Stored | undefined) =>
     inTurn(async () => {
       const before = stored;
+      const began = changes;
       const next = change(before);
       if (next === undefined) return false;
       await write(next);
-      // Only `drop` can have come in between, and it writes after this.
-      const kept = stored === before ? next : change(stored);
+      // Only `drop` and `signOut` can have come in between, and they write after this.
+      const kept = stored === before && changes === began ? next : change(stored);
       if (kept === undefined) return false;
       stored = kept;
       updateStatus();
@@ -506,6 +507,9 @@ export function makeBetaPass(options: BetaPassOptions): BetaPass {
     signOut: async () => {
       await load();
       changes += 1;
+      // At once, so that a sign-in which returns during the write is not accepted.
+      const { pending, ...rest } = stored;
+      if (pending !== undefined) stored = rest;
       await save(() => ({}));
       for (const origin of gated.keys()) if (origin !== page) gated.delete(origin);
     },
