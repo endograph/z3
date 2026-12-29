@@ -8,6 +8,7 @@ import * as Effect from "effect/Effect";
 
 import * as McpGateway from "../mcp/McpGateway.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
+import { BetaGate } from "../multiplayer/BetaGate.ts";
 import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -19,6 +20,7 @@ export const NO_PERSONAL_SERVERS: ReadonlyMap<string, string> = new Map();
 export const personalServersOf = Effect.fn("PersonalTools.personalServersOf")(function* (
   store: MultiplayerStore.MultiplayerStore["Service"],
   relay: PersonalToolsRelay.PersonalToolsRelay["Service"],
+  gate: BetaGate["Service"],
   settings: ServerSettingsValue,
   thread: Pick<OrchestrationV2AppThread, "id" | "projectId" | "toolOverrides">,
 ) {
@@ -26,6 +28,7 @@ export const personalServersOf = Effect.fn("PersonalTools.personalServersOf")(fu
   const offers = relay.offered(thread.projectId);
   if (offers.length === 0) return NO_PERSONAL_SERVERS;
   const { memberId } = yield* store.memberThread(thread.id);
+  if (!(yield* gate.admits(MultiplayerStore.memberSubject(memberId)))) return NO_PERSONAL_SERVERS;
   // One the commons has by that name keeps it, switched off or not.
   const configured = resolveProjectSettings(settings, thread.projectId).settings.mcpServers;
   const servers = new Map<string, string>();
@@ -62,6 +65,7 @@ export const personalAccess = Effect.fn("PersonalTools.access")(function* (
   const servers = yield* personalServersOf(
     yield* MultiplayerStore.MultiplayerStore,
     yield* PersonalToolsRelay.PersonalToolsRelay,
+    yield* BetaGate,
     yield* (yield* ServerSettings.ServerSettingsService).getSettings,
     thread,
   );

@@ -83,6 +83,7 @@ import { readLoginShellVariables } from "../os-jank.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { threadPullRequestsOf } from "../sourceControl/threadPullRequests.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
+import * as BetaGate from "../multiplayer/BetaGate.ts";
 import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
 import { NO_PERSONAL_SERVERS, personalServersOf } from "../personalTools/access.ts";
 import * as PersonalToolsRelay from "../personalTools/PersonalToolsRelay.ts";
@@ -880,6 +881,7 @@ export const layerWithOptions = (
       );
       const personalToolsRelay = yield* Effect.serviceOption(PersonalToolsRelay.PersonalToolsRelay);
       const multiplayer = yield* Effect.serviceOption(MultiplayerStore.MultiplayerStore);
+      const betaGate = yield* Effect.serviceOption(BetaGate.BetaGate);
       /** Servers the thread's owner brings to a commons from their own T3 Code. */
       const personalServers = (
         thread: OrchestrationV2AppThread | undefined,
@@ -890,9 +892,16 @@ export const layerWithOptions = (
         settings === undefined ||
         Option.isNone(mcpGateway) ||
         Option.isNone(personalToolsRelay) ||
-        Option.isNone(multiplayer)
+        Option.isNone(multiplayer) ||
+        Option.isNone(betaGate)
           ? Effect.succeed(NO_PERSONAL_SERVERS)
-          : personalServersOf(multiplayer.value, personalToolsRelay.value, settings, thread);
+          : personalServersOf(
+              multiplayer.value,
+              personalToolsRelay.value,
+              betaGate.value,
+              settings,
+              thread,
+            );
       const withPersonal = (fingerprint: string, personal: ReadonlyMap<string, string>) =>
         personal.size === 0 ? fingerprint : `${fingerprint} ${JSON.stringify([...personal])}`;
       const mcpPrepareLock = yield* KeyedLock.make<ThreadId>();

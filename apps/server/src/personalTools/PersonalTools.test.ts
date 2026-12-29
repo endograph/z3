@@ -40,6 +40,7 @@ import type { McpThreadInvocationScope } from "../mcp/McpInvocationContext.ts";
 import * as McpGateway from "../mcp/McpGateway.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as McpWebhookTransport from "../mcp/McpWebhookTransport.ts";
+import * as BetaGate from "../multiplayer/BetaGate.ts";
 import { runAs } from "../multiplayer/CurrentPerson.ts";
 import * as MemberLinks from "../multiplayer/MemberLinks.ts";
 import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
@@ -292,6 +293,15 @@ const setup = Effect.fn("test.setup")(function* (
 ) {
   /** While set, the commons turns away what a member's server says it offers. */
   const refusing = { offers: false };
+  /** Whose beta admission ended. */
+  const lapsed = new Set<string | undefined>();
+  const layerGate = Layer.effect(
+    BetaGate.BetaGate,
+    Effect.map(BetaGate.BetaGate, (gate) => ({
+      ...gate,
+      admits: (principal: string | undefined) => Effect.sync(() => !lapsed.has(principal)),
+    })),
+  ).pipe(Layer.provide(BetaGate.layerOff));
   /** Moves whenever a stream told the commons what it offers, or a link was forgotten. */
   const heard = yield* SubscriptionRef.make(0);
   const hear = SubscriptionRef.update(heard, (count) => count + 1);
@@ -329,6 +339,7 @@ const setup = Effect.fn("test.setup")(function* (
     ),
     Layer.provideMerge(ServerSettings.layerTest()),
     Layer.provideMerge(layerRelay),
+    Layer.provideMerge(layerGate),
     Layer.provideMerge(projectList(teamProjects)),
     Layer.provideMerge(
       Layer.succeed(McpSessionRegistry.McpSessionRegistry, {
@@ -547,6 +558,7 @@ const setup = Effect.fn("test.setup")(function* (
     as,
     gateway,
     give,
+    lapsed,
     refusing,
     teamSettings: Context.get(commons, ServerSettings.ServerSettingsService),
     call,
@@ -675,6 +687,14 @@ it.live("another member, project, name or credential gets nothing", () =>
       expect((yield* t.call(t.agentOf(mine))).status).toBe(404);
       expect((yield* t.call(t.agentOf(mine, false, "newer-credential"))).json).toMatchObject(FOUND);
       expect(t.calls()).toBe(1);
+
+      // What her computer offered and last listed stays behind when her beta admission ends.
+      const hers = t.agentOf(mine, false, "newer-credential");
+      expect((yield* t.list(hers)).status).toBe(200);
+      t.lapsed.add(MultiplayerStore.memberSubject(alice));
+      expect((yield* t.list(hers)).status).toBe(404);
+      t.lapsed.clear();
+      expect((yield* t.list(hers)).status).toBe(200);
 
       const off = yield* t.threadOf(alice, "switched-off");
       yield* t.as(alice, {

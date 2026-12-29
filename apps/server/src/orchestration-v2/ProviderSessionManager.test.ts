@@ -58,6 +58,7 @@ import { McpServerName } from "@t3tools/contracts/agentTools";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { MemberId } from "@t3tools/contracts/multiplayer";
 import * as McpGateway from "../mcp/McpGateway.ts";
+import * as BetaGate from "../multiplayer/BetaGate.ts";
 import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
 import * as PersonalToolsRelay from "../personalTools/PersonalToolsRelay.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -1023,6 +1024,7 @@ function runBrowserAccessScenario(input: {
     input.threadOf === undefined
       ? Layer.empty
       : Layer.mergeAll(
+          BetaGate.layerOff,
           Layer.succeed(McpGateway.McpGateway, {
             route: ({ tools, personal = new Map(), endpoint }) =>
               Effect.succeed({
