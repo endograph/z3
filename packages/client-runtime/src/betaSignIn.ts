@@ -6,6 +6,7 @@ import { type MultiplayerPeople, OWNER_MEMBER_ID } from "@t3tools/contracts/mult
 import { msg } from "gt-i18n";
 
 import type { BetaPass, BetaPassStatus } from "./betaPass.ts";
+import type { PreparedConnection } from "./connection/model.ts";
 
 export const BETA_COPY = {
   title: msg("Sign in to Z3"),
@@ -44,6 +45,10 @@ export const BETA_COPY = {
  */
 export const mayNeedOwnerJoin = (status: BetaPassStatus, people: MultiplayerPeople) =>
   status === "signed-in" && people.shared && people.me === OWNER_MEMBER_ID && people.canManage;
+
+/** Where that device link opens. Null over T3 Connect or SSH, whose addresses do not last. */
+export const ownerJoinAddress = (connection: PreparedConnection | undefined) =>
+  connection?.target._tag === "BearerConnectionTarget" ? connection.httpBaseUrl : null;
 
 const NOT_STARTED = msg("Could not open the sign-in. Check your connection and try again.");
 const NOT_FINISHED = msg("The sign-in did not finish. Try again.");

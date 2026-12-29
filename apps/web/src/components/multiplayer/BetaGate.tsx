@@ -1,5 +1,9 @@
 /** The sign-in screens of the private beta. Temporary: see `cloud/betaPass.ts`. */
-import { BETA_COPY, mayNeedOwnerJoin } from "@t3tools/client-runtime/beta-sign-in";
+import {
+  BETA_COPY,
+  mayNeedOwnerJoin,
+  ownerJoinAddress,
+} from "@t3tools/client-runtime/beta-sign-in";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
@@ -14,6 +18,7 @@ import {
   getPairingTokenFromUrl,
   isThreadInviteToken,
 } from "@t3tools/shared/remote";
+import * as Option from "effect/Option";
 import { T, useGT, useMessages } from "gt-react";
 import { type ReactNode, useEffect, useId, useState, useSyncExternalStore } from "react";
 
@@ -21,6 +26,7 @@ import { betaPageHref, betaPass, betaSignIn, holdLinks } from "../../cloud/betaP
 import { requestConfirmDialog } from "../../confirmDialog";
 import { connectPairing } from "../../connection/onboarding";
 import { isElectron } from "../../env";
+import { usePreparedConnection } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsRow, SettingsSection } from "../settings/settingsLayout";
 import { Alert, AlertDescription } from "../ui/alert";
@@ -214,12 +220,16 @@ export function PageBetaSignIn() {
 
 /** In Settings, only for someone who signed in. */
 export function BetaAccountSection() {
+  const gt = useGT();
   const m = useMessages();
   const { status } = useBetaSignIn();
   if (status !== "signed-in" && status !== "reviewer") return null;
   const signOut = async () => {
     const question = `${m(BETA_COPY.signOutTitle)}\n${m(isElectron ? BETA_COPY.signOutDetail : BETA_COPY.signOutPageDetail)}`;
-    if (await requestConfirmDialog(question)) await betaPass.signOut();
+    if (!(await requestConfirmDialog(question))) return;
+    await betaPass
+      .signOut()
+      .catch(() => toastManager.add({ type: "error", title: gt`Could not sign out. Try again.` }));
   };
   return (
     <SettingsSection title={m(BETA_COPY.account)}>
@@ -239,11 +249,9 @@ export function BetaAccountSection() {
 export function OwnerJoinRow({
   environmentId,
   people,
-  baseUrl,
 }: {
   readonly environmentId: EnvironmentId;
   readonly people: MultiplayerPeople;
-  readonly baseUrl: string;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -251,28 +259,41 @@ export function OwnerJoinRow({
   const run = useMultiplayerAction(environmentId);
   const connect = useAtomCommand(connectPairing, { reportFailure: false });
   const [busy, setBusy] = useState(false);
-  if (!mayNeedOwnerJoin(status, people)) return null;
+  const connection = Option.getOrUndefined(usePreparedConnection(environmentId));
+  if (connection === undefined || !mayNeedOwnerJoin(status, people)) return null;
+  // This page's own session is a cookie, which only its pairing page can replace.
+  const isPage = !isElectron && connection.target._tag === "PrimaryConnectionTarget";
+  const address = isPage ? window.location.origin : ownerJoinAddress(connection);
+  if (address === null)
+    return (
+      <MultiplayerItemRow
+        title={m(BETA_COPY.ownerTitle)}
+        description={gt`To join again as you, first connect this device to the commons at its own web address.`}
+      />
+    );
+  const reportFailure = (error: unknown) => {
+    const reason = thrownErrorMessage(error, m);
+    toastManager.add(
+      stackedThreadToast({
+        type: "error",
+        title: gt`That did not work`,
+        ...(reason === null ? {} : { description: reason }),
+      }),
+    );
+  };
   const join = async () => {
     const link = await run({ type: "device.link", memberId: people.me });
     if (link?.token === undefined) return;
-    const pairingUrl = memberPairingUrl(baseUrl, link.token);
-    // This page's own session is a cookie, which only its pairing page can replace.
-    if (!isElectron && new URL(baseUrl).origin === window.location.origin) {
+    const pairingUrl = memberPairingUrl(address, link.token);
+    if (isPage) {
       window.location.assign(pairingUrl);
       return;
     }
-    const result = await connect({ pairingUrl });
+    const result = await connect({ pairingUrl, expectedEnvironmentId: environmentId });
     if (result._tag === "Success") {
       toastManager.add({ type: "success", title: gt`This device joined as you` });
     } else if (!isAtomCommandInterrupted(result)) {
-      const reason = thrownErrorMessage(squashAtomCommandFailure(result), m);
-      toastManager.add(
-        stackedThreadToast({
-          type: "error",
-          title: gt`That did not work`,
-          ...(reason === null ? {} : { description: reason }),
-        }),
-      );
+      reportFailure(squashAtomCommandFailure(result));
     }
   };
   return (
@@ -283,7 +304,9 @@ export function OwnerJoinRow({
         disabled={busy}
         onClick={() => {
           setBusy(true);
-          void join().finally(() => setBusy(false));
+          void join()
+            .catch(reportFailure)
+            .finally(() => setBusy(false));
         }}
       >
         {m(BETA_COPY.ownerJoin)}

@@ -326,7 +326,7 @@ export function PeopleSettings({
               </MultiplayerItemRow>
             ),
           )}
-          <OwnerJoinRow environmentId={environmentId} people={people} baseUrl={baseUrl} />
+          <OwnerJoinRow environmentId={environmentId} people={people} />
           <div className="pt-1">
             <Button
               size="xs"
