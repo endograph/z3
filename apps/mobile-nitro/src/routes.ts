@@ -476,6 +476,7 @@ export type SettingsRoutes = {
   OverflowChats: undefined;
   OverflowPullRequests: undefined;
   OverflowIssues: undefined;
+  OverflowExplore: undefined;
   OverflowUsage: undefined;
 };
 
@@ -501,6 +502,7 @@ export type TabRoutes = {
   Chats: undefined;
   PullRequests: undefined;
   IssuesTab: undefined;
+  ExploreTab: undefined;
   UsageTab: undefined;
   SettingsTab: undefined;
 };

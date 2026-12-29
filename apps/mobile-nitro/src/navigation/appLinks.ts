@@ -9,6 +9,7 @@ import type { ServerSettingsPage, SettingsRoutes } from "../routes.ts";
  */
 export type AppLink =
   | { readonly kind: "chats" }
+  | { readonly kind: "explore" }
   | { readonly kind: "usage" }
   | { readonly kind: "wrapped" }
   | { readonly kind: "workflows" }
@@ -157,6 +158,7 @@ export type SettingsLinkScreen =
         | "OverflowChats"
         | "OverflowPullRequests"
         | "OverflowIssues"
+        | "OverflowExplore"
         | "OverflowUsage"
       >;
     };

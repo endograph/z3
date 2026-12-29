@@ -1,6 +1,12 @@
 import { msg, type Msg } from "gt-i18n";
 
-export const NAVIGATION_TAB_ORDER = ["threads", "pullRequests", "usage", "issues"] as const;
+export const NAVIGATION_TAB_ORDER = [
+  "threads",
+  "pullRequests",
+  "usage",
+  "explore",
+  "issues",
+] as const;
 export type NavigationTab = (typeof NAVIGATION_TAB_ORDER)[number];
 
 /** Maximum customizable tabs shown in the bottom bar beside Settings (total 5 tabs + compose). */
@@ -10,6 +16,7 @@ export const NAVIGATION_TAB_LABELS: Readonly<Record<NavigationTab, string | Msg>
   threads: msg({ context: "navigation tab, list of chat threads" })`Chats`,
   pullRequests: msg({ context: "navigation tab, pull requests" })`PRs`,
   issues: msg({ context: "navigation tab, issues from an issue tracker" })`Issues`,
+  explore: msg("Explore"),
   usage: msg({ context: "navigation tab, provider usage limits" })`Usage`,
 };
 
@@ -17,6 +24,7 @@ export const NAVIGATION_TAB_SETTINGS_LABELS: Readonly<Record<NavigationTab, stri
   threads: msg({ context: "navigation tab, list of chat threads" })`Chats`,
   pullRequests: msg("Pull requests"),
   issues: msg({ context: "navigation tab, issues from an issue tracker" })`Issues`,
+  explore: msg("Explore"),
   usage: msg({ context: "navigation tab, provider usage limits" })`Usage`,
 };
 
