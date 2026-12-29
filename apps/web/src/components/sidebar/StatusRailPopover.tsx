@@ -100,7 +100,9 @@ export const STATUS_DOT_CLASS: Readonly<Record<BotStatusDot, string>> = {
   attention: "bg-warning",
   failed: "bg-error",
   working: "bg-info",
-  delegating: "bg-linear-to-b from-muted-foreground from-50% to-info to-50%",
+  // A slanted 1px cut, so the two halves read as deliberate at this size.
+  delegating:
+    "bg-[linear-gradient(225deg,var(--contrast-muted-foreground)_calc(50%-0.5px),transparent_calc(50%-0.5px)_calc(50%+0.5px),var(--info)_calc(50%+0.5px))]",
   waiting: "bg-muted-foreground",
   unread: "bg-success",
 };

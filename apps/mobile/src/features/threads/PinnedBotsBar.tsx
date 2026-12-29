@@ -146,14 +146,19 @@ export const BOT_DOT_CLASS_NAME: Record<BotStatusDot, string> = {
   failed: "bg-danger-foreground",
   unread: "bg-adaptive-emerald-600-400",
   working: "bg-adaptive-sky-600-400",
-  delegating: "bg-foreground-muted",
+  delegating: "",
   waiting: "bg-foreground-muted",
 };
 
-/** The working half of a dot or tick whose thread waits on its own subagents. */
-export function DelegatingHalf(props: { readonly status: BotStatusDot }) {
+/** Fills a dot or tick whose thread waits on its own subagents: grey and blue, with a slanted cut. */
+export function DelegatingHalves(props: { readonly status: BotStatusDot }) {
   return props.status === "delegating" ? (
-    <View className="absolute inset-x-0 bottom-0 h-1/2 bg-adaptive-sky-600-400" />
+    <View className="absolute inset-0 items-center justify-center">
+      <View className="shrink-0 rotate-45 gap-px">
+        <View className="h-4 w-8 bg-foreground-muted" />
+        <View className="h-4 w-8 bg-adaptive-sky-600-400" />
+      </View>
+    </View>
   ) : null;
 }
 
@@ -499,7 +504,7 @@ const StatusModalThreadRow = memo(function StatusModalThreadRow(props: StatusMod
               BOT_DOT_CLASS_NAME[dot],
             )}
           >
-            <DelegatingHalf status={dot} />
+            <DelegatingHalves status={dot} />
           </View>
         ) : null}
       </View>
@@ -813,7 +818,7 @@ const FlyingBotAvatar = memo(function FlyingBotAvatar(props: {
           )}
           style={BOT_ROW_DOT_STYLE}
         >
-          <DelegatingHalf status={dot} />
+          <DelegatingHalves status={dot} />
         </View>
       ) : null}
     </Reanimated.View>
@@ -1088,7 +1093,7 @@ const BotsModal = memo(function BotsModal(props: {
                               )}
                               style={BOT_ROW_DOT_STYLE}
                             >
-                              <DelegatingHalf status={dot} />
+                              <DelegatingHalves status={dot} />
                             </View>
                           ) : null}
                         </Pressable>
