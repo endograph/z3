@@ -155,7 +155,7 @@ export function filterEnvironmentRows(rows: readonly EnvironmentPageRow[], query
   const search = query.trim().toLocaleLowerCase();
   return search
     ? rows.filter(({ member, thread }) =>
-        [member?.name, thread.title, thread.branch].some((value) =>
+        [member && "@" + member.name, thread.title, thread.branch].some((value) =>
           value?.toLocaleLowerCase().includes(search),
         ),
       )

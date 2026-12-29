@@ -1,7 +1,7 @@
 import { otherMemberOf } from "@t3tools/client-runtime/state/multiplayer";
 import { multiplayerEnvironment, useIsInvited } from "../../state/multiplayer.ts";
 import { useAtomValue } from "@effect/atom-react";
-import { watchingLabel, watchPrefix } from "@t3tools/client-runtime/state/thread-watches";
+import { threadByline } from "@t3tools/client-runtime/state/thread-watches";
 import { threadWatches } from "../../state/threadWatches.ts";
 import { MACHINE_SYMBOLS } from "@t3tools/client-runtime/machine-symbols";
 import { ThreadGroupTint } from "./ThreadGroupEditSheet.tsx";
@@ -745,6 +745,7 @@ interface ThreadCardLive {
 
 interface ThreadCardProps {
   readonly displayTitle?: string;
+  readonly watching?: boolean;
   readonly thread: EnvironmentThreadShell;
   readonly wokeAt: string | null;
   readonly pinned: boolean;
@@ -888,6 +889,7 @@ export function threadCardLines(props: ThreadCardProps, theme: Theme, m: Message
               },
         environmentLabel: context.environmentLabel,
         environmentMachine: context.machine,
+        watching: props.watching,
         agents: provider,
         subagents: thread.runningSubagentCount ?? 0,
         timeLabel: props.timeLabel,
@@ -1184,6 +1186,9 @@ function defaultThreadCard(
             {pr === null ? "" : pr.label}
           </Text>
         </Pressable>
+        {props.watching ? (
+          <Icon name="eye" size={15} color={tone.muted} opacity={fadeOpacity} />
+        ) : null}
         {provider === null ? null : (
           <View layout={PROVIDER_CLUSTER_LAYOUT}>
             {provider.historyDrivers.map((driver, index) => (
@@ -1284,14 +1289,16 @@ function ThreadListRowView(props: ThreadRowData) {
   const watch = useAtomValue(
     threadWatches.indicator({ environmentId: thread.environmentId, threadId: thread.id }),
   );
-  const other = useAtomValue(
-    multiplayerEnvironment.stateAtom(thread.environmentId),
-    (state) => !!otherMemberOf(state, thread.id),
+  const other = useAtomValue(multiplayerEnvironment.stateAtom(thread.environmentId), (state) =>
+    otherMemberOf(state, thread.id),
   );
-  const readOnly = useIsInvited(thread.environmentId) || other;
-  const displayTitle =
-    (readOnly && !watch ? m(msg("Read only")) + " · " : watchPrefix(watch, m(watchingLabel))) +
-    thread.title;
+  const { readOnly, watching, prefix } = threadByline(
+    other,
+    useIsInvited(thread.environmentId),
+    watch,
+    m(msg("Read only")),
+  );
+  const displayTitle = prefix + thread.title;
   const snoozedRow = item.item.snoozed;
   const project = context.project;
   const canOperate = !readOnly && context.canOperate;
@@ -1715,6 +1722,7 @@ function ThreadListRowView(props: ThreadRowData) {
             {
               thread,
               displayTitle,
+              watching,
               wokeAt: item.item.wokeAt,
               pinned: item.item.pinned,
               hasQueuedMessages: item.hasQueuedMessages,
@@ -1738,6 +1746,7 @@ function ThreadListRowView(props: ThreadRowData) {
           {
             thread,
             displayTitle,
+            watching,
             wokeAt: item.item.wokeAt,
             pinned: item.item.pinned,
             hasQueuedMessages: item.hasQueuedMessages,

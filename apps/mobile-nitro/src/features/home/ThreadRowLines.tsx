@@ -194,6 +194,7 @@ export interface ThreadRowItemContent {
   readonly pr: ThreadRowPrDisplay | null;
   readonly environmentLabel: string | null;
   readonly environmentMachine: EnvironmentMachineKind | undefined;
+  readonly watching?: boolean | undefined;
   readonly agents: {
     readonly instance: ThreadRowProviderInstance;
     readonly historyDrivers: ReadonlyArray<string>;
@@ -400,10 +401,14 @@ export function renderThreadRowToken(
       );
     }
     case "agents": {
-      if (content.agents === null) return null;
+      const eye = content.watching ? (
+        <Icon name="eye" size={15} color={tertiary} opacity={opacity} />
+      ) : null;
+      if (content.agents === null) return eye;
       const { instance, historyDrivers, iconUrl, nameLabel } = content.agents;
       return (
         <View layout={PROVIDER_ROW_LAYOUT}>
+          {eye ? <View layout={{ marginRight: 6 }}>{eye}</View> : null}
           {historyDrivers.map((driver, index) => (
             // oxlint-disable-next-line react/no-array-index-key -- positional history slots
             <View key={index} layout={HISTORY_ICON_LAYOUT}>

@@ -53,6 +53,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
 import {
   ThreadListRow,
+  browseThreadRowProps,
   threadRowItemNode,
   useThreadRowMetrics,
   type ThreadRowItemContent,
@@ -75,9 +76,6 @@ const FALLBACK_PROVIDER: ThreadListProvider = {
   iconUrl: undefined,
 };
 const FALLBACK_PROVIDERS: ReadonlyArray<ThreadListProvider> = [FALLBACK_PROVIDER];
-
-const noop = () => {};
-const noopAsync = async () => false;
 
 /** Sample item content for the lane chips and the item-form sheet. */
 function useSampleChipContent(): ThreadRowItemContent {
@@ -408,31 +406,7 @@ export function SettingsThreadRowsRouteScreen() {
                       current === selectedThread.id ? null : selectedThread.id,
                     )
                   }
-                  onOpenThreadPullRequests={noop}
-                  onDeleteThread={noop}
-                  onNewThreadOnBranch={noop}
-                  onRenameThread={noop}
-                  onRegenerateThreadTitle={noop}
-                  onSettleThread={noopAsync}
-                  onSnoozeThread={noop}
-                  onUnsnoozeThread={noop}
-                  onUnsettleThread={noop}
-                  onArchiveThread={noop}
-                  onPinThread={noop}
-                  onUnpinThread={noop}
-                  onSetThreadAutoSettle={noop}
-                  settlementSupported={false}
-                  snoozeSupported={false}
-                  snoozePresets={undefined}
-                  pinningSupported={false}
-                  autoSettleOptOutSupported={false}
-                  titleRegenerationSupported={false}
-                  canOperateThread={false}
-                  triageOnly={false}
-                  canShare={false}
-                  canMoveThreads={false}
-                  onSwipeableWillOpen={noop}
-                  onSwipeableClose={noop}
+                  {...browseThreadRowProps}
                 />
               ))}
             </ScrollView>

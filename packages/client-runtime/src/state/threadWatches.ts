@@ -23,8 +23,19 @@ export const watchLabel = (watching: boolean) =>
 export const watchingLabel = msg({ context: "list of threads watched by the viewer" })`Watching`;
 export const watchHint = msg("See new activity without involving your agent.");
 
-export function watchPrefix(status: "unread" | "watching" | null, label: string) {
-  return status ? (status === "unread" ? "● " : "") + label + " · " : "";
+/** A watch is a notification preference. Only another person's thread gets a byline and eye. */
+export function threadByline(
+  other: { readonly name: string } | null | undefined,
+  invited: boolean,
+  watch: "unread" | "watching" | null,
+  readOnlyLabel: string,
+) {
+  const readOnly = other != null || invited;
+  const watching = readOnly && watch !== null;
+  const name = other?.name.trim().replace(/^@+/, "");
+  const owner = name ? "@" + name : readOnlyLabel;
+  const prefix = readOnly ? (watch === "unread" ? "● " : "") + owner + " · " : "";
+  return { readOnly, watching, prefix };
 }
 
 const Watch = Schema.Struct({

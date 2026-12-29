@@ -4,7 +4,11 @@ import * as DateTime from "effect/DateTime";
 import { expect, it } from "vite-plus/test";
 
 import { ConnectionTransientError } from "../connection/model.ts";
-import { environmentAvailability, environmentPageRows } from "./environmentPage.ts";
+import {
+  environmentAvailability,
+  environmentPageRows,
+  filterEnvironmentRows,
+} from "./environmentPage.ts";
 import { applyThreadFollowsEvent } from "./follows.ts";
 import { presentThreadShell } from "./models.ts";
 import type { MultiplayerState } from "./multiplayer.ts";
@@ -51,6 +55,7 @@ it("lists newest first and keeps threads that follow each other together", () =>
     ["notes", "Alice", false],
     ["old", "Alice", false],
   ]);
+  expect(filterEnvironmentRows(shared, "@bob")).toEqual([shared[0]]);
   expect(shared[0]!.groupId).toBe(shared[1]!.groupId);
 
   const personal = environmentPageRows(threads, null, null);

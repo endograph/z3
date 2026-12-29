@@ -1,10 +1,25 @@
 import { filterEnvironmentRows } from "@t3tools/client-runtime/state/environment-page";
 import { useAtomValue } from "@effect/atom-react";
-import { watchingLabel } from "@t3tools/client-runtime/state/thread-watches";
+import { threadByline } from "@t3tools/client-runtime/state/thread-watches";
+import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
+import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
+import { resolveThreadProviderInstance } from "@t3tools/client-runtime/state/thread-provider-instance";
+import {
+  MOBILE_DEFAULT_STORED_LAYOUT,
+  resolveSidebarRowLayout,
+  withoutSidebarRowItem,
+} from "@t3tools/client-runtime/thread-row-layout";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { msg } from "gt-i18n";
 import { useState } from "react";
 
+import { Pressable } from "../../ui/Pressable.tsx";
+import { threadCardLines } from "../home/ThreadListRow.tsx";
+import { useNowMinuteMs } from "../usage/UsageLimits.tsx";
+import { useTheme } from "../../ui/theme.ts";
+import { environmentProjects } from "../../state/threads.ts";
+import { preferencesAtom } from "../../state/preferences.ts";
+import { threadListEnvironmentsAtom } from "../../state/threadList.ts";
 import { useMessages } from "../../i18n/messages.ts";
 import { openAppLink } from "../../navigation/rootNavigation.ts";
 import { environmentPresentations } from "../../state/environments.ts";
@@ -17,6 +32,23 @@ import { FieldRow, SettingsPage, Note } from "../settings/controls.tsx";
 function Threads({ id }: { readonly id: EnvironmentId }) {
   const m = useMessages();
   const rows = useAtomValue(environmentRows(id));
+  const theme = useTheme();
+  const preferences = useAtomValue(preferencesAtom);
+  const rowLayout = withoutSidebarRowItem(
+    resolveSidebarRowLayout(preferences.threadRowLayout, MOBILE_DEFAULT_STORED_LAYOUT),
+    "terminals",
+  );
+  const { providersByEnvironmentId, machineByEnvironmentId } = useAtomValue(
+    threadListEnvironmentsAtom,
+  );
+  const providers = providersByEnvironmentId.get(id);
+  const environments = useAtomValue(environmentPresentations.presentationsAtom);
+  const projects = new Map(
+    useAtomValue(environmentProjects.projectsAtom)
+      .filter((p) => p.environmentId === id)
+      .map((p) => [p.id, p]),
+  );
+  const now = useNowMinuteMs();
   const watched = new Map(
     useAtomValue(threadWatches.rowsAtom)
       .filter((row) => row.ref.environmentId === id)
@@ -30,28 +62,60 @@ function Threads({ id }: { readonly id: EnvironmentId }) {
         <FieldRow placeholder={m(msg("Search threads"))} defaultValue="" onChange={setQuery} />
       </GroupedSection>
       {shown.length ? (
-        <GroupedSection>
-          {shown.map(({ thread, member, mine }) => {
-            const watch = watched.get(thread.id);
-            return (
-              <GroupedRow
-                key={thread.id}
-                title={thread.title}
-                icon={watch ? "eye" : mine ? "text.bubble" : "person.2"}
-                subtitle={[
-                  member?.name,
-                  watch ? m(watchingLabel) : !mine ? m(msg("Read only")) : null,
-                  thread.branch,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-                onPress={() =>
-                  openAppLink({ kind: "thread", environmentId: id, threadId: thread.id })
-                }
-              />
-            );
-          })}
-        </GroupedSection>
+        shown.map(({ thread, member, mine }) => {
+          const watch = watched.get(thread.id);
+          const { prefix, watching } = threadByline(
+            mine ? null : member,
+            !mine,
+            watch ? (watch.unread ? "unread" : "watching") : null,
+            m(msg("Read only")),
+          );
+          const project = projects.get(thread.projectId) ?? null;
+          return (
+            <Pressable
+              key={thread.id}
+              layout={{ paddingLeft: 18, paddingRight: 18, paddingTop: 10, paddingBottom: 10 }}
+              onPress={() =>
+                openAppLink({ kind: "thread", environmentId: id, threadId: thread.id })
+              }
+            >
+              {threadCardLines(
+                {
+                  thread,
+                  displayTitle: prefix + thread.title,
+                  watching,
+                  wokeAt: null,
+                  pinned: thread.pinnedAt != null,
+                  hasQueuedMessages: false,
+                  timeLabel: formatCompactRelativeTime(
+                    resolveThreadActivityTimestamp(thread) ?? thread.createdAt,
+                    m,
+                    now,
+                  ),
+                  context: {
+                    project,
+                    projectDisplayName: project?.title ?? null,
+                    projectIconFallbacks: undefined,
+                    environmentLabel:
+                      environments.size > 1
+                        ? (environments.get(id)?.entry.target.label ?? null)
+                        : null,
+                    machine: machineByEnvironmentId.get(id),
+                    providers,
+                    providerInstance: resolveThreadProviderInstance(providers, thread),
+                    searchMatch: undefined,
+                    searchQuery: "",
+                    titleQuery: query,
+                    rowLayout,
+                    selected: false,
+                  },
+                },
+                theme,
+                m,
+              )}
+            </Pressable>
+          );
+        })
       ) : (
         <Note>{query.trim() ? m(msg("No results")) : m(msg("No threads yet"))}</Note>
       )}

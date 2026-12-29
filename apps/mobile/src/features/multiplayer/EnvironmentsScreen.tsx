@@ -3,22 +3,29 @@ import { useNavigation } from "@react-navigation/native";
 import {
   createEnvironmentPageAtoms,
   filterEnvironmentRows,
-  type EnvironmentPageRow,
 } from "@t3tools/client-runtime/state/environment-page";
-import { watchingLabel } from "@t3tools/client-runtime/state/thread-watches";
+import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
+import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { LegendList } from "@legendapp/list/react-native";
-import { NativeScrollView } from "../../native/NativeScrollViewMarker";
-import { Pressable, ScrollView, TextInput, View } from "react-native";
+import { ScrollView, TextInput, View } from "react-native";
 
+import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { AppText } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { Chip } from "../../components/ui/Chip";
 import { useEnvironments } from "../../state/environments";
 import { environmentThreadShells, multiplayerEnvironment } from "../../state/threads";
-import { threadWatches } from "../../state/threadWatches";
+import { environmentProjects } from "../../state/projects";
+import { threadListEnvironmentsAtom } from "../../state/presentation";
+import { useNowMinuteMs } from "../../lib/clock";
+import { useSavedEnvironmentLabels } from "../../state/use-remote-environment-registry";
+import { useThreadRowLayout } from "../threads/thread-row-layout";
+import { useThreadRowProviderInstanceResolver } from "../threads/thread-provider-instance";
+import { useOpenThreadPullRequests } from "../threads/use-open-thread-pull-requests";
+import { ThreadListRow, browseThreadRowProps } from "../threads/thread-list-items";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { useContentTopInset } from "../../components/ui/useBarInset";
 import { useOwn } from "../../state/invitations";
@@ -29,42 +36,24 @@ const rowsFor = createEnvironmentPageAtoms({
   shells: environmentThreadShells,
 });
 
-function ThreadRow({ row }: { readonly row: EnvironmentPageRow }) {
-  const gt = useGT();
-  const m = useMessages();
-  const select = useSelectWorkspaceDetail();
-  const { thread, member, mine } = row;
-  const ref = { environmentId: thread.environmentId, threadId: thread.id };
-  const watch = useAtomValue(threadWatches.indicator(ref));
-  return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={() => select({ name: "Thread", params: ref })}
-      className="flex-row items-center gap-3 py-3 active:opacity-60"
-    >
-      <SymbolView
-        name={watch ? "eye" : mine ? "text.bubble" : "person.2"}
-        size={18}
-        tintColorClassName={watch === "unread" ? "accent-primary" : "accent-foreground-muted"}
-      />
-      <View className="flex-1 gap-1">
-        <AppText numberOfLines={1} className="font-t3-medium text-base text-foreground">
-          {thread.title}
-        </AppText>
-        <AppText numberOfLines={1} className="text-sm text-foreground-muted">
-          {[member?.name, watch ? m(watchingLabel) : !mine ? gt`Read only` : null, thread.branch]
-            .filter(Boolean)
-            .join(" · ")}
-        </AppText>
-      </View>
-      <SymbolView name="chevron.right" size={13} tintColorClassName="accent-foreground-muted" />
-    </Pressable>
-  );
-}
-
 function EnvironmentThreads({ id }: { readonly id: EnvironmentId }) {
   const gt = useGT();
   const rows = useAtomValue(rowsFor(id));
+  const m = useMessages();
+  const select = useSelectWorkspaceDetail();
+  const openPullRequests = useOpenThreadPullRequests();
+  const layout = useThreadRowLayout();
+  const labels = useSavedEnvironmentLabels();
+  const { providersByEnvironmentId, machineByEnvironmentId } = useAtomValue(
+    threadListEnvironmentsAtom,
+  );
+  const resolveProvider = useThreadRowProviderInstanceResolver(providersByEnvironmentId);
+  const projects = new Map(
+    useAtomValue(environmentProjects.projectsAtom)
+      .filter((p) => p.environmentId === id)
+      .map((p) => [p.id, p]),
+  );
+  const now = useNowMinuteMs();
   const [query, setQuery] = useState("");
   const shown = filterEnvironmentRows(rows, query);
   return (
@@ -82,13 +71,44 @@ function EnvironmentThreads({ id }: { readonly id: EnvironmentId }) {
         />
       </View>
       <LegendList
-        recycleItems
+        recycleItems={false}
         renderScrollComponent={NativeScrollView}
         data={shown}
         keyExtractor={(row) => row.thread.id}
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 120 }}
-        renderItem={({ item }) => <ThreadRow row={item} />}
+        contentContainerStyle={{ paddingBottom: 120 }}
+        renderItem={({ item: { thread }, index }) => {
+          const project = projects.get(thread.projectId) ?? null;
+          return (
+            <ThreadListRow
+              {...browseThreadRowProps}
+              thread={thread}
+              variant="card"
+              pinned={thread.pinnedAt != null}
+              wokeAt={null}
+              timeLabel={formatCompactRelativeTime(
+                resolveThreadActivityTimestamp(thread) ?? thread.createdAt,
+                m,
+                now,
+              )}
+              snoozePresetMinute={undefined}
+              resolvedSnoozePresets={undefined}
+              project={project}
+              projectDisplayName={project?.title ?? null}
+              projectIconFallbacks={undefined}
+              providers={providersByEnvironmentId.get(id)}
+              providerInstance={resolveProvider(thread)}
+              environmentLabel={labels.size > 1 ? (labels.get(id) ?? null) : null}
+              environmentMachine={machineByEnvironmentId.get(id)}
+              rowLayout={layout}
+              showTrailingDivider={index < shown.length - 1}
+              onOpenThreadPullRequests={openPullRequests}
+              onSelectThread={(selected) =>
+                select({ name: "Thread", params: { environmentId: id, threadId: selected.id } })
+              }
+            />
+          );
+        }}
         ListEmptyComponent={
           <AppText className="py-8 text-center text-foreground-muted">
             {query.trim() ? gt`No results` : gt`No threads yet`}

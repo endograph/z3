@@ -25,11 +25,12 @@ import {
   applyMultiplayerEvent,
   applyWatchEvent,
   type MultiplayerState,
+  otherMemberOf,
   recallMultiplayer,
   rememberMultiplayer,
 } from "./multiplayer.ts";
 import { v2Projection, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
-import { createThreadWatches, withWatchedThreads } from "./threadWatches.ts";
+import { createThreadWatches, threadByline, withWatchedThreads } from "./threadWatches.ts";
 import { hasUnseenCompletion } from "./threadStatus.ts";
 
 const environmentId = EnvironmentId.make("shared");
@@ -297,6 +298,18 @@ describe("follows across environments", () => {
     expect(followPause(budget, until)).toBeUndefined();
     expect(followPause({ ...budget, paused: { until: null } }, until)).toEqual({ until: null });
     expect(followPause(null, until)).toBeUndefined();
+  });
+});
+
+it("distinguishes the watched original from a member’s own joined thread even when both are watched", () => {
+  const byline = (id: ThreadId) =>
+    threadByline(otherMemberOf(state, id), false, "watching", "Read only");
+  expect(byline(root)).toEqual({ readOnly: true, watching: true, prefix: "@Alice · " });
+  expect(byline(bobs)).toEqual({ readOnly: false, watching: false, prefix: "" });
+  expect(threadByline(null, true, "unread", "Read only")).toEqual({
+    readOnly: true,
+    watching: true,
+    prefix: "● Read only · ",
   });
 });
 

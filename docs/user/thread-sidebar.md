@@ -126,7 +126,7 @@ An agent can also designate a PR for review when it launches a dedicated thread.
 
 ## Watch a thread
 
-Choose **Watch thread** from the thread's menu or the command palette. On a phone, tap the thread title for the menu. This puts it in your main list with a **Watching** label, even if it belongs to someone else in a [commons](./share-with-people.md). You can watch threads you can already read across connected environments.
+Choose **Watch thread** from the thread's menu or the command palette. On a phone, tap the thread title for the menu. This puts it in your main list. When you watch someone else’s thread in a [commons](./share-with-people.md), their @name appears before the title and an eye appears beside the provider. Your own threads keep their usual titles. You can watch threads you can already read across connected environments.
 
 A dot marks a new message or result. Open the thread to clear your dot. Your agent receives nothing, and the other person's unread marks stay their own. Each environment saves your watches and read positions for your membership. They sync across your paired devices. On older servers and read-only connections, watches stay on this device. Choose **Unwatch thread** to stop.
 

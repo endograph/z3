@@ -1,7 +1,12 @@
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
-import { watchingLabel, watchPrefix } from "@t3tools/client-runtime/state/thread-watches";
-import { readCanOperateThread, useIsSomeoneElses, useCanOperateThread } from "~/state/multiplayer";
+import { watchingLabel, threadByline } from "@t3tools/client-runtime/state/thread-watches";
+import {
+  readCanOperateThread,
+  useIsInvited,
+  useOtherPersonsThread,
+  useCanOperateThread,
+} from "~/state/multiplayer";
 import { threadWatches } from "~/state/threadWatches";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
@@ -43,6 +48,7 @@ import type { ProjectIconColor } from "@t3tools/contracts/project";
 
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import {
+  EyeIcon,
   AlarmClockIcon,
   AlarmClockOffIcon,
   ArrowRightLeftIcon,
@@ -267,6 +273,17 @@ function terminalProcessLabel(count: number, resolve: MessageResolver): string {
 const LINE_BADGE_ROOM_CLASS_NAME = "-mr-0.75 pr-0.75";
 const DIMMED_PROJECT_ICON_CLASS_NAME =
   "opacity-40 grayscale group-focus-within/sidebar-row:opacity-100 group-focus-within/sidebar-row:grayscale-0 group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0";
+
+function useThreadByline(threadRef: ScopedThreadRef) {
+  const messages = useMessages();
+  const watch = useAtomValue(threadWatches.indicator(threadRef));
+  return threadByline(
+    useOtherPersonsThread(threadRef),
+    useIsInvited(threadRef.environmentId),
+    watch,
+    messages(msg("Read only")),
+  );
+}
 
 export function SidebarProviderStack(props: {
   thread: SidebarThreadSummary;
@@ -1047,10 +1064,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     variantAction,
   } = props;
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
-  const watch = useAtomValue(threadWatches.indicator(threadRef));
-  const prefix = watchPrefix(watch, messages(watchingLabel));
+  const { readOnly, watching, prefix } = useThreadByline(threadRef);
   const threadKey = scopedThreadKey(threadRef);
-  const readOnly = useIsSomeoneElses(threadRef);
+
   const canOperateThread =
     useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope) && !readOnly;
   const canTriageThread =
@@ -1366,7 +1382,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     ) : null;
 
   const accessibility = resolveSidebarRowAccessibility({
-    title: prefix + thread.title,
+    title: (watching ? messages(watchingLabel) + ", " : "") + prefix + thread.title,
     statusLabel: pendingSync ? gt`Pending` : (topStatus?.label ?? null),
     projectDisplayName: props.projectDisplayName,
     isActive: props.isActive,
@@ -1736,6 +1752,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       case "agents":
         return (
           <span aria-hidden className="pointer-events-none inline-flex shrink-0 items-center gap-1">
+            {watching ? <EyeIcon className="size-3.5 text-secondary-label" /> : null}
             {providerIcon}
           </span>
         );
@@ -2454,10 +2471,9 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
     useQuietThreadShell(scopeThreadRef(props.thread.environmentId, props.thread.id)) ??
     props.thread;
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
-  const watch = useAtomValue(threadWatches.indicator(threadRef));
-  const prefix = watchPrefix(watch, messages(watchingLabel));
+  const { watching, prefix } = useThreadByline(threadRef);
   const accessibility = resolveSidebarRowAccessibility({
-    title: prefix + thread.title,
+    title: (watching ? messages(watchingLabel) + ", " : "") + prefix + thread.title,
     statusLabel: null,
     projectDisplayName: props.projectDisplayName,
     isActive: props.isRouteActive,
@@ -2651,6 +2667,9 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
                 </ActivityShimmerOverlay>
               ) : null}
             </span>
+            {watching ? (
+              <EyeIcon aria-hidden className="size-3.5 shrink-0 text-secondary-label" />
+            ) : null}
             <span id={`${props.resultId}-pr`} className="contents">
               <ThreadSearchPullRequestNumber
                 thread={thread}

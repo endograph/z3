@@ -1,5 +1,6 @@
-import { useIsSomeoneElses } from "../multiplayer/useMultiplayer";
-import { watchingLabel, watchPrefix } from "@t3tools/client-runtime/state/thread-watches";
+import { useIsInvited } from "../../state/invitations";
+import { useOtherPersonsThread } from "../multiplayer/useMultiplayer";
+import { watchingLabel, threadByline } from "@t3tools/client-runtime/state/thread-watches";
 import { threadWatches } from "../../state/threadWatches";
 import {
   threadGroupRowLayout,
@@ -1477,6 +1478,36 @@ export const ThreadListPendingRow = memo(function ThreadListPendingRow(props: {
   );
 }, rowPropsEqual);
 
+const noop = () => {};
+/** Rows that open a thread without offering swipe or long-press edits. */
+export const browseThreadRowProps = {
+  onOpenThreadPullRequests: noop,
+  onDeleteThread: noop,
+  onNewThreadOnBranch: noop,
+  onRenameThread: noop,
+  onRegenerateThreadTitle: noop,
+  onSettleThread: async () => false,
+  onSnoozeThread: noop,
+  onUnsnoozeThread: noop,
+  onUnsettleThread: noop,
+  onArchiveThread: noop,
+  onPinThread: noop,
+  onUnpinThread: noop,
+  onSetThreadAutoSettle: noop,
+  settlementSupported: false,
+  snoozeSupported: false,
+  snoozePresets: undefined,
+  pinningSupported: false,
+  autoSettleOptOutSupported: false,
+  titleRegenerationSupported: false,
+  canOperateThread: false,
+  triageOnly: false,
+  canShare: false,
+  canMoveThreads: false,
+  onSwipeableWillOpen: noop,
+  onSwipeableClose: noop,
+} as const;
+
 export const ThreadListRow = memo(function ThreadListRow(props: {
   readonly outline?: ThreadGroupRow | undefined;
   /** The last row under its group's heading: the connector ends here. */
@@ -1587,11 +1618,13 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     onToggleMultiSelect,
   } = props;
   const ref = { environmentId: thread.environmentId, threadId: thread.id };
-  const readOnly = useIsSomeoneElses(ref);
-  const watch = useAtomValue(threadWatches.indicator(ref));
-  const displayTitle =
-    (readOnly && !watch ? gt`Read only` + " · " : watchPrefix(watch, m(watchingLabel))) +
-    thread.title;
+  const { readOnly, watching, prefix } = threadByline(
+    useOtherPersonsThread(ref),
+    useIsInvited(ref.environmentId),
+    useAtomValue(threadWatches.indicator(ref)),
+    gt`Read only`,
+  );
+  const displayTitle = prefix + thread.title;
   const snoozedRow = props.snoozed === true;
   const pinnedRow = props.pinned === true;
   const selectionMode = props.selectionMode === true;
@@ -1692,7 +1725,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         : null;
   const baseAccessibilityLabel = threadListRowAccessibilityLabel(
     {
-      title: displayTitle,
+      title: watching ? m(watchingLabel) + ", " + displayTitle : displayTitle,
       variant,
       woke: !pendingSync && showsWoke,
       statusLabel: pendingSync ? undefined : (statusLabel?.label ?? undefined),
@@ -2445,6 +2478,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         : null,
     environmentLabel: props.environmentLabel,
     environmentMachine: props.environmentMachine,
+    watching,
     agents: providerInstance
       ? {
           instance: providerInstance,
@@ -3026,6 +3060,7 @@ export interface ThreadRowItemContent {
   readonly pullRequestAction?: { readonly label: string; readonly onPress: () => void } | null;
   readonly environmentLabel: string | null;
   readonly environmentMachine?: EnvironmentMachineKind | undefined;
+  readonly watching?: boolean;
   readonly agents: {
     readonly instance: ThreadRowProviderInstance;
     readonly iconUrl: string | null | undefined;
@@ -3229,9 +3264,13 @@ export function threadRowItemNode(
         <View className="flex-row items-center gap-1">{badge}</View>
       );
     }
-    case "agents":
+    case "agents": {
+      const eye = content.watching ? (
+        <SymbolView name="eye" size={15} tintColorClassName={tone.icon} />
+      ) : null;
       return agents ? (
         <View className="flex-row items-center">
+          {eye ? <View className="mr-1.5">{eye}</View> : null}
           {agents.earlier?.map((provider) => (
             // Clipped, not covered: the next logo starts 6px in, and a clip holds on any row
             // background, including the hover one.
@@ -3259,7 +3298,10 @@ export function threadRowItemNode(
             </Text>
           ) : null}
         </View>
-      ) : null;
+      ) : (
+        eye
+      );
+    }
     case "subagents":
       return content.subagents > 0 ? (
         <View className="flex-row items-center gap-1">
