@@ -10,8 +10,8 @@ export const TILE = "assets/foxnet/z3/z3-ios-1024.png";
 export const MAC_ICON = "assets/foxnet/z3/app-icon.icon";
 
 /**
- * Without it: browser tabs, by size in pixels. Renders of the SVGs beside them. At 16 pixels the
- * white line inside the neon only blurs, so that size has its own drawing.
+ * The same drawing without it: browser tabs, by size in pixels. Scaled from the layer in MAC_ICON.
+ * favicon.svg beside them is the same picture, for project icons.
  */
 export const FAVICONS = {
   16: "assets/foxnet/z3/favicon-16.png",
