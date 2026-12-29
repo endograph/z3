@@ -11,7 +11,8 @@ export const MAC_ICON = "assets/foxnet/z3/app-icon.icon";
 
 /**
  * The same drawing without it: browser tabs, by size in pixels. Scaled from the layer in MAC_ICON.
- * favicon.svg beside them is the same picture, for project icons.
+ * project-icon.png beside them is the same picture, for project and thread icons. Not an SVG: the
+ * phone apps fill its loops with black.
  */
 export const FAVICONS = {
   16: "assets/foxnet/z3/favicon-16.png",
