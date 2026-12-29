@@ -20,6 +20,10 @@ export const BETA_PASS_NATIVE_CALLBACK = "z3://attest";
 export const BETA_PASS_HEADER = "x-z3-beta-pass";
 /** A DPoP proof from the pass's key for this request, with the pass as its access token. */
 export const BETA_PASS_PROOF_HEADER = "x-z3-beta-proof";
+/** Shows a pass for the session that signs the request in. */
+export const BETA_PASS_PATH = "/api/auth/beta-pass";
+/** Asks a commons to sign a sign-in request for the page it serves. */
+export const BETA_SIGN_IN_PATH = "/api/auth/beta-sign-in";
 
 const CLOCK_SKEW_SECONDS = 60;
 const REQUEST_LIFETIME_SECONDS = 300;
@@ -41,11 +45,15 @@ const Claims = Schema.Struct({
 });
 export type BetaPassClaims = typeof Claims.Type;
 
+const Device = Schema.String.check(Schema.isPattern(/^[\p{L}\p{N} ._()-]{1,64}$/u));
+export const BetaSignInRequest = Schema.Struct({ nonce: Thumbprint, device: Device });
+export type BetaSignInRequest = typeof BetaSignInRequest.Type;
+
 /** What an installed app asks for. Its device key signs all of it, as a DPoP proof's `ath`. */
 const NativeRequest = Schema.Struct({
   callback: Schema.Literal(BETA_PASS_NATIVE_CALLBACK),
   nonce: Thumbprint,
-  device: Schema.String.check(Schema.isPattern(/^[\p{L}\p{N} ._()-]{1,64}$/u)),
+  device: Device,
   iat: Schema.Int,
   exp: Schema.Int,
 });

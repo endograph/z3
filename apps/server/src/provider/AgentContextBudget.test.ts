@@ -26,6 +26,7 @@ import * as CloudManagedEndpointRuntime from "../cloud/ManagedEndpointRuntime.ts
 import * as ServerConfig from "../config.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as BetaGate from "../multiplayer/BetaGate.ts";
 import * as Multiplayer from "../multiplayer/Multiplayer.ts";
 import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
 import * as PersonalAccounts from "../multiplayer/PersonalAccounts.ts";
@@ -328,6 +329,7 @@ const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
     ),
   ),
   Layer.provide(layerPeersAndHandoff),
+  Layer.provide(BetaGate.layerOff),
 );
 
 const utf8Bytes = (text: string) => Buffer.byteLength(text, "utf8");

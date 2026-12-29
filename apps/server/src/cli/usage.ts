@@ -34,6 +34,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as RpcClient from "effect/rpc/RpcClient";
 import * as RpcSerialization from "effect/rpc/RpcSerialization";
 
+import { admitHostSession } from "../multiplayer/BetaGate.ts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
 import { readLiveServerRuntimeState } from "../serverRuntimeState.ts";
@@ -190,6 +191,7 @@ const runUsage = Effect.fn("cli.usage")(
         }),
         (session) =>
           Effect.gen(function* () {
+            yield* admitHostSession(session);
             const protocolLayer = RpcClient.layerProtocolSocket().pipe(
               Layer.provide(
                 Socket.layerWebSocket(url.toString(), {

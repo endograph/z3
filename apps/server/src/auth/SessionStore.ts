@@ -401,6 +401,10 @@ export const SessionCredentialError = Schema.Union([
 ]);
 export type SessionCredentialError = typeof SessionCredentialError.Type;
 
+export type SessionCheck = (
+  sessionId: AuthSessionId,
+) => Effect.Effect<void, ServerAuthInvalidCredentialError | ServerAuthInternalError>;
+
 export class SessionStore extends Context.Service<
   SessionStore,
   {
@@ -432,6 +436,8 @@ export class SessionStore extends Context.Service<
           void,
           ServerAuthInvalidCredentialError | ServerAuthInternalError
         >;
+        /** Can refuse a session that may renew otherwise. A refusal leaves its window as it is. */
+        readonly beforeRenewal?: SessionCheck | undefined;
       },
     ) => Effect.Effect<
       IssuedSession,
@@ -1087,6 +1093,7 @@ const make = Effect.gen(function* () {
           observedAt: now,
         });
       }
+      if (input.beforeRenewal) yield* input.beforeRenewal(claims.sid);
       yield* input.consumeProof;
       const renewGrant = Effect.gen(function* () {
         const grant = isPersonSubject(claims.sub)

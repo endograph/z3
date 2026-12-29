@@ -21,6 +21,7 @@ import * as Signature from "effect/crypto/Signature";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -554,6 +555,7 @@ export const runCloudCommand = Effect.fn("cloud.cli.run_cloud_command")(function
     | ServerConfig.ServerConfig
     | ServerEnvironment.ServerEnvironmentIdentity
     | ManagedPolicy.ManagedPolicy
+    | SqlClient.SqlClient
   >,
   options?: {
     readonly quietLogs?: boolean;

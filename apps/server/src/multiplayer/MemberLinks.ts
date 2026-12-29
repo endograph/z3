@@ -15,7 +15,14 @@ import * as McpOAuth from "../auth/McpOAuth.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import { FOLLOWER_TOOLS } from "../mcp/McpInvocationContext.ts";
-import { hashLinkCode, type LinkBinding, MultiplayerStore } from "./MultiplayerStore.ts";
+import { BETA_PASS_PATH } from "@t3tools/shared/betaPass";
+import { BetaGate } from "./BetaGate.ts";
+import {
+  hashLinkCode,
+  type LinkBinding,
+  memberSubject,
+  MultiplayerStore,
+} from "./MultiplayerStore.ts";
 import {
   bindFollowSession,
   followerOf,
@@ -33,6 +40,7 @@ const ASK_IN_APP =
 
 const INVITED_ROUTES: ReadonlySet<string> = new Set([
   "/api/auth/session",
+  BETA_PASS_PATH,
   "/api/auth/websocket-ticket",
   // Apps ask for a ticket by its use. The other uses stay closed.
   "/api/auth/websocket-ticket/rpc",
@@ -94,22 +102,24 @@ export const layerAuth = Layer.effect(
           return yield* refuse("Someone invited to single threads cannot open this stream.");
         },
       ),
-      authenticateMcpClient: Effect.fn("MemberLinks.authenticateMcpClient")(function* (request) {
-        const client = yield* base.authenticateMcpClient(request);
-        const follower = yield* followerOf(sql, client.sessionId).pipe(Effect.orDie);
-        if (follower !== undefined) {
-          const isLive = yield* isInvited(sql, follower).pipe(Effect.orDie);
-          if (!client.peerLink || !isLive || !(yield* isFollowerRequest(request))) {
-            return yield* refuse("This link only follows threads its person was invited to.");
+      authenticateMcpClient: Effect.fn("MemberLinks.authenticateMcpClient")(
+        function* (request, beforeRenewal) {
+          const client = yield* base.authenticateMcpClient(request, beforeRenewal);
+          const follower = yield* followerOf(sql, client.sessionId).pipe(Effect.orDie);
+          if (follower !== undefined) {
+            const isLive = yield* isInvited(sql, follower).pipe(Effect.orDie);
+            if (!client.peerLink || !isLive || !(yield* isFollowerRequest(request))) {
+              return yield* refuse("This link only follows threads its person was invited to.");
+            }
+            const onlyThreads = yield* invitedThreads(sql, follower).pipe(Effect.orDie);
+            return { ...client, onlyThreads };
           }
-          const onlyThreads = yield* invitedThreads(sql, follower).pipe(Effect.orDie);
-          return { ...client, onlyThreads };
-        }
-        if (!store.isShared()) return client;
-        const link = store.linkSession(client.sessionId);
-        if (client.peerLink && link && (yield* store.isLinkActive(link))) return client;
-        return yield* refuse("The session does not belong to anyone in this commons.");
-      }),
+          if (!store.isShared()) return client;
+          const link = store.linkSession(client.sessionId);
+          if (client.peerLink && link && (yield* store.isLinkActive(link))) return client;
+          return yield* refuse("The session does not belong to anyone in this commons.");
+        },
+      ),
     });
   }),
 );
@@ -127,6 +137,7 @@ export const layerOAuth = Layer.effect(
     const auth = yield* EnvironmentAuth.EnvironmentAuth;
     const sessions = yield* SessionStore.SessionStore;
     const sql = yield* SqlClient.SqlClient;
+    const gate = yield* BetaGate;
     const approved = new Map<string, { readonly link: LinkBinding; readonly expiresAt: number }>();
     /** The same for people invited to single threads, who link nothing but a follow. */
     const followers = new Map<string, { readonly id: string; readonly expiresAt: number }>();
@@ -191,6 +202,7 @@ export const layerOAuth = Layer.effect(
         const code = input.token.code === undefined ? "" : Redacted.value(input.token.code);
         const follower = followers.get(code);
         if (follower !== undefined) {
+          if (!(yield* gate.admits(follower.id))) return yield* invalid;
           followers.delete(code);
           const issued = yield* base.exchangeCode(input);
           const session = yield* sessions
@@ -210,6 +222,9 @@ export const layerOAuth = Layer.effect(
         }
         if (!store.isShared()) return yield* base.exchangeCode(input);
         const entry = approved.get(code);
+        if (entry && !(yield* gate.admits(memberSubject(entry.link.memberId)))) {
+          return yield* invalid;
+        }
         approved.delete(code);
         if (
           entry === undefined ||

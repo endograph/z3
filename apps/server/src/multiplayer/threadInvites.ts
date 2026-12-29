@@ -39,7 +39,7 @@ export const inviteTables = [
 const INVITED_PREFIX = "invited:";
 
 /** The whole subject is the id, so it can never equal a member's. */
-const invitedId = (personId: string) => MemberId.make(INVITED_PREFIX + personId);
+export const invitedId = (personId: string) => MemberId.make(INVITED_PREFIX + personId);
 export const isInvitedId = (id: string) => id.startsWith(INVITED_PREFIX);
 
 /** Either sign is enough to keep a session from being taken for the owner's. */

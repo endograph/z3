@@ -60,6 +60,7 @@ export const makeExternalMcpResolver = Effect.gen(function* () {
         providerInstanceId: ProviderInstanceId.make("external"),
       },
       client: undefined,
+      externalSessionId: session.sessionId,
     } satisfies McpInvocationScope;
   });
 });
@@ -81,7 +82,9 @@ export const layer = Layer.effect(
   ExternalMcpResolver,
   Effect.map(makeExternalMcpResolver, (resolve) =>
     ExternalMcpResolver.of({
-      resolve: (request) => resolve(request).pipe(Effect.orElseSucceed(() => undefined)),
+      resolve: Effect.fn("ExternalMcpResolver.resolve")((request) =>
+        resolve(request).pipe(Effect.orElseSucceed(() => undefined)),
+      ),
     }),
   ),
 );

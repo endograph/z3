@@ -55,6 +55,7 @@ import * as TerminalManager from "../terminal/Manager.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import { runAs } from "./CurrentPerson.ts";
+import { BetaGate } from "./BetaGate.ts";
 import * as MultiplayerStore from "./MultiplayerStore.ts";
 import * as PersonalAccounts from "./PersonalAccounts.ts";
 import * as SharedThreads from "./SharedThreads.ts";
@@ -115,6 +116,7 @@ export const layer = Layer.effect(
     const sql = yield* SqlClient.SqlClient;
     const store = yield* MultiplayerStore.MultiplayerStore;
     const auth = yield* EnvironmentAuth.EnvironmentAuth;
+    const gate = yield* BetaGate;
     const sessionStore = yield* SessionStore.SessionStore;
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const joins = yield* SharedThreads.SharedThreadJoins;
@@ -541,6 +543,7 @@ export const layer = Layer.effect(
 
     /** Ends the sessions and pairing links with this subject. Follow links are asked every time. */
     const endSubject = Effect.fn("Multiplayer.endSubject")(function* (subject: string) {
+      yield* gate.clear(subject);
       yield* Effect.forEach(
         (yield* auth.listPairingLinks()).filter((link) => link.subject === subject),
         (link) => auth.revokePairingLink(link.id),
