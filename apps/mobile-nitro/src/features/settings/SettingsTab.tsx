@@ -14,6 +14,7 @@ import { HomeScreen } from "../home/HomeScreen.tsx";
 import { IssuesScreen } from "../issues/IssuesScreen.tsx";
 import { PullRequestsScreen } from "../pull-requests/PullRequestsScreen.tsx";
 import { UsageAccountScreen } from "../usage/UsageAccountScreen.tsx";
+import { ExploreScreen } from "../ExploreScreen.tsx";
 import { UsageScreen } from "../usage/UsageScreen.tsx";
 import {
   AboutScreen,
@@ -523,6 +524,12 @@ export function SettingsTab() {
         component={IssuesScreen}
         getId={() => "OverflowIssues"}
         options={{ title: m(msg({ context: "screen title, list of issues" })`Issues`) }}
+      />
+      <SettingsStack.Screen
+        name="OverflowExplore"
+        component={ExploreScreen}
+        getId={() => "OverflowExplore"}
+        options={{ title: m(msg("Explore")) }}
       />
       <SettingsStack.Screen
         name="OverflowUsage"

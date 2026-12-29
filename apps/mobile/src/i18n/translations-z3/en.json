@@ -295,7 +295,15 @@
     "fdb07d6509f37d90": "Bot",
     "fdc6a5da81ef2295": "Sign in with the invited email or public key.",
     "fe835b750db335d8": ["You are in ", ["name"]],
-    "ff8d6b1e787ba9ce": "Check the email address and public keys."
+    "ff8d6b1e787ba9ce": "Check the email address and public keys.",
+    "b9f06d13e0301ae9": "Explore",
+    "53a8473c6782e4a9": "No threads",
+    "b700919b0b439148": "Online",
+    "290697130e4e1406": "Reconnecting",
+    "1d095d46a6d14ca4": "Syncing",
+    "9547d15a5f00f09d": "Access ended",
+    "d95855c349d15cb6": [["count", "plural", { "one": [["count"], " thread"], "other": [["count"], " threads"] }]],
+    "4fa76a4d3332d6bf": "View profile"
   },
   "changed": {},
   "removed": [

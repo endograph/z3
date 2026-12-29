@@ -35,7 +35,7 @@ import {
   SidebarStageBackdrop,
   useEnvironmentStageLabel,
 } from "../SidebarStageBackdrop";
-import { EnvironmentsRow } from "../environments/EnvironmentsRow";
+import { CompassIcon } from "lucide-react";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
@@ -347,6 +347,16 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               onClick={handleIssuesClick}
             />
           ) : null}
+          {!hasOnlyInvitations && !hiddenEntries.includes("environments") ? (
+            <SidebarUtilityItem
+              icon={<CompassIcon />}
+              label={gt`Explore`}
+              onClick={() => {
+                if (isMobile) setOpenMobile(false);
+                void navigate({ to: "/explore" });
+              }}
+            />
+          ) : null}
           {!hasOnlyInvitations && !hiddenEntries.includes("usage") ? (
             <SidebarUtilityItem
               icon={<ChartNoAxesColumnIcon />}
@@ -391,7 +401,6 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
       <div className="-mb-1 flex flex-col gap-2 empty:hidden">
         <SidebarProviderUpdatePill />
         <SidebarUpdateArchitectureWarning />
-        <EnvironmentsRow />
       </div>
       <div className={cn(isElectron && "drag-region")}>
         <SidebarUtilityMenu />

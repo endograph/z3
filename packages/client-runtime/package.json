@@ -214,6 +214,7 @@
     "./thread-group-editor": "./src/threadGroupEditor.ts",
     "./state/thread-workspaces": "./src/state/threadWorkspaces.ts",
     "./state/environment-page": "./src/state/environmentPage.ts",
+    "./state/explore": "./src/state/explore.ts",
     "./state/follows": "./src/state/follows.ts",
     "./state/multiplayer": "./src/state/multiplayer.ts",
     "./state/thread-groups": "./src/state/threadGroups.ts",

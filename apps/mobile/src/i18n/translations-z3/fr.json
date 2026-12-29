@@ -307,7 +307,15 @@
     "fdb07d6509f37d90": "Bot",
     "fdc6a5da81ef2295": "Connectez-vous avec l’adresse e-mail ou la clé publique de l’invitation.",
     "fe835b750db335d8": ["Vous êtes dans ", ["name"]],
-    "ff8d6b1e787ba9ce": "Vérifiez l’adresse e-mail et les clés publiques."
+    "ff8d6b1e787ba9ce": "Vérifiez l’adresse e-mail et les clés publiques.",
+    "b9f06d13e0301ae9": "Explorer",
+    "53a8473c6782e4a9": "Aucun fil",
+    "b700919b0b439148": "En ligne",
+    "290697130e4e1406": "Reconnexion",
+    "1d095d46a6d14ca4": "Synchronisation",
+    "9547d15a5f00f09d": "Accès terminé",
+    "d95855c349d15cb6": [["count", "plural", { "one": [["count"], " fil"], "other": [["count"], " fils"] }]],
+    "4fa76a4d3332d6bf": "Voir le profil"
   },
   "changed": {},
   "removed": [

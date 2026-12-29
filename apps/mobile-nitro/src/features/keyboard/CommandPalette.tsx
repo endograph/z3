@@ -127,6 +127,7 @@ const ACTION_ICONS: Readonly<Record<string, string>> = {
   threadRows: "text.alignleft",
   environments: "desktopcomputer",
   scheduledTasks: "clock",
+  explore: "globe",
   usage: "chart.bar.xaxis",
   wrapped: "star",
   archive: "archivebox",
@@ -481,6 +482,13 @@ function OpenCommandPaletteContent() {
         title: m(msg("Open Wrapped 2026")),
         searchTerms: ["wrapped", "year", "recap", "review", "stats", "share"],
         run: () => openAppLink({ kind: "wrapped" }),
+      },
+      {
+        key: "explore",
+        kind: "action",
+        title: m(msg("Explore")),
+        searchTerms: ["people", "environments", "projects"],
+        run: () => openAppLink({ kind: "explore" }),
       },
       {
         key: "usage",

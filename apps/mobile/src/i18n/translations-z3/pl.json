@@ -295,7 +295,15 @@
     "fdb07d6509f37d90": "Bot",
     "fdc6a5da81ef2295": "Zaloguj się adresem e-mail lub kluczem publicznym z zaproszenia.",
     "fe835b750db335d8": ["Jesteś w: ", ["name"]],
-    "ff8d6b1e787ba9ce": "Sprawdź adres e-mail i klucze publiczne."
+    "ff8d6b1e787ba9ce": "Sprawdź adres e-mail i klucze publiczne.",
+    "b9f06d13e0301ae9": "Przeglądaj",
+    "53a8473c6782e4a9": "Brak wątków",
+    "b700919b0b439148": "Online",
+    "290697130e4e1406": "Ponowne łączenie",
+    "1d095d46a6d14ca4": "Synchronizacja",
+    "9547d15a5f00f09d": "Dostęp zakończony",
+    "d95855c349d15cb6": [["count", "plural", { "one": [["count"], " wątek"], "other": [["count"], " wątków"], "few": [["count"], " wątki"], "many": [["count"], " wątków"] }]],
+    "4fa76a4d3332d6bf": "Wyświetl profil"
   },
   "changed": {},
   "removed": [

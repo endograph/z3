@@ -295,7 +295,15 @@
     "fdb07d6509f37d90": "Bot",
     "fdc6a5da81ef2295": "Inicia sesión con el correo o la clave pública de la invitación.",
     "fe835b750db335d8": ["Ya estás en ", ["name"]],
-    "ff8d6b1e787ba9ce": "Revisa la dirección de correo y las claves públicas."
+    "ff8d6b1e787ba9ce": "Revisa la dirección de correo y las claves públicas.",
+    "b9f06d13e0301ae9": "Explorar",
+    "53a8473c6782e4a9": "Sin hilos",
+    "b700919b0b439148": "En línea",
+    "290697130e4e1406": "Reconectando",
+    "1d095d46a6d14ca4": "Sincronizando",
+    "9547d15a5f00f09d": "Acceso finalizado",
+    "d95855c349d15cb6": [["count", "plural", { "one": [["count"], " hilo"], "other": [["count"], " hilos"] }]],
+    "4fa76a4d3332d6bf": "Ver perfil"
   },
   "changed": {},
   "removed": [
