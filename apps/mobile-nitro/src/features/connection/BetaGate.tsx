@@ -98,7 +98,15 @@ function SignInScreen() {
             {m(BETA_COPY.intro)}
           </Text>
           {enteringCode ? (
-            <View layout={{ alignSelf: "stretch", marginTop: 20 }}>
+            <View
+              layout={{
+                alignSelf: "stretch",
+                marginTop: 28,
+                paddingHorizontal: 16,
+                borderWidth: 1,
+              }}
+              style={{ borderColor: theme.inputBorder, cornerRadius: 18 }}
+            >
               <SecureTextField
                 placeholder={m(BETA_COPY.code)}
                 editable={!busy}
@@ -109,7 +117,7 @@ function SignInScreen() {
           ) : null}
           <Pressable
             onPress={() => (enteringCode ? submitCode(code) : void betaSignIn.signIn())}
-            layout={{ marginTop: 28, ...buttonLayout }}
+            layout={{ marginTop: enteringCode ? 12 : 28, ...buttonLayout }}
             style={{ background: colors.foreground, cornerRadius: 18, opacity: busy ? 0.6 : 1 }}
           >
             <Text

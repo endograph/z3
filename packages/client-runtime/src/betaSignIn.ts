@@ -21,8 +21,8 @@ export const BETA_COPY = {
   submitCode: msg("Continue"),
   back: msg("Back"),
   account: msg("Z3 beta"),
-  signedIn: msg("Signed in on this device"),
-  reviewer: msg("Signed in with a review code"),
+  signedIn: msg("Signed in"),
+  reviewer: msg("Review code"),
   signOut: msg("Sign out"),
   signOutTitle: msg("Sign out of the Z3 beta?"),
   signOutDetail: msg("Z3 on this device stays closed until you sign in again. Nothing is deleted."),
@@ -37,15 +37,13 @@ export const BETA_COPY = {
 } as const;
 
 /**
- * An owner's device that was paired with a plain code counts only for itself in the beta, so their
- * linked computers are refused. A session does not say how it was paired, so owners with links are
- * asked. Their own device link then replaces the session with one that is them.
+ * An owner's device that was paired with a plain code counts only for itself in the beta, so a
+ * computer they link is refused, even the first one. A session does not say how it was paired, so
+ * every signed-in owner is asked. Their own device link then replaces the session with one that is
+ * them.
  */
 export const mayNeedOwnerJoin = (status: BetaPassStatus, people: MultiplayerPeople) =>
-  status === "signed-in" &&
-  people.me === OWNER_MEMBER_ID &&
-  people.canManage &&
-  people.links.length > 0;
+  status === "signed-in" && people.shared && people.me === OWNER_MEMBER_ID && people.canManage;
 
 const NOT_STARTED = msg("Could not open the sign-in. Check your connection and try again.");
 const NOT_FINISHED = msg("The sign-in did not finish. Try again.");

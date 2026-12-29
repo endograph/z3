@@ -8,6 +8,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { MultiplayerPeople } from "@t3tools/contracts/multiplayer";
+import * as Option from "effect/Option";
 import { useGT, useMessages } from "gt-react-native";
 import * as SplashScreen from "expo-splash-screen";
 import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
@@ -23,6 +24,7 @@ import { preloadWelcomeArt, WelcomeIntro, welcomePalettes } from "../../componen
 import { useControlTheme } from "../../components/ui/useControlTheme";
 import { connectPairingUrl } from "../../connection/onboarding";
 import { markLaunchSplashHidden } from "../../lib/launch-splash";
+import { usePreparedConnection } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { betaPass, betaSignIn } from "./betaPass";
@@ -187,11 +189,9 @@ export function useBetaAccountRow() {
 export function OwnerJoinSection({
   environmentId,
   people,
-  baseUrl,
 }: {
   readonly environmentId: EnvironmentId;
   readonly people: MultiplayerPeople;
-  readonly baseUrl: string | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -199,11 +199,14 @@ export function OwnerJoinSection({
   const run = useMultiplayerAction(environmentId);
   const connect = useAtomCommand(connectPairingUrl, { reportFailure: false });
   const [busy, setBusy] = useState(false);
-  if (baseUrl === undefined || !mayNeedOwnerJoin(status, people)) return null;
+  const connection = Option.getOrUndefined(usePreparedConnection(environmentId));
+  if (connection === undefined || !mayNeedOwnerJoin(status, people)) return null;
   const join = async () => {
     const link = await run({ type: "device.link", memberId: people.me });
     if (link?.token === undefined) return;
-    const result = await connect({ pairingUrl: memberPairingUrl(baseUrl, link.token) });
+    const result = await connect({
+      pairingUrl: memberPairingUrl(connection.httpBaseUrl, link.token),
+    });
     if (result._tag === "Success") Dialog.alert(gt`This device joined as you`);
     else if (!isAtomCommandInterrupted(result))
       Dialog.alert(

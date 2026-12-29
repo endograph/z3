@@ -94,7 +94,6 @@ function CommonsPeople({ environmentId }: { readonly environmentId: EnvironmentI
   const m = useMessages();
   const { people, label, connected } = useCommons(environmentId);
   const run = useMultiplayerAction(environmentId);
-  const endpoints = usePairingEndpoints(environmentId);
   if (people === null) return null;
   return (
     <>
@@ -175,11 +174,7 @@ function CommonsPeople({ environmentId }: { readonly environmentId: EnvironmentI
           </SettingsSection>
         ),
       )}
-      <OwnerJoinSection
-        environmentId={environmentId}
-        people={people}
-        baseUrl={endpoints[0]?.httpBaseUrl}
-      />
+      <OwnerJoinSection environmentId={environmentId} people={people} />
       <CommonsTexts environmentId={environmentId} people={people} />
     </>
   );
