@@ -12,7 +12,8 @@ import { keepsCopy } from "./rename.mjs";
 
 const REPO = NodePath.resolve(NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)), "../..");
 const TEXT = /\.(?:js|mjs|cjs|html|css|json|svg|webmanifest)$/u;
-const BYTECODE = /\.jsbundle$/u;
+// The app's JavaScript, and in an iPhone app also its program and permission texts.
+const BYTECODE = /\.jsbundle$|^(?:\w+|Info\.plist)$/u;
 // Built from sources the brand step leaves alone: managed policies, and the unlisted triage command.
 const SKIP = /(?:^|\/)(?:node_modules\/|(?:policy|triageSession)-[\w-]+\.mjs$)/u;
 const LEFT = /T3[ -]Code|T3%20Code|(?<![\w-])T3 (?:threads?|tools|system|server|app)\b/gu;

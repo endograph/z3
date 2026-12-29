@@ -44,7 +44,7 @@ const SKIP = [
   // About T3 Code's own issue tracker.
   /^apps\/server\/src\/triage\//u,
 ];
-const BUILT = new Set(["node_modules", "dist", "dist-electron", "ios", ".expo"]);
+const BUILT = new Set(["node_modules", "dist", "dist-electron", ".expo"]);
 
 // What a text rule cannot do: [file, from, to]. A port stops here when upstream changed one.
 const FIXES = [

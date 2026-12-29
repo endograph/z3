@@ -272,6 +272,8 @@ const config: ExpoConfig = {
     supportsTablet: true,
     requireFullScreen: process.env.T3_SHOWCASE_CAPTURE_BUILD === "1",
     bundleIdentifier: iosBundleIdentifier,
+    // App Store Connect refuses a build number it has already seen for a version.
+    ...(repoEnv.T3CODE_IOS_BUILD_NUMBER ? { buildNumber: repoEnv.T3CODE_IOS_BUILD_NUMBER } : {}),
     // Avoid Personal Team fallback: it cannot sign App Groups, Apple sign-in or push entitlements.
     appleTeamId: process.env.T3CODE_APPLE_TEAM_ID?.trim() || "ARK85ZXQ4Z",
     // A Personal Team can't sign associated domains (t3.codes belongs to T3's team anyway).

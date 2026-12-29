@@ -28,12 +28,13 @@ export const AUTOMATION_EMAIL = "noreply@z3.invalid";
 /**
  * Upstream features a build keeps, of `DistributionFeature`. The others reach the T3 team
  * (feedback, triage, starPrompt), are about T3 Code itself (wrapped), or replace Z3 with it
- * (serverUpdates). `telemetry` is the settings for it, which must stay where it can be sent.
+ * (serverUpdates). `telemetry` is the settings for it, which must stay where it can be sent;
+ * without it the phone app, which has no such settings, tells servers not to count it.
  */
 export const FEATURES = {
   installer: [],
   web: ["telemetry"],
   desktop: ["telemetry"],
   server: ["telemetry"],
-  mobile: ["telemetry"],
+  mobile: [],
 };

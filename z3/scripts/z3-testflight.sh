@@ -23,8 +23,8 @@
 # build number. The build number defaults to the UTC time, because App Store
 # Connect wants a higher one for every upload.
 #
-# The tree is a `pnpm install`ed checkout of a source branch that has the
-# mobile-testflight patch. Its .env must be empty: T3's .env.example turns on T3
+# The tree is a `pnpm install`ed checkout of main, with nothing to cherry-pick:
+# archive gives it Z3's name and artwork (brand/brand.mjs). Its .env must be empty: T3's .env.example turns on T3
 # Connect and crash reports to T3, and archive stops if either is configured.
 # The last --tree is remembered.
 #

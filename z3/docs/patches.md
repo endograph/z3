@@ -60,7 +60,8 @@ and the iPhone builds all run it.
 
 The step's files are in the build keys, so changing one rebuilds the server and the clients. An iPhone
 tree gets the change as a generated commit on a detached HEAD; `z3-mobile-prepare.sh` starts again from
-the source branch.
+the source branch. A TestFlight archive is a checkout of `main` that `z3-testflight.sh` gives the same
+commit, so it needs no patch of its own.
 
 `apps/web/public/z3-mark.svg` is the logo without its tile, and `z3-mark-small.svg` has shorter tails
 for text size. The phone's PNGs are renders of them. Tab icons have no tile either: `favicon-*.png` in

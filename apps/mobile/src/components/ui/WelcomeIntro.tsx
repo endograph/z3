@@ -27,6 +27,7 @@ import {
 } from "@t3tools/client-runtime/welcome-motion";
 
 import { useLaunchSplashHidden } from "../../lib/launch-splash";
+import { UnofficialNotice } from "../UnofficialNotice";
 import { useControlTheme } from "./useControlTheme";
 
 // Backgrounds match the native splash and the edges of the welcome artwork.
@@ -233,6 +234,7 @@ export function WelcomeIntro({ children }: { children: ReactNode }) {
       </View>
       <Animated.View className="mt-4 w-full max-w-[432px] items-center px-6" style={contentStyle}>
         {children}
+        <UnofficialNotice color={welcomePalettes[colorScheme].muted} />
       </Animated.View>
     </>
   );
