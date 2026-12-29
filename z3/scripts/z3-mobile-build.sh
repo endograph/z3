@@ -135,6 +135,9 @@ install_app() {
 if [ "$BUILD" = 0 ]; then install_app; exit 0; fi
 echo "tree: $TREE"
 
+# Does nothing for a tree from z3-mobile-prepare.sh.
+node "$ROOT/brand/brand.mjs" mobile "$TREE" --commit
+
 cd "$TREE/apps/mobile"
 fp="$(npx @expo/fingerprint fingerprint:generate --platform ios 2>/dev/null \
   | python3 -c 'import json,sys; print(json.load(sys.stdin)["hash"])')"
@@ -182,6 +185,7 @@ PY
   cp -R "$DD/Build/Products/Release-iphoneos/$scheme.app" "$app_out"
   echo "$fp" > "$STATE/native-fingerprint"
 fi
+node "$ROOT/brand/check.mjs" mobile "$app_out" --source "$TREE"
 echo "built: $app_out ($(elapsed))"
 
 [ "$INSTALL" = 1 ] || exit 0

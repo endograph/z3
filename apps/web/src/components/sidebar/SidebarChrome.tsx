@@ -1,4 +1,4 @@
-import { distribution } from "@t3tools/shared/distribution";
+import { distribution, hasFeature } from "@t3tools/shared/distribution";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -354,7 +354,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               onClick={handleUsageClick}
             />
           ) : null}
-          {distribution ? null : (
+          {hasFeature("wrapped") ? (
             <SidebarUtilityItem
               icon={
                 <>
@@ -370,7 +370,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               label={gt`Wrapped 2026`}
               onClick={handleWrappedClick}
             />
-          )}
+          ) : null}
         </>
       )}
       <SidebarThreadUndoNotice />

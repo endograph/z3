@@ -43,9 +43,9 @@ describe("shouldRequestFoxnetReup", () => {
 describe("foxnet reup copy", () => {
   it("names the version when it is known", () => {
     expect(foxnetReupTooltip("0.0.46-nightly.20261016.3170")).toMatch(
-      /^Reup T3 to 0\.0\.46-nightly\.20261016\.3170\n/,
+      /^Reup Z3 to 0\.0\.46-nightly\.20261016\.3170\n/,
     );
-    expect(foxnetReupTooltip(null)).toMatch(/^Reup T3\n/);
-    expect(foxnetReupConfirmationMessage(null)).toMatch(/^Ask an agent on fox to reup T3\?/);
+    expect(foxnetReupTooltip(null)).toMatch(/^Reup Z3\n/);
+    expect(foxnetReupConfirmationMessage(null)).toMatch(/^Ask an agent on fox to reup Z3\?/);
   });
 });

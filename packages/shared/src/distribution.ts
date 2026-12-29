@@ -1,6 +1,15 @@
+/** What a build of a fork may keep of T3 Code: its services, and what belongs to its team. */
+export type DistributionFeature =
+  | "feedback"
+  | "serverUpdates"
+  | "starPrompt"
+  | "telemetry"
+  | "triage"
+  | "wrapped";
+
 /**
- * Set only in a public build of a fork. `z3/desktop/installer/build.mjs` rewrites this file in its own
- * clean clone, so every other build keeps `null` and behaves as T3 Code does.
+ * Set only in a build of a fork. `z3/brand/brand.mjs` rewrites this file in the build's own copy of
+ * the source, so a checkout keeps `null` and behaves as T3 Code does.
  */
 export interface Distribution {
   readonly name: string;
@@ -17,9 +26,18 @@ export interface Distribution {
   /** Folder of the Electron profile, and prefix of the update cache. */
   readonly profileFolder: string;
   readonly notice: string;
+  /** Its own store listings, or null where it has none. */
+  readonly stores: { readonly ios: string | null; readonly android: string | null };
+  readonly features: ReadonlyArray<DistributionFeature>;
 }
 
 export const distribution: Distribution | null = null as Distribution | null;
 
 export const distributionReleasesUrl =
   distribution && `https://github.com/${distribution.repository}/releases`;
+
+export const hasFeature = (feature: DistributionFeature): boolean =>
+  distribution === null || distribution.features.includes(feature);
+
+export const hasStoreListing = (platform: "ios" | "android"): boolean =>
+  distribution === null || distribution.stores[platform] !== null;

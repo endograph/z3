@@ -119,6 +119,9 @@ archive() {
   eval "$(fnm env --shell bash)"
   fnm use 26.13.1 >/dev/null
 
+  # Does nothing for a tree from z3-mobile-prepare.sh.
+  node "$ROOT/brand/brand.mjs" mobile "$TREE" --commit
+
   cd "$TREE/apps/mobile"
   npx expo config --json 2>/dev/null | python3 -c '
 import json, sys
@@ -145,6 +148,7 @@ if found: sys.exit("configured in this tree: " + ", ".join(found))
     || { grep -E "error:" "$STATE/archive.log" | head -20 >&2; exit 1; }
   app="$ARCHIVE/Products/Applications/$scheme.app"
   [ "$(plist "$app/Info.plist" CFBundleVersion)" = "$build" ] || die "the archive's build number isn't $build"
+  node "$ROOT/brand/check.mjs" mobile "$app" --source "$TREE"
   echo "archived: $ARCHIVE, $(plist "$app/Info.plist" CFBundleShortVersionString) ($build) ($(elapsed))"
 }
 

@@ -288,13 +288,15 @@ def verified_archive(base, name, sums_name, destination):
 # editing comments, docs or unrelated steps here doesn't rebuild the server
 # (and restart it on the next reup). Bump a recipe when a change to this file
 # changes what that build produces.
-SERVER_RECIPE = 1
-CLIENT_RECIPE = 1
+SERVER_RECIPE = 2
+CLIENT_RECIPE = 2
+# The name and artwork of every build (z3/brand). Not part of the patches, so named here.
+BRAND = [*sorted((TOOLS / 'brand').glob('*.mjs')), ROOT / 'assets/foxnet/z3/z3-ios-1024.png']
 
 
 def digest_of(paths, recipe):
     digest = hashlib.sha256(f'recipe {recipe}\n'.encode())
-    for path in paths:
+    for path in [*paths, *BRAND]:
         digest.update(path.read_bytes())
     return digest.hexdigest()[:20]
 
@@ -461,6 +463,14 @@ def focused_tests(source, env, app, names):
         run([source / 'node_modules/.bin/vp', 'test', 'run', *tests], cwd=source / 'apps' / app, env=env)
 
 
+def brand(node, env, *args):
+    run([node, TOOLS / 'brand/brand.mjs', *args], env=env)
+
+
+def check_brand(node, env, kind, output, source):
+    run([node, TOOLS / 'brand/check.mjs', kind, output, '--source', source], env=env)
+
+
 def build(version, destination):
     require_darwin_arm64()
     CACHE.mkdir(parents=True, exist_ok=True)
@@ -473,6 +483,8 @@ def build(version, destination):
         node, env = toolchain(source, version, ['--filter=t3...', '--filter=@t3tools/scripts...'])
         server = source / 'apps/server'
         focused_tests(source, env, 'server', SERVER_PATCHES)
+        journal = work / 'brand-journal'
+        brand(node, env, 'server', source, '--version', version, '--journal', journal)
         # No full typecheck: upstream CI already checks each release, and a
         # whole-server tsc costs ~2 minutes on the build host.
         run([source / 'node_modules/.bin/vp', 'run', 'build:bundle'], cwd=server,
@@ -488,6 +500,9 @@ def build(version, destination):
             platform = release_archive(version, published / 'release')
         runtime = artifact / 'runtime'
         shutil.copytree(server / 'dist', runtime)
+        check_brand(node, env, 'server', runtime, source)
+        # The web build starts from this tree and applies more patches to it.
+        brand(node, env, 'restore', source, '--journal', journal)
         if platform.is_dir():
             published_client = platform / 'client'
             shutil.copytree(platform / 'node_modules', runtime / 'node_modules', symlinks=False)
@@ -577,8 +592,9 @@ def build_web(version, destination, published_client, kind='web'):
         else:
             sha, source = fetch_source(version, work)
             apply_patches(source, patches)
-        _, env = toolchain(source, version, ['--filter=@t3tools/web...', '--filter=@t3tools/scripts...'])
+        node, env = toolchain(source, version, ['--filter=@t3tools/web...', '--filter=@t3tools/scripts...'])
         focused_tests(source, env, 'web', extra)
+        brand(node, env, kind, source, '--version', version)
         skip_licenses_plugin(source)
         # Release builds ship the client without sourcemaps.
         run([source / 'node_modules/.bin/vp', 'build'], cwd=source / 'apps/web',
@@ -586,11 +602,11 @@ def build_web(version, destination, published_client, kind='web'):
         out = work / 'web'
         client = out / 'client'
         shutil.copytree(source / 'apps/web/dist', client, ignore=shutil.ignore_patterns('.vite'))
-        # The release's top-level files (channel brand icons, manifest,
-        # licenses) that the release applies after building. index.html stays
-        # ours: it names our hashed assets.
+        check_brand(node, env, kind, client, source)
+        # What only the release has, such as its licenses. Its icons and manifest are
+        # T3 Code's, and index.html names its own hashed assets.
         for item in published_client.iterdir():
-            if item.is_file() and item.name != 'index.html':
+            if item.is_file() and not (client / item.name).exists():
                 shutil.copy2(item, client / item.name)
         # Keep the published chunks too, so a tab loaded before the swap can
         # still lazy-load its routes. Hashed names; ours win a collision.

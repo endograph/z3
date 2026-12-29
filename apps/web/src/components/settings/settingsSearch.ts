@@ -1,4 +1,4 @@
-import { distribution } from "@t3tools/shared/distribution";
+import { distribution, hasFeature } from "@t3tools/shared/distribution";
 import { HOSTED_APP_CHANNEL } from "~/branding";
 import { isElectron } from "~/env";
 import { isMacPlatform, isWindowsPlatform, normalizeSearchText } from "~/lib/utils";
@@ -2233,10 +2233,9 @@ export function filterAvailableSettingsSearchItems(
 const STOCK_ONLY_SETTINGS: ReadonlySet<string> = new Set([
   "update-track",
   "mobile-app",
-  "privacy-policy",
   "agent-feedback",
-  "telemetry",
 ]);
+const TELEMETRY_SETTINGS: ReadonlySet<string> = new Set(["privacy-policy", "telemetry"]);
 
 /** The settings that exist on this platform and app channel. */
 export function settingsForThisPlatform(
@@ -2247,6 +2246,7 @@ export function settingsForThisPlatform(
     (item) =>
       (isElectron || item.desktopOnly !== true) &&
       (distribution === null || !STOCK_ONLY_SETTINGS.has(item.id)) &&
+      (hasFeature("telemetry") || !TELEMETRY_SETTINGS.has(item.id)) &&
       (!item.releaseChannelOnly || isElectron || HOSTED_APP_CHANNEL !== null) &&
       (!item.macOnly || isMacPlatform(platform)) &&
       (!item.nonMacOnly || !isMacPlatform(platform)) &&

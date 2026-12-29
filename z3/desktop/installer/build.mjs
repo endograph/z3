@@ -8,7 +8,9 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import * as NodeUtil from "node:util";
 
-import { brand, NAME, REPOSITORY } from "./brand.mjs";
+import { brand } from "../../brand/brand.mjs";
+import { check } from "../../brand/check.mjs";
+import { NAME, REPOSITORY } from "../../brand/config.mjs";
 import { BETA_NAMES, inspect, savedValues } from "./inspect.mjs";
 import { nextVersion, VERSION_PATTERN } from "./version.mjs";
 
@@ -97,7 +99,7 @@ const run = (command, ...args) =>
 console.log(`${NAME} ${version} from ${commit.slice(0, 11)}, on T3 Code ${upstreamVersion}`);
 console.log(env[BETA_NAMES[0]] ? "The private beta is on" : "Without the private beta");
 run("pnpm", "install", "--frozen-lockfile", "--reporter=silent");
-await brand(source, { version, upstreamVersion });
+await brand(source, "installer", { version, upstreamVersion });
 run("node", "scripts/i18n-check.ts", "apps/web", "apps/desktop");
 
 NodeFS.rmSync(out, { recursive: true, force: true });
@@ -118,6 +120,10 @@ for (const [index, arch] of options.arch.entries()) {
       ? ["--mock-updates", "--mock-update-server-port", options["test-feed-port"]]
       : []),
   );
+  const leftovers = ["apps/web/dist", "apps/server/dist", "apps/desktop/dist-electron"].flatMap(
+    (built) => check("installer", NodePath.join(source, built), source),
+  );
+  if (leftovers.length > 0) throw new Error(`T3 Code is still in it:\n- ${leftovers.join("\n- ")}`);
   inspect(NodePath.join(folder, `${NAME}-${version}-${arch}.zip`), {
     repo,
     version,

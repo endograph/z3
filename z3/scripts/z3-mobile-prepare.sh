@@ -8,7 +8,8 @@
 #   (scripts/port.sh), at ~/.t3/scratch/mobile. It includes the desktop and
 #   server patches; mobile-bots builds on them. Every release uses this same
 #   folder, because Xcode's caches are keyed by path;
-# - .env from .env.example, and `pnpm install`.
+# - .env from .env.example, and `pnpm install`;
+# - Z3's name and artwork (z3/brand), as a generated commit on top.
 #
 # On success the tree's path goes into ~/.t3/z3/tree, which z3-mobile-build.sh
 # uses as its default. --force deletes an existing tree and starts again; without
@@ -53,6 +54,9 @@ fnm use 26.13.1 >/dev/null
 (cd "$TREE" && nice -n 10 npx --yes pnpm@12.14.0 install --frozen-lockfile \
   --config.minimum-release-age=0 > "$STATE/pnpm-install.log" 2>&1) \
   || { tail -20 "$STATE/pnpm-install.log" >&2; exit 1; }
+
+# A generated commit on top, so the tree stays clean and shows what it was made from.
+node "$ROOT/z3/brand/brand.mjs" mobile "$TREE" --version "$V" --commit
 
 echo "$TREE" > "$STATE/tree"
 echo "ready: $TREE (now z3-mobile-build.sh's default tree)"

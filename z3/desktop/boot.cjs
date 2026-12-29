@@ -3,10 +3,11 @@
 "use strict";
 const os = require("node:os");
 const path = require("node:path");
-const { app, dialog, ipcMain, Menu } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, shell } = require("electron");
 
 const NAME = "Z3";
 const SCHEME = "z3";
+const RELEASES = "https://github.com/rt2zz/z3/releases";
 const root = path.resolve(__dirname);
 
 process.env.T3CODE_HOME = process.env.Z3_DESKTOP_HOME || path.join(os.homedir(), ".t3", "z3-app");
@@ -62,17 +63,33 @@ dialog.showMessageBox = (...args) => {
 const showErrorBox = dialog.showErrorBox.bind(dialog);
 dialog.showErrorBox = (title, content) => showErrorBox(brand(title), brand(content));
 
-// The sidebar's wordmark is drawn, not named. If upstream changes it, it shows T3 Code again.
-const WORDMARK = 'a svg[aria-label="T3"]';
-const WORDMARK_CSS = `${WORDMARK} { display: none }
-${WORDMARK} + span { font-size: 0; color: inherit; overflow: visible; text-box: normal; padding: 0 }
-${WORDMARK} + span::before { content: "${NAME}"; font-size: 0.875rem; font-weight: 700 }`;
-app.on("web-contents-created", (_event, contents) => {
-  contents.on("dom-ready", () => {
-    if (contents.getURL().startsWith("t3code://app"))
-      contents.insertCSS(WORDMARK_CSS).catch(() => {});
-  });
-});
+// The recovery page and the permission helper are pages in a data: URL, in the user's language.
+const PAGE = "data:text/html;charset=utf-8,";
+const loadURL = BrowserWindow.prototype.loadURL;
+BrowserWindow.prototype.loadURL = function (url, ...args) {
+  const page =
+    typeof url === "string" && url.startsWith(PAGE)
+      ? PAGE + encodeURIComponent(brand(decodeURIComponent(url.slice(PAGE.length))))
+      : url;
+  return loadURL.call(this, page, ...args);
+};
+// The helper shows T3's own copy of the app icon. identity.mjs puts Z3's in Resources.
+const createFromPath = nativeImage.createFromPath.bind(nativeImage);
+nativeImage.createFromPath = (file) =>
+  createFromPath(
+    /[\\/]prod-resources[\\/]icon\.png$/.test(file)
+      ? path.join(process.resourcesPath, "z3-icon.png")
+      : file,
+  );
+// Where T3 offers its own app, which would replace this one.
+const openExternal = shell.openExternal.bind(shell);
+shell.openExternal = (url, ...args) =>
+  openExternal(
+    /^https:\/\/(?:github\.com\/pingdotgg\/t3code\/releases|t3\.codes\/download)\b/.test(url)
+      ? RELEASES
+      : url,
+    ...args,
+  );
 
 // The name the UI shows. If upstream renames the channel, the UI says T3 Code again.
 const on = ipcMain.on.bind(ipcMain);

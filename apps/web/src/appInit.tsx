@@ -1,4 +1,4 @@
-import { distribution } from "@t3tools/shared/distribution";
+import { hasFeature } from "@t3tools/shared/distribution";
 import {
   scopedThreadKey,
   scopeProjectRef,
@@ -335,7 +335,7 @@ export function startAppServices(): AppRouter {
   startDefaultThemeAdoption();
   startModelPreferencesMigration();
   startFollowingWorkspaceDefaults();
-  if (distribution === null) startGitHubStarPromptSync();
+  if (hasFeature("starPrompt")) startGitHubStarPromptSync();
   startAgentOpenedPreviews();
   if (isElectron) startElectronBrowserHost();
   startPreviewTitleRecording();

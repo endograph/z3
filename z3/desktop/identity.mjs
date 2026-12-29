@@ -70,11 +70,7 @@ for (const icon of ["Assets.car", "app-icon.icns"]) {
   NodeFS.copyFileSync(NodePath.join(icons, icon), NodePath.join(resources, icon));
 }
 
-const feed = NodePath.join(resources, "app-update.yml");
-NodeFS.writeFileSync(
-  feed,
-  NodeFS.readFileSync(feed, "utf8").replace(
-    /^updaterCacheDirName:.*$/m,
-    "updaterCacheDirName: z3-updater",
-  ),
-);
+NodeFS.copyFileSync(NodePath.join(icons, "icon.png"), NodePath.join(resources, "z3-icon.png"));
+
+// T3 Code's releases would replace this app. Without a feed it does not look for any.
+NodeFS.rmSync(NodePath.join(resources, "app-update.yml"));

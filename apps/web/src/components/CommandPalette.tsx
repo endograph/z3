@@ -1,5 +1,5 @@
 import { useChatWorkspaces } from "../hooks/useChatWorkspaces";
-import { distribution } from "@t3tools/shared/distribution";
+import { hasFeature } from "@t3tools/shared/distribution";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { type MessageResolver } from "../i18n/messages";
@@ -1595,7 +1595,7 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
-  if (distribution === null && triageEnvironmentId !== null && canTriage) {
+  if (hasFeature("triage") && triageEnvironmentId !== null && canTriage) {
     actionItems.push({
       kind: "action",
       value: "action:triage",
@@ -2085,7 +2085,7 @@ function OpenCommandPaletteDialog(props: {
   });
 
   // Wrapped is T3 Code's own year in review.
-  if (distribution === null) {
+  if (hasFeature("wrapped")) {
     actionItems.push({
       kind: "action",
       value: "action:wrapped",

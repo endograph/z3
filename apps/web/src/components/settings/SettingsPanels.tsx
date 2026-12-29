@@ -1,4 +1,4 @@
-import { distribution } from "@t3tools/shared/distribution";
+import { distribution, hasFeature } from "@t3tools/shared/distribution";
 import { scopedIdleCompaction } from "@t3tools/client-runtime/provider-advanced";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
@@ -1329,7 +1329,7 @@ export function GeneralSettingsPanel() {
       </SettingsSection>
 
       <SettingsSection id="privacy" title={gt`Privacy & telemetry`}>
-        {distribution ? null : <TelemetrySettings />}
+        {hasFeature("telemetry") ? <TelemetrySettings /> : null}
       </SettingsSection>
     </SettingsPageContainer>
   );
@@ -2885,7 +2885,7 @@ export function AboutSettingsPanel() {
       </SettingsSection>
 
       <SettingsSection id="legal" title={gt`Legal`}>
-        {distribution ? null : (
+        {hasFeature("telemetry") ? (
           <SettingsRow
             {...setting("privacy-policy")}
             description={
@@ -2903,7 +2903,7 @@ export function AboutSettingsPanel() {
               </Button>
             }
           />
-        )}
+        ) : null}
         <SettingsRow
           {...setting("open-source-licenses")}
           description={gt`Notices for dependencies, assets, and optional tools used by T3 Code.`}

@@ -49,10 +49,8 @@ release had an Intel version, every later one needs it too, or Intel Macs cannot
   name and every value in `z3/.env`, and stops if it finds one. The two public values of the private
   beta are the exception: the build takes them from the environment or `z3/.env`. Only the Apple team's id may appear,
   inside code signatures: every signed app shows it there, with the team's name.
-- `brand.mjs` writes `packages/shared/src/distribution.ts` and replaces the name in the source and
-  in every translation. In the repository `distribution` is `null`, so other builds do not change.
-  Text about T3 Connect, T3 Chat and T3 Tools stays, because those are theirs.
-- If it stops with "expected text not found", upstream changed that file. Update `brand.mjs`.
+- `z3/brand/brand.mjs` gives the clone Z3's name and artwork, and `check.mjs` searches what was
+  built for leftovers. Every Z3 build does this; see [Name and artwork](patches.md#name-and-artwork).
 
 ## Versions
 

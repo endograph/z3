@@ -42,6 +42,29 @@ test the committed checkout explicitly, including on a feature branch.
 The iOS preparation script takes the same override and otherwise requires a
 nightly branch. Generated files in `~/.t3/z3/patches/` are disposable.
 
+## Name and artwork
+
+The repository keeps T3 Code's name, so a port has nothing to merge. `z3/brand/brand.mjs` turns a
+build's own copy of the source into Z3: the public Mac app, the server, web and desktop client builds,
+and the iPhone builds all run it.
+
+- `config.mjs` has the name, links, artwork, stores and which upstream features each build keeps. The
+  step writes them to `packages/shared/src/distribution.ts`, which is `null` in the repository. App code
+  asks `hasFeature`, never which build it is.
+- `rename.mjs` decides which mentions of T3 Code change. T3 Connect, T3 Chat, T3 accounts, the GitHub app
+  and names that other programs compare with stay.
+- `brand.mjs` has a short list of what a text rule cannot do. If it stops with "expected text not
+  found", upstream changed that file: update the list.
+- `check.mjs` only reads. Each build runs it on what it made and stops at T3 Code's name or icons, or at a
+  name that must not be Z3's. A sentence that should keep T3 Code's name goes in `KEEP_COPY`.
+
+The step's files are in the build keys, so changing one rebuilds the server and the clients. An iPhone
+tree gets the change as a generated commit on a detached HEAD; `z3-mobile-prepare.sh` starts again from
+the source branch.
+
+`apps/web/public/z3-mark.svg` is the logo without its tile, and `z3-mark-small.svg` has shorter tails
+for text size. The phone's PNGs are renders of them. Icons keep the dark tile.
+
 ## The desktop app: Z3 beside vanilla
 
 The desktop build is a separate app, Z3, so stock T3 Code can stay installed and
@@ -51,10 +74,10 @@ release's app, in this order.
 1. Replace `apps/server/dist` in `app.asar` with our server and desktop client.
 2. Put `boot.cjs` in `app.asar` as the entry point. It gives the app its own T3 home
    (`~/.t3/z3-app`), Electron profile (`Application Support/z3`), `z3://` links and
-   name, then runs T3's main process unchanged. The menus, message boxes and sidebar
-   wordmark are renamed there too.
+   name, then runs T3's main process unchanged. Menus, message boxes, the permission helper
+   and the recovery page are renamed there too, and download links go to Z3's releases.
 3. `identity.mjs <stock .app> <Z3.app> <icons>`: bundle name and id, helpers, link
-   scheme, icon (`icon.sh` compiles it) and updater cache.
+   scheme and icon (`icon.sh` compiles it). It removes the update feed, whose releases are stock.
 4. Sign it. An unsigned change hangs at launch.
 
 Both apps are meant to be clients of one T3 server that something else keeps
@@ -68,9 +91,9 @@ Left alone on purpose: the page origin (`t3code://app`), which servers and sign-
 trust, and `package.json`'s `name`, which names the keychain item that encrypts
 saved connections. A profile copied from vanilla therefore keeps its connections.
 
-On a port, check what `boot.cjs` hooks: the `desktop:get-app-branding` channel and
-the wordmark's `a svg[aria-label="T3"]`. If either moved, that spot says T3 Code
-again and nothing else breaks. `identity.mjs` stops if the helpers changed.
+On a port, check what `boot.cjs` hooks: the `desktop:get-app-branding` channel, the `data:` pages
+and `prod-resources/icon.png`. If one moved, that spot says T3 Code again and nothing else
+breaks. `identity.mjs` stops if the helpers or the feed changed.
 
 ## Link hosts for a commons
 

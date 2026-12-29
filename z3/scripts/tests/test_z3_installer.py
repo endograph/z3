@@ -1,17 +1,19 @@
-"""desktop/installer: what a public build renames, and its version numbers."""
+"""brand/ and desktop/installer: what Z3 builds rename, their check, and version numbers."""
 import json
 from pathlib import Path
 import shutil
 import subprocess
+import tempfile
 import unittest
 
-INSTALLER = Path(__file__).resolve().parents[2] / 'desktop/installer'
+Z3 = Path(__file__).resolve().parents[2]
+INSTALLER = Z3 / 'desktop/installer'
 
 
 @unittest.skipUnless(shutil.which('node'), 'no node')
 class InstallerTests(unittest.TestCase):
     def run_node(self, module, function, *calls):
-        script = (f'import {{ {function} as f }} from {json.dumps(str(INSTALLER / module))};'
+        script = (f'import {{ {function} as f }} from {json.dumps(str(Z3 / 'brand' / module))};'
                   f'console.log(JSON.stringify({json.dumps(calls)}.map((args) => f(...args))));')
         result = subprocess.run(['node', '--input-type=module', '-e', script], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -27,10 +29,31 @@ class InstallerTests(unittest.TestCase):
             'T3CODE_HOME, T3CodeThing': 'T3CODE_HOME, T3CodeThing',
             'context: "a T3 Code server" T3 Code': 'context: "a T3 Code server" Z3',
             'const PREFIX = "T3 Code · ";': 'const PREFIX = "T3 Code · ";',
+            'Revoke "T3 Code · …" in T3 Code': 'Revoke "T3 Code · …" in Z3',
+            'appName: "T3 Code for GitHub"': 'appName: "T3 Code for GitHub"',
+            'your T3 account in T3 Code': 'your T3 account in Z3',
+            r'"Created\nT3 threads"': r'"Created\nZ3 threads"',
+            '`${text}\n\n[T3 Code ${digest}]`': '`${text}\n\n[T3 Code ${digest}]`',
         }
-        self.assertEqual(self.run_node('brand.mjs', 'renameSource', *[[text] for text in cases]), list(cases.values()))
+        self.assertEqual(self.run_node('rename.mjs', 'renameSource', *[[text] for text in cases]), list(cases.values()))
         copy = {'T3-Code-Server': 'Z3-Server', 'T3-Connect-Konto': 'T3-Connect-Konto', 'T3-Tools werden': 'Z3-Tools werden', 'T3 スレッドを': 'Z3 スレッドを'}
-        self.assertEqual(self.run_node('brand.mjs', 'renameCopy', *[[text] for text in copy]), list(copy.values()))
+        self.assertEqual(self.run_node('rename.mjs', 'renameCopy', *[[text] for text in copy]), list(copy.values()))
+
+    def test_check_finds_leftovers_and_names_taken_from_others(self):
+        good = ['x="Z3 is an unofficial fork of T3 Code. It is not made, endorsed or supported by T3 Tools Inc."',
+                'a={appName:`T3 Code for GitHub`}', 'p=`T3 Code \\u00B7 `', 'GIT_AUTHOR_NAME:`T3 Code`,GIT_COMMITTER_NAME:`T3 Code`']
+        bad = ['t=`Open T3 Code`', 't=`T3 threads`', 'a={appName:`Z3 for GitHub`}', 't=`Z3 Connect`', 'p=`Z3 · `']
+        with tempfile.TemporaryDirectory() as directory:
+            built = Path(directory) / 'built'
+            built.mkdir()
+            (built / 'good.mjs').write_text('\n'.join(good))
+            self.assertEqual(self.run_node('check.mjs', 'check', ['server', str(built)]), [[]])
+            for index, text in enumerate(bad):
+                (built / f'bad-{index}.mjs').write_text(text)
+            shutil.copy2(Z3.parent / 'assets/prod/t3-black-web-favicon.ico', built / 'favicon.ico')
+            [problems] = self.run_node('check.mjs', 'check', ['server', str(built)])
+        self.assertEqual(sorted(problem.split(':')[0] for problem in problems),
+                         [f'bad-{index}.mjs' for index in range(len(bad))] + ['favicon.ico'])
 
     def test_versions_always_increase(self):
         script = (f'import {{ nextVersion, VERSION_PATTERN }} from {json.dumps(str(INSTALLER / "version.mjs"))};'
