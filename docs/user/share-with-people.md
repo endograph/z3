@@ -71,7 +71,7 @@ Until they use it, they show as **Not connected yet**. **New link** replaces a l
 When you get such a link, open it. If the app doesn't open by itself, a page says which commons it is and asks where you want to use it. Nothing joins until you choose:
 
 - **Open the app** opens Z3 on an iPhone, iPad or Mac. The phone app shows which commons it is; tap **Join** and you are in.
-- **Get the app** says how to get Z3 if you don't have it: ask the person who invited you. Then open the same link again. Looking at the page does not use it up.
+- **Get the app** gives you Z3 if you don't have it: a download on a Mac with Apple silicon, TestFlight on an iPhone or iPad. If the page offers no TestFlight button, ask the person who invited you. Then open the same link again. Looking at the page does not use it up.
 - **Use the browser instead** joins right there. On Windows, Linux and Android this is the way in.
 
 On a computer, the page also has a code to scan with your phone. You can paste the link into **Settings → Environments → Add environment** in your own T3 Code app too. If you open the phone app before the link, choose **I have an invitation** and paste it there.

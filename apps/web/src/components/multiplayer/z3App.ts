@@ -13,6 +13,9 @@ export const COMMONS_MAC_DOWNLOAD = {
   url: "https://github.com/rt2zz/z3/releases/latest/download/Z3-arm64.dmg",
 } as const;
 
+/** TestFlight's public link. Null while there is none: people then ask for an invitation. */
+export const COMMONS_TESTFLIGHT_URL: string | null = null;
+
 export const readClientOs = (): ClientOs =>
   browserClientOs({
     userAgent: navigator.userAgent,

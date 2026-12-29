@@ -26,6 +26,7 @@ import { SharedEnvironmentNote } from "./SharedEnvironmentNote";
 import {
   COMMONS_APP_NAME,
   COMMONS_MAC_DOWNLOAD,
+  COMMONS_TESTFLIGHT_URL,
   commonsAppLink,
   isHandheld,
   readClientOs,
@@ -229,7 +230,13 @@ export function GetTheApp({
             </T>
           </p>
         ) : null}
-        {os === "iOS" ? (
+        {os !== "iOS" ? (
+          <p className="py-1">
+            <Button size="sm" variant="outline" render={<a href={COMMONS_MAC_DOWNLOAD.url} />}>
+              {gt`Download ${{ label: COMMONS_MAC_DOWNLOAD.label }}`}
+            </Button>
+          </p>
+        ) : COMMONS_TESTFLIGHT_URL === null ? (
           <p>
             <T>
               Ask the person who invited you for the <Var>{COMMONS_APP_NAME}</Var> app. They send
@@ -237,13 +244,26 @@ export function GetTheApp({
             </T>
           </p>
         ) : (
-          <p className="py-1">
-            <Button size="sm" variant="outline" render={<a href={COMMONS_MAC_DOWNLOAD.url} />}>
-              {gt`Download ${{ label: COMMONS_MAC_DOWNLOAD.label }}`}
-            </Button>
-          </p>
+          <>
+            <p className="py-1">
+              <Button size="sm" variant="outline" render={<a href={COMMONS_TESTFLIGHT_URL} />}>
+                <T>Get it on TestFlight</T>
+              </Button>
+            </p>
+            <p>
+              <T>
+                TestFlight is Apple's app for early versions. If you don't have it yet, install it
+                first.
+              </T>
+            </p>
+          </>
         )}
         <p>{children}</p>
+        {os === "iOS" ? null : (
+          <p>
+            <T>On a Mac with an Intel processor, use the browser.</T>
+          </p>
+        )}
       </AlertDescription>
     </Alert>
   );
