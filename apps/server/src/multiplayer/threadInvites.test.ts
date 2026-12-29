@@ -828,6 +828,14 @@ it.live("during the private beta a follow needs its person's pass, and guests ge
     const [entry] = yield* sql<{ invite_id: string }>`SELECT invite_id FROM shared_thread_invites`;
     yield* multiplayer.run(owner, { type: "thread.access.remove", id: entry!.invite_id });
     expect(yield* admissions).toEqual([]);
+
+    yield* multiplayer.run(owner, { type: "member.add", name: "Maya" });
+    const store = yield* MultiplayerStore.MultiplayerStore;
+    const maya = store.members().find((member) => member.name === "Maya")!.id;
+    yield* sql`INSERT INTO shared_beta_admissions (principal, pass_until)
+      VALUES (${MultiplayerStore.memberSubject(maya)}, ${Number.MAX_SAFE_INTEGER})`;
+    yield* multiplayer.run(owner, { type: "member.remove", memberId: maya });
+    expect(yield* admissions).toEqual([]);
   }).pipe(Effect.scoped, Effect.provide(layerWith(layerCommonsDatabase, betaBuildValues))),
 );
 

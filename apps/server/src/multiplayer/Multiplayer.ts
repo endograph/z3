@@ -401,6 +401,8 @@ export const layer = Layer.effect(
         (session) => auth.revokeSession(session.sessionId),
         { discard: true },
       );
+      // Last, so a session that was still open can't bring it back.
+      yield* gate.clear(subject);
     });
 
     /** Stops one person's threads and terminals, as they could themselves. */
@@ -543,7 +545,6 @@ export const layer = Layer.effect(
 
     /** Ends the sessions and pairing links with this subject. Follow links are asked every time. */
     const endSubject = Effect.fn("Multiplayer.endSubject")(function* (subject: string) {
-      yield* gate.clear(subject);
       yield* Effect.forEach(
         (yield* auth.listPairingLinks()).filter((link) => link.subject === subject),
         (link) => auth.revokePairingLink(link.id),
@@ -554,6 +555,7 @@ export const layer = Layer.effect(
         (session) => auth.revokeSession(session.sessionId),
         { discard: true },
       );
+      yield* gate.clear(subject);
     });
 
     const share = Effect.fn("Multiplayer.share")(function* (
