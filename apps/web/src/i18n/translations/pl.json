@@ -7488,6 +7488,7 @@
   "453bb6a976ab7cfe": "Dodaj inne urządzenie",
   "0e5dd17c599195c6": "Dodaj telefon",
   "ae9dfc156263febc": "Kod z twoim linkiem",
+  "f2ab236313e90fb1": "Dodaj urządzenie",
   "aef47bffb692ea13": "Użyj tego linku tam, gdzie chcesz pracować.",
   "31de347952d3cb66": "Skieruj aparat telefonu na ten kod.",
   "e22a7e5db9808ec9": "Twoje drugie urządzenie już jest w środku.",
@@ -10234,7 +10235,7 @@
   "17719852c74f1c01": "Paruje jedno urządzenie, jeden raz. Wyślij go tylko tej osobie.",
   "77b08ac3967ea2ec": "Zmień imię",
   "b66118a82b429fd4": "Nowy link",
-  "345fa95ec6be0663": "Link a device",
+  "c95176c531427327": "Dodaj urządzenie",
   "e0455570d0d6c5a2": "Praca z innymi",
   "33db06b8d5f8070c": "Commons to osobny komputer, który współdzielisz z zaproszonymi przez siebie osobami. To, co masz tutaj, pozostaje tylko twoje.",
   "6a1d84efec511056": "Set up with an agent",
@@ -12769,6 +12770,7 @@
   "90d23b3eb970f6cd": "Kontynuuj w przeglądarce",
   "9c953cea1df257ee": "Udostępnione tobie",
   "77d6c5c30207fcc4": ["Link for ", ["name"]],
+  "b2bb6c34e5ece012": "Pozwól tej osobie zeskanować kod lub wyślij jej link.",
   "edb38fdc9f7c97fa": "Niewysłany szkic",
   "90a349d827d1dcf5": "Odrzuć szkic",
   "849be05c37ee95a4": "Przeciąganie folderów wymaga aplikacji desktopowej",
@@ -14251,5 +14253,7 @@
   "1fcafca215258535": "Wymagany adres e-mail",
   "8ba5b71072d9719e": "Dozwolone klucze publiczne oddzielone przecinkami",
   "f9e4f3ad6969f32f": "Wymagaj jednorazowego linku z zaproszeniem",
-  "8612f6bff1b02fe3": "Zaloguj się adresem e-mail lub kluczem publicznym z zaproszenia."
+  "7df16334613a6b5d": "Pokaż kod QR",
+  "8612f6bff1b02fe3": "Zaloguj się adresem e-mail lub kluczem publicznym z zaproszenia.",
+  "124592ccd3ef0050": "Jest tylko dla ciebie: loguje jako ty. Działa raz i wkrótce wygaśnie."
 }

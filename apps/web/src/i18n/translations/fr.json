@@ -6967,6 +6967,7 @@
   "453bb6a976ab7cfe": "Ajouter un autre appareil",
   "0e5dd17c599195c6": "Ajouter votre téléphone",
   "ae9dfc156263febc": "Code contenant votre lien",
+  "f2ab236313e90fb1": "Ajouter un appareil",
   "aef47bffb692ea13": "Utilisez ce lien là où vous voulez travailler.",
   "31de347952d3cb66": "Visez ce code avec l’appareil photo de votre téléphone.",
   "e22a7e5db9808ec9": "Votre autre appareil est connecté.",
@@ -9613,7 +9614,7 @@
   "17719852c74f1c01": "Il associe un appareil, une seule fois. Envoyez-le uniquement à cette personne.",
   "77b08ac3967ea2ec": "Changer le nom",
   "b66118a82b429fd4": "Nouveau lien",
-  "345fa95ec6be0663": "Link a device",
+  "c95176c531427327": "Ajouter un appareil",
   "e0455570d0d6c5a2": "Travailler avec d’autres personnes",
   "33db06b8d5f8070c": "Un commons est une machine distincte que vous partagez avec les personnes que vous invitez. Ce que vous avez ici reste à vous seul.",
   "6a1d84efec511056": "Set up with an agent",
@@ -12127,6 +12128,7 @@
   "90d23b3eb970f6cd": "Continuer dans le navigateur",
   "9c953cea1df257ee": "Partagé avec vous",
   "77d6c5c30207fcc4": ["Link for ", ["name"]],
+  "b2bb6c34e5ece012": "Faites-lui scanner ce code ou envoyez-lui le lien.",
   "edb38fdc9f7c97fa": "Brouillon non envoyé",
   "90a349d827d1dcf5": "Abandonner le brouillon",
   "849be05c37ee95a4": "Déposer des dossiers nécessite l’app de bureau",
@@ -13485,5 +13487,7 @@
   "1fcafca215258535": "Adresse e-mail requise",
   "8ba5b71072d9719e": "Clés publiques autorisées, séparées par des virgules",
   "f9e4f3ad6969f32f": "Exiger un lien d’invitation à usage unique",
-  "8612f6bff1b02fe3": "Connectez-vous avec l’adresse e-mail ou la clé publique de l’invitation."
+  "7df16334613a6b5d": "Afficher le code QR",
+  "8612f6bff1b02fe3": "Connectez-vous avec l’adresse e-mail ou la clé publique de l’invitation.",
+  "124592ccd3ef0050": "Il est réservé à vous seul : il ouvre une session à votre nom. Il fonctionne une fois et expire bientôt."
 }

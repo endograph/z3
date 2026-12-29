@@ -6886,6 +6886,7 @@
   "453bb6a976ab7cfe": "Adicionar outro dispositivo",
   "0e5dd17c599195c6": "Adicionar seu celular",
   "ae9dfc156263febc": "Código com o seu link",
+  "f2ab236313e90fb1": "Adicionar um dispositivo",
   "aef47bffb692ea13": "Use este link onde você quer trabalhar.",
   "31de347952d3cb66": "Aponte a câmera do celular para este código.",
   "e22a7e5db9808ec9": "Seu outro dispositivo já entrou.",
@@ -9522,7 +9523,7 @@
   "17719852c74f1c01": "Ele pareia um dispositivo, uma única vez. Envie somente para essa pessoa.",
   "77b08ac3967ea2ec": "Alterar nome",
   "b66118a82b429fd4": "Novo link",
-  "345fa95ec6be0663": "Link a device",
+  "c95176c531427327": "Adicionar um dispositivo",
   "e0455570d0d6c5a2": "Trabalhar com outras pessoas",
   "33db06b8d5f8070c": "Um commons é uma máquina separada que você compartilha com as pessoas que convida. O que você tem aqui continua sendo só seu.",
   "6a1d84efec511056": "Set up with an agent",
@@ -12026,6 +12027,7 @@
   "90d23b3eb970f6cd": "Continuar no navegador",
   "9c953cea1df257ee": "Compartilhado com você",
   "77d6c5c30207fcc4": ["Link for ", ["name"]],
+  "b2bb6c34e5ece012": "Peça para a pessoa escanear este código ou envie o link.",
   "edb38fdc9f7c97fa": "Rascunho não enviado",
   "90a349d827d1dcf5": "Descartar rascunho",
   "849be05c37ee95a4": "Soltar pastas exige o app desktop",
@@ -13386,5 +13388,7 @@
   "1fcafca215258535": "E-mail obrigatório",
   "8ba5b71072d9719e": "Chaves públicas permitidas, separadas por vírgulas",
   "f9e4f3ad6969f32f": "Exigir um link de convite de uso único",
-  "8612f6bff1b02fe3": "Entre com o e-mail ou a chave pública do convite."
+  "7df16334613a6b5d": "Mostrar código QR",
+  "8612f6bff1b02fe3": "Entre com o e-mail ou a chave pública do convite.",
+  "124592ccd3ef0050": "É só para você: ele entra como você. Funciona uma vez e expira logo."
 }

@@ -29,7 +29,7 @@ const SETTINGS_SEARCH_TERMS = {
   SettingsPeople: [
     msg({ context: "settings search keyword" })`commons`,
     msg({ context: "settings search keyword" })`invite`,
-    msg({ context: "settings search keyword" })`link a device`,
+    msg({ context: "settings search keyword" })`add a device`,
     msg({ context: "settings search keyword" })`instructions for agents`,
   ],
   SettingsAccess: [

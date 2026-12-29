@@ -6926,6 +6926,7 @@
   "453bb6a976ab7cfe": "Añadir otro dispositivo",
   "0e5dd17c599195c6": "Añadir tu teléfono",
   "ae9dfc156263febc": "Código con tu enlace",
+  "f2ab236313e90fb1": "Añadir un dispositivo",
   "aef47bffb692ea13": "Usa este enlace donde quieras trabajar.",
   "31de347952d3cb66": "Apunta a este código con la cámara del teléfono.",
   "e22a7e5db9808ec9": "Tu otro dispositivo ya está dentro.",
@@ -9561,7 +9562,7 @@
   "17719852c74f1c01": "Vincula un dispositivo, una sola vez. Envíalo solo a esa persona.",
   "77b08ac3967ea2ec": "Cambiar nombre",
   "b66118a82b429fd4": "Nuevo enlace",
-  "345fa95ec6be0663": "Link a device",
+  "c95176c531427327": "Añadir un dispositivo",
   "e0455570d0d6c5a2": "Trabajar con otras personas",
   "33db06b8d5f8070c": "Un commons es una máquina aparte que compartes con las personas que invitas. Lo que tienes aquí sigue siendo solo tuyo.",
   "6a1d84efec511056": "Set up with an agent",
@@ -12064,6 +12065,7 @@
   "90d23b3eb970f6cd": "Continuar en el navegador",
   "9c953cea1df257ee": "Compartido contigo",
   "77d6c5c30207fcc4": ["Link for ", ["name"]],
+  "b2bb6c34e5ece012": "Pídele que escanee este código o envíale el enlace.",
   "edb38fdc9f7c97fa": "Borrador sin enviar",
   "90a349d827d1dcf5": "Descartar borrador",
   "849be05c37ee95a4": "Para soltar carpetas se necesita la app de escritorio",
@@ -13426,5 +13428,7 @@
   "1fcafca215258535": "Correo obligatorio",
   "8ba5b71072d9719e": "Claves públicas permitidas, separadas por comas",
   "f9e4f3ad6969f32f": "Exigir un enlace de invitación de un solo uso",
-  "8612f6bff1b02fe3": "Inicia sesión con el correo o la clave pública de la invitación."
+  "7df16334613a6b5d": "Mostrar código QR",
+  "8612f6bff1b02fe3": "Inicia sesión con el correo o la clave pública de la invitación.",
+  "124592ccd3ef0050": "Es solo para ti: inicia sesión en tu nombre. Funciona una vez y caduca pronto."
 }

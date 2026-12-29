@@ -6420,6 +6420,7 @@
   "453bb6a976ab7cfe": "Add another device",
   "0e5dd17c599195c6": "Add your phone",
   "ae9dfc156263febc": "Code with your link",
+  "f2ab236313e90fb1": "Add a device",
   "aef47bffb692ea13": "Use this link where you want to work.",
   "31de347952d3cb66": "Point your phone's camera at this code.",
   "e22a7e5db9808ec9": "Your other device is in.",
@@ -9032,7 +9033,7 @@
   "17719852c74f1c01": "It pairs one device, once. Send it to that person only.",
   "77b08ac3967ea2ec": "Change name",
   "b66118a82b429fd4": "New link",
-  "345fa95ec6be0663": "Link a device",
+  "c95176c531427327": "Add a device",
   "e0455570d0d6c5a2": "Work with other people",
   "33db06b8d5f8070c": "A commons is a separate machine you share with people you invite. What you have here stays yours alone.",
   "6a1d84efec511056": "Set up with an agent",
@@ -11536,6 +11537,7 @@
   "90d23b3eb970f6cd": "Continue in browser",
   "9c953cea1df257ee": "Shared with you",
   "77d6c5c30207fcc4": ["Link for ", ["name"]],
+  "b2bb6c34e5ece012": "Let them scan this code, or send them the link.",
   "edb38fdc9f7c97fa": "Unsent draft",
   "90a349d827d1dcf5": "Discard draft",
   "849be05c37ee95a4": "Dropping folders needs the desktop app",
@@ -12894,5 +12896,7 @@
   "1fcafca215258535": "Required email",
   "8ba5b71072d9719e": "Allowed public keys, separated by commas",
   "f9e4f3ad6969f32f": "Require a one-time invite link",
-  "8612f6bff1b02fe3": "Sign in with the invited email or public key."
+  "7df16334613a6b5d": "Show QR code",
+  "8612f6bff1b02fe3": "Sign in with the invited email or public key.",
+  "124592ccd3ef0050": "It is only for you: it signs in as you. It works once and expires soon."
 }

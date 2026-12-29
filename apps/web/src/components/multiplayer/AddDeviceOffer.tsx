@@ -12,7 +12,6 @@ import { T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
-import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { useMultiplayer } from "../../state/multiplayer";
 import { Button } from "../ui/button";
@@ -25,9 +24,9 @@ import {
   DialogPopup,
   DialogTitle,
 } from "../ui/dialog";
-import { QRCodeSvg } from "../ui/qr-code";
 import { toastManager } from "../ui/toast";
 import { endOffer, readOffer } from "./addDeviceOfferStorage";
+import { MemberLinkCode } from "./MemberLinkCode";
 import { sharedPairingUrl } from "./pairingLinks";
 import { useMultiplayerAction } from "./useMultiplayerAction";
 import { commonsAppLink, isHandheld, readClientOs } from "./z3App";
@@ -143,8 +142,6 @@ function DeviceLink({
   readonly used: boolean;
   readonly handheld: boolean;
 }) {
-  const gt = useGT();
-  const { copyToClipboard, isCopied } = useCopyToClipboard();
   const pairingUrl = memberPairingUrl(window.location.origin, link.token);
   const url = sharedPairingUrl(pairingUrl);
   const appLink = commonsAppLink(pairingUrl, readClientOs());
@@ -156,37 +153,26 @@ function DeviceLink({
             <T>Your other device is in.</T>
           </p>
         ) : (
-          <>
-            {handheld ? null : (
-              <QRCodeSvg
-                value={url}
-                size={176}
-                marginSize={2}
-                level="M"
-                title={gt`Code with your link`}
-              />
-            )}
-            <div className="flex flex-wrap justify-center gap-2">
-              {appLink === null ? null : (
-                <Button variant="outline" render={<a href={appLink} rel="noreferrer" />}>
-                  <T>Open the app here</T>
-                </Button>
-              )}
-              <Button variant="outline" onClick={() => copyToClipboard(url)}>
-                {isCopied ? gt`Copied` : gt`Copy link`}
-              </Button>
-            </div>
-            <p className="text-center text-xs text-muted-foreground">
-              {isSignInLink(link.token) ? (
+          <MemberLinkCode
+            url={url}
+            scannable={!handheld}
+            note={
+              isSignInLink(link.token) ? (
                 <T>Sign in there with the email or key you were invited with.</T>
               ) : (
                 <T>
                   It is only for you: it signs in as you. It works once and expires soon. You can
                   make another one in Settings, Sharing & access.
                 </T>
-              )}
-            </p>
-          </>
+              )
+            }
+          >
+            {appLink === null ? null : (
+              <Button variant="outline" render={<a href={appLink} rel="noreferrer" />}>
+                <T>Open the app here</T>
+              </Button>
+            )}
+          </MemberLinkCode>
         )}
       </div>
     </DialogPanel>

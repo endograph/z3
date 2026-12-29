@@ -363,7 +363,7 @@ export function SettingsPersonRouteScreen({
         {canLinkDevice ? (
           <ListActionRow
             icon="link"
-            label={member.devices === 0 ? gt`New link` : gt`Link a device`}
+            label={member.devices === 0 ? gt`New link` : gt`Add a device`}
             disabled={disabled}
             loading={busy === "link"}
             onPress={() => void createLink()}

@@ -32,6 +32,7 @@ import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Textarea } from "../ui/textarea";
 import { MemberAvatar } from "./MemberAvatar";
+import { MemberLinkDialog } from "./MemberLinkCode";
 import { MemberLinkSettings } from "./MemberLinkControls";
 import { MultiplayerItemRow } from "./MultiplayerItemRow";
 import { sharedPairingUrl } from "./pairingLinks";
@@ -151,6 +152,7 @@ export function PeopleSettings({
               key={link.token}
               link={link}
               url={sharedPairingUrl(memberPairingUrl(baseUrl, link.token))}
+              mine={link.name === me?.name}
             />
           )}
           {editsName && people.canManage && me !== undefined ? (
@@ -229,8 +231,17 @@ export function PeopleSettings({
   );
 }
 
-function LinkRow({ link, url }: { readonly link: NewMemberLink; readonly url: string }) {
+function LinkRow({
+  link,
+  url,
+  mine,
+}: {
+  readonly link: NewMemberLink;
+  readonly url: string;
+  readonly mine: boolean;
+}) {
   const gt = useGT();
+  const [open, setOpen] = useState(true);
   const label = gt`Link for ${{ name: link.name }}`;
   const { copyToClipboard, isCopied } = useCopyToClipboard();
   return (
@@ -255,6 +266,10 @@ function LinkRow({ link, url }: { readonly link: NewMemberLink; readonly url: st
       <Button size="xs" variant="outline" onClick={() => copyToClipboard(url)}>
         {isCopied ? gt`Copied` : gt({ context: "verb, copy a link" })`Copy`}
       </Button>
+      <Button size="xs" variant="outline" onClick={() => setOpen(true)}>
+        <T>Show QR code</T>
+      </Button>
+      <MemberLinkDialog link={link} url={url} mine={mine} open={open} onOpenChange={setOpen} />
     </MultiplayerItemRow>
   );
 }
@@ -365,7 +380,7 @@ function MemberRow({
         ) : null}
         {canLinkDevice ? (
           <Button size="xs" variant="outline" disabled={busy} onClick={() => void during(onLink)}>
-            {isNew ? <T>New link</T> : <T>Link a device</T>}
+            {isNew ? <T>New link</T> : <T>Add a device</T>}
           </Button>
         ) : null}
         {canRemove ? (

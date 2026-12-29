@@ -73,11 +73,11 @@ When you get such a link, open it. If the app doesn't open by itself, a page say
 
 On a computer, the page also has a code to scan with your phone. You can paste the link into **Settings → Environments → Add environment** in your own T3 Code app too.
 
-After joining in a browser, choose **Add your phone** (on a phone, **Add another device**) to get a link for your next device. The offer appears once. Later, use **Link a device** in the People list.
+After joining in a browser, choose **Add your phone** (on a phone, **Add another device**) to get a link for your next device. The offer appears once. Later, use **Add a device** in the People list.
 
 Before your first message, [sign in to your own coding agents](#coding-agent-accounts). Nothing else needs setting up.
 
-**Link a device** gives someone a link for their next browser or phone. **Remove key** signs out devices enrolled with that key. Keep at least one key when a key is required. If you no longer trust someone who had terminal access, destroy the machine and rebuild from trusted sources.
+**Add a device** gives someone a link for their next browser or phone, with a QR code to scan. **Remove key** signs out devices enrolled with that key. Keep at least one key when a key is required. If you no longer trust someone who had terminal access, destroy the machine and rebuild from trusted sources.
 
 **Remove** signs out all of a person's devices, ends their links, stops their threads and scheduled tasks, closes their terminals, and signs out and deletes their coding agent accounts there. What they wrote stays. So do:
 

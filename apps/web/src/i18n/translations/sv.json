@@ -6681,6 +6681,7 @@
   "453bb6a976ab7cfe": "Lägg till en annan enhet",
   "0e5dd17c599195c6": "Lägg till din mobil",
   "ae9dfc156263febc": "Kod med din länk",
+  "f2ab236313e90fb1": "Lägg till en enhet",
   "aef47bffb692ea13": "Använd länken där du vill arbeta.",
   "31de347952d3cb66": "Rikta mobilens kamera mot koden.",
   "e22a7e5db9808ec9": "Din andra enhet är inne.",
@@ -9302,7 +9303,7 @@
   "17719852c74f1c01": "Den parkopplar en enhet, en gång. Skicka den bara till den personen.",
   "77b08ac3967ea2ec": "Ändra namn",
   "b66118a82b429fd4": "Ny länk",
-  "345fa95ec6be0663": "Link a device",
+  "c95176c531427327": "Lägg till en enhet",
   "e0455570d0d6c5a2": "Arbeta med andra",
   "33db06b8d5f8070c": "Ett commons är en egen dator som du delar med personer du bjuder in. Det du har här förblir bara ditt.",
   "6a1d84efec511056": "Set up with an agent",
@@ -11808,6 +11809,7 @@
   "90d23b3eb970f6cd": "Fortsätt i webbläsaren",
   "9c953cea1df257ee": "Delat med dig",
   "77d6c5c30207fcc4": ["Link for ", ["name"]],
+  "b2bb6c34e5ece012": "Låt personen skanna koden eller skicka länken.",
   "edb38fdc9f7c97fa": "Ej skickat utkast",
   "90a349d827d1dcf5": "Kasta utkast",
   "849be05c37ee95a4": "Att släppa mappar kräver skrivbordsappen",
@@ -13166,5 +13168,7 @@
   "1fcafca215258535": "Obligatorisk e-postadress",
   "8ba5b71072d9719e": "Tillåtna publika nycklar, avgränsade med kommatecken",
   "f9e4f3ad6969f32f": "Kräv en inbjudningslänk för engångsbruk",
-  "8612f6bff1b02fe3": "Logga in med e-postadressen eller den publika nyckeln i inbjudan."
+  "7df16334613a6b5d": "Visa QR-kod",
+  "8612f6bff1b02fe3": "Logga in med e-postadressen eller den publika nyckeln i inbjudan.",
+  "124592ccd3ef0050": "Den är bara för dig: den loggar in som du. Den fungerar en gång och går snart ut."
 }
