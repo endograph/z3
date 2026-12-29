@@ -80,12 +80,17 @@ const serverPage = (page: SettingsRoutes["ServerSettings"]["page"]) =>
 const OVERFLOW_ROUTE: Readonly<
   Record<
     NavigationTab,
-    "OverflowChats" | "OverflowPullRequests" | "OverflowIssues" | "OverflowUsage"
+    | "OverflowChats"
+    | "OverflowPullRequests"
+    | "OverflowIssues"
+    | "OverflowExplore"
+    | "OverflowUsage"
   >
 > = {
   threads: "OverflowChats",
   pullRequests: "OverflowPullRequests",
   issues: "OverflowIssues",
+  explore: "OverflowExplore",
   usage: "OverflowUsage",
 };
 

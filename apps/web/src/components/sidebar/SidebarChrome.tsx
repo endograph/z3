@@ -2,6 +2,7 @@ import {
   ArrowLeftIcon,
   ArrowRightIcon,
   ChartNoAxesColumnIcon,
+  CompassIcon,
   SettingsIcon,
   GiftIcon,
 } from "lucide-react";
@@ -221,17 +222,21 @@ function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
 }
 
 function SidebarUtilityItem({
+  alignEnd,
   icon,
   label,
   onClick,
 }: {
+  alignEnd?: boolean;
   icon: ReactNode;
   label: string;
   onClick: () => void;
 }) {
   return (
     // Shrinks only when the footer row runs out of room.
-    <SidebarMenuItem className="min-w-0 *:max-w-full">
+    <SidebarMenuItem
+      className={cn("min-w-0 *:max-w-full", alignEnd && "ms-auto [&+[data-sidebar-update]]:ms-0")}
+    >
       <SharedTooltipTrigger
         render={
           <SidebarMenuButton aria-label={label} onClick={onClick} size="icon">
@@ -310,21 +315,16 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
         </SidebarMenuItem>
       ) : (
         <>
-          <SidebarUtilityItem
-            icon={
-              <>
-                <SettingsIcon />
-                {hasMcpFailures ? (
-                  <span
-                    aria-hidden
-                    className="absolute right-1 top-1 size-2 rounded-full bg-warning ring-2 ring-sidebar"
-                  />
-                ) : null}
-              </>
-            }
-            label={gt`Settings`}
-            onClick={handleSettingsClick}
-          />
+          {!hasOnlyInvitations && !hiddenEntries.includes("environments") ? (
+            <SidebarUtilityItem
+              icon={<CompassIcon />}
+              label={gt`Explore`}
+              onClick={() => {
+                closeMobileSidebar();
+                void navigate({ to: "/explore" });
+              }}
+            />
+          ) : null}
           {pullRequestsSupported &&
           !hasOnlyInvitations &&
           !hiddenEntries.includes("pullRequests") ? (
@@ -367,6 +367,22 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
       )}
       <SidebarThreadUndoNotice />
       <SidebarHostPressureWarning />
+      <SidebarUtilityItem
+        alignEnd
+        icon={
+          <>
+            <SettingsIcon />
+            {hasMcpFailures ? (
+              <span
+                aria-hidden
+                className="absolute right-1 top-1 size-2 rounded-full bg-warning ring-2 ring-sidebar"
+              />
+            ) : null}
+          </>
+        }
+        label={gt`Settings`}
+        onClick={handleSettingsClick}
+      />
       <SidebarUpdatePill />
     </SidebarMenu>
   );

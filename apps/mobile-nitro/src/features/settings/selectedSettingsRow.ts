@@ -98,6 +98,7 @@ const SETTINGS_ROUTE_ROW_ID: Readonly<
   OverflowChats: "overflow-threads",
   OverflowPullRequests: "overflow-pullRequests",
   OverflowIssues: "overflow-issues",
+  OverflowExplore: "overflow-explore",
   OverflowUsage: "overflow-usage",
 };
 
