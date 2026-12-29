@@ -1,8 +1,8 @@
 # Z3
 
 This public repository tracks T3 Code. Develop on `main` or feature branches
-off it. Use ordinary commits. Rebase onto upstream releases in an isolated
-worktree following [the release guide](z3/docs/patches.md). Keep the unrelated
+off it. Use ordinary commits. Merge upstream releases, never rebase onto them, in
+an isolated worktree following [the release guide](z3/docs/patches.md). Keep the unrelated
 `archive/tools-main` history separate. Never push to upstream.
 
 Keep credentials, account and device IDs, machine names, addresses and private
@@ -13,7 +13,7 @@ Review diffs for private details before pushing.
 Z3's UI texts go in `src/i18n/translations-z3`; never edit upstream's `translations`.
 Z3 tooling lives in `z3/`. Preserve the script entry points used by existing
 automation. After tool changes run `python3 -m unittest discover -s z3/scripts/tests`.
-The smoke test is part of the server cache key. Typecheck ports before building.
+The smoke test is part of the server cache key. Typecheck merges before building.
 Keep deployment tags immutable. Changing `main` does not deploy a release.
 
 The following upstream guidance applies to application work.

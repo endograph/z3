@@ -1,50 +1,47 @@
 # Z3 builds and upstream updates
 
-## Development and release branches
+## Branches and builds
 
-Develop on `main`. Each release starts with an upstream tag followed by the
-original named commits below and ordinary development commits. The original
-names let the builder select different components for each target. Avoid the
-reserved `foxnet: ` prefix for new work. The builder exports later commits as
-cumulative changes, so fixes and follow-ups can stay separate.
+Develop on `main` with ordinary commits. T3 Code's releases are merged into it
+([Merging an upstream release](#merging-an-upstream-release)). `current` and the immutable
+`deployed/*` tags name what is deployed. The old tools history is on `archive/tools-main`.
 
-The deployed release is tracked by `current` and immutable `deployed/*` tags.
-`nightly/<build>` is a release candidate. The old tools history is preserved
-on `archive/tools-main`. The original build switches and focused tests are in
-[`PATCHES`](../scripts/t3-mcp-build.py).
+`z3/scripts/t3-mcp-build.py` builds the server and the web, desktop and Linux clients of release V
+from one commit: `$Z3_STACK` if set, else the branch `nightly/<build>` if there is one, else `main`.
+Only committed files count. To test a feature branch, set `Z3_STACK=HEAD`.
+`t3-mcp-build.py stack V` prints the commit it would use.
 
-| patch                | kind    | what it does                                                                                                                                                                                                                                                                                                                                                        |
-| -------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `external-mcp`       | server  | An outside client can act as a thread, with the MCP tools and modes a provider gets there, through an `X-T3-Thread-Id` header                                                                                                                                                                                                                                       |
-| `thread-messages`    | server  | `thread_post_message` MCP tool: an outside agent posts assistant messages into its own thread                                                                                                                                                                                                                                                                       |
-| `snooze-random`      | server  | "Random" in every snooze menu, and a `thread.snoozeRandom` shortcut (⌘G). Wakes the thread at a random minute between the soonest and latest timed options, preferring 08:00–20:00. Stored as its own setting, `snoozeRandomOption`, so stock clients still decode the settings                                                                                     |
-| `thread-avatars`     | server  | An avatar per thread: emoji, Lucide icon, monogram, or an image. Kept as an `avatar:*` thread tag, so it syncs; images are stored by the server. Agents can set one with `t3_thread_organize`                                                                                                                                                                       |
-| `bots`               | server  | Threads marked as bots get their own section, never auto-settle, and show a status summary. Also Tide, the small strip that shows which threads are running, asking or need attention. Kept as a `bot` thread tag. Includes iOS Bots, Tide and thread avatars (pull from right edge opens Attention, up picks Bots, down Home; distances in `edge/edgeGeometry.ts`) |
-| `mobile-build`       | mobile  | Builds the iOS app as Z3: name, icon, `z3` URL scheme, Personal Team signing                                                                                                                                                                                                                                                                                        |
-| `mobile-ui`          | mobile  | "z3" title, header filter menus replacing filter chips, and swipe a thread right for its first snooze option                                                                                                                                                                                                                                                        |
-| `reup-button`        | desktop | The sidebar's update button runs a scheduled task named "foxnet reup", which asks an agent to do the update, instead of T3's updater, and keeps its idle look while an update waits                                                                                                                                                                                 |
-| `multiplayer`        | server  | A commons: several people share one environment and its logins, each with their own threads, agents and coding agent accounts, and read each other's threads. Only in an environment first started with `t3 serve --commons`. Also lets any thread follow another, and starts agents through an optional launcher. See `docs/user/share-with-people.md`             |
-| `invitation-links`   | web     | The page a link into a commons opens, which asks where to join. With the two hosts in `z3/.env`, links also open Z3 when tapped on an iPhone ("Link hosts for a commons")                                                                                                                                                                                           |
-| `mobile-multiplayer` | mobile  | A link into a commons opens a join screen instead of the pairing form (in both phone apps), joining someone's thread, My threads / All threads, requests that only their own person can answer, the People screen, and signing in to your own coding agents                                                                                                         |
-| `personal-tools`     | server  | A hosted MCP server someone adds to a project on their own server also works in all their own threads for that project in a commons they linked. Their server keeps the sign-in and makes each call. See "Your own MCP servers" in `docs/user/share-with-people.md`                                                                                                 |
+The builder takes the runtime dependencies from T3 Code's published V, so the commit has to contain
+exactly that release. It reads this from the history, where a merge and a rebase look alike:
+V's tag must be an ancestor, with no later release and no later commit of upstream's `main`. It refuses
+to build anything else. Keep the `upstream` remote and its tags fetched.
 
-The server build includes the server components. Both clients add the web
-components. Only the desktop build adds the desktop components. Mobile builds
-use the complete checkout. Later changes to `apps/web` and
-`packages/client-runtime` apply after client components. Shared and server
-changes apply to all builds. Mobile, documentation and Z3 tooling changes
-stay out of the generated server and client patches.
+A build is cached under a key made from the files that go into it. Changes to the phone apps, docs, tests
+and `z3/` rebuild nothing, except the smoke test (server) and `z3/brand` (everything). Changes to
+`apps/web` and `packages/client-runtime` rebuild only the clients, so they don't restart a server.
+`NOT_BUILT` and `NOT_SERVER` in the builder list what is left out: a folder that a build starts to
+read has to come off that list, or its changes won't be built.
 
-Run commands from the repository root. `z3/scripts/t3-mcp-build.py stack V`
-shows which commit supplies the build of V. By default an existing
-`nightly/<build>` wins, with `main` as the fallback. Set `Z3_STACK=HEAD` to
-test the committed checkout explicitly, including on a feature branch.
-The iOS preparation script takes the same override and otherwise requires a
-nightly branch. Generated files in `~/.t3/z3/patches/` are disposable.
+What Z3 adds to T3 Code:
+
+| feature                | what it does                                                                                                                                                                                                                                                                                                                                                        |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Outside agents         | An outside client can act as a thread, with the MCP tools and modes a provider gets there, through an `X-T3-Thread-Id` header                                                                                                                                                                                                                                       |
+| Messages from outside  | `thread_post_message` MCP tool: an outside agent posts assistant messages into its own thread                                                                                                                                                                                                                                                                       |
+| Random snooze          | "Random" in every snooze menu, and a `thread.snoozeRandom` shortcut (⌘G). Wakes the thread at a random minute between the soonest and latest timed options, preferring 08:00–20:00. Stored as its own setting, `snoozeRandomOption`, so stock clients still decode the settings                                                                                     |
+| Thread avatars         | An avatar per thread: emoji, Lucide icon, monogram, or an image. Kept as an `avatar:*` thread tag, so it syncs; images are stored by the server. Agents can set one with `t3_thread_organize`                                                                                                                                                                       |
+| Bots and Tide          | Threads marked as bots get their own section, never auto-settle, and show a status summary. Also Tide, the small strip that shows which threads are running, asking or need attention. Kept as a `bot` thread tag. Includes iOS Bots, Tide and thread avatars (pull from right edge opens Attention, up picks Bots, down Home; distances in `edge/edgeGeometry.ts`) |
+| iPhone build           | Builds the iOS app as Z3: name, icon, `z3` URL scheme, Personal Team signing                                                                                                                                                                                                                                                                                        |
+| Phone header and swipe | "z3" title, header filter menus replacing filter chips, and swipe a thread right for its first snooze option                                                                                                                                                                                                                                                        |
+| Reup button            | The sidebar's update button runs a scheduled task named "foxnet reup", which asks an agent to do the update, instead of T3's updater. Only in the desktop app beside vanilla, whose build sets `VITE_Z3_REUP_BUTTON`                                                                                                                                                |
+| Commons                | A commons: several people share one environment and its logins, each with their own threads, agents and coding agent accounts, and read each other's threads. Only in an environment first started with `t3 serve --commons`. Also lets any thread follow another, and starts agents through an optional launcher. See `docs/user/share-with-people.md`             |
+| Invitation links       | The page a link into a commons opens, which asks where to join. With the two hosts in `z3/.env`, links also open Z3 when tapped on an iPhone ("Link hosts for a commons")                                                                                                                                                                                           |
+| Commons on phones      | A link into a commons opens a join screen instead of the pairing form (in both phone apps), joining someone's thread, My threads / All threads, requests that only their own person can answer, the People screen, and signing in to your own coding agents                                                                                                         |
+| Personal MCP servers   | A hosted MCP server someone adds to a project on their own server also works in all their own threads for that project in a commons they linked. Their server keeps the sign-in and makes each call. See "Your own MCP servers" in `docs/user/share-with-people.md`                                                                                                 |
 
 ## Name and artwork
 
-The repository keeps T3 Code's name, so a port has nothing to merge. `z3/brand/brand.mjs` turns a
+The repository keeps T3 Code's name, so a merge has nothing to resolve there. `z3/brand/brand.mjs` turns a
 build's own copy of the source into Z3: the public Mac app, the server, web and desktop client builds,
 and the iPhone builds all run it.
 
@@ -61,7 +58,7 @@ and the iPhone builds all run it.
 The step's files are in the build keys, so changing one rebuilds the server and the clients. An iPhone
 tree gets the change as a generated commit on a detached HEAD; `z3-mobile-prepare.sh` starts again from
 the source branch. A TestFlight archive is a checkout of `main` that `z3-testflight.sh` gives the same
-commit, so it needs no patch of its own.
+commit. The builder runs the step of the checkout it is started from, not of the commit it builds.
 
 `apps/web/public/z3-mark.svg` is the logo without its tile, and `z3-mark-small.svg` has shorter tails
 for text size. The phone's PNGs are renders of them. Tab icons have no tile either: `favicon-*.png` in
@@ -71,7 +68,7 @@ that browsers fetch a changed one. Home screen, installed web app and Dock icons
 ## The desktop app: Z3 beside vanilla
 
 The desktop build is a separate app, Z3, so stock T3 Code can stay installed and
-keep updating itself. It isn't a patch: `z3/desktop/` changes a finished copy of the
+keep updating itself. `z3/desktop/` changes a finished copy of the
 release's app, in this order.
 
 1. Replace `apps/server/dist` in `app.asar` with our server and desktop client.
@@ -94,7 +91,7 @@ Left alone on purpose: the page origin (`t3code://app`), which servers and sign-
 trust, and `package.json`'s `name`, which names the keychain item that encrypts
 saved connections. A profile copied from vanilla therefore keeps its connections.
 
-On a port, check what `boot.cjs` hooks: the `desktop:get-app-branding` channel, the `data:` pages
+After a merge, check what `boot.cjs` hooks: the `desktop:get-app-branding` channel, the `data:` pages
 and `prod-resources/icon.png`. If one moved, that spot says T3 Code again and nothing else
 breaks. `identity.mjs` stops if the helpers or the feed changed.
 
@@ -136,47 +133,72 @@ The sign-in service and its keys are described in `infra/relay/email-attester.md
 
 `z3/scripts/t3-mcp-build.py linux-prepare V` builds a shared server for arm64 Linux.
 For x86-64, append `--linux-arch x64`. Both builds combine the validated server bundle
-and patched web client with upstream's native Linux modules and Node's Linux release.
-The builder checks both downloads against their published checksums. The patched client
+and Z3's web client with upstream's native Linux modules and Node's Linux release.
+The builder checks both downloads against their published checksums. That client
 includes People settings, which the published client lacks.
 
 The command prints the path to a self-contained folder in `~/.t3/foxnet-linux/`. Its `manifest.json`
-has the commit of the patch stack, the archives' checksums and one for the whole tree.
+has the commit it was built from, the archives' checksums and one for the whole tree.
 
 Copy the folder to a place on the Linux machine that is owned by root, and run the smoke
 test there, as an ordinary account:
-`python3 t3-mcp-smoke.py <dir>/node/bin/node <dir>/runtime <server patches, comma-separated>`.
-Then run `<dir>/bin/t3 serve --commons` as an account of its own; see the branch's
+`python3 t3-mcp-smoke.py <dir>/node/bin/node <dir>/runtime`.
+Then run `<dir>/bin/t3 serve --commons` as an account of its own; see
 `docs/user/share-with-people.md`. `serve` prints a pairing
 code at each start unless you supply `--owner`. Keep pairing secrets out of the system journal.
 
-## Porting to a new release
+## Merging an upstream release
 
-1. Start from an up-to-date, committed `main`. Record its tip locally and
-   on origin. Run `z3/scripts/port.sh V` with a full release version, omitting
-   the leading v. The script creates `nightly/<build>` in a sibling worktree
-   and rebases the downstream history onto the upstream release tag. Set
-   `Z3_PORT_TREE` to choose another empty directory.
-2. In that worktree resolve conflicts, stage the resolutions and use
-   `git rebase --continue`. Use `git rebase --abort` to abandon the attempt.
-   Compare the old and new commit ranges with `git range-diff`. Check for
-   changes in behavior as well as conflicts. Review the multiplayer checklist below.
-3. Install locked dependencies and typecheck before building. With the release's
-   Node version, run `corepack pnpm install --frozen-lockfile`, then
-   `node_modules/.bin/effect-tsgo tsc -p apps/<server|web|mobile>/tsconfig.json --noEmit`
-   for each app. Compare with the known errors below. Run focused tests for
-   changed code and `python3 -m unittest discover -s z3/scripts/tests`.
-4. From the primary checkout, run `z3/scripts/t3-mcp-build.py prepare V` and
-   `z3/scripts/t3-mcp-build.py desktop-prepare V`. Use `T3_MCP_TESTS=1` for the
-   named components' focused tests. Verify the candidate and push its branch.
-5. Promote only after verification. If local or remote `main` has advanced,
-   include the new work and repeat verification. Preserve the old tip under
-   a backup ref. In the clean primary checkout, move `main` to the candidate
-   and push with `--force-with-lease=refs/heads/main:<recorded-remote-sha>`.
-   Keep the candidate branch for release builds.
-6. After rollout, tag the exact deployed commit as `deployed/<date>-<build>`
-   and update `current`. Use a unique tag for each rollout. Keep previous tags
-   and protect non-fast-forward branch updates with explicit leases.
+Merge a published release, not upstream's `main`: the builder refuses commits between two releases.
+Work in a worktree of its own, so `main` stays usable. V has no leading v, and `<build>` is its last
+number.
+
+1. Fetch the release and merge it into a branch from an up-to-date, committed `main`.
+
+   ```sh
+   git fetch upstream main tag vV
+   git worktree add --no-track -b nightly/<build> ../z3-nightly-<build> main
+   cd ../z3-nightly-<build>
+   git merge --no-ff vV
+   ```
+
+2. Resolve the conflicts ([patterns](#conflict-patterns)) and commit. `git merge --abort` starts over.
+   Put later corrections in commits of their own, where a reviewer can see them.
+3. Read what merged without a conflict too. That is where mistakes hide, because Git compares lines
+   and not meaning:
+   - Upstream renamed, moved or un-exported something Z3's own files use. Typechecking finds most of
+     these. A changed option value or default can still pass.
+   - A local name now means something else, such as a `now` that became `nowMs`.
+   - Both sides added the same import, case or test, or upstream deleted a file that Z3 changed.
+   - Upstream built its own version of something Z3 has. Keep one.
+   - New upstream code gets around the rules of a commons
+     ([checklist](#merging-with-multiplayer)).
+4. Never change, reorder or renumber a migration that has already run, on either side. Databases
+   remember what ran and don't run it again. Take upstream's files as they are, and put what Z3 needs
+   in a new migration after them.
+5. Regenerate what is generated instead of resolving it by hand:
+   - Translations: take upstream's catalogs (`src/i18n/translations`) exactly as they are, with
+     `git checkout vV -- <folder>` in each app. Then run `vp run i18n:generate` in `apps/web` and
+     `apps/mobile`, resolve what it reports in `translations-z3`, and run `vp run i18n:check`. See
+     [Z3's own texts](../../docs/internals/14_i18n.md#z3s-own-texts).
+   - `pnpm-lock.yaml` with `pnpm install`, and `agentContextBudget.json` as described below.
+6. Check. With the release's Node version, run `corepack pnpm install --frozen-lockfile`, then
+   `node_modules/.bin/effect-tsgo tsc -p apps/<server|web|mobile|mobile-nitro>/tsconfig.json --noEmit`
+   for each app, and compare with the known errors below. Run the tests of what conflicted and
+   `python3 -m unittest discover -s z3/scripts/tests`.
+7. Build in that worktree: `z3/scripts/t3-mcp-build.py prepare V`, then `desktop-prepare V`.
+   `T3_MCP_TESTS=1` also runs Z3's focused tests. If the brand step stops, upstream changed a text it
+   replaces: update `z3/brand`.
+8. If `main` moved on meanwhile, merge it into the branch and repeat the checks. Then fast-forward
+   `main` with `git merge --ff-only nightly/<build>` and push normally. Nothing is rewritten, so no
+   push needs force. Delete the branch and its worktree: while `nightly/<build>` exists, builds of V
+   use it and ignore later commits on `main`.
+9. **Back up the database before a server moves to the new release.** Its migrations can stop the
+   older build from starting, so going back means restoring that copy.
+10. After the rollout, tag the exact deployed commit as `deployed/<date>-<build>` and update
+    `current`. Use a new tag for each rollout and keep the old ones.
+
+To go back to an older release after `main` has moved on, build its `deployed/*` tag with `Z3_STACK`.
 
 **Known type errors** (`.6911`): web has five in `threadAvatars.ts` and
 `ThreadAvatarDialog.tsx`, plus upstream's own in
@@ -184,11 +206,11 @@ code at each start unless you supply `--owner`. Keep pairing secrets out of the 
 The server has four: one in `WorkflowStore.ts` and three in
 `packages/source-control-tanstack-source`.
 
-## Porting multiplayer
+## Merging with multiplayer
 
-The patch keeps people apart by wrapping what upstream already has, so new upstream
-code can get around it without a conflict or a type error. On every port, read
-upstream's diff for:
+Z3 keeps people apart by wrapping what upstream already has, so new upstream
+code can get around it without a conflict or a type error. On every merge, read
+upstream's diff (`git diff <old release> vV`) for:
 
 - **New RPCs and HTTP routes.** One that names a thread or lists several needs the
   owner's rules: `RpcAuthorization.onlyOwnThreads`, or `MultiplayerStore.managedBy`
@@ -214,7 +236,7 @@ upstream's diff for:
   listed. List it unless it names or holds an account. Add variables a CLI signs in
   with to `SIGN_IN_VARIABLES`.
 
-Then run the lab in the branch's `scripts/multiplayer/README.md`, on a disposable
+Then run the lab in `scripts/multiplayer/README.md`, on a disposable
 Linux machine.
 
 `agentContextBudget.json` conflicts whenever upstream edits a tool. Take either side,
@@ -248,19 +270,18 @@ folder. Older builds ignore it, so going back needs nothing but signing in as be
   hunk.
 - **Upstream moved code to another file:** apply our change where the code went.
 - **React Compiler churn:** upstream keeps removing `useCallback`, `useMemo` and
-  dependency arrays, which breaks picks that touch them.
-- **A pick applies but the build fails:** the first `PARSE_ERROR` in the build log
+  dependency arrays, which conflicts wherever Z3 touches them.
+- **It merges but the build fails:** the first `PARSE_ERROR` in the build log
   names a clash with upstream's own new code, such as the same import added twice.
 - **`.6820`:** upstream removed the `@t3tools/contracts` barrel, so imports name a
   module, and a contracts module we add needs its own line in
   `packages/contracts/package.json` `exports`.
 - **`.6885`:** its database migrations stop an older build from starting on the same
-  database, so back it up before the server is upgraded. Going back means restoring
-  that copy.
+  database.
 
 ## iOS
 
-`z3/scripts/z3-mobile-prepare.sh V`, then `z3/scripts/z3-mobile-build.sh` (settings in
+`z3/scripts/z3-mobile-prepare.sh V` (the same commit as the server build of V), then `z3/scripts/z3-mobile-build.sh` (settings in
 `.env`). A JS-only build takes about 6 minutes; a new release changes the native
 fingerprint, and that takes 40–50. "The Xcode build system has crashed" has gone
 away on a plain rerun each time. Exit 69 means the phone wasn't visible: install

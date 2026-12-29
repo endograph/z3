@@ -1,8 +1,7 @@
 # Z3 development
 
 `main` contains the application and the tools in this directory. Branch from
-`main` and make ordinary commits. Keep the original `foxnet: <name>` subjects
-reserved for the historical build components. New features can span commits.
+`main` and make ordinary commits. Upstream releases are merged into it.
 
 - [Builds and upstream updates](docs/patches.md)
 - [Sharing a commons with other people](../docs/user/share-with-people.md)
