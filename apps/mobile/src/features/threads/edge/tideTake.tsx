@@ -11,7 +11,7 @@ import Reanimated, {
 } from "react-native-reanimated";
 
 import { cn } from "../../../lib/cn";
-import { BOT_DOT_CLASS_NAME } from "../PinnedBotsBar";
+import { BOT_DOT_CLASS_NAME, DelegatingHalf } from "../PinnedBotsBar";
 import type { EdgeContentProps, EdgeTake } from "./edgeTake";
 import { MAX_TICKS, resolveShownTicks } from "./edgeTicks";
 
@@ -86,9 +86,11 @@ function TideContent(props: EdgeContentProps) {
           layout={MOVE}
         >
           <View
-            className={cn("rounded-full", BOT_DOT_CLASS_NAME[tick.status])}
+            className={cn("overflow-hidden rounded-full", BOT_DOT_CLASS_NAME[tick.status])}
             style={TICK_STYLE}
-          />
+          >
+            <DelegatingHalf status={tick.status} />
+          </View>
         </Reanimated.View>
       ))}
     </View>

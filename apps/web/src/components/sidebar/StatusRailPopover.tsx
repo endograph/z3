@@ -100,6 +100,7 @@ export const STATUS_DOT_CLASS: Readonly<Record<BotStatusDot, string>> = {
   attention: "bg-warning",
   failed: "bg-error",
   working: "bg-info",
+  delegating: "bg-linear-to-b from-muted-foreground from-50% to-info to-50%",
   waiting: "bg-muted-foreground",
   unread: "bg-success",
 };
@@ -188,7 +189,7 @@ function resolveStatusBadge(
       className: "border-info/30 bg-info/12 text-info-foreground",
     };
   }
-  if (status === "waiting") {
+  if (status === "delegating" || status === "waiting") {
     return {
       label: gt`Waiting`,
       className: "border-border bg-muted/60 text-muted-foreground",
@@ -298,12 +299,13 @@ export function SidebarStatusDialogs({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  const waitingCount = groups.delegating.length + groups.waiting.length;
   const breakdown = [
     groups.input.length && gt`${{ count: groups.input.length }} need input`,
     groups.attention.length && gt`${{ count: groups.attention.length }} need attention`,
     groups.failed.length && gt`${{ count: groups.failed.length }} failed`,
     groups.working.length && gt`${{ count: groups.working.length }} running`,
-    groups.waiting.length && gt`${{ count: groups.waiting.length }} waiting`,
+    waitingCount && gt`${{ count: waitingCount }} waiting`,
     groups.unread.length && gt`${{ count: groups.unread.length }} unread`,
   ]
     .filter(Boolean)
@@ -379,7 +381,7 @@ export function SidebarStatusDialogs({ children }: { children: ReactNode }) {
               latchedActiveKeys,
               botThreadKeys,
               shortcutLabel,
-              running: groups.working.length > 0,
+              running: groups.working.length + groups.delegating.length > 0,
             }}
           />
         </DialogPortal>
@@ -618,7 +620,7 @@ function StatusDialogBody({
                     const isBot = attention?.botThreadKeys.has(threadKey);
                     const working = isThreadWorking(thread);
                     const dot = resolveBotStatusDot(thread);
-                    const waiting = dot === "waiting";
+                    const waiting = dot === "delegating" || dot === "waiting";
                     const isUnread = !working && hasUnseenCompletion(thread);
                     const resolvedWhileOpen =
                       !working && dot === null && (latchedKeySet.has(threadKey) || !!branch?.depth);

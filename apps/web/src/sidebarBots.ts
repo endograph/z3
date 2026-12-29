@@ -285,7 +285,15 @@ export function computeBotsFacepileSlotCapacity(width: number): number {
   return Math.max(1, Math.floor((width + 4) / 36));
 }
 
-const ACTIVITY_ORDER = ["input", "attention", "failed", "working", "waiting", "unread"] as const;
+const ACTIVITY_ORDER = [
+  "input",
+  "attention",
+  "failed",
+  "working",
+  "delegating",
+  "waiting",
+  "unread",
+] as const;
 export type BotStatusDot = (typeof ACTIVITY_ORDER)[number];
 
 export function resolveBotStatusDot(
@@ -298,7 +306,7 @@ export function resolveBotStatusDot(
   }
   if (status === "failed") return "failed";
   if (status === "working" || status === "preparing") return "working";
-  if (status === "waiting") return "waiting";
+  if (status === "delegating" || status === "waiting") return status;
   if (status === "ready" && hasUnseenCompletion(thread)) return "unread";
   return null;
 }
@@ -318,6 +326,7 @@ export function selectDesktopActivity(input: {
     attention: [],
     failed: [],
     working: [],
+    delegating: [],
     waiting: [],
     unread: [],
   };
@@ -330,10 +339,11 @@ export function selectDesktopActivity(input: {
     const dot = resolveBotStatusDot(thread);
     if (dot === "input" || dot === "attention" || dot === "failed") groups[dot].push(thread);
     else if (isThreadWorking(thread)) {
-      groups[dot === "waiting" ? "waiting" : "working"].push(thread);
+      groups[dot === "delegating" || dot === "waiting" ? dot : "working"].push(thread);
     } else if (dot === "unread") groups.unread.push(thread);
   }
   groups.working = sortWorkingThreadsBySend(groups.working);
+  groups.delegating = sortWorkingThreadsBySend(groups.delegating);
   groups.waiting = sortWorkingThreadsBySend(groups.waiting);
   const ticks: { key: string; status: BotStatusDot }[] = [];
   for (const status of ACTIVITY_ORDER) {

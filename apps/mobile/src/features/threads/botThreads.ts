@@ -18,7 +18,14 @@ import {
 } from "@t3tools/client-runtime/state/thread-list";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 
-export type BotStatusDot = "input" | "attention" | "failed" | "working" | "waiting" | "unread";
+export type BotStatusDot =
+  | "input"
+  | "attention"
+  | "failed"
+  | "working"
+  | "delegating"
+  | "waiting"
+  | "unread";
 
 export function isNeedsYouStatus(status: BotStatusDot): boolean {
   return status === "input" || status === "attention" || status === "failed";
@@ -39,7 +46,7 @@ export function resolveBotStatusDot(thread: EnvironmentThreadShell): BotStatusDo
   const needsYou = resolveNeedsYouDot(status);
   if (needsYou !== null) return needsYou;
   if (status === "working" || status === "preparing") return "working";
-  if (status === "waiting") return "waiting";
+  if (status === "delegating" || status === "waiting") return status;
   if (status === "ready" && threadHasUnseenCompletion(thread)) return "unread";
   return null;
 }
@@ -99,7 +106,7 @@ function resolveActivityStatus(
   const needsYou = resolveNeedsYouDot(resolveTideStatus(thread));
   if (needsYou !== null) return needsYou;
   const dot = resolveBotStatusDot(thread);
-  if (isWorking(thread)) return dot === "waiting" ? "waiting" : "working";
+  if (isWorking(thread)) return dot === "delegating" || dot === "waiting" ? dot : "working";
   return dot === "unread" ? "unread" : null;
 }
 
@@ -108,6 +115,7 @@ const ACTIVITY_ORDER: ReadonlyArray<BotStatusDot> = [
   "attention",
   "failed",
   "working",
+  "delegating",
   "waiting",
   "unread",
 ];
@@ -129,7 +137,7 @@ export function selectActivityThreads(input: SelectThreadsInput): ThreadActivity
   const statuses: BotStatusDot[] = [];
   for (const status of ACTIVITY_ORDER) {
     const group = groups.get(status) ?? [];
-    for (const thread of status === "working" || status === "waiting"
+    for (const thread of status === "working" || status === "delegating" || status === "waiting"
       ? sortWorkingThreadsBySend(group)
       : group) {
       threads.push(thread);
