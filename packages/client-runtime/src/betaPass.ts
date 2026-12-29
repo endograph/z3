@@ -151,6 +151,9 @@ export function makeBetaPass(options: BetaPassOptions): BetaPass {
   let status: BetaPassStatus = "loading";
   let loading: Promise<void> | undefined;
   let renewing: Promise<void> | undefined;
+  let writing: Promise<void> = Promise.resolve();
+  /** Counts sign-ins and sign-outs, so that a slower one that began before gives up. */
+  let changes = 0;
   const listeners = new Set<() => void>();
   /** The environments that asked for a pass, and how this app signed its last request there in. */
   const gated = new Map<
@@ -174,7 +177,13 @@ export function makeBetaPass(options: BetaPassOptions): BetaPass {
   const save = async (next: Stored) => {
     stored = next;
     updateStatus();
-    await options.storage.write(encodeStored(next));
+    // One at a time, so that the last state is what stays.
+    writing = writing.catch(() => {}).then(() => options.storage.write(encodeStored(next)));
+    await writing;
+  };
+  const saveSignIn = async (session: Session) => {
+    changes += 1;
+    await save({ ...stored, session });
   };
   const thumbprint = async () => Effect.runPromise((await options.signer()).thumbprint);
   const prove = async (input: ManagedRelayDpopProofInput) =>
@@ -262,9 +271,10 @@ export function makeBetaPass(options: BetaPassOptions): BetaPass {
   const passHeaders = async (
     method: ManagedRelayDpopProofInput["method"],
     url: string,
+    mayRenew = true,
   ): Promise<Record<string, string> | undefined> => {
     await load();
-    if (stored.session !== undefined && stored.session.passUntil <= Date.now() + 60_000)
+    if (mayRenew && stored.session && stored.session.passUntil <= Date.now() + 60_000)
       await renew();
     const { session } = stored;
     if (status !== "signed-in" || session === undefined || session.passUntil <= Date.now())
@@ -292,10 +302,10 @@ export function makeBetaPass(options: BetaPassOptions): BetaPass {
   };
 
   /** Admits the session that this app's requests to `origin` use. */
-  const present = async (origin: string) => {
+  const present = async (origin: string, mayRenew = true) => {
     const access = gated.get(origin);
     const url = origin + BETA_PASS_PATH;
-    const shown = await passHeaders("POST", url);
+    const shown = await passHeaders("POST", url, mayRenew);
     if (access === undefined || shown === undefined) return false;
     const { authorization, ...init } = access;
     const headers = await signAgain("POST", url, authorization === null ? {} : { authorization });
@@ -308,8 +318,9 @@ export function makeBetaPass(options: BetaPassOptions): BetaPass {
     });
     return response.status === 204;
   };
+  /** Runs within a renewal too, which a renewal of its own would wait for. */
   const presentToAll = async () => {
-    await Promise.allSettled([...gated.keys()].map(present));
+    await Promise.allSettled([...gated.keys()].map((origin) => present(origin, false)));
   };
 
   const signedFetch: typeof globalThis.fetch = async (input, init) => {
@@ -330,26 +341,34 @@ export function makeBetaPass(options: BetaPassOptions): BetaPass {
     } catch {
       return response;
     }
+    // A page signs in to the one environment that serves it, and nobody asks for the issuer.
+    if (url.origin === pinned.issuer || (page !== undefined && url.origin !== page))
+      return response;
+    if (!isRefusal && isSessionState && url.pathname !== SESSION_STATE_PATH) return response;
     const authorization = new Headers(init?.headers).get("authorization");
     const learn = () =>
       gated.set(url.origin, {
         authorization,
         ...(init?.credentials === undefined ? {} : { credentials: init.credentials }),
       });
-    if (url.origin !== page && authorization !== null && gated.has(url.origin)) learn();
+    if (page === undefined && authorization !== null && gated.has(url.origin)) learn();
     if (!isRefusal && !isSessionState) return response;
     const answer = await readJson(response.clone());
     if (!(isRefusal ? asksForPass(answer) : isUnadmittedSession(answer))) return response;
-    if (url.origin !== page) learn();
+    if (page === undefined && !gated.has(url.origin)) learn();
 
     const method = (init?.method ?? "GET").toUpperCase() as ManagedRelayDpopProofInput["method"];
     try {
-      const shown = SIGNING_IN.has(url.pathname) ? await passHeaders(method, url.href) : {};
+      if (!SIGNING_IN.has(url.pathname)) {
+        if (!(await present(url.origin))) return response;
+        const headers = await signAgain(method, url.href, init?.headers);
+        return await options.fetch(input, { ...init, headers });
+      }
+      const shown = await passHeaders(method, url.href);
       if (shown === undefined) return response;
-      if (!SIGNING_IN.has(url.pathname) && !(await present(url.origin))) return response;
       const headers = await signAgain(method, url.href, init?.headers);
       for (const [name, value] of Object.entries(shown)) headers.set(name, value);
-      return await options.fetch(input, { ...init, headers });
+      return await options.fetch(input, { ...init, redirect: "error", headers });
     } catch {
       return response;
     }
@@ -358,15 +377,16 @@ export function makeBetaPass(options: BetaPassOptions): BetaPass {
   const accept = async (params: URLSearchParams) => {
     await load();
     const { pending } = stored;
+    const began = changes;
     const [pass, renewal] = [params.get("pass"), params.get("renewal")];
     if (pending === undefined || params.get("nonce") !== pending.nonce) return false;
     const { pending: _, ...rest } = stored;
     await save(rest);
     if (pending.until <= Date.now() || !pass || !renewal) return false;
     const session = await read(pass, isOwnAudience);
-    if (session === undefined) return false;
+    if (session === undefined || changes !== began) return false;
     const now = Date.now();
-    await save({ session: { ...session, renewal, signedInAt: now, renewedAt: now } });
+    await saveSignIn({ ...session, renewal, signedInAt: now, renewedAt: now });
     await presentToAll();
     return true;
   };
@@ -387,6 +407,7 @@ export function makeBetaPass(options: BetaPassOptions): BetaPass {
     signIn: async () => {
       try {
         await load();
+        const began = changes;
         const nonce = Base64Url.encode(options.random());
         let url: string;
         if (page === undefined) {
@@ -414,6 +435,7 @@ export function makeBetaPass(options: BetaPassOptions): BetaPass {
             return false;
           url = answer.value.url;
         }
+        if (changes !== began) return false;
         await save({ ...stored, pending: { nonce, until: Date.now() + SIGN_IN_LIFETIME_MS } });
         await options.open(url);
         return true;
@@ -430,12 +452,13 @@ export function makeBetaPass(options: BetaPassOptions): BetaPass {
     enterCode: async (code) => {
       try {
         await load();
+        const began = changes;
         const issued = await exchange("/reviewer", code.trim());
         if (typeof issued === "string") return issued;
         const session = await read(issued.pass, (aud) => aud === BETA_PASS_APP_AUDIENCE);
-        if (session === undefined) return "unavailable";
+        if (session === undefined || changes !== began) return "unavailable";
         const now = Date.now();
-        await save({ session: { ...session, signedInAt: now, renewedAt: now } });
+        await saveSignIn({ ...session, signedInAt: now, renewedAt: now });
         return "signed-in";
       } catch {
         return "unavailable";
@@ -443,6 +466,8 @@ export function makeBetaPass(options: BetaPassOptions): BetaPass {
     },
     signOut: async () => {
       await load();
+      changes += 1;
+      for (const origin of gated.keys()) if (origin !== page) gated.delete(origin);
       await save({});
     },
     fetch: signedFetch,

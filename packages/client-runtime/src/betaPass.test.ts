@@ -183,6 +183,7 @@ const setUp = async (
   };
   return {
     options,
+    seconds,
     opened,
     seen,
     jkt,
@@ -337,4 +338,155 @@ it.live(
       expect(off.status()).toBe("off");
       expect(off.fetch).toBe(test.options.fetch);
     }),
+);
+
+it.live("a slow answer or write never undoes what the person did since", () =>
+  withSigner(async (signer) => {
+    const test = await setUp(signer);
+    type Step = "sign" | "write" | "code";
+    let held: { step: Step; enter: () => void; released: Promise<void> } | undefined;
+    /** Stops the app at its next such step until `release`. */
+    const holdNext = (step: Step) => {
+      let [enter, release] = [() => {}, () => {}];
+      const entered = new Promise<void>((resolve) => (enter = resolve));
+      const released = new Promise<void>((resolve) => (release = resolve));
+      held = { step, enter, released };
+      return { entered, release };
+    };
+    const reach = async (step: Step) => {
+      if (held?.step !== step) return;
+      const { enter, released } = held;
+      held = undefined;
+      enter();
+      await released;
+    };
+    const betaPass = makeBetaPass({
+      ...test.options,
+      signer: async () => {
+        await reach("sign");
+        return signer;
+      },
+      storage: {
+        ...test.options.storage,
+        write: async (value) => {
+          await reach("write");
+          await test.options.storage.write(value);
+        },
+      },
+      fetch: async (input, init) => {
+        const response = await test.options.fetch(input, init);
+        if (String(input).endsWith("/reviewer")) await reach("code");
+        return response;
+      },
+    });
+
+    // A second sign-in, opened while the first one finishes, can finish too.
+    const first = await test.confirm(betaPass);
+    let step = holdNext("sign");
+    let accepted = betaPass.acceptCallback(first);
+    await step.entered;
+    const second = await test.confirm(betaPass);
+    step.release();
+    expect(await accepted).toBe(true);
+
+    step = holdNext("sign");
+    accepted = betaPass.acceptCallback(second);
+    await step.entered;
+    await betaPass.signOut();
+    step.release();
+    expect(await accepted).toBe(false);
+
+    step = holdNext("code");
+    const code = betaPass.enterCode("code");
+    await step.entered;
+    await betaPass.signOut();
+    step.release();
+    expect(await code).toBe("unavailable");
+    expect(betaPass.status()).toBe("signed-out");
+
+    step = holdNext("write");
+    const signingIn = betaPass.signIn();
+    await step.entered;
+    const signedOut = betaPass.signOut();
+    // Lets a write that waits for nothing overtake the held one.
+    await vi.waitFor(() => expect(betaPass.status()).toBe("signed-out"));
+    step.release();
+    await Promise.all([signingIn, signedOut]);
+    expect(test.stored()).toBe("{}");
+  }),
+);
+
+it.live("a renewed pass that is about to end is shown without renewing again", () =>
+  withSigner(async (signer) => {
+    const test = await setUp(signer);
+    const betaPass = makeBetaPass(test.options);
+    await betaPass.acceptCallback(await test.confirm(betaPass));
+    await test.dpopFetch(betaPass, "/api/thing", "token");
+    test.pass(12 * HOUR);
+    const pass = await test.issue(test.jkt, "z3-commons", test.seconds() + 30);
+    test.answerRenewals(() => Response.json({ pass, renewal: "short" }));
+    test.seen.length = 0;
+    await betaPass.refresh();
+    expect(test.seen.map(({ path }) => path)).toEqual(["/renew", BETA_PASS_PATH]);
+
+    // Signed out, the app no longer has anywhere to show the next person's pass.
+    await betaPass.signOut();
+    test.seen.length = 0;
+    await betaPass.acceptCallback(await test.confirm(betaPass));
+    expect(test.seen).toEqual([]);
+  }),
+);
+
+it.live("a page shows its pass only to its own commons, and each server gets its own sign-in", () =>
+  withSigner(async (signer) => {
+    const other = "https://other.example.com";
+    const requests: Array<Request> = [];
+    const askAll: typeof globalThis.fetch = async (input, init) => {
+      const request = new Request(input, init);
+      requests.push(request);
+      const { pathname } = new URL(request.url);
+      if (pathname.endsWith("/api/auth/session"))
+        return Response.json({ authenticated: true, betaPassRequired: true });
+      if (pathname === BETA_PASS_PATH) return new Response(null, { status: 204 });
+      return Response.json({ reason: "beta_pass_required" }, { status: 401 });
+    };
+    const test = await setUp(signer);
+    const native = makeBetaPass(test.options);
+    await native.acceptCallback(await test.confirm(native));
+    const session = JSON.parse(test.stored()) as { session: { pass: string } };
+    const shownTo = () =>
+      requests
+        .filter((request) => request.headers.has(BETA_PASS_HEADER))
+        .map((request) => [request.url, request.headers.get("authorization")]);
+
+    const page = makeBetaPass({
+      ...test.options,
+      page: commons,
+      storage: { ...test.options.storage, read: async () => encodeJson(session) },
+      fetch: askAll,
+    });
+    await page.fetch(`${other}/api/thing`, { headers: { authorization: "Bearer other" } });
+    await page.fetch(`${other}/oauth/token`, { method: "POST" });
+    await page.fetch(`${commons}/files/api/auth/session`);
+    expect(shownTo()).toEqual([]);
+    await page.fetch(`${commons}/api/auth/session`);
+    expect(shownTo()).toEqual([[commons + BETA_PASS_PATH, null]]);
+
+    requests.length = 0;
+    const app = makeBetaPass({ ...test.options, fetch: askAll });
+    await app.fetch(`${commons}/api/thing`, { headers: { authorization: "Bearer own" } });
+    await app.fetch(`${other}/api/thing`, { headers: { authorization: "Bearer other" } });
+    // Asked without a sign-in, a server keeps the one it was given before.
+    await app.fetch(`${commons}/api/thing`);
+    await app.fetch(`${issuer}/api/thing`);
+    expect(shownTo()).toEqual([
+      [commons + BETA_PASS_PATH, "Bearer own"],
+      [other + BETA_PASS_PATH, "Bearer other"],
+      [commons + BETA_PASS_PATH, "Bearer own"],
+    ]);
+    // A redirect would take the pass to another server.
+    await app.fetch(`${commons}/oauth/token`, { method: "POST" });
+    const shown = requests.filter((request) => request.headers.has(BETA_PASS_HEADER));
+    expect(shown.map((request) => request.redirect)).toEqual(Array(4).fill("error"));
+  }),
 );
