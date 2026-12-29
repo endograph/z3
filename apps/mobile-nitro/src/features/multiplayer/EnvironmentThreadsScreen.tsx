@@ -11,10 +11,10 @@ import {
 } from "@t3tools/client-runtime/thread-row-layout";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { msg } from "gt-i18n";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 
 import { Pressable } from "../../ui/Pressable.tsx";
-import { threadCardLines } from "../home/ThreadListRow.tsx";
+import { FollowedThreadLines, threadCardLines } from "../home/ThreadListRow.tsx";
 import { useNowMinuteMs } from "../usage/UsageLimits.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { environmentProjects } from "../../state/threads.ts";
@@ -72,48 +72,50 @@ function Threads({ id }: { readonly id: EnvironmentId }) {
           );
           const project = projects.get(thread.projectId) ?? null;
           return (
-            <Pressable
-              key={thread.id}
-              layout={{ paddingLeft: 18, paddingRight: 18, paddingTop: 10, paddingBottom: 10 }}
-              onPress={() =>
-                openAppLink({ kind: "thread", environmentId: id, threadId: thread.id })
-              }
-            >
-              {threadCardLines(
-                {
-                  thread,
-                  displayTitle: prefix + thread.title,
-                  watching,
-                  wokeAt: null,
-                  pinned: thread.pinnedAt != null,
-                  hasQueuedMessages: false,
-                  timeLabel: formatCompactRelativeTime(
-                    resolveThreadActivityTimestamp(thread) ?? thread.createdAt,
-                    m,
-                    now,
-                  ),
-                  context: {
-                    project,
-                    projectDisplayName: project?.title ?? null,
-                    projectIconFallbacks: undefined,
-                    environmentLabel:
-                      environments.size > 1
-                        ? (environments.get(id)?.entry.target.label ?? null)
-                        : null,
-                    machine: machineByEnvironmentId.get(id),
-                    providers,
-                    providerInstance: resolveThreadProviderInstance(providers, thread),
-                    searchMatch: undefined,
-                    searchQuery: "",
-                    titleQuery: query,
-                    rowLayout,
-                    selected: false,
+            <Fragment key={thread.id}>
+              <Pressable
+                layout={{ paddingLeft: 18, paddingRight: 18, paddingTop: 10, paddingBottom: 10 }}
+                onPress={() =>
+                  openAppLink({ kind: "thread", environmentId: id, threadId: thread.id })
+                }
+              >
+                {threadCardLines(
+                  {
+                    thread,
+                    displayTitle: prefix + thread.title,
+                    watching,
+                    wokeAt: null,
+                    pinned: thread.pinnedAt != null,
+                    hasQueuedMessages: false,
+                    timeLabel: formatCompactRelativeTime(
+                      resolveThreadActivityTimestamp(thread) ?? thread.createdAt,
+                      m,
+                      now,
+                    ),
+                    context: {
+                      project,
+                      projectDisplayName: project?.title ?? null,
+                      projectIconFallbacks: undefined,
+                      environmentLabel:
+                        environments.size > 1
+                          ? (environments.get(id)?.entry.target.label ?? null)
+                          : null,
+                      machine: machineByEnvironmentId.get(id),
+                      providers,
+                      providerInstance: resolveThreadProviderInstance(providers, thread),
+                      searchMatch: undefined,
+                      searchQuery: "",
+                      titleQuery: query,
+                      rowLayout,
+                      selected: false,
+                    },
                   },
-                },
-                theme,
-                m,
-              )}
-            </Pressable>
+                  theme,
+                  m,
+                )}
+              </Pressable>
+              <FollowedThreadLines thread={thread} />
+            </Fragment>
           );
         })
       ) : (

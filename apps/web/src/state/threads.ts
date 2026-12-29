@@ -19,6 +19,7 @@ import {
 import {
   createFollowedActivityAtom,
   createThreadFollowAtoms,
+  createFollowedThreadLines,
 } from "@t3tools/client-runtime/state/follows";
 import { createMultiplayerAtoms } from "@t3tools/client-runtime/state/multiplayer";
 import { isBranchPullRequestLinkedElsewhere } from "@t3tools/client-runtime/thread-pull-requests";
@@ -122,6 +123,11 @@ export const environmentThreadShells = createEnvironmentThreadShellAtoms({
     multiplayerEnvironment.stateAtom,
     threadFollows.graphAtom,
   ),
+});
+export const followedThreadLines = createFollowedThreadLines({
+  graphAtom: threadFollows.graphAtom,
+  multiplayerAtom: multiplayerEnvironment.stateAtom,
+  threadShellAtom: environmentThreadShells.quietThreadShellAtom,
 });
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,

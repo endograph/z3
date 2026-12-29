@@ -11,6 +11,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   applyThreadFollowsEvent,
   createFollowedActivityAtom,
+  createFollowedThreadLines,
   followEnvironments,
   followersOf,
   followNeedsAcceptance,
@@ -258,6 +259,32 @@ describe("follows across environments", () => {
       { environmentId, threadId: bobs },
     ]);
     expect(laptops.budgets.get(mine)).toEqual(budget);
+  });
+
+  it("lists each accepted outgoing follow even when a remote source is unavailable", () => {
+    const registry = AtomRegistry.make();
+    const graphAtom = Atom.make(laptops);
+    const lines = createFollowedThreadLines({
+      graphAtom: () => graphAtom,
+      multiplayerAtom: () => Atom.make(state),
+      threadShellAtom: (ref) =>
+        Atom.make(ref.environmentId === laptop ? presentThreadShell(laptop, shell(root)) : null),
+    });
+    const row = lines({ environmentId: laptop, threadId: mine });
+    expect(registry.get(row)).toHaveLength(1);
+    const follow = { ...laptops.follows[1]!, status: "unreachable" as const };
+    const updated = applyThreadFollowsEvent(laptops, { type: "updated", follow })!;
+    registry.set(graphAtom, updated);
+    const links = registry.get(row);
+    expect(links).toMatchObject([
+      { owner: "Alice", thread: { environmentId: laptop } },
+      { title: "Plan", environment: "Team", thread: null },
+    ]);
+    expect(links[0]!.key).not.toBe(links[1]!.key);
+    expect(registry.get(lines({ environmentId: laptop, threadId: root }))).toEqual([]);
+    registry.set(graphAtom, applyThreadFollowsEvent(updated, { type: "unfollowed", follow })!);
+    expect(registry.get(row)).toHaveLength(1);
+    registry.dispose();
   });
 
   it("applies a linked status change and removal without disturbing a local thread of the same id", () => {

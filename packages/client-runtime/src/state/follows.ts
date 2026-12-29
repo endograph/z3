@@ -23,7 +23,7 @@ import * as Atom from "effect/reactivity/Atom";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { parseThreadKey, threadKey } from "./entities.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
-import { memberThreadOf, type MultiplayerState, otherMemberOf } from "./multiplayer.ts";
+import { memberOf, memberThreadOf, type MultiplayerState, otherMemberOf } from "./multiplayer.ts";
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcSubscriptionAtomFamily,
@@ -188,6 +188,73 @@ export function followRows(
       })),
     followedBy,
   };
+}
+
+export interface FollowedThreadLine {
+  readonly key: string;
+  readonly thread: EnvironmentThreadShell | null;
+  readonly title: string | undefined;
+  readonly owner: string | undefined;
+  readonly environment: string | undefined;
+}
+
+const NO_LINES: readonly FollowedThreadLine[] = [];
+const noLines = Atom.make(NO_LINES);
+
+/** Index outgoing follows once per environment. List rows only need summaries, never transcripts. */
+export function createFollowedThreadLines(input: {
+  readonly graphAtom: (id: EnvironmentId) => Atom.Atom<FollowGraph | null>;
+  readonly multiplayerAtom: (id: EnvironmentId) => Atom.Atom<MultiplayerState | null>;
+  readonly threadShellAtom: (ref: ScopedThreadRef) => Atom.Atom<EnvironmentThreadShell | null>;
+}) {
+  const byThread = Atom.family((id: EnvironmentId) =>
+    Atom.make((get) => {
+      const index = new Map<ThreadId, ThreadFollowState[]>();
+      for (const follow of get(input.graphAtom(id))?.follows ?? []) {
+        if (follow.status !== "active" && follow.status !== "unreachable") continue;
+        const previous = index.get(follow.threadId);
+        if (previous) previous.push(follow);
+        else index.set(follow.threadId, [follow]);
+      }
+      return index;
+    }),
+  );
+  const lines = Atom.family((key: string) => {
+    const { environmentId, threadId } = parseThreadKey(key);
+    return Atom.make((get): readonly FollowedThreadLine[] => {
+      const outgoing = get(byThread(environmentId)).get(threadId);
+      if (!outgoing) return NO_LINES;
+      return outgoing.map((follow) => {
+        const ref = {
+          environmentId: follow.sourceEnvironmentId ?? environmentId,
+          threadId: follow.sourceThreadId,
+        };
+        const thread = get(input.threadShellAtom(ref));
+        const state = thread && get(input.multiplayerAtom(ref.environmentId));
+        const owner = state
+          ? memberOf(state, memberThreadOf(state, ref.threadId).memberId)?.name
+          : undefined;
+        return {
+          key: threadKey(ref),
+          thread,
+          title: thread?.title || follow.title,
+          owner,
+          environment: follow.environment,
+        };
+      });
+    });
+  });
+  return (ref: ScopedThreadRef | null) => (ref ? lines(threadKey(ref)) : noLines);
+}
+
+export function followedThreadLabel(line: FollowedThreadLine, untitled: string) {
+  return [
+    line.owner && "@" + line.owner.replace(/^@+/, ""),
+    line.title || untitled,
+    line.environment,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 /** Until when the budget holds automatic turns back: null for as long as it stays as it is. */

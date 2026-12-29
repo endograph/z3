@@ -104,7 +104,10 @@ function EnvironmentThreads({ id }: { readonly id: EnvironmentId }) {
               showTrailingDivider={index < shown.length - 1}
               onOpenThreadPullRequests={openPullRequests}
               onSelectThread={(selected) =>
-                select({ name: "Thread", params: { environmentId: id, threadId: selected.id } })
+                select({
+                  name: "Thread",
+                  params: { environmentId: selected.environmentId, threadId: selected.id },
+                })
               }
             />
           );

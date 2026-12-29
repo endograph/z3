@@ -1,3 +1,7 @@
+import {
+  followedThreadLabel,
+  type FollowedThreadLine,
+} from "@t3tools/client-runtime/state/follows";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
 import { watchingLabel, threadByline } from "@t3tools/client-runtime/state/thread-watches";
@@ -49,6 +53,7 @@ import type { ProjectIconColor } from "@t3tools/contracts/project";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import {
   EyeIcon,
+  Link2Icon,
   AlarmClockIcon,
   AlarmClockOffIcon,
   ArrowRightLeftIcon,
@@ -92,7 +97,7 @@ import { useThreadSelectionStore } from "../../threadSelectionStore";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { vcsEnvironment, vcsBranchRevalidation } from "../../state/vcs";
 import { useEnvironmentQuery } from "../../state/query";
-import { threadEnvironment } from "../../state/threads";
+import { followedThreadLines, threadEnvironment } from "../../state/threads";
 import { useEnvironmentScope, useEnvironmentScopeDenied } from "../../state/session";
 import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
 import { parseTimestampDate } from "../../timestampFormat";
@@ -1037,6 +1042,37 @@ const NO_INTENT_PREFETCH = {
   onPointerDown: undefined,
 } as const;
 
+export function FollowedThreadLines({
+  lines,
+  open,
+}: {
+  lines: readonly FollowedThreadLine[];
+  open: (ref: ScopedThreadRef) => void;
+}) {
+  const gt = useGT();
+  return (
+    <div role="group" aria-label={gt`Followed threads`}>
+      {lines.map((line) => {
+        const target = line.thread;
+        return (
+          <button
+            key={line.key}
+            type="button"
+            disabled={!target}
+            className="flex h-6 w-full items-center gap-1.5 rounded-md ps-7 pe-2 text-start text-xs text-muted-foreground enabled:hover:bg-accent enabled:hover:text-foreground disabled:opacity-60"
+            onClick={() => target && open(scopeThreadRef(target.environmentId, target.id))}
+          >
+            <Link2Icon className="size-3.5 shrink-0" aria-hidden />
+            <span dir="auto" className="truncate">
+              {followedThreadLabel(line, gt`Untitled thread`)}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowProps) {
   const gt = useGT();
   const messages = useMessages();
@@ -1065,6 +1101,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   } = props;
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
   const { readOnly, watching, prefix } = useThreadByline(threadRef);
+  const links = useAtomValue(followedThreadLines(props.preview ? null : threadRef));
+  const linkedRows = links.length ? (
+    <FollowedThreadLines lines={links} open={onThreadActivate} />
+  ) : null;
   const threadKey = scopedThreadKey(threadRef);
 
   const canOperateThread =
@@ -1958,7 +1998,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         {...(fileDropHandlers ?? {})}
         className={cn(
           "list-none",
-          !outline && skipOffscreenClassName,
+          !outline && !linkedRows && skipOffscreenClassName,
           sortable?.isDragging && "relative z-20",
           props.followsGroupDrag && "z-20 bg-sidebar",
           // A dragged row sits at the depth the drop gives it.
@@ -2240,6 +2280,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           </div>
           {multiline ? metaLine : null}
         </ThreadHoverCardTrigger>
+        {linkedRows}
       </li>
     );
   }
@@ -2257,7 +2298,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         sortable?.isDragging && "relative z-20",
         props.dragInGroup && "ps-5",
       )}
-      style={{ ...sortableRootProps.style, containIntrinsicSize: `auto ${cardHeight}` }}
+      style={{
+        ...sortableRootProps.style,
+        containIntrinsicSize: linkedRows
+          ? `auto calc(${cardHeight} + ${links.length * 1.5}rem)`
+          : `auto ${cardHeight}`,
+      }}
     >
       <ThreadHoverCardTrigger
         card={detailsTooltip}
@@ -2430,6 +2476,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           {metaLine}
         </div>
       </ThreadHoverCardTrigger>
+      {linkedRows}
     </li>
   );
 });

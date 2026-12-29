@@ -134,6 +134,8 @@ A dot marks a new message or result. Open the thread to clear your dot. Your age
 
 Let one thread keep up with another. Its agent hears what happened in the followed thread the next time it works, so you don't have to retell it. If you want, news can also start work by itself: tell a thread "when the API changes there, update the client here", and it does so when the news comes.
 
+In the thread list, each thread that sends updates appears on its own line below the thread receiving them. Select a line to open that thread when it’s available on your device.
+
 On web and desktop, choose **Follow a thread…** from the thread's menu, the link button at its top or the command palette, or the link button on a row of an environment's page. Pick which thread follows which, then an existing thread or **New thread that follows it**. You can also ask an agent to do it.
 
 On mobile, tap the thread title and choose **Followed threads**, or open it from the command palette. Choose **Follow a thread…** to bring updates here, or **Follow from another thread…** to send this thread’s updates to one of yours. Tap the × beside a thread to unfollow it.

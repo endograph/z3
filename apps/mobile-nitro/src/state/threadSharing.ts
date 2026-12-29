@@ -5,6 +5,7 @@ import { connectionCatalogDisplayUrl } from "@t3tools/client-runtime/connection"
 import {
   createJoinedThreadAtom,
   createThreadFollowAtoms,
+  createFollowedThreadLines,
   sourcesOf,
 } from "@t3tools/client-runtime/state/follows";
 import { reachableMachine } from "@t3tools/client-runtime/state/member-links";
@@ -56,6 +57,11 @@ const follows = createThreadFollowAtoms(connectionAtomRuntime, {
   multiplayerAtom: multiplayerEnvironment.stateAtom,
 });
 
+export const followedThreadLines = createFollowedThreadLines({
+  graphAtom: follows.graphAtom,
+  multiplayerAtom: multiplayerEnvironment.stateAtom,
+  threadShellAtom: environmentThreadShells.quietThreadShellAtom,
+});
 export const environmentRows = createEnvironmentPageAtoms({
   multiplayerAtom: multiplayerEnvironment.stateAtom,
   graphAtom: follows.graphAtom,
