@@ -76,3 +76,24 @@ A double is signed in as the name in the file `login` of its account folder, whi
 The link and sign-in scripts give the machine's loopback interface one more address, in Tailscale's range, because T3 Code links to nothing else without HTTPS. It is gone after a restart.
 
 The server, its database, the account's home, processes, terminals, Git and sockets are real. Nothing here shows that a real provider, GitHub, push notifications or a native client work.
+
+## Direct Bobbot in a running commons
+
+Bobbot connects on demand as an ordinary member. Only use a trusted loopback server or a private SSH forward to a commons you have permission to test. Everyone there can access the same files and programs.
+
+1. As the owner, add a person named **Bobbot** with a one-time link and no other factors. Keep the link private.
+2. Check the local port and environment ID against the intended server. Run `node scripts/multiplayer/bobbot.ts accept PORT ENVIRONMENT_ID` with just the invitation token on standard input from a private file or password manager. Never put the token in the command line. This accepts a standard device pairing token, not an email or key invitation.
+3. Run `node scripts/multiplayer/bobbot.ts list` to see projects, threads and which threads are Bobbot's. Each command reconnects with the same session and exits. The saved environment ID guards against pointing the tunnel at a different commons.
+
+Use these arguments after `node scripts/multiplayer/bobbot.ts`.
+
+| Arguments                                                              | Result                                                                                                                                          |
+| ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `create PROJECT_ID "Title"`                                            | Start an empty thread and return its link.                                                                                                      |
+| `share THREAD_ID`                                                      | Return a link to Bobbot's thread for people in this commons. Everyone there can already read it. The link uses this machine's loopback address. |
+| `watch THREAD_ID` or `unwatch THREAD_ID`                               | Change Bobbot's watch list.                                                                                                                     |
+| `join THREAD_ID`                                                       | Work alongside a member in a thread of Bobbot's own.                                                                                            |
+| `follow OWN_THREAD_ID SOURCE_ID` or `unfollow OWN_THREAD_ID SOURCE_ID` | Change a follow without enabling automatic work.                                                                                                |
+| `send-with-agent OWN_THREAD_ID "Prompt"`                               | Start a turn using Bobbot's own configured provider. This can spend model usage.                                                                |
+
+To remove Bobbot, choose **Remove** in People, then run `node scripts/multiplayer/bobbot.ts forget` to delete the local session. Forgetting alone leaves server access intact. Removing a member preserves their history. The session lives in `~/.local/share/z3-bobbot/session.json` and the client refuses to overwrite it.

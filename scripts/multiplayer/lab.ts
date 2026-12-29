@@ -364,6 +364,7 @@ export class Lab {
   async pair(credential: string) {
     const response = await fetch(`${this.origin}/oauth/token`, {
       method: "POST",
+      redirect: "error",
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
         grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
@@ -390,6 +391,7 @@ export class Device {
   readonly lab: Lab;
   /** Set once the server ends the connection. */
   closed = false;
+  private watcher?: WebSocket;
   private readonly runtime: ManagedRuntime.ManagedRuntime<LabClient, unknown>;
   private constructor(
     lab: Lab,
@@ -406,6 +408,7 @@ export class Device {
   static async ticket(lab: Lab, token: string) {
     const response = await fetch(`${lab.origin}/api/auth/websocket-ticket`, {
       method: "POST",
+      redirect: "error",
       headers: { authorization: `Bearer ${token}` },
     });
     if (!response.ok) return undefined;
@@ -432,6 +435,7 @@ export class Device {
         encodeURIComponent((await Device.ticket(lab, token))!),
       ),
     );
+    device.watcher = watcher;
     watcher.addEventListener("close", () => (device.closed = true));
     return device;
   }
@@ -455,7 +459,10 @@ export class Device {
     return items;
   }
 
-  disconnect = () => this.runtime.dispose();
+  disconnect = () => {
+    this.watcher?.close();
+    return this.runtime.dispose();
+  };
 
   run = (action: MultiplayerAction): Promise<MultiplayerActionResult> =>
     this.call((client) => client["multiplayer.run"](action));
