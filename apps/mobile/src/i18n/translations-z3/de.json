@@ -295,7 +295,15 @@
     "fdb07d6509f37d90": "Bot",
     "fdc6a5da81ef2295": "Melde dich mit der eingeladenen E-Mail-Adresse oder dem öffentlichen Schlüssel an.",
     "fe835b750db335d8": ["Du bist in ", ["name"]],
-    "ff8d6b1e787ba9ce": "Prüfe die E-Mail-Adresse und die öffentlichen Schlüssel."
+    "ff8d6b1e787ba9ce": "Prüfe die E-Mail-Adresse und die öffentlichen Schlüssel.",
+    "b9f06d13e0301ae9": "Entdecken",
+    "53a8473c6782e4a9": "Keine Threads",
+    "b700919b0b439148": "Online",
+    "290697130e4e1406": "Verbindung wird wiederhergestellt",
+    "1d095d46a6d14ca4": "Synchronisierung",
+    "9547d15a5f00f09d": "Zugriff beendet",
+    "d95855c349d15cb6": [["count", "plural", { "one": [["count"], " Thread"], "other": [["count"], " Threads"] }]],
+    "4fa76a4d3332d6bf": "Profil anzeigen"
   },
   "changed": {},
   "removed": [

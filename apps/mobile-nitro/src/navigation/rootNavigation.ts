@@ -438,6 +438,18 @@ export function openAppLink(link: AppLink): void {
         );
       }
       return;
+    case "explore":
+      if (hasTab("ExploreTab")) {
+        container.navigate("Tabs", { screen: "ExploreTab" });
+      } else {
+        showDetailInTab(
+          "SettingsTab",
+          { name: "OverflowExplore" },
+          [],
+          (route) => route.name === "OverflowExplore",
+        );
+      }
+      return;
     case "usage":
       if (hasTab("UsageTab")) {
         container.navigate("Tabs", { screen: "UsageTab" });

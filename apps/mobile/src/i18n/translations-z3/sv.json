@@ -295,7 +295,15 @@
     "fdb07d6509f37d90": "Bot",
     "fdc6a5da81ef2295": "Logga in med e-postadressen eller den publika nyckeln i inbjudan.",
     "fe835b750db335d8": ["Du är med i ", ["name"]],
-    "ff8d6b1e787ba9ce": "Kontrollera e-postadressen och de offentliga nycklarna."
+    "ff8d6b1e787ba9ce": "Kontrollera e-postadressen och de offentliga nycklarna.",
+    "b9f06d13e0301ae9": "Utforska",
+    "53a8473c6782e4a9": "Inga trådar",
+    "b700919b0b439148": "Online",
+    "290697130e4e1406": "Återansluter",
+    "1d095d46a6d14ca4": "Synkroniserar",
+    "9547d15a5f00f09d": "Åtkomsten har upphört",
+    "d95855c349d15cb6": [["count", "plural", { "one": [["count"], " tråd"], "other": [["count"], " trådar"] }]],
+    "4fa76a4d3332d6bf": "Visa profil"
   },
   "changed": {},
   "removed": [

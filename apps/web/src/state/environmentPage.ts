@@ -48,9 +48,6 @@ const availabilitiesAtom = Atom.make((get) => {
   Atom.withLabel("web-environment-availabilities"),
 );
 
-/** Every environment this app uses, with how far what it shows from there is current. */
-export const useEnvironmentAvailabilities = () => useAtomValue(availabilitiesAtom);
-
 /** Undefined for an environment this app does not have or has turned off. */
 export const useEnvironmentAvailability = (environmentId: EnvironmentId) =>
   useAtomValue(availabilitiesAtom, (availabilities) => availabilities.get(environmentId));

@@ -116,36 +116,48 @@ export function environmentPageRows(
 
 export function createEnvironmentPageAtoms(input: {
   readonly multiplayerAtom: (environmentId: EnvironmentId) => Atom.Atom<MultiplayerState | null>;
-  readonly graphAtom: (environmentId: EnvironmentId) => Atom.Atom<FollowGraph | null>;
+  readonly graphAtom?: (environmentId: EnvironmentId) => Atom.Atom<FollowGraph | null>;
   readonly shells: Pick<
     ReturnType<typeof createEnvironmentThreadShellAtoms>,
     "threadShellsAtom" | "hiddenThreadKeysAtom" | "delegatedUnderParentAtom"
   >;
 }) {
+  const visible = quietThreadShellList(
+    Atom.make((get) => {
+      const threads = get(input.shells.threadShellsAtom);
+      const hidden = get(input.shells.hiddenThreadKeysAtom);
+      const underParent = get(input.shells.delegatedUnderParentAtom);
+      const movedCopies = movedThreadCopyKeys(threads);
+      return threads.filter((thread) => {
+        if (thread.archivedAt !== null) return false;
+        const ref = { environmentId: thread.environmentId, threadId: thread.id };
+        const key = threadKey(ref);
+        return (
+          !hidden.has(key) &&
+          !movedCopies.has(key) &&
+          !isShownUnderParent(ref, thread.lineage, underParent)
+        );
+      });
+    }),
+  );
+  const byEnvironment = Atom.make((get) => {
+    const groups = new Map<EnvironmentId, EnvironmentThreadShell[]>();
+    for (const thread of get(visible)) {
+      const group = groups.get(thread.environmentId);
+      if (group) group.push(thread);
+      else groups.set(thread.environmentId, [thread]);
+    }
+    return groups;
+  });
   return Atom.family((environmentId: EnvironmentId) => {
     const threadsAtom = quietThreadShellList(
-      Atom.make((get) => {
-        const threads = get(input.shells.threadShellsAtom);
-        const hidden = get(input.shells.hiddenThreadKeysAtom);
-        const underParent = get(input.shells.delegatedUnderParentAtom);
-        const movedCopies = movedThreadCopyKeys(threads);
-        return threads.filter((thread) => {
-          if (thread.environmentId !== environmentId || thread.archivedAt !== null) return false;
-          const ref = { environmentId, threadId: thread.id };
-          const key = threadKey(ref);
-          return (
-            !hidden.has(key) &&
-            !movedCopies.has(key) &&
-            !isShownUnderParent(ref, thread.lineage, underParent)
-          );
-        });
-      }),
+      Atom.make((get) => get(byEnvironment).get(environmentId) ?? []),
     );
     return Atom.make((get) =>
       environmentPageRows(
         get(threadsAtom),
         get(input.multiplayerAtom(environmentId)),
-        get(input.graphAtom(environmentId)),
+        input.graphAtom ? get(input.graphAtom(environmentId)) : null,
       ),
     ).pipe(Atom.withLabel(`environment-page:${environmentId}`));
   });
