@@ -2046,7 +2046,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   });
   const handleThreadSearchKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-    if (event.key === "Escape" && !showThreadList) {
+    if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
       if (isSearchingThreads) clearThreadSearch();
@@ -4272,7 +4272,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 <SidebarProjectScopeMenu
                   triggerRef={projectScopeTriggerRef}
                   workspaces={workspaces}
-                  draftList={draftList}
+                  compact={searchFocused || isSearchingThreads}
                   environments={environments}
                   excludedEnvironmentIds={excludedEnvironmentIds}
                   onChangeEnvironmentFilter={changeEnvironmentFilter}
@@ -4294,6 +4294,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               newThreadShortcutLabel={newThreadShortcutLabel}
               newThreadInProjectShortcutLabel={newThreadInProjectShortcutLabel}
               showNewThreadInProjectHint={!canReuseCurrentProject}
+              draftList={draftList}
+              onApplyFilters={workspaces.select}
+              searchOpen={searchFocused || isSearchingThreads}
+              onCloseSearch={() => setSearchFocused(false)}
               searchInputRef={threadSearchInputRef}
               searchQuery={threadSearchQuery}
               onSearchQueryChange={changeThreadSearch}

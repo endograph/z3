@@ -29,6 +29,10 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
   return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
 });
 
+async function openSearch() {
+  await page.getByRole("button", { name: "Search threads" }).click();
+  await expect.element(page.getByRole("combobox", { name: "Search threads" })).toHaveFocus();
+}
 const first = threadWithHistory("search-first", 1);
 const second = threadWithHistory("search-second", 1);
 const storageKey = "t3code:thread-search-history:v1";
@@ -68,6 +72,7 @@ async function openSearchApp(
 it("keeps the search query and results after opening a result", async () => {
   const { app, router, search, results } = await openSearchApp();
   await using _app = app;
+  await openSearch();
   await userEvent.fill(search, "search-");
   await expect.element(results.getByRole("option")).toHaveLength(2);
 
@@ -107,6 +112,7 @@ it("finds threads by the project group's name their rows show", async () => {
     ],
   });
   await using _app = app;
+  await openSearch();
   await userEvent.fill(search, "acme");
   await expect.element(results.getByRole("option")).toHaveLength(2);
 });
@@ -117,7 +123,7 @@ it("reopens and clears recent searches", async () => {
   ]);
   await using _app = app;
   await expect.element(recent).not.toBeInTheDocument();
-  await search.click();
+  await openSearch();
   const saved = recent.getByRole("option", { name: "search-", exact: true });
   await expect.element(saved).toBeVisible();
   await userEvent.fill(search, "no matching thread");
@@ -134,7 +140,8 @@ it("reopens and clears recent searches", async () => {
   await expect.element(search).toHaveValue("search-");
   await userEvent.keyboard("{Escape}{Escape}");
   await expect.element(recent).not.toBeInTheDocument();
-  await search.click();
+  await expect.element(search).not.toBeInTheDocument();
+  await openSearch();
   await clearHistory.click();
   await expect.element(search).toHaveFocus();
   await expect.element(search).toHaveValue("");
@@ -148,6 +155,7 @@ it("shares recent searches across tabs and keeps them for the session when stora
     storageKey,
     JSON.stringify({ state: { queries: ["other tab"] }, version: 0 }),
   );
+  await openSearch();
   await userEvent.fill(search, "current tab");
   await userEvent.keyboard("{Escape}");
   await expect.element(recent.getByRole("option", { name: "other tab" })).toBeVisible();
@@ -191,7 +199,17 @@ it("widens the header icon buttons' touch targets without covering each other", 
   const projects = projectsLocator.element();
   const newThread = page.getByRole("button", { name: "New thread" }).element();
   const hit = (x: number, y: number) => document.elementFromPoint(x, y)?.closest("button");
+  const search = page.getByRole("button", { name: "Search threads" }).element();
+  const filters = page.getByRole("button", { name: "Custom filters" }).element();
   const box = newThread.getBoundingClientRect();
+  let previousRight = projects.getBoundingClientRect().right;
+  for (const button of [search, filters, newThread]) {
+    const rect = button.getBoundingClientRect();
+    expect(rect.left).toBeGreaterThanOrEqual(previousRight);
+    expect(rect.top).toBe(box.top);
+    expect(hit(rect.left + rect.width / 2, rect.top + rect.height / 2)).toBe(button);
+    previousRight = rect.right;
+  }
   expect(hit(box.left + box.width / 2, box.bottom + 8)).toBe(newThread);
   const edge = projects.getBoundingClientRect();
   expect(hit(edge.right - 2, edge.top + edge.height / 2)).toBe(projects);
@@ -227,26 +245,25 @@ it("switches to a saved workspace without navigating and extends its filters as 
   await expect.element(picker).toHaveTextContent("Writing");
   await expect.element(page.getByText("No threads in this workspace")).toBeVisible();
   expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${second.id}`);
-  await picker.click();
-  await page.getByRole("option", { name: "Custom filters" }).click();
+  await page.getByRole("button", { name: "Custom filters" }).click();
   await page.getByRole("button", { name: "Add OR group" }).click();
   await page.getByRole("button", { name: "Projects", exact: true }).last().click();
   await page.getByRole("menuitemcheckbox", { name: /render/ }).click();
   await userEvent.keyboard("{Escape}");
   await page.getByRole("button", { name: "Apply", exact: true }).click();
   await expect.element(picker).toHaveTextContent("Custom");
-  await picker.click();
-  await page.getByRole("option", { name: "Custom filters" }).click();
+  await page.getByRole("button", { name: "Custom filters" }).click();
   await expect.element(page.getByRole("button", { name: "Projects", exact: true })).toHaveLength(2);
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await openSearch();
   await userEvent.fill(search, "search-");
   await expect.element(results.getByRole("option")).toHaveLength(2);
   await picker.click();
   await page.getByRole("option", { name: "Home", exact: true }).click();
-  await expect.element(picker).toHaveTextContent("Home");
+  await expect.element(picker).toHaveAttribute("aria-description", "Home");
   openCommandPalette({ query: "Writing" });
   await page.getByRole("option", { name: /Switch workspace.*Writing/ }).click();
-  await expect.element(picker).toHaveTextContent("Writing");
+  await expect.element(picker).toHaveAttribute("aria-description", "Writing");
   await expect.element(results.getByRole("option")).toHaveLength(0);
   await picker.click();
   await page.getByRole("option", { name: "Home", exact: true }).click();

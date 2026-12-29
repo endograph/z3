@@ -4,9 +4,9 @@ Use a separate thread for each task. Choose **New worktree** when a task needs i
 
 ## Filter the thread list
 
-On web and desktop, open the workspace name above Search with a click or press **⌘⌥J** on Mac or **Ctrl+Alt+J** on Windows and Linux. You can also search for a saved workspace by name in the command palette. Switching workspaces keeps the current thread open and updates the sidebar and its search results. Choose **Home** to clear the filters. Bots and Attention stay global.
+On web and desktop, click the workspace name at the left of the search row or press **⌘⌥J** on Mac or **Ctrl+Alt+J** on Windows and Linux. You can also search for a saved workspace by name in the command palette. Switching workspaces keeps the current thread open and updates the sidebar and its search results. Choose **Home** to clear the filters. Bots and Attention stay global.
 
-Choose a project in the workspace picker for a quick **Custom** view, or choose **Custom filters** to combine people, projects and environments. If you have multiple environments, expand **All environments** and uncheck the ones you want to hide. This also hides their drafts and search results. Check **All environments** to show everything again.
+Choose a project in the workspace picker for a quick **Custom** view, or click **Custom filters** between Search and New thread to combine people, projects and environments. If you have multiple environments, expand **All environments** and uncheck the ones you want to hide. This also hides their drafts and search results. Check **All environments** to show everything again.
 
 The app remembers your choices on this device. New environments appear by default. If you hide the last environment that contains your selected project, the filter switches to **All projects**. If you uncheck every environment, the app remembers the project and restores it when you select an environment that contains it.
 

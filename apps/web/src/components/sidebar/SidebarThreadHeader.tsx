@@ -1,6 +1,7 @@
 import { useGT } from "gt-react";
-import { SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
+import { SearchIcon, SlidersHorizontalIcon, SquarePenIcon, XIcon } from "lucide-react";
 import {
+  useState,
   type ComponentProps,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
@@ -9,7 +10,8 @@ import {
 } from "react";
 import { useStore } from "zustand";
 
-import { cn } from "~/lib/utils";
+import type { ThreadListFilters } from "@t3tools/client-runtime/state/thread-workspaces";
+import { WorkspaceFilters } from "./WorkspaceFilters";
 import { Button } from "../ui/button";
 import { SidebarInput, SidebarMenuButton } from "../ui/sidebar";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -22,6 +24,10 @@ import {
 
 export interface SidebarThreadHeaderProps {
   projectScope: ReactNode;
+  draftList: ThreadListFilters;
+  onApplyFilters: (list: ThreadListFilters) => void;
+  searchOpen: boolean;
+  onCloseSearch: () => void;
   onNewThread: (event: ReactMouseEvent) => void;
   newThreadDisabled: boolean;
   newThreadShortcutLabel: string | null | undefined;
@@ -40,6 +46,10 @@ export interface SidebarThreadHeaderProps {
 
 export function SidebarThreadHeader({
   projectScope,
+  draftList,
+  onApplyFilters,
+  searchOpen,
+  onCloseSearch,
   onNewThread,
   newThreadDisabled,
   newThreadShortcutLabel,
@@ -56,43 +66,64 @@ export function SidebarThreadHeader({
   onClearSearch,
 }: SidebarThreadHeaderProps) {
   const gt = useGT();
+  const [editing, setEditing] = useState(false);
   const newThreadLabel = newThreadShortcutLabel
     ? gt`New thread (${{ shortcut: newThreadShortcutLabel }})`
     : gt`New thread`;
 
   return (
     <>
-      <div className="flex min-w-0 items-center">{projectScope}</div>
-      <div className="isolate flex items-center gap-1">
-        <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70">
-          <SearchIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
-          <SidebarSearchInput
-            inputRef={searchInputRef}
-            query={searchQuery}
-            onQueryChange={onSearchQueryChange}
-            onFocus={onSearchFocus}
-            onKeyDown={onSearchKeyDown}
-            isSearching={isSearching}
-            resultKeys={searchResultKeys}
-            highlight={searchHighlight}
-          />
-          {isSearching ? (
+      {editing ? (
+        <WorkspaceFilters
+          list={draftList}
+          onClose={() => setEditing(false)}
+          onApply={onApplyFilters}
+        />
+      ) : null}
+      <div className="isolate flex h-8 items-center gap-1">
+        <div className={searchOpen ? "shrink-0" : "flex min-w-0 flex-1 items-center"}>
+          {projectScope}
+        </div>
+        {searchOpen ? (
+          <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70">
+            <SidebarSearchInput
+              inputRef={searchInputRef}
+              query={searchQuery}
+              onQueryChange={onSearchQueryChange}
+              onFocus={onSearchFocus}
+              onKeyDown={onSearchKeyDown}
+              isSearching={isSearching}
+              resultKeys={searchResultKeys}
+              highlight={searchHighlight}
+            />
             <Button
               type="button"
               size="icon-micro"
               variant="ghost-muted"
               className="shrink-0"
-              aria-label={gt`Clear thread search`}
+              aria-label={isSearching ? gt`Clear thread search` : gt`Close`}
               onClick={() => {
+                if (!isSearching) {
+                  onCloseSearch();
+                  return;
+                }
                 onClearSearch();
                 searchInputRef.current?.focus();
               }}
             >
               <XIcon className="size-3" />
             </Button>
-          ) : null}
-        </div>
+          </div>
+        ) : null}
         <div className="flex shrink-0 items-center">
+          {!searchOpen ? (
+            <SidebarHeaderIconButton label={gt`Search threads`} onClick={onSearchFocus}>
+              <SearchIcon />
+            </SidebarHeaderIconButton>
+          ) : null}
+          <SidebarHeaderIconButton label={gt`Custom filters`} onClick={() => setEditing(true)}>
+            <SlidersHorizontalIcon />
+          </SidebarHeaderIconButton>
           <SidebarHeaderIconButton
             label={gt`New thread`}
             tooltip={
@@ -142,6 +173,7 @@ function SidebarSearchInput({
   return (
     <SidebarInput
       ref={inputRef}
+      autoFocus
       nativeInput
       type="search"
       dir={textDirection(props.query) ?? "auto"}
@@ -163,16 +195,14 @@ function SidebarSearchInput({
   );
 }
 
-export function SidebarHeaderIconButton({
+function SidebarHeaderIconButton({
   label,
   tooltip = label,
-  className,
   children,
   ...rest
 }: {
   label: string;
   tooltip?: ReactNode;
-  className?: string | undefined;
   children?: ReactNode;
 } & Omit<
   ComponentProps<typeof SidebarMenuButton>,
@@ -186,7 +216,7 @@ export function SidebarHeaderIconButton({
           type="button"
           aria-label={label}
           {...rest}
-          className={cn("relative size-7 shrink-0 not-pointer-fine:overflow-visible", className)}
+          className="relative size-7 shrink-0 not-pointer-fine:w-9 not-pointer-fine:overflow-visible"
         />
       }
       label={tooltip}
@@ -194,7 +224,7 @@ export function SidebarHeaderIconButton({
       {children}
       <span
         aria-hidden
-        className="absolute left-1/2 top-1/2 -z-10 size-[max(100%,3rem)] -translate-1/2 pointer-fine:hidden"
+        className="absolute left-1/2 top-1/2 -z-10 h-12 w-full -translate-1/2 pointer-fine:hidden"
       />
     </SharedTooltipTrigger>
   );
