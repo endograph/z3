@@ -147,18 +147,3 @@ export function useMultiplayerAction(environmentId: EnvironmentId) {
     return null;
   };
 }
-
-/** Makes this person's own thread beside someone else's. The server says why it refused. */
-export function useJoinThread({ environmentId, threadId }: ScopedThreadRef) {
-  const gt = useGT();
-  const m = useMessages();
-  const run = useAtomCommand(multiplayerEnvironment.run, { reportFailure: false });
-  return async () => {
-    const result = await run({ environmentId, input: { type: "thread.join", threadId } });
-    if (result._tag === "Success" || isAtomCommandInterrupted(result)) return;
-    Dialog.alert(
-      gt`Could not join the thread`,
-      errorDisplayMessage(squashAtomCommandFailure(result), m) ?? gt`Try again.`,
-    );
-  };
-}

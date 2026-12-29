@@ -178,6 +178,8 @@ import {
   openedCount,
 } from "@t3tools/client-runtime/state/thread-access";
 import { HomeEmptyState } from "../home/ThreadListParts.tsx";
+import { otherMemberOf } from "@t3tools/client-runtime/state/multiplayer";
+import { JoinBar } from "../multiplayer/JoinBar.tsx";
 import { InvitedBar } from "../multiplayer/InvitedBar.tsx";
 import { watchReader } from "../../state/threadWatches.ts";
 import { useThreadTitleMenu } from "./useThreadTitleMenu.ts";
@@ -735,6 +737,7 @@ function ThreadContent(props: { readonly inspectorPreview?: ThreadInspectorPrevi
   });
   const canShare = useAtomValue(canShareThreadAtom(environmentId));
   const { commons, people } = useThreadPeople(threadRef);
+  const otherPerson = otherMemberOf(commons, threadId);
   const { totalCount: linkedPullRequests, hasOverflow: hasLinkedPullRequestOverflow } =
     gitMenu.linkedPullRequests;
   const hasSubagents = useThreadHasSubagents(threadRef) && !isInvited;
@@ -784,7 +787,7 @@ function ThreadContent(props: { readonly inspectorPreview?: ThreadInspectorPrevi
   const sideChats = useAtomValue(environmentThreadShells.sideChatsAtom(threadRef));
   const pendingSideChats = sideChats.filter(resolveThreadRequest);
   const backgroundTasks = shell?.pendingBackgroundTasks ?? [];
-  const hasComposer = !isProviderSubagent && !handoffClosesComposer && !isInvited;
+  const hasComposer = !isProviderSubagent && !handoffClosesComposer && !isInvited && !otherPerson;
   // Work waiting on the user always shows its own line; the toggle is for the rest.
   const canShowBackground =
     hasComposer && backgroundTasks.some((task) => task.needsUserAction !== true);
@@ -1525,7 +1528,7 @@ function ThreadContent(props: { readonly inspectorPreview?: ThreadInspectorPrevi
             onOpen={openBrowserPreview}
           />
         ) : null}
-        {isInvited ? (
+        {isInvited || otherPerson ? (
           <View
             layout={{
               position: "absolute",
@@ -1534,7 +1537,18 @@ function ThreadContent(props: { readonly inspectorPreview?: ThreadInspectorPrevi
               bottom: bottomInset + 8,
             }}
           >
-            <InvitedBar threadRef={threadRef} />
+            {otherPerson && !isInvited ? (
+              <JoinBar
+                threadRef={threadRef}
+                name={otherPerson.name}
+                onOpen={(ref) => {
+                  if (navigation.isFocused())
+                    navigation.push("Thread", { ...ref, title: "", subtitle: "" });
+                }}
+              />
+            ) : (
+              <InvitedBar threadRef={threadRef} />
+            )}
           </View>
         ) : isProviderSubagent && shell ? (
           <View

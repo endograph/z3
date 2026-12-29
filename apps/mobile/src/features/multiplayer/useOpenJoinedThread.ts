@@ -1,29 +1,33 @@
-import { useIsFocused, useNavigation } from "@react-navigation/native";
+import { useNavigation } from "@react-navigation/native";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import { useEffect, useEffectEvent } from "react";
+import { useGT } from "gt-react-native";
+import { useState } from "react";
 
-import { scopedThreadKey } from "../../lib/scopedEntities";
-import { moveComposerDraftContent } from "../../state/use-composer-drafts";
-import { useJoinedThread } from "./useMultiplayer";
+import { useOpenThread } from "../threads/thread-inspector-navigation";
+import { useJoinedThread, useMultiplayerAction } from "./useMultiplayer";
 
-/**
- * Joining someone's thread gives this person their own beside it, which shows what is said in
- * both. The open screen goes on there, in place, with what is typed meanwhile.
- */
-export function useOpenJoinedThread(ref: ScopedThreadRef | null) {
+export function useOpenJoinedThread(ref: ScopedThreadRef) {
+  const gt = useGT();
   const navigation = useNavigation();
-  const focused = useIsFocused();
-  const own = useJoinedThread(ref);
-  const open = useEffectEvent(() => {
-    if (ref === null || own === null) return;
-    moveComposerDraftContent(
-      scopedThreadKey(ref.environmentId, ref.threadId),
-      scopedThreadKey(ref.environmentId, own),
-    );
-    navigation.setParams({ threadId: String(own) } as never);
-  });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- points the open route at this person's own thread once the server has made it
-  useEffect(() => {
-    if (focused && own !== null) open();
-  }, [focused, own]);
+  const openThread = useOpenThread();
+  const joined = useJoinedThread(ref);
+  const run = useMultiplayerAction(ref.environmentId);
+  const [busy, setBusy] = useState(false);
+  const open = async () => {
+    if (busy) return;
+    setBusy(true);
+    const threadId =
+      joined ?? (await run({ type: "thread.join", threadId: ref.threadId }))?.threadId;
+    setBusy(false);
+    if (threadId && navigation.isFocused())
+      openThread({ environmentId: ref.environmentId, threadId });
+  };
+  return {
+    label:
+      joined === null
+        ? gt({ context: "verb, take part in this thread" })`Join`
+        : gt`Open your thread`,
+    busy,
+    onPress: () => void open(),
+  };
 }

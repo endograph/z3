@@ -1,7 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { minuteTick } from "@t3tools/client-runtime/clock";
 import { connectionCatalogDisplayUrl } from "@t3tools/client-runtime/connection";
-import { createThreadFollowAtoms, sourcesOf } from "@t3tools/client-runtime/state/follows";
+import {
+  createJoinedThreadAtom,
+  createThreadFollowAtoms,
+  sourcesOf,
+} from "@t3tools/client-runtime/state/follows";
 import { reachableMachine } from "@t3tools/client-runtime/state/member-links";
 import { threadPeople } from "@t3tools/client-runtime/state/thread-access";
 import {
@@ -49,6 +53,12 @@ const follows = createThreadFollowAtoms(connectionAtomRuntime, {
   ),
   threadStateAtom,
   multiplayerAtom: multiplayerEnvironment.stateAtom,
+});
+
+export const joinedThreadAtom = createJoinedThreadAtom({
+  multiplayerAtom: multiplayerEnvironment.stateAtom,
+  graphAtom: follows.graphAtom,
+  threadShellAtom: environmentThreadShells.quietThreadShellAtom,
 });
 
 /** Whether the thread follows others, which its owner is told before letting someone in. */

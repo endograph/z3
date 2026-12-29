@@ -183,6 +183,7 @@ import { editPendingThreadMessage } from "../../state/edit-pending-thread-messag
 import { environmentCatalog } from "../../connection/catalog";
 import { useThreadDevicePreviewCount } from "../../state/device";
 import { ThreadBrowserFloat } from "../browser/ThreadBrowserFloat";
+import { JoinBar } from "../multiplayer/JoinBar";
 import { InvitedBar } from "../multiplayer/InvitedBar";
 import { useOtherPersonsThread } from "../multiplayer/useMultiplayer";
 import { previewEnvironment, useThreadServerBrowserTabCount } from "../../state/preview";
@@ -706,7 +707,8 @@ function ThreadDetailBody(
   const defaultComposerEditorRef = useRef<ComposerEditorHandle>(null);
   const composerEditorRef = props.draftMode?.editorRef ?? defaultComposerEditorRef;
   const isProviderSubagent = isProviderNativeSubagentThread(props.selectedThread.source);
-  const hasNoComposer = isProviderSubagent || isInvited;
+  const readOnly = isInvited || otherPerson !== null;
+  const hasNoComposer = isProviderSubagent || readOnly;
   const editingRunId = props.queuedRunEdit?.runId ?? null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- focuses the composer editor on the next animation frame when a queued run edit starts
   useEffect(() => {
@@ -1905,6 +1907,7 @@ function ThreadDetailBody(
       : estimatedOverlayHeight +
         (showFloatingStatus ? FLOATING_WORKING_CONTROL_COVERAGE : FEED_END_GAP),
     contentMaxWidth,
+    hasNoComposer,
     historyControls: props.historyControls,
     contentSideInsets: deriveContentSideInsets(nativeMetrics),
     layoutVariant,
@@ -2133,7 +2136,7 @@ function ThreadDetailBody(
                     >
                       <ThreadHandoffCard thread={props.selectedThread} />
                     </View>
-                    {isInvited ? null : (
+                    {readOnly ? null : (
                       <>
                         <UsageLimitRecoveryCard
                           key={props.selectedThread.latestRun?.runId}
@@ -2294,7 +2297,7 @@ function ThreadDetailBody(
                 </View>
 
                 <View style={composerSlotHidden ? { display: "none" } : undefined}>
-                  {isInvited ? (
+                  {readOnly ? (
                     <View
                       className="self-center px-3 pt-1.5"
                       style={{
@@ -2303,13 +2306,23 @@ function ThreadDetailBody(
                         paddingBottom: composerBottomInset + 6,
                       }}
                     >
-                      <InvitedBar
-                        threadRef={{
-                          environmentId: props.environmentId,
-                          threadId: props.selectedThread.id,
-                        }}
-                        connected={props.connectionStateLabel === "connected"}
-                      />
+                      {otherPerson !== null && !isInvited ? (
+                        <JoinBar
+                          name={otherPerson.name}
+                          threadRef={{
+                            environmentId: props.environmentId,
+                            threadId: props.selectedThread.id,
+                          }}
+                        />
+                      ) : (
+                        <InvitedBar
+                          threadRef={{
+                            environmentId: props.environmentId,
+                            threadId: props.selectedThread.id,
+                          }}
+                          connected={props.connectionStateLabel === "connected"}
+                        />
+                      )}
                     </View>
                   ) : isProviderSubagent ? (
                     <View
@@ -2407,12 +2420,10 @@ function ThreadDetailBody(
                             ? props.draftMode.sendBlockedReason
                             : props.missingWorkspace && props.queuedRunEdit === null
                               ? gt`Workspace folder missing`
-                              : otherPerson !== null
-                                ? gt`Join ${{ name: otherPerson.name }}'s thread to work there`
-                                : props.creationState?.kind === "preparing" &&
-                                    !props.creationState.serverOwned
-                                  ? gt`Starting the task…`
-                                  : null
+                              : props.creationState?.kind === "preparing" &&
+                                  !props.creationState.serverOwned
+                                ? gt`Starting the task…`
+                                : null
                         }
                         interactionLocked={props.draftMode?.interactionLocked}
                         draftKey={props.composerDraftKey ?? undefined}

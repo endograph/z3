@@ -99,7 +99,6 @@ import {
 } from "../../state/use-thread-detail";
 import { useThreadSelection } from "../../state/use-thread-selection";
 import { useOtherPersonsThread } from "../multiplayer/useMultiplayer";
-import { useOpenJoinedThread } from "../multiplayer/useOpenJoinedThread";
 import { GitActionProgressOverlay } from "./GitActionProgressOverlay";
 import {
   buildTerminalMenuSessions,
@@ -507,8 +506,7 @@ function LiveThreadRouteController(props: ThreadRouteScreenProps) {
   const m = useMessages();
   useAndroidWorkspaceBack();
   const connectionsReady = useConnectionsReady();
-  const { selectedThread, selectedThreadListed, selectedThreadRef } = useThreadSelection();
-  useOpenJoinedThread(props.inspectorPresentation ? null : selectedThreadRef);
+  const { selectedThread, selectedThreadListed } = useThreadSelection();
   const params = props.route.params ?? {};
   const environmentIdRaw = firstRouteParam(params.environmentId);
   const threadIdRaw = firstRouteParam(params.threadId);
@@ -810,6 +808,7 @@ function ThreadRouteContent(
   const gitActions = useSelectedThreadGitActions();
   const requests = useSelectedThreadRequests();
   const isInvited = useIsInvited(selectedThread?.environmentId ?? null);
+  const readOnly = isInvited || otherPerson !== null;
   useThreadStatusAnnouncements({
     threadKey:
       selectedThread === null || isProviderNativeSubagentThread(selectedThread.source)
@@ -1759,10 +1758,10 @@ function ThreadRouteContent(
               }
             : null
         }
-        activePendingApproval={isInvited ? null : requests.activePendingApproval}
-        activePendingApprovals={isInvited ? [] : requests.activePendingApprovals}
+        activePendingApproval={readOnly ? null : requests.activePendingApproval}
+        activePendingApprovals={readOnly ? [] : requests.activePendingApprovals}
         respondingApprovalId={requests.respondingApprovalId}
-        activePendingUserInput={isInvited ? null : requests.activePendingUserInput}
+        activePendingUserInput={readOnly ? null : requests.activePendingUserInput}
         activePendingUserInputDrafts={requests.activePendingUserInputDrafts}
         activePendingUserInputAnswers={requests.activePendingUserInputAnswers}
         respondingUserInputId={requests.respondingUserInputId}
