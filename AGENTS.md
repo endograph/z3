@@ -10,6 +10,7 @@ notes out of all commits. Use `z3/.env` for private build values and `private/`
 for local notes. Read `CLAUDE.local.md` if present for local deployment rules.
 Review diffs for private details before pushing.
 
+Z3's UI texts go in `src/i18n/translations-z3`; never edit upstream's `translations`.
 Z3 tooling lives in `z3/`. Preserve the script entry points used by existing
 automation. After tool changes run `python3 -m unittest discover -s z3/scripts/tests`.
 The smoke test is part of the server cache key. Typecheck ports before building.

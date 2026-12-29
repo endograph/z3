@@ -7,6 +7,7 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import * as NodeUtil from "node:util";
 
+import { readCatalog } from "./catalogs.mjs";
 import { FAVICONS, FEATURES, NAME, NOTICE } from "./config.mjs";
 import { keepsCopy } from "./rename.mjs";
 
@@ -61,7 +62,7 @@ function keptCopy(source) {
   for (const app of ["web", "desktop", "mobile"]) {
     const folder = NodePath.join(source, `apps/${app}/src/i18n/translations`);
     if (!NodeFS.existsSync(folder)) continue;
-    const read = (name) => JSON.parse(NodeFS.readFileSync(NodePath.join(folder, name), "utf8"));
+    const read = (name) => readCatalog(NodePath.join(folder, name));
     const keys = Object.entries(read("en.json"))
       .filter(([, value]) => keepsCopy(value))
       .map(([key]) => key);

@@ -36,7 +36,7 @@ export const checkCatalogs = Effect.fn("i18nCheck")(function* (apps: ReadonlyArr
     const gt = yield* Effect.scoped(
       Effect.gen(function* () {
         const handle = yield* spawner.spawn(
-          ChildProcess.make("node", ["node_modules/gt/bin/main.js", "generate", "--check"], {
+          ChildProcess.make("node", ["../../scripts/z3-i18n.ts", "--check"], {
             cwd,
           }),
         );

@@ -23,6 +23,7 @@ import {
   STORES,
   TILE,
 } from "./config.mjs";
+import { readCatalog, z3Catalog } from "./catalogs.mjs";
 import { keepsCopy, renameCopy, renameSource } from "./rename.mjs";
 
 // The artwork comes from here: a tree made of upstream's release and our patches has none.
@@ -126,7 +127,7 @@ async function renameCatalogs(tree, files) {
     const folder = NodePath.posix.dirname(english);
     const keys = new Map();
     const kept = new Set();
-    const source = JSON.parse(NodeFS.readFileSync(NodePath.join(root, english), "utf8"));
+    const source = readCatalog(NodePath.join(root, english));
     for (const [key, value] of Object.entries(source)) {
       // In some languages the company's name looks the same as "T3 tools".
       if (keepsCopy(value)) {
@@ -140,13 +141,14 @@ async function renameCatalogs(tree, files) {
       keys.set(key, hash(renamed, FORMATS[format]));
     }
     for (const file of files.filter((candidate) => candidate.startsWith(`${folder}/`))) {
-      const path = NodePath.join(root, file);
-      const catalog = JSON.parse(NodeFS.readFileSync(path, "utf8"));
-      const renamed = Object.entries(catalog).map(([key, value]) => [
+      const renamed = Object.entries(readCatalog(NodePath.join(root, file))).map(([key, value]) => [
         keys.get(key) ?? key,
         kept.has(key) ? value : renameTree(value),
       ]);
       tree.write(file, `${JSON.stringify(Object.fromEntries(renamed), null, 2)}\n`);
+      // Z3's texts are in the catalog now.
+      const z3 = z3Catalog(file);
+      if (NodeFS.existsSync(NodePath.join(root, z3))) tree.write(z3, "{}\n");
     }
   }
 }
