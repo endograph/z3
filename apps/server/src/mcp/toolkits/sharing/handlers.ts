@@ -35,6 +35,9 @@ export const layer = McpToolAccess.toLayer(SharingToolkit, {
         people: people.members.flatMap(({ name, removed, devices }) =>
           removed ? [] : [{ name, connected: devices > 0 }],
         ),
+        // Left out instead of empty, so an agent sees no field to fill in or to follow.
+        ...(people.purpose ? { purpose: people.purpose } : {}),
+        ...(people.instructions === "" ? {} : { instructions: people.instructions }),
         guide: people.shared ? ADD_PEOPLE_GUIDE : HOST_GUIDE,
       };
     }),

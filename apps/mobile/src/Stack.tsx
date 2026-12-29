@@ -128,6 +128,7 @@ import {
 import {
   SettingsAddPersonRouteScreen,
   SettingsAgentInstructionsRouteScreen,
+  SettingsCommonsPurposeRouteScreen,
   SettingsPeopleRouteScreen,
   SettingsPersonRouteScreen,
 } from "./features/settings/access/SettingsPeopleRouteScreens";
@@ -213,6 +214,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsPeople: msg("People"),
   SettingsPerson: msg("Person"),
   SettingsAddPerson: msg("Add person"),
+  SettingsCommonsPurpose: msg({ context: "noun, what a shared environment is for" })`Purpose`,
   SettingsAgentInstructions: msg("Instructions for agents here"),
   SettingsEnvironmentNewThreads: msg("Threads"),
   SettingsEnvironmentSourceControl: msg("Source control & issues"),
@@ -338,6 +340,10 @@ const SETTINGS_SCREENS = {
   }),
   SettingsAddPerson: createNativeStackScreen({
     screen: SettingsAddPersonRouteScreen,
+    options: settingsPage(),
+  }),
+  SettingsCommonsPurpose: createNativeStackScreen({
+    screen: SettingsCommonsPurposeRouteScreen,
     options: settingsPage(),
   }),
   SettingsAgentInstructions: createNativeStackScreen({

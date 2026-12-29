@@ -14,8 +14,10 @@ import {
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   ENVIRONMENT_INSTRUCTIONS_MAX_LENGTH,
+  ENVIRONMENT_PURPOSE_MAX_LENGTH,
   type Member,
   type MemberId,
+  type MultiplayerAction,
   type MultiplayerPeople,
 } from "@t3tools/contracts/multiplayer";
 import { part, plural, useGT } from "gt-react-native";
@@ -105,11 +107,7 @@ function CommonsPeople({ environmentId }: { readonly environmentId: EnvironmentI
           />
         ) : null}
       </SettingsSection>
-      <Instructions
-        environmentId={environmentId}
-        instructions={people.instructions}
-        canEdit={people.canManage}
-      />
+      <CommonsTexts environmentId={environmentId} people={people} />
     </>
   );
 }
@@ -142,18 +140,29 @@ function MemberRow(props: {
   );
 }
 
-/** What every agent here is told. The owner's opens a page to write it on. */
-function Instructions(props: {
+/** What the commons is for and what its agents are told. The owner's open a page to write each on. */
+function CommonsTexts(props: {
   readonly environmentId: EnvironmentId;
-  readonly instructions: string;
-  readonly canEdit: boolean;
+  readonly people: MultiplayerPeople;
 }) {
   const gt = useGT();
   const navigation = useNavigation();
-  const { environmentId, instructions, canEdit } = props;
-  if (canEdit) {
+  const { environmentId, people } = props;
+  const { purpose, instructions } = people;
+  if (people.canManage) {
     return (
       <SettingsSection>
+        {purpose === undefined ? null : (
+          <ListRow
+            icon="info.circle"
+            label={gt({ context: "noun, what a shared environment is for" })`Purpose`}
+            description={purpose || gt`None`}
+            oneLine
+            onPress={() =>
+              pushSettingsPage(navigation, "SettingsCommonsPurpose", { environmentId })
+            }
+          />
+        )}
         <ListRow
           icon="text.alignleft"
           label={gt`Instructions for agents here`}
@@ -166,16 +175,52 @@ function Instructions(props: {
       </SettingsSection>
     );
   }
-  if (instructions === "") return null;
   return (
-    <SettingsSection
-      title={gt`Instructions for agents here`}
-      footer={gt`Every agent here gets this text with its work. The owner writes it.`}
-    >
-      <Text selectable textRole="body" className="px-4 py-3 text-foreground">
-        {instructions}
-      </Text>
-    </SettingsSection>
+    <>
+      {purpose ? (
+        <SettingsSection
+          title={gt({ context: "noun, what a shared environment is for" })`Purpose`}
+          footer={gt`What this commons is for. The owner writes it.`}
+        >
+          <Text selectable textRole="body" className="px-4 py-3 text-foreground">
+            {purpose}
+          </Text>
+        </SettingsSection>
+      ) : null}
+      {instructions === "" ? null : (
+        <SettingsSection
+          title={gt`Instructions for agents here`}
+          footer={gt`This text is injected into every agent session in this commons, just like an ${{ file: "AGENTS.md" }} file. The owner writes it.`}
+        >
+          <Text selectable textRole="body" className="px-4 py-3 text-foreground">
+            {instructions}
+          </Text>
+        </SettingsSection>
+      )}
+    </>
+  );
+}
+
+export function SettingsCommonsPurposeRouteScreen({
+  route,
+}: StaticScreenProps<{ readonly environmentId: EnvironmentId }>) {
+  const { environmentId } = route.params;
+  const gt = useGT();
+  const { people } = useCommons(environmentId);
+  // A server that went back a release cannot keep a purpose.
+  return people === null || !people.canManage || people.purpose === undefined ? (
+    <UnavailablePage people={people} />
+  ) : (
+    <CommonsTextForm
+      key={people.purpose}
+      environmentId={environmentId}
+      title={gt({ context: "noun, what a shared environment is for" })`Purpose`}
+      footer={gt`What this commons is for, who it is for, and what does and does not belong here. Everyone here can read it, and their agents use it to choose where work belongs.`}
+      placeholder={gt`For example: work on our web shop, for the whole team. No customer data.`}
+      maxLength={ENVIRONMENT_PURPOSE_MAX_LENGTH}
+      saved={people.purpose}
+      action={(text) => ({ type: "purpose.set", text })}
+    />
   );
 }
 
@@ -183,57 +228,66 @@ export function SettingsAgentInstructionsRouteScreen({
   route,
 }: StaticScreenProps<{ readonly environmentId: EnvironmentId }>) {
   const { environmentId } = route.params;
+  const gt = useGT();
   const { people } = useCommons(environmentId);
   return people === null || !people.canManage ? (
     <UnavailablePage people={people} />
   ) : (
-    // A text that someone else saved meanwhile replaces this one, as on the web.
-    <InstructionsForm
+    <CommonsTextForm
       key={people.instructions}
       environmentId={environmentId}
-      instructions={people.instructions}
+      title={gt`Instructions for agents here`}
+      footer={gt`This text is injected into every agent session in this commons, just like an ${{ file: "AGENTS.md" }} file. It guides agents and does not restrict them.`}
+      placeholder={gt`For example: ask before changing the database schema.`}
+      maxLength={ENVIRONMENT_INSTRUCTIONS_MAX_LENGTH}
+      saved={people.instructions}
+      action={(text) => ({ type: "instructions.set", text })}
     />
   );
 }
 
-function InstructionsForm(props: {
+/** Key it by `saved`: a text that someone else saved meanwhile replaces this one, as on the web. */
+function CommonsTextForm(props: {
   readonly environmentId: EnvironmentId;
-  readonly instructions: string;
+  readonly title: string;
+  readonly footer: string;
+  readonly placeholder: string;
+  readonly maxLength: number;
+  readonly saved: string;
+  readonly action: (text: string) => MultiplayerAction;
 }) {
   const gt = useGT();
   const navigation = useNavigation();
   const { label, connected } = useCommons(props.environmentId);
   const run = useMultiplayerAction(props.environmentId);
-  const [text, setText] = useState(props.instructions);
+  const [text, setText] = useState(props.saved);
   const [saving, setSaving] = useState(false);
   const save = async () => {
     Keyboard.dismiss();
     setSaving(true);
-    const saved = await run({ type: "instructions.set", text });
+    const saved = await run(props.action(text));
     setSaving(false);
     if (saved && navigation.isFocused()) navigation.goBack();
   };
   return (
     <PeoplePage
-      title={gt`Instructions for agents here`}
+      title={props.title}
       subtitle={label}
       disconnected={!connected}
       confirm={{
         label: gt({ context: "verb, save a form" })`Save`,
-        disabled: !connected || text.trim() === props.instructions,
+        disabled: !connected || text.trim() === props.saved,
         loading: saving,
         onPress: () => void save(),
       }}
     >
-      <SettingsSection
-        footer={gt`Every agent here gets this text with its work. It guides agents and does not restrict them.`}
-      >
+      <SettingsSection footer={props.footer}>
         <ListInputRow
-          accessibilityLabel={gt`Instructions for agents here`}
-          placeholder={gt`For example: ask before changing the database schema.`}
+          accessibilityLabel={props.title}
+          placeholder={props.placeholder}
           multiline
           value={text}
-          onChangeText={(next) => setText(next.slice(0, ENVIRONMENT_INSTRUCTIONS_MAX_LENGTH))}
+          onChangeText={(next) => setText(next.slice(0, props.maxLength))}
           disabled={saving}
         />
       </SettingsSection>

@@ -80,6 +80,7 @@ const layerFixedPeerLink = (
         }),
       recordOutcome: () => Effect.void,
       recordExpiry: () => Effect.void,
+      recordPurpose: () => Effect.succeed(null),
       ...overrides,
     }),
   );

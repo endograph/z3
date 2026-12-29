@@ -8,6 +8,7 @@ import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ExecutionEnvironmentCapabilities } from "@t3tools/contracts/environment";
 import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
 import { managedCapabilityDenial } from "@t3tools/contracts/managedPolicy";
+import { ENVIRONMENT_PURPOSE_MAX_LENGTH } from "@t3tools/contracts/multiplayer";
 import {
   type PeerLink,
   type PeerLinkCreateInput,
@@ -97,6 +98,14 @@ export interface ResolvedPeerLink {
   readonly capabilities: ExecutionEnvironmentCapabilities;
 }
 
+/** A link as this server lists it. Clients get only what `PeerLinkSummary` names. */
+export interface ListedPeerLink extends PeerLinkSummary {
+  /** Whether it answered as a commons just now. */
+  readonly isCommons?: boolean;
+  /** What its owner said the commons is for when `recordPurpose` last heard; null for none. */
+  readonly purpose?: string | null;
+}
+
 /** What a link's session is called in the peer's Connections, before this environment's label. */
 export const LINK_CLIENT_NAME_PREFIX = "T3 Code · ";
 
@@ -119,7 +128,7 @@ export class PeerLinks extends Context.Service<
     readonly linkUnlessLinked: (
       input: PeerLinkCreateInput,
     ) => Effect.Effect<{ readonly link: PeerLink; readonly alreadyLinked: boolean }, PeerLinkError>;
-    readonly list: Effect.Effect<ReadonlyArray<PeerLinkSummary>, PeerLinkError>;
+    readonly list: Effect.Effect<ReadonlyArray<ListedPeerLink>, PeerLinkError>;
     /** The unexpired links' names, from what is stored, without asking any peer. */
     readonly names: Effect.Effect<ReadonlyArray<PeerLinkName>, PeerLinkError>;
     /** The stored link, without asking the peer whether it answers. */
@@ -144,6 +153,14 @@ export class PeerLinks extends Context.Service<
       environmentId: EnvironmentId,
       expiresAt: DateTime.Utc,
     ) => Effect.Effect<void>;
+    /**
+     * Keeps what a linked commons says it is for, until the link is forgotten, so it is known while
+     * the commons is offline or gone. Empty for none. Answers with what was kept.
+     */
+    readonly recordPurpose: (
+      environmentId: EnvironmentId,
+      purpose: string,
+    ) => Effect.Effect<string | null>;
   }
 >()("t3/peer/PeerLinks") {}
 
@@ -158,6 +175,9 @@ interface PeerLinkRow {
   readonly last_reached_at: string | null;
   readonly last_error: string | null;
   readonly fenced: number;
+}
+interface ListedPeerLinkRow extends PeerLinkRow {
+  readonly purpose: string | null;
 }
 
 const decodeUrls = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
@@ -310,6 +330,10 @@ const make = Effect.gen(function* () {
   const isOwnLoopback = yield* LoopbackHost;
   const disabled = managedCapabilityDenial(serverSettings.managedPolicy, "linkedEnvironments");
 
+  // Its own table, outside the numbered migrations, so upstream can change the links table freely.
+  yield* sql`CREATE TABLE IF NOT EXISTS peer_environment_purposes (
+    environment_id TEXT PRIMARY KEY, purpose TEXT NOT NULL)`.pipe(Effect.orDie);
+
   /** A fresh name for one link's token; the row records it. */
   const newSecretName = random.randomBytes(16).pipe(
     Effect.map((bytes) => `peer-link-${Hex.encode(bytes)}`),
@@ -391,8 +415,10 @@ const make = Effect.gen(function* () {
     } satisfies PeerLink;
   }, Effect.catch(failStorage));
 
-  const readRows = sql<PeerLinkRow>`
-    SELECT * FROM peer_environment_links ORDER BY label, environment_id
+  const readRows = sql<ListedPeerLinkRow>`
+    SELECT links.*, purposes.purpose FROM peer_environment_links links
+    LEFT JOIN peer_environment_purposes purposes USING (environment_id)
+    ORDER BY label, environment_id
   `.pipe(NodeSqliteClient.readOnly, Effect.catch(failStorage));
 
   const readRow = (environmentId: EnvironmentId) =>
@@ -806,9 +832,9 @@ const make = Effect.gen(function* () {
         `.pipe(Effect.ignoreCause({ log: true }), Effect.as({ ...link, label }));
 
   const statusOf = Effect.fn("PeerLinks.statusOf")(function* (
-    link: Omit<PeerLinkSummary, "status">,
+    link: Omit<ListedPeerLink, "status">,
     now: DateTime.Utc,
-  ): Effect.fn.Return<PeerLinkSummary> {
+  ): Effect.fn.Return<ListedPeerLink> {
     if (DateTime.isLessThanOrEqualTo(link.expiresAt, now)) return { ...link, status: "expired" };
     // A race over no addresses never settles.
     if (link.urls.length === 0) return { ...link, status: "unreachable" };
@@ -820,13 +846,17 @@ const make = Effect.gen(function* () {
       ),
     ).pipe(Effect.timeoutOption(LIST_PROBE_TIMEOUT), Effect.orElseSucceed(Option.none));
     if (Option.isNone(answered)) return { ...link, status: "unreachable" };
-    return { ...(yield* withLabel(link, answered.value.label)), status: "reachable" };
+    return {
+      ...(yield* withLabel(link, answered.value.label)),
+      status: "reachable",
+      isCommons: answered.value.commons === true,
+    };
   });
 
   const withSession = Effect.fn("PeerLinks.withSession")(function* (
-    row: PeerLinkRow,
-  ): Effect.fn.Return<Omit<PeerLinkSummary, "status">, PeerLinkError> {
-    const link = yield* toLink(row);
+    row: ListedPeerLinkRow,
+  ): Effect.fn.Return<Omit<ListedPeerLink, "status">, PeerLinkError> {
+    const link = { ...(yield* toLink(row)), purpose: row.purpose };
     const sessionId = yield* secrets.get(row.secret_name).pipe(
       Effect.flatMap(Effect.fromOption),
       Effect.flatMap((token) => SessionStore.sessionIdOfToken(new TextDecoder().decode(token))),
@@ -905,6 +935,9 @@ const make = Effect.gen(function* () {
         DELETE FROM peer_environment_links WHERE environment_id = ${environmentId}
         RETURNING secret_name, urls_json
       `.pipe(Effect.catch(failStorage));
+      yield* sql`DELETE FROM peer_environment_purposes WHERE environment_id = ${environmentId}`.pipe(
+        Effect.ignoreCause({ log: true }),
+      );
       let endedThere = false;
       for (const row of deleted) {
         // Unreadable only skips the revocation; the secret is still removed below.
@@ -1031,6 +1064,25 @@ const make = Effect.gen(function* () {
       WHERE environment_id = ${environmentId} AND expires_at < ${DateTime.formatIso(expiresAt)}
     `.pipe(Effect.asVoid, Effect.ignoreCause({ log: true }));
 
+  const recordPurpose: PeerLinks["Service"]["recordPurpose"] = Effect.fn("PeerLinks.recordPurpose")(
+    function* (environmentId, said) {
+      // Another machine's text, so its length is checked here too.
+      const purpose = said.trim().slice(0, ENVIRONMENT_PURPOSE_MAX_LENGTH);
+      yield* (
+        purpose === ""
+          ? sql`DELETE FROM peer_environment_purposes WHERE environment_id = ${environmentId}`
+          : // A link forgotten meanwhile leaves nothing behind.
+            sql`
+              INSERT INTO peer_environment_purposes (environment_id, purpose)
+              SELECT environment_id, ${purpose} FROM peer_environment_links
+              WHERE environment_id = ${environmentId}
+              ON CONFLICT (environment_id) DO UPDATE SET purpose = excluded.purpose
+            `
+      ).pipe(Effect.ignoreCause({ log: true }));
+      return purpose === "" ? null : purpose;
+    },
+  );
+
   return PeerLinks.of({
     disabled,
     link,
@@ -1042,6 +1094,7 @@ const make = Effect.gen(function* () {
     resolve,
     recordOutcome,
     recordExpiry,
+    recordPurpose,
   });
 });
 

@@ -91,8 +91,10 @@ export const hashLinkCode = (code: string) =>
 // Own tables, outside the numbered migrations, so upstream can add migrations without a clash.
 // The first builds with sharing left `multiplayer_*` tables of another layout behind. Do not reuse
 // those names.
-const createTables = (sql: SqlClient.SqlClient) =>
-  Effect.forEach(
+const createTables = Effect.fn("MultiplayerStore.createTables")(function* (
+  sql: SqlClient.SqlClient,
+) {
+  yield* Effect.forEach(
     [
       ...grantTables,
       ...inviteTables,
@@ -100,7 +102,8 @@ const createTables = (sql: SqlClient.SqlClient) =>
         member_id TEXT NOT NULL, thread_id TEXT NOT NULL, seen INTEGER NOT NULL,
         PRIMARY KEY (member_id, thread_id))`,
       `CREATE TABLE IF NOT EXISTS shared_environment (
-        id INTEGER PRIMARY KEY CHECK (id = 1), instructions TEXT NOT NULL DEFAULT '')`,
+        id INTEGER PRIMARY KEY CHECK (id = 1), instructions TEXT NOT NULL DEFAULT '',
+        purpose TEXT NOT NULL DEFAULT '')`,
       `CREATE TABLE IF NOT EXISTS shared_members (
         id TEXT PRIMARY KEY, name TEXT NOT NULL, removed INTEGER NOT NULL DEFAULT 0)`,
       `CREATE TABLE IF NOT EXISTS shared_threads (thread_id TEXT PRIMARY KEY, member_id TEXT NOT NULL)`,
@@ -115,6 +118,12 @@ const createTables = (sql: SqlClient.SqlClient) =>
     (statement) => sql.unsafe(statement),
     { discard: true },
   );
+  // A commons started by an earlier build has the table without it.
+  const columns = yield* sql<{ name: string }>`PRAGMA table_info(shared_environment)`;
+  if (!columns.some(({ name }) => name === "purpose")) {
+    yield* sql`ALTER TABLE shared_environment ADD COLUMN purpose TEXT NOT NULL DEFAULT ''`;
+  }
+});
 
 /** Makes this environment a commons, for good. `startShared` decides whether it may be. */
 export const recordShared = Effect.fn("MultiplayerStore.recordShared")(function* (
@@ -153,9 +162,11 @@ const make = Effect.gen(function* () {
 
   const [environment] = yield* sql<{
     instructions: string;
-  }>`SELECT instructions FROM shared_environment`;
+    purpose: string;
+  }>`SELECT instructions, purpose FROM shared_environment`;
   const isShared = environment !== undefined;
   let instructions = environment?.instructions ?? "";
+  let purpose = environment?.purpose ?? "";
 
   const members = new Map<MemberId, StoredMember>();
   for (const row of yield* sql<{
@@ -336,6 +347,12 @@ const make = Effect.gen(function* () {
       yield* sql`UPDATE shared_environment SET instructions = ${text}`;
       yield* peopleChanged;
     }, Effect.orDie),
+    purpose: () => purpose,
+    setPurpose: Effect.fn("MultiplayerStore.setPurpose")(function* (text) {
+      purpose = text;
+      yield* sql`UPDATE shared_environment SET purpose = ${text}`;
+      yield* peopleChanged;
+    }, Effect.orDie),
     changes,
     peopleChanged,
     accessChanged: publish({ type: "access" }),
@@ -412,6 +429,9 @@ export class MultiplayerStore extends Context.Service<
     readonly isShared: () => boolean;
     readonly instructions: () => string;
     readonly setInstructions: (text: string) => Effect.Effect<void>;
+    /** What the commons is for. No agent session gets it; empty when the owner wrote none. */
+    readonly purpose: () => string;
+    readonly setPurpose: (text: string) => Effect.Effect<void>;
     readonly watches: (
       memberId: MemberId,
       threadId?: ThreadId,

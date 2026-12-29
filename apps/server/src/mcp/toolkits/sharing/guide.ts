@@ -11,7 +11,7 @@ const LAUNCHER_GUIDE = `Optional, only if the owner asks for something stricter:
 /** What it says about preparing a machine that several people share. */
 export const HOST_GUIDE = `This environment is the user's alone and cannot become a commons. A commons is a shared environment on a separate machine: a VM, container host or server, with Linux or macOS. Everyone the owner adds can use every file, login and program its account can, so it must not be anyone's own computer account. Copy no code, history, keys or logins there unless they ask.
 
-1. Ask what you do not know: where it should run and which projects it needs.
+1. Ask what you do not know: what the commons is for and who it is for, where it should run and which projects it needs.
 2. Use an ordinary account there that nobody uses for themselves, such as t3code, without sudo. Its home is everyone's.
 3. As that account, put the projects in its home and install T3 Code, the agents and gh. Use the build of T3 Code this environment runs; if you cannot tell which, ask. If "t3 serve --help" has no --commons, it is another one.
 4. Have the machine run this as that account at every start: t3 serve --commons
@@ -19,7 +19,7 @@ export const HOST_GUIDE = `This environment is the user's alone and cannot becom
 5. Give it an address everyone who takes part can open: T3 Connect, HTTPS or Tailscale.
 6. Check it: http://127.0.0.1:<port>/.well-known/t3/environment answers there.
 7. Connect it to the user, through T3 Connect or with a pairing link for that address, from this command as that account: t3 pair --ttl 15m
-   They become its owner and add the others themselves in Settings, under People. Never ask for the links they send to others.
+   They become its owner and add the others themselves in Settings, under People. Never ask for the links they send to others. Suggest that they save what the commons is for there too, as its Purpose, and offer a short text from their answer in step 1. Other people and agents read it to decide what belongs there.
 8. Each person signs in to their own coding agents, in Settings, under Providers. T3 Code keeps those sign-ins apart for Claude, Codex, Antigravity and Grok Build; other agents cannot run there. Everything else is common: recommend a Git author and a GitHub account or deploy key made for this environment, with access to only what it needs, instead of anyone's personal ones. The user signs in to those in a terminal there. Do not sign in yourself or ask for a password or key.
 
 ${LAUNCHER_GUIDE}`;

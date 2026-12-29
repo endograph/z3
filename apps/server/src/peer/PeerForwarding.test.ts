@@ -18,7 +18,10 @@ import type {
   OrchestrationV2DomainEvent,
   OrchestrationV2Run,
 } from "@t3tools/contracts/orchestrationV2";
-import { OrchestratorMcpThreadListItem } from "@t3tools/contracts/orchestratorMcp";
+import {
+  OrchestratorMcpFailure,
+  OrchestratorMcpThreadListItem,
+} from "@t3tools/contracts/orchestratorMcp";
 import { Project } from "@t3tools/contracts/project";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { SourceControlCloneRepositoryInput } from "@t3tools/contracts/sourceControl";
@@ -34,6 +37,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as Schema from "effect/Schema";
 import * as McpServer from "effect/ai/McpServer";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
@@ -42,6 +47,7 @@ import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
+import * as McpToolAccess from "../mcp/McpToolAccess.ts";
 import { idleThreadProjection, liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
@@ -734,6 +740,60 @@ it.effect("an agent here works on a linked environment's threads within its own 
         `thread.stop ${boxThread}`,
         `delegated-tasks.stop ${boxThread}`,
       ]);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+const PurposeToolkit = Toolkit.make(
+  Tool.make("t3_sharing_read", {
+    description: "What the commons says it is for.",
+    success: Schema.Struct({ purpose: Schema.optionalKey(Schema.String) }),
+    failure: OrchestratorMcpFailure,
+    failureMode: "return",
+  }),
+);
+
+it.effect("a linked commons is listed with its purpose, also when it is gone", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const purpose = yield* Ref.make("Work on the web shop");
+      const asked = yield* Ref.make(0);
+      const b = yield* servePeer(
+        { ...box, commons: true },
+        McpHttpServer.toolkitRegistration(
+          PurposeToolkit,
+          McpToolAccess.toLayer(PurposeToolkit, {
+            t3_sharing_read: McpToolAccess.reads(() =>
+              Ref.update(asked, (count) => count + 1).pipe(
+                Effect.andThen(Ref.get(purpose)),
+                Effect.map((text) => (text === "" ? {} : { purpose: text })),
+              ),
+            ),
+          }),
+        ),
+      );
+      const a = yield* makeLaptop;
+      yield* linkTo(a.links, b);
+      const listed = a
+        .call("thread:laptop-full", "t3_environment_links", {})
+        .pipe(Effect.map((result) => result.structuredContent));
+      const links = (link: object) => ({ links: [link] });
+      expect(yield* listed).toMatchObject(
+        links({ status: "reachable", purpose: "Work on the web shop" }),
+      );
+
+      // Its address answers as another environment, so nobody there can be asked.
+      yield* Ref.set(b.descriptor, descriptorOf("environment-other", "Other"));
+      expect(yield* listed).toMatchObject(
+        links({ status: "unreachable", purpose: "Work on the web shop" }),
+      );
+      expect(yield* Ref.get(asked)).toBe(1);
+
+      yield* Ref.set(b.descriptor, { ...box, commons: true });
+      yield* Ref.set(purpose, "");
+      const cleared = yield* listed;
+      expect(cleared).toMatchObject(links({ status: "reachable" }));
+      expect(JSON.stringify(cleared)).not.toContain("purpose");
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

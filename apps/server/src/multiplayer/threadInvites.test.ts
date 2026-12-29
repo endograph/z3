@@ -13,7 +13,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
-import { type MemberId, NormalizedEmail, OWNER_MEMBER_ID } from "@t3tools/contracts/multiplayer";
+import { MemberId, NormalizedEmail, OWNER_MEMBER_ID } from "@t3tools/contracts/multiplayer";
 import {
   ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2ThreadStreamItem,
@@ -31,6 +31,8 @@ import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as Layer from "effect/Layer";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as McpServer from "effect/ai/McpServer";
 import * as Redacted from "effect/Redacted";
 import * as RpcTest from "effect/rpc/RpcTest";
 import * as Schema from "effect/Schema";
@@ -59,6 +61,9 @@ import * as AnalyticsService from "../telemetry/AnalyticsService.ts";
 import * as WorkspacePreviewRevisions from "../assets/WorkspacePreviewRevisions.ts";
 import { subscribeOrchestrationV2Thread } from "../ws.ts";
 import { forFollower, isFollowerRead } from "../mcp/followerReads.ts";
+import * as McpHttpServer from "../mcp/McpHttpServer.ts";
+import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
+import { runAs } from "./CurrentPerson.ts";
 import * as Enrollment from "./Enrollment.ts";
 import * as InvitedRpc from "./invitedRpc.ts";
 import * as MemberLinks from "./MemberLinks.ts";
@@ -637,6 +642,69 @@ it.live("a member of a commons who was also invited signs in as the one their li
     expect(invited.id).not.toBe(member.memberId);
     expect(invited.session.scopes).toEqual([AuthThreadWatchScope]);
     expect((yield* MultiplayerStore.MultiplayerStore).member(invited.id)).toBeUndefined();
+  }).pipe(Effect.scoped, Effect.provide(layerCommons)),
+);
+
+it.live("members read what a commons is for, and someone invited to a thread does not", () =>
+  Effect.gen(function* () {
+    const { token, multiplayer } = yield* setUp;
+    const { id } = yield* signIn(token);
+    const invited = { memberId: id, scopes: [AuthThreadWatchScope] };
+    const texts = { purpose: "Work on the web shop", instructions: "Ask before a release" };
+    yield* multiplayer.run(owner, { type: "purpose.set", text: ` ${texts.purpose}\n` });
+    yield* multiplayer.run(owner, { type: "instructions.set", text: texts.instructions });
+
+    const sam = MemberId.make("sam");
+    const store = yield* MultiplayerStore.MultiplayerStore;
+    yield* store.saveMember({ id: sam, name: "Sam", removed: false });
+    const member = { memberId: sam, scopes: Multiplayer.MEMBER_SCOPES };
+    expect(yield* multiplayer.people(member)).toMatchObject(texts);
+    yield* Effect.flip(multiplayer.run(member, { type: "purpose.set", text: "Mine" }));
+    yield* Effect.flip(multiplayer.run(invited, { type: "purpose.set", text: "Mine" }));
+
+    const told = yield* multiplayer.events(invited).pipe(Stream.take(2), Stream.runCollect);
+    expect(JSON.stringify(Array.from(told))).not.toMatch(/web shop|before a release/);
+
+    // Agents get the same: members' agents both texts, a link that only follows neither.
+    const tools = yield* Layer.build(
+      McpHttpServer.layerSharingToolkit.pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+      ),
+    );
+    const read = (onlyThreads?: ReadonlyArray<ThreadId>) =>
+      Context.get(tools, McpServer.McpServer)
+        .callTool({ name: "t3_sharing_read", arguments: {} })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, {
+            environmentId: "box" as never,
+            requestNamespace: "client:link",
+            thread: undefined,
+            client: {
+              sessionId: "link",
+              label: "Sam's laptop",
+              access: "read-only",
+              ...(onlyThreads === undefined ? {} : { onlyThreads }),
+            },
+            capabilities: new Set<McpInvocationContext.McpCapability>(["orchestration"]),
+            issuedAt: 1,
+          }),
+          Effect.provideService(McpSchema.McpServerClient, {
+            clientId: 1,
+            protocolVersion: "2025-06-18",
+            clientCapabilities: {},
+            clientInfo: { name: "test", version: "1" },
+            initializePayload: {
+              protocolVersion: "2025-06-18",
+              capabilities: {},
+              clientInfo: { name: "test", version: "1" },
+            },
+            getClient: Effect.die("unused"),
+          }),
+          runAs({ id: sam, name: "Sam" }),
+          Effect.map(({ structuredContent }) => structuredContent),
+        );
+    expect(yield* read()).toMatchObject({ shared: true, ...texts });
+    expect(yield* read([shared])).toEqual({ shared: true, people: [], guide: "" });
   }).pipe(Effect.scoped, Effect.provide(layerCommons)),
 );
 

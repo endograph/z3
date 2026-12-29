@@ -151,6 +151,7 @@ export const layer = Layer.effect(
           ).length,
         })),
         instructions: store.instructions(),
+        purpose: store.purpose(),
         links: sessions.flatMap((session) => {
           const link = store.linkSession(session.sessionId);
           if (link?.memberId !== me) return [];
@@ -406,6 +407,7 @@ export const layer = Layer.effect(
           type:
             | "name.set"
             | "instructions.set"
+            | "purpose.set"
             | "member.add"
             | "member.invite"
             | "member.key.remove"
@@ -419,6 +421,9 @@ export const layer = Layer.effect(
           return {};
         case "instructions.set":
           yield* store.setInstructions(action.text.trim());
+          return {};
+        case "purpose.set":
+          yield* store.setPurpose(action.text.trim());
           return {};
         case "member.invite": {
           const id = MemberId.make("m" + NodeCrypto.randomBytes(16).toString("hex"));
@@ -548,6 +553,7 @@ export const layer = Layer.effect(
         switch (action.type) {
           case "name.set":
           case "instructions.set":
+          case "purpose.set":
           case "member.add":
           case "member.invite":
           case "member.key.remove":

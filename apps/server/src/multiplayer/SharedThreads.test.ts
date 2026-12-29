@@ -110,6 +110,32 @@ const setUp = Effect.gen(function* () {
   };
 });
 
+it.effect("a commons from a build without a purpose keeps its texts and can be given one", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`DROP TABLE shared_environment`;
+    yield* sql`CREATE TABLE shared_environment (
+      id INTEGER PRIMARY KEY CHECK (id = 1), instructions TEXT NOT NULL DEFAULT '')`;
+    yield* sql`INSERT INTO shared_environment (id, instructions) VALUES (1, 'Be brief.')`;
+    const start = Effect.provide(
+      MultiplayerStore.MultiplayerStore,
+      Layer.fresh(MultiplayerStore.layer),
+    );
+    const upgraded = yield* start;
+    expect([upgraded.isShared(), upgraded.instructions(), upgraded.purpose()]).toEqual([
+      true,
+      "Be brief.",
+      "",
+    ]);
+    yield* upgraded.setPurpose("Work on the web shop");
+    const restarted = yield* start;
+    expect([restarted.instructions(), restarted.purpose()]).toEqual([
+      "Be brief.",
+      "Work on the web shop",
+    ]);
+  }).pipe(Effect.provide(Layer.merge(layerProjections, layerDatabase))),
+);
+
 it.effect("joining opens one thread of your own beside theirs, and the two follow each other", () =>
   Effect.gen(function* () {
     const { as, follows, join, thread } = yield* setUp;

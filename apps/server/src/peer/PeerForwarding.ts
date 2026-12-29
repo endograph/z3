@@ -14,6 +14,7 @@ import { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
 import * as Layer from "effect/Layer";
@@ -36,6 +37,11 @@ import * as PeerLinks from "./PeerLinks.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
 
 type Scope = McpInvocationContext.McpInvocationScope;
+
+/** How long a listing waits for a commons that answers to say what it is for. */
+const PURPOSE_TIMEOUT = Duration.seconds(3);
+/** The part of `t3_sharing_read` a listing needs. Older servers never send it. */
+const SharingPurpose = Schema.Struct({ purpose: Schema.optionalKey(Schema.String) });
 
 /**
  * Runs T3 MCP tools in a linked environment for an agent here. The tool's own
@@ -304,20 +310,46 @@ const make = Effect.gen(function* () {
   const NOT_LISTED =
     "Not listed: not linked yet. Call t3_environment_link with a hint from the user's words.";
 
+  /** What a listed commons is for: asked now if it answers, and otherwise what it last said. */
+  const purposeOf = (link: PeerLinks.ListedPeerLink, limits: PeerMcpClient.PeerCallLimits) =>
+    link.status !== "reachable" || link.isCommons !== true
+      ? Effect.succeed(link.purpose ?? null)
+      : peers
+          .call({
+            environmentId: link.environmentId,
+            tool: "t3_sharing_read",
+            arguments: {},
+            limits,
+            success: SharingPurpose,
+          })
+          .pipe(
+            Effect.timeout(PURPOSE_TIMEOUT),
+            Effect.flatMap(({ purpose = "" }) =>
+              purpose === (link.purpose ?? "")
+                ? Effect.succeed(link.purpose ?? null)
+                : links.recordPurpose(link.environmentId, purpose),
+            ),
+            Effect.orElseSucceed(() => link.purpose ?? null),
+          );
+
   const listLinks: PeerForwarding["Service"]["links"] = Effect.fn("PeerForwarding.listLinks")(
     function* (scope) {
-      yield* forwardingCaller(scope);
+      const { limits } = yield* forwardingCaller(scope);
       yield* requireEnabled;
       const listed = yield* links.list.pipe(Effect.mapError(linkStorageFailure));
+      const purposes = yield* Effect.forEach(listed, (link) => purposeOf(link, limits), {
+        concurrency: "unbounded",
+      });
       return {
         environmentId: scope.environmentId,
-        links: listed.map((link) => ({
+        links: listed.map((link, index) => ({
           environmentId: link.environmentId,
           label: link.label,
           status: link.status,
           access: link.access,
           expiresAt: DateTime.formatIso(link.expiresAt),
           lastError: link.lastError,
+          ...(purposes[index] ? { purpose: purposes[index] } : {}),
         })),
         notListed: NOT_LISTED,
       };

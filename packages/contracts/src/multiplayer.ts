@@ -140,6 +140,8 @@ const EnvironmentInstructions = Schema.String.check(
   Schema.isMaxLength(ENVIRONMENT_INSTRUCTIONS_MAX_LENGTH),
 );
 
+export const ENVIRONMENT_PURPOSE_MAX_LENGTH = 1_000;
+
 /**
  * Apps and servers of different releases talk to each other. What this list already has must keep
  * its name and form; anything added needs a default here, for servers that do not send it.
@@ -153,6 +155,11 @@ const People = Schema.Struct({
   members: Schema.Array(Member),
   /** What the owner asks of every agent here. Guidance, not a restriction. */
   instructions: EnvironmentInstructions.pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
+  /**
+   * What this commons is for, in its owner's words. Agents here are not told it. Absent on servers
+   * that cannot keep one, so that apps offer no field there.
+   */
+  purpose: Schema.optionalKey(Schema.String),
   /** Only the caller's own. */
   links: ForwardCompatibleArray(MemberLink).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
 });
@@ -245,6 +252,10 @@ export const MultiplayerAction = Schema.Union([
   /** What the owner is called here. */
   Schema.Struct({ type: Schema.Literal("name.set"), name: MemberName }),
   Schema.Struct({ type: Schema.Literal("instructions.set"), text: EnvironmentInstructions }),
+  Schema.Struct({
+    type: Schema.Literal("purpose.set"),
+    text: Schema.String.check(Schema.isMaxLength(ENVIRONMENT_PURPOSE_MAX_LENGTH)),
+  }),
   /** Adds a person and answers with the link that pairs their first device. */
   Schema.Struct({ type: Schema.Literal("member.add"), name: MemberName }),
   Schema.Struct({

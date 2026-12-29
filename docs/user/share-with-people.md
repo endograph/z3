@@ -59,9 +59,10 @@ Send the host's `/pair#token=z3m_key&shared=1` URL to the owner and key holders,
 Open **Settings → Sharing & access → People** of the commons. On the phone, **People** is also in **Settings** itself as soon as you are connected to a commons, and you tap a person for what you can do with them. Everything in this section works there too.
 
 1. Choose **Change name** for yourself, so that others see who you are.
-2. Under **Instructions for agents here**, write what every agent should know or avoid. It guides agents and does not restrict them.
-3. Enter the person's name. You can require an email, a list of allowed public keys, or both. Each new device must meet those requirements. For an extra secret, select **Require a one-time invite link**. With no other requirements the link itself grants admission.
-4. Choose **Add person** and send them the link. The phone also shows it as a QR code and can share it with another app. A secret invitation works once for a day. Send it privately. Without a secret the link only opens sign-in.
+2. Under **Purpose**, write what this commons is for, who it is for, and what does and does not belong here. Everyone here can read it, and their agents use it to [choose where work belongs](#start-work-there-from-your-own-computer). Leave it empty if you don't need it.
+3. Under **Instructions for agents here**, write what every agent should know or avoid. This text is injected into every agent session in this commons, just like an `AGENTS.md` file. It guides agents and does not restrict them.
+4. Enter the person's name. You can require an email, a list of allowed public keys, or both. Each new device must meet those requirements. For an extra secret, select **Require a one-time invite link**. With no other requirements the link itself grants admission.
+5. Choose **Add person** and send them the link. The phone also shows it as a QR code and can share it with another app. A secret invitation works once for a day. Send it privately. Without a secret the link only opens sign-in.
 
 Until they use it, they show as **Not connected yet**. **New link** replaces a link that got lost.
 
@@ -87,6 +88,8 @@ Before your first message, [sign in to your own coding agents](#coding-agent-acc
 ## Start work there from your own computer
 
 Once the commons is in your own T3 Code app, open its page from the row above the sidebar's search. **Let _your computer_ start work here as _you_** links the two, with the access level you choose. Your agents can then send tasks to the commons, as you. You still answer their questions and approvals there.
+
+If the commons has a **Purpose**, your agents see it when they look up the environments you linked, and use it to pick the right one. Your computer keeps the last purpose it saw, so you can still ask for it when the commons is offline, or to rebuild the machine if it is lost. It is updated each time an agent looks up your linked environments while the commons is online, and forgotten when you unlink.
 
 The link goes one way: nothing in the commons can reach your computer through T3 Code. A commons cannot link to others at all, and only its people's own links can connect to it; other apps cannot.
 
@@ -114,7 +117,7 @@ Every thread belongs to one person and runs their agent. You work in your own th
 | Projects, checkouts and worktrees      | Your threads, to work in, and their agents |
 | Every thread, to read                  | Terminals in your threads                  |
 | Logins, MCP servers and the Git author | Your coding agent accounts and their usage |
-| Instructions for agents                | Your scheduled tasks                       |
+| Its purpose, and what agents are told  | Your scheduled tasks                       |
 |                                        | The link to your own computer              |
 
 Start a project's servers with its actions, or in a terminal. Others can open them too.

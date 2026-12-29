@@ -15,6 +15,7 @@ import {
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   ENVIRONMENT_INSTRUCTIONS_MAX_LENGTH,
+  ENVIRONMENT_PURPOSE_MAX_LENGTH,
   type Member,
   type MultiplayerAction,
   type MultiplayerPeople,
@@ -214,8 +215,16 @@ export function PeopleSettings({
               <SharedEnvironmentNote />
             </NameForm>
           ) : null}
+          {people.purpose === undefined ? null : (
+            <PurposeRow
+              key={`purpose:${people.purpose}`}
+              purpose={people.purpose}
+              canEdit={people.canManage}
+              run={run}
+            />
+          )}
           <InstructionsRow
-            key={people.instructions}
+            key={`instructions:${people.instructions}`}
             instructions={people.instructions}
             canEdit={people.canManage}
             run={run}
@@ -274,6 +283,33 @@ function LinkRow({
   );
 }
 
+function PurposeRow({
+  purpose,
+  canEdit,
+  run,
+}: {
+  readonly purpose: string;
+  readonly canEdit: boolean;
+  readonly run: Run;
+}) {
+  const gt = useGT();
+  return (
+    <CommonsTextRow
+      title={gt({ context: "noun, what a shared environment is for" })`Purpose`}
+      description={
+        canEdit
+          ? gt`What this commons is for, who it is for, and what does and does not belong here. Everyone here can read it, and their agents use it to choose where work belongs.`
+          : gt`What this commons is for. The owner writes it.`
+      }
+      placeholder={gt`For example: work on our web shop, for the whole team. No customer data.`}
+      maxLength={ENVIRONMENT_PURPOSE_MAX_LENGTH}
+      saved={purpose}
+      canEdit={canEdit}
+      onSave={(text) => run({ type: "purpose.set", text })}
+    />
+  );
+}
+
 function InstructionsRow({
   instructions,
   canEdit,
@@ -284,18 +320,49 @@ function InstructionsRow({
   readonly run: Run;
 }) {
   const gt = useGT();
-  const [text, setText] = useState(instructions);
+  return (
+    <CommonsTextRow
+      title={gt`Instructions for agents here`}
+      description={
+        canEdit
+          ? gt`This text is injected into every agent session in this commons, just like an ${{ file: "AGENTS.md" }} file. It guides agents and does not restrict them.`
+          : gt`This text is injected into every agent session in this commons, just like an ${{ file: "AGENTS.md" }} file. The owner writes it.`
+      }
+      placeholder={gt`For example: ask before changing the database schema.`}
+      maxLength={ENVIRONMENT_INSTRUCTIONS_MAX_LENGTH}
+      saved={instructions}
+      canEdit={canEdit}
+      onSave={(text) => run({ type: "instructions.set", text })}
+    />
+  );
+}
+
+/** A text of the commons that its owner writes and everyone reads. Members see no empty one. */
+function CommonsTextRow({
+  title,
+  description,
+  placeholder,
+  maxLength,
+  saved,
+  canEdit,
+  onSave,
+}: {
+  readonly title: string;
+  readonly description: string;
+  readonly placeholder: string;
+  readonly maxLength: number;
+  readonly saved: string;
+  readonly canEdit: boolean;
+  readonly onSave: (text: string) => Promise<unknown>;
+}) {
+  const gt = useGT();
+  const [text, setText] = useState(saved);
   const [busy, during] = useBusy();
-  if (!canEdit && instructions === "") return null;
-  const description = canEdit
-    ? gt`Every agent here gets this text with its work. It guides agents and does not restrict them.`
-    : gt`Every agent here gets this text with its work. The owner writes it.`;
+  if (!canEdit && saved === "") return null;
   return (
     <div className={`${ITEM_ROW_CLASSNAME} flex flex-col gap-3`}>
       <div className="space-y-1">
-        <h3 className="text-sm font-medium text-foreground">
-          <T>Instructions for agents here</T>
-        </h3>
+        <h3 className="text-sm font-medium text-foreground">{title}</h3>
         <p className="text-xs text-muted-foreground">{description}</p>
       </div>
       {canEdit ? (
@@ -303,26 +370,26 @@ function InstructionsRow({
           className="flex flex-col gap-2"
           onSubmit={(event) => {
             event.preventDefault();
-            void during(() => run({ type: "instructions.set", text }));
+            void during(() => onSave(text));
           }}
         >
           <Textarea
             size="sm"
             rows={4}
-            aria-label={gt`Instructions for agents here`}
-            maxLength={ENVIRONMENT_INSTRUCTIONS_MAX_LENGTH}
-            placeholder={gt`For example: ask before changing the database schema.`}
+            aria-label={title}
+            maxLength={maxLength}
+            placeholder={placeholder}
             value={text}
             onChange={(event) => setText(event.currentTarget.value)}
           />
           <div className="flex justify-end">
-            <Button type="submit" size="sm" disabled={busy || text.trim() === instructions}>
+            <Button type="submit" size="sm" disabled={busy || text.trim() === saved}>
               {gt({ context: "verb, save a form" })`Save`}
             </Button>
           </div>
         </form>
       ) : (
-        <p className="text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">{instructions}</p>
+        <p className="text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">{saved}</p>
       )}
     </div>
   );
