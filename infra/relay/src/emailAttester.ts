@@ -120,7 +120,8 @@ const decodeCallbacks = Schema.decodeSync(Schema.fromJsonString(Schema.Array(tex
 const decodeJwks = Schema.decodeUnknownSync(Jwks);
 const headers = {
   "cache-control": "no-store",
-  "referrer-policy": "no-referrer",
+  // Not `no-referrer`: browsers would then send the confirmation form with `Origin: null`.
+  "referrer-policy": "same-origin",
   "content-security-policy":
     "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   "x-content-type-options": "nosniff",
