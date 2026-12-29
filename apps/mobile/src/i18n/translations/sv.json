@@ -250,6 +250,8 @@
   "70ea96f13745580c": "Kopiera",
   "79be67c8885af022": "Återanslut",
   "d3525873a1d4f72a": "Ny flik",
+  "9ba90de9183d43c4": "Det här kräver en direkt anslutning",
+  "147939f736d6afc0": "Anslut till detta commons på dess egen adress, inte via T3 Connect. Försök sedan igen.",
   "25ac3bfd75b701a9": ["Ny enhet inloggad på ", ["environment"]],
   "eafabd7f251f7a5b": ["Ny enhet inloggad på ", ["count", "plural", { "one": [["count"], " miljö"], "other": [["count"], " miljöer"] }]],
   "1b724aa461039271": "Neka",

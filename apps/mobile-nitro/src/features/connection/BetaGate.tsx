@@ -1,6 +1,19 @@
 /** The private beta's sign-in screen. Temporary: see `connection/betaPass.ts`. */
 import type { BetaPassStatus } from "@t3tools/client-runtime/beta-pass";
-import { BETA_COPY } from "@t3tools/client-runtime/beta-sign-in";
+import { BETA_COPY, mayNeedOwnerJoin } from "@t3tools/client-runtime/beta-sign-in";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { memberPairingUrl } from "@t3tools/client-runtime/member-link";
+import {
+  isAtomCommandInterrupted,
+  runAtomCommand,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { MultiplayerPeople } from "@t3tools/contracts/multiplayer";
+import { parseUrl } from "@t3tools/shared/url";
+import { useAtomValue } from "@effect/atom-react";
+import * as Option from "effect/Option";
+import { msg } from "gt-i18n";
 import { ScrollView, ScrollViewContent, Text, useRootContext, View } from "nitro-ui-renderer";
 import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
 
@@ -8,12 +21,17 @@ import { betaPass, betaSignIn } from "../../connection/betaPass.ts";
 import { type MessageResolver, useMessages } from "../../i18n/messages.ts";
 import { useViewControllerSize } from "../../navigation/createSheetStackNavigator.tsx";
 import { installAppLinks } from "../../navigation/rootNavigation.ts";
+import { connectExpectedPairingUrl } from "../../state/environments.ts";
+import { appAtomRegistry } from "../../state/registry.ts";
+import { environmentSession } from "../../state/server.ts";
 import { useBottomInset } from "../../ui/bottomInsets.ts";
+import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useSafeArea } from "../../ui/safeArea.ts";
 import { SecureTextField } from "../../ui/SecureTextField.tsx";
 import { useTheme } from "../../ui/theme.ts";
-import { confirmAlert } from "../../ui/uikit.ts";
+import { alert, confirmAlert } from "../../ui/uikit.ts";
+import { runMultiplayerAction } from "../multiplayer/useMultiplayerAction.ts";
 import { WelcomeIntro } from "./WelcomeIntro.tsx";
 import { buttonLayout, palettes } from "./WelcomeScreen.tsx";
 
@@ -181,4 +199,71 @@ export function betaAccountRows(status: BetaPassStatus, m: MessageResolver) {
       },
     },
   ];
+}
+
+/** Lets an owner whose device was paired with a plain code join again as themselves. */
+export function OwnerJoinSection({
+  environmentId,
+  people,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly people: MultiplayerPeople;
+}) {
+  const m = useMessages();
+  const { status } = useBetaSignIn();
+  const connection = Option.getOrUndefined(
+    useAtomValue(environmentSession.preparedConnectionValueAtom(environmentId)),
+  );
+  const [busy, setBusy] = useState(false);
+  if (connection === undefined || !mayNeedOwnerJoin(status, people)) return null;
+  const join = async () => {
+    // The link would pair this device at an address of T3 Connect, which does not last.
+    if (
+      connection.target._tag !== "BearerConnectionTarget" ||
+      !/^https?:$/u.test(parseUrl(connection.httpBaseUrl)?.protocol ?? "")
+    ) {
+      alert(
+        m(msg("This needs a direct connection")),
+        m(
+          msg("Connect to the commons at its own address, not through T3 Connect. Then try again."),
+        ),
+      );
+      return;
+    }
+    const link = await runMultiplayerAction(environmentId, {
+      type: "device.link",
+      memberId: people.me,
+    });
+    if (link?.token === undefined) return;
+    const result = await runAtomCommand(
+      appAtomRegistry,
+      connectExpectedPairingUrl,
+      {
+        pairingUrl: memberPairingUrl(connection.httpBaseUrl, link.token),
+        expectedEnvironmentId: environmentId,
+      },
+      { reportFailure: false, reportDefect: false },
+    );
+    if (result._tag === "Success") alert(m(msg("This device joined as you")), "");
+    else if (!isAtomCommandInterrupted(result))
+      alert(
+        m(msg("That did not work")),
+        errorDisplayMessage(squashAtomCommandFailure(result), m) ?? m(msg("Try again.")),
+      );
+  };
+  return (
+    <GroupedSection title={m(BETA_COPY.ownerTitle)} footer={m(BETA_COPY.ownerDetail)}>
+      <GroupedRow
+        icon="arrow.clockwise"
+        title={m(BETA_COPY.ownerJoin)}
+        disabled={busy}
+        onPress={() => {
+          setBusy(true);
+          void join()
+            .catch(() => alert(m(msg("That did not work")), m(msg("Try again."))))
+            .finally(() => setBusy(false));
+        }}
+      />
+    </GroupedSection>
+  );
 }

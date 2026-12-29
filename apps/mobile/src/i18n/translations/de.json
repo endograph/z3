@@ -250,6 +250,8 @@
   "70ea96f13745580c": "Kopieren",
   "79be67c8885af022": "Neu verbinden",
   "d3525873a1d4f72a": "Neuer Tab",
+  "9ba90de9183d43c4": "Dafür ist eine direkte Verbindung nötig",
+  "147939f736d6afc0": "Verbinde dich über die eigene Adresse des Commons, nicht über T3 Connect. Versuche es dann erneut.",
   "25ac3bfd75b701a9": ["Neues Gerät bei ", ["environment"], " angemeldet"],
   "eafabd7f251f7a5b": ["Neues Gerät bei ", ["count", "plural", { "one": [["count"], " Umgebung"], "other": [["count"], " Umgebungen"] }], " angemeldet"],
   "1b724aa461039271": "Ablehnen",

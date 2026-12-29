@@ -8,6 +8,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { MultiplayerPeople } from "@t3tools/contracts/multiplayer";
+import { parseUrl } from "@t3tools/shared/url";
 import * as Option from "effect/Option";
 import { useGT, useMessages } from "gt-react-native";
 import * as SplashScreen from "expo-splash-screen";
@@ -202,10 +203,22 @@ export function OwnerJoinSection({
   const connection = Option.getOrUndefined(usePreparedConnection(environmentId));
   if (connection === undefined || !mayNeedOwnerJoin(status, people)) return null;
   const join = async () => {
+    // The link would pair this device at an address of T3 Connect, which does not last.
+    if (
+      connection.target._tag !== "BearerConnectionTarget" ||
+      !/^https?:$/u.test(parseUrl(connection.httpBaseUrl)?.protocol ?? "")
+    ) {
+      Dialog.alert(
+        gt`This needs a direct connection`,
+        gt`Connect to the commons at its own address, not through T3 Connect. Then try again.`,
+      );
+      return;
+    }
     const link = await run({ type: "device.link", memberId: people.me });
     if (link?.token === undefined) return;
     const result = await connect({
       pairingUrl: memberPairingUrl(connection.httpBaseUrl, link.token),
+      expectedEnvironmentId: environmentId,
     });
     if (result._tag === "Success") Dialog.alert(gt`This device joined as you`);
     else if (!isAtomCommandInterrupted(result))
@@ -222,7 +235,9 @@ export function OwnerJoinSection({
         loading={busy}
         onPress={() => {
           setBusy(true);
-          void join().finally(() => setBusy(false));
+          void join()
+            .catch(() => Dialog.alert(gt`That did not work`, gt`Try again.`))
+            .finally(() => setBusy(false));
         }}
       />
     </SettingsSection>

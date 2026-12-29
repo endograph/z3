@@ -250,6 +250,8 @@
   "70ea96f13745580c": "Skopiuj",
   "79be67c8885af022": "Połącz ponownie",
   "d3525873a1d4f72a": "Nowa karta",
+  "9ba90de9183d43c4": "To wymaga bezpośredniego połączenia",
+  "147939f736d6afc0": "Połącz się z commons pod jego własnym adresem, a nie przez T3 Connect. Potem spróbuj ponownie.",
   "25ac3bfd75b701a9": ["Nowe urządzenie zalogowało się do ", ["environment"]],
   "eafabd7f251f7a5b": ["Nowe urządzenie zalogowało się do ", ["count", "plural", { "few": [["count"], " środowisk"], "many": [["count"], " środowisk"], "one": [["count"], " środowiska"], "other": [["count"], " środowiska"] }]],
   "1b724aa461039271": "Odmów",

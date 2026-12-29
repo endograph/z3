@@ -250,6 +250,8 @@
   "70ea96f13745580c": "Copier",
   "79be67c8885af022": "Se reconnecter",
   "d3525873a1d4f72a": "Nouvel onglet",
+  "9ba90de9183d43c4": "Une connexion directe est nécessaire",
+  "147939f736d6afc0": "Connectez-vous au commons à sa propre adresse, et non via T3 Connect. Réessayez ensuite.",
   "25ac3bfd75b701a9": ["Nouvel appareil connecté à ", ["environment"]],
   "eafabd7f251f7a5b": ["Nouvel appareil connecté à ", ["count", "plural", { "one": [["count"], " environnement"], "other": [["count"], " environnements"] }]],
   "1b724aa461039271": "Refuser",

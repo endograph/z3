@@ -250,6 +250,8 @@
   "70ea96f13745580c": "Copy",
   "79be67c8885af022": "Reconnect",
   "d3525873a1d4f72a": "New tab",
+  "9ba90de9183d43c4": "This needs a direct connection",
+  "147939f736d6afc0": "Connect to the commons at its own address, not through T3 Connect. Then try again.",
   "25ac3bfd75b701a9": ["New device signed in to ", ["environment"]],
   "eafabd7f251f7a5b": ["New device signed in to ", ["count", "plural", { "one": [["count"], " environment"], "other": [["count"], " environments"] }]],
   "1b724aa461039271": "Deny",

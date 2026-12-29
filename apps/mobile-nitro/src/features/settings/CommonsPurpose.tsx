@@ -20,6 +20,7 @@ import { multiplayerEnvironment } from "../../state/multiplayer.ts";
 import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { dismissKeyboard, showAlert } from "../../ui/uikit.ts";
+import { OwnerJoinSection } from "../connection/BetaGate.tsx";
 import { runMultiplayerAction } from "../multiplayer/useMultiplayerAction.ts";
 import { FieldRow, Note, SettingsPage, TextBlock } from "./controls.tsx";
 
@@ -91,6 +92,7 @@ export function CommonsLinksSection({ environmentId }: { readonly environmentId:
           </GroupedSection>
         ),
       )}
+      <OwnerJoinSection environmentId={environmentId} people={people} />
     </>
   );
 }
