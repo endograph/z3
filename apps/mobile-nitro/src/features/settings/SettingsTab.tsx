@@ -11,10 +11,10 @@ import { SplitEmptyDetail } from "../../navigation/SplitEmptyDetail.tsx";
 import type { DetailRoutes, SettingsRoutes, UsageRoutes } from "../../routes.ts";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { HomeScreen } from "../home/HomeScreen.tsx";
+import { WorkspacesScreen } from "../home/WorkspacesScreen.tsx";
 import { IssuesScreen } from "../issues/IssuesScreen.tsx";
 import { PullRequestsScreen } from "../pull-requests/PullRequestsScreen.tsx";
 import { UsageAccountScreen } from "../usage/UsageAccountScreen.tsx";
-import { EnvironmentThreadsScreen } from "../multiplayer/EnvironmentThreadsScreen.tsx";
 import { UsageScreen } from "../usage/UsageScreen.tsx";
 import {
   AboutScreen,
@@ -519,9 +519,9 @@ export function SettingsTab() {
       />
       <SettingsStack.Screen
         name="OverflowEnvironments"
-        component={EnvironmentThreadsScreen}
+        component={WorkspacesScreen}
         getId={() => "OverflowEnvironments"}
-        options={{ title: m(msg("Environments")) }}
+        options={{ title: m(msg("Workspaces")) }}
       />
       <SettingsStack.Screen
         name="OverflowUsage"
