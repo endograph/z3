@@ -98,7 +98,8 @@ def server_inputs():
 def client_patches(kind):
     """Every patch a `web` (browser) or `desktop` client build applies, in order."""
     extra = WEB_PATCHES if kind == 'web' else DESKTOP_PATCHES
-    return server_inputs() + extra + (['client'] if PATCH_DIR and patch_path('client').exists() else [])
+    changes = ['client'] if kind == 'web' else ['client', 'client-desktop']
+    return server_inputs() + extra + [name for name in changes if PATCH_DIR and patch_path(name).exists()]
 
 
 # Original release commits select features per target. Changes on top are
@@ -147,7 +148,7 @@ def stack_commits(ref):
 MOBILE_ONLY = ['apps/mobile', 'apps/mobile-nitro', 'assets/foxnet/z3']
 
 
-def export_changes(work, base, head):
+def export_changes(work, base, head, desktop_files):
     # Web changes apply after the invitation and desktop patches. Mobile
     # builds use a checkout and never consume the exported patch files.
     client = ['apps/web', 'packages/client-runtime']
@@ -155,7 +156,12 @@ def export_changes(work, base, head):
         'z3', 'desktop', 'docs', 'AGENTS.md', 'README.md', '.gitignore',
         'scripts/port.sh', 'scripts/t3-mcp-*.py', 'scripts/z3-*.sh', 'scripts/tests',
     ]
-    for name, paths in [('source', ['.', *(f':(exclude){p}' for p in skip)]), ('client', client)]:
+    exports = [('source', ['.', *(f':(exclude){p}' for p in skip)]),
+               ('client', [*client, *(f':(exclude){p}' for p in desktop_files)])]
+    # A browser build has no such files to change.
+    if desktop_files:
+        exports.append(('client-desktop', desktop_files))
+    for name, paths in exports:
         diff = git('diff', '--binary', '--no-ext-diff', '--no-textconv', '--no-renames',
                    '--src-prefix=a/', '--dst-prefix=b/', base, head, '--', *paths)
         if diff:
@@ -183,7 +189,10 @@ def select_stack(version):
                 '-c', 'diff.algorithm=myers', '-c', 'diff.renames=true', 'diff', '--no-ext-diff', '--no-textconv',
                 f'{commit}^', commit, '--', *non_mobile))
         if commits[-1][1] != head:
-            export_changes(work, commits[-1][1], head)
+            desktop_files = [path for name, commit in commits if name in DESKTOP_PATCHES and name not in WEB_PATCHES
+                             for path in git('diff', '--name-only', '--diff-filter=A', f'{commit}^', commit,
+                                             '--', 'apps/web').decode().splitlines()]
+            export_changes(work, commits[-1][1], head, desktop_files)
         try:
             work.rename(target)
         except OSError:  # another run wrote the same export first
