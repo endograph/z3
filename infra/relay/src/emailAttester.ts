@@ -257,6 +257,8 @@ async function isListed(email: string, env: Bindings) {
 async function renewalCipher(env: Bindings) {
   const raw = Result.getOrThrow(Base64Url.decode(env.RENEWAL_KEY ?? ""));
   if (raw.length !== 32) throw new Error("Invalid renewal key");
+  const seed = Result.getOrThrow(Base64Url.decode(env.ATTESTER_SEED));
+  if (Base64Url.encode(raw) === Base64Url.encode(seed)) throw new Error("Invalid renewal key");
   const kid = (await digest(new Uint8Array(raw))).slice(0, 8);
   const key = await crypto.subtle.importKey("raw", new Uint8Array(raw), "AES-GCM", false, [
     "encrypt",
@@ -282,7 +284,7 @@ async function renewalCipher(env: Bindings) {
       const [id, iv, sealed, extra] = token.split(".");
       if (id !== kid || !iv || !sealed || extra !== undefined) return undefined;
       const parts = Result.all([Base64Url.decode(iv), Base64Url.decode(sealed)]);
-      if (Result.isFailure(parts)) return undefined;
+      if (Result.isFailure(parts) || parts.success[0].length !== 12) return undefined;
       return crypto.subtle
         .decrypt(algorithm(new Uint8Array(parts.success[0])), key, new Uint8Array(parts.success[1]))
         .then((plain) => decodeRenewal(new TextDecoder().decode(plain)))

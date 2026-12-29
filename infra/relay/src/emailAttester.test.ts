@@ -525,6 +525,15 @@ it.effect("gives a listed device a pass it renews until its address leaves the l
           { error: "invalid_proof" },
         ]);
 
+        // The signing seed never encrypts, however it is spelled, and nobody is signed out for it.
+        const renewalKey = env.RENEWAL_KEY!;
+        for (const same of [env.ATTESTER_SEED, env.ATTESTER_SEED + "="]) {
+          env.RENEWAL_KEY = same;
+          expect(await post("/renew", renewed.renewal!)).toEqual([503, { error: "unavailable" }]);
+          expect((await confirm(passUrl(asked, proof))).status).toBe(403);
+        }
+        env.RENEWAL_KEY = renewalKey;
+
         // An unread list signs nobody out. Leaving it does, in the same words as a lapsed token.
         const listed = access.group.current;
         access.group.current = async () => new Response(null, { status: 500 });
