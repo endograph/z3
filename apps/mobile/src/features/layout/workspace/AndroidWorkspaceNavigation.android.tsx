@@ -158,11 +158,6 @@ export function AndroidWorkspaceNavigation(props: {
           Keyboard.dismiss();
           const tab = event.nativeEvent.tab;
           const reselected = !root?.settingsOpen && tab === workspace.state.selectedTab;
-          if (tab === "environments") {
-            rootNavigationRef.navigate("Workspaces");
-            props.onSelect?.();
-            return;
-          }
           if (tab !== "settings") workspace.dispatch({ type: "select", tab });
           if (tab !== "settings" && reselected) workspace.reselectTab(tab);
           // Reset the root stack even when a nested settings navigator has focus.

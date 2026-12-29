@@ -11,7 +11,6 @@ import { SplitEmptyDetail } from "../../navigation/SplitEmptyDetail.tsx";
 import type { DetailRoutes, SettingsRoutes, UsageRoutes } from "../../routes.ts";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { HomeScreen } from "../home/HomeScreen.tsx";
-import { WorkspacesScreen } from "../home/WorkspacesScreen.tsx";
 import { IssuesScreen } from "../issues/IssuesScreen.tsx";
 import { PullRequestsScreen } from "../pull-requests/PullRequestsScreen.tsx";
 import { UsageAccountScreen } from "../usage/UsageAccountScreen.tsx";
@@ -524,12 +523,6 @@ export function SettingsTab() {
         component={IssuesScreen}
         getId={() => "OverflowIssues"}
         options={{ title: m(msg({ context: "screen title, list of issues" })`Issues`) }}
-      />
-      <SettingsStack.Screen
-        name="OverflowEnvironments"
-        component={WorkspacesScreen}
-        getId={() => "OverflowEnvironments"}
-        options={{ title: m(msg("Workspaces")) }}
       />
       <SettingsStack.Screen
         name="OverflowUsage"

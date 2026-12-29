@@ -11,6 +11,6 @@ export function useSelectWorkspaceTab() {
   return (tab: WorkspaceTab | "settings") => {
     Keyboard.dismiss();
     openWorkspaceTab(tab);
-    if (tab !== "settings" && tab !== "environments") dispatch?.({ type: "select", tab });
+    if (tab !== "settings") dispatch?.({ type: "select", tab });
   };
 }

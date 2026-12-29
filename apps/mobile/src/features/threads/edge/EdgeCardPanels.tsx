@@ -12,9 +12,9 @@ import type { EdgeTarget } from "./edgeGeometry";
 export function EdgeCardPanels(props: {
   readonly page: SharedValue<number>;
   readonly target: EdgeTarget;
-  /** Body heights. Workspaces has Attention's. */
   readonly attentionHeight: number;
   readonly botsHeight: number;
+  readonly workspacesHeight: number;
   readonly attention: ReactNode;
   readonly bots: ReactNode;
   readonly workspaces: ReactNode;
@@ -61,7 +61,7 @@ export function EdgeCardPanels(props: {
     <View className="flex-1 overflow-hidden">
       {panel("attention", attentionHeight, attentionStyle, props.attention)}
       {panel("bots", botsHeight, botsStyle, props.bots)}
-      {panel("workspaces", attentionHeight, workspacesStyle, props.workspaces)}
+      {panel("workspaces", props.workspacesHeight, workspacesStyle, props.workspaces)}
     </View>
   );
 }

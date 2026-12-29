@@ -566,10 +566,6 @@ function AdaptiveWorkspaceLayoutContent(
     tab: WorkspaceTab | "settings",
     options?: { readonly columns?: boolean; readonly keepPages?: boolean },
   ) => {
-    if (tab === "environments") {
-      navigation.navigate("Workspaces");
-      return;
-    }
     const state = rootStackState(navigation);
     if (!state) return;
     const { workspace, overlays } = workspaceTabRoutesOf(

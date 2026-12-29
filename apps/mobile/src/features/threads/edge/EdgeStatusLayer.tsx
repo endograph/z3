@@ -66,9 +66,10 @@ export function EdgeStatusLayer(props: {
   /** The pull that drags the card out, shared with `EdgeDragArea`. */
   readonly pull: EdgePull;
   readonly target: EdgeTarget;
-  /** The card's height on Attention, which Workspaces shares, and on Bots. */
+  /** The card's height on each target. */
   readonly attentionHeight: number;
   readonly botsHeight: number;
+  readonly workspacesHeight: number;
   readonly accessibilityLabel: string;
   readonly accessibilityHint: string;
   /** Other places Tide can go, for VoiceOver, which can't pull to them. */
@@ -97,6 +98,7 @@ export function EdgeStatusLayer(props: {
     });
   const card = cardRect(props.attentionHeight);
   const botsCard = cardRect(props.botsHeight);
+  const workspacesCard = cardRect(props.workspacesHeight);
   const shown = props.visible && props.activity !== "swiping";
   const tucked = props.activity === "scrolling" ? take.scrollTuck : 0;
 
@@ -119,8 +121,18 @@ export function EdgeStatusLayer(props: {
   }));
   // Apart from `cardStyle`, so a pull that keeps its target never lays the card out again.
   const cardFrameStyle = useAnimatedStyle(() => ({
-    top: interpolate(page.get(), [-1, 0], [botsCard.y, card.y], Extrapolation.CLAMP),
-    height: interpolate(page.get(), [-1, 0], [botsCard.height, card.height], Extrapolation.CLAMP),
+    top: interpolate(
+      page.get(),
+      [-1, 0, 1],
+      [botsCard.y, card.y, workspacesCard.y],
+      Extrapolation.CLAMP,
+    ),
+    height: interpolate(
+      page.get(),
+      [-1, 0, 1],
+      [botsCard.height, card.height, workspacesCard.height],
+      Extrapolation.CLAMP,
+    ),
   }));
   const shape = useDerivedValue(() => {
     const visible =

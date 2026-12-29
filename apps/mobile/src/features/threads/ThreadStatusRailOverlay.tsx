@@ -60,6 +60,8 @@ import {
   useThreadStatusSummaries,
 } from "../../state/threadStatusSummary";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useThreadWorkspaces } from "../home/home-list-options";
+import { WorkspaceList, workspaceListHeight } from "../home/WorkspaceList";
 import { useMyThreads } from "../multiplayer/useMultiplayer";
 import { useQueuedThreadKeys } from "../../state/use-thread-outbox";
 import { selectWorkspaceDetail } from "../layout/workspace/workspace-detail-selection";
@@ -119,11 +121,6 @@ function readActiveThreadKeyFromRoot(): string | null {
   const threadRaw = Array.isArray(params?.threadId) ? params.threadId[0] : params?.threadId;
   if (!envRaw || !threadRaw) return null;
   return scopedThreadKey(EnvironmentId.make(envRaw), ThreadId.make(threadRaw));
-}
-
-function openWorkspaces() {
-  if (rootNavigationRef.isReady() && rootNavigationRef.getCurrentRoute()?.name !== "Workspaces")
-    rootNavigationRef.navigate("Workspaces");
 }
 
 function CardScrollList(props: { readonly bounces: boolean; readonly children: ReactNode }) {
@@ -189,8 +186,8 @@ function CardTargetButton(props: {
 }
 
 /**
- * App-wide Active Threads bubble on the right screen edge, and its card: Attention, or Bots when the
- * pull goes up. `children` are the screens under it, which hold an `EdgeDragArea` for pulls that
+ * App-wide Active Threads bubble on the right screen edge, and its card: Attention, Bots when
+ * the pull goes up, or Workspaces when it goes down. `children` are the screens under it, which hold an `EdgeDragArea` for pulls that
  * start beside the bubble.
  */
 export const GlobalStatusOrbHost = memo(function GlobalStatusOrbHost(props: {
@@ -288,6 +285,12 @@ export const GlobalStatusOrbHost = memo(function GlobalStatusOrbHost(props: {
   );
   const attentionMetrics = computeStatusRailCurtainMetrics(windowHeight, runningRows.length, 0);
   const botsMetrics = computeStatusRailCurtainMetrics(windowHeight, bots.length, 0);
+  const savedCount = useThreadWorkspaces().list.saved?.length ?? 0;
+  const workspacesHeight = workspaceListHeight(savedCount);
+  const workspacesCardHeight = Math.min(
+    Math.max(240, Math.round(windowHeight * 0.72)),
+    MODAL_HEADER_HEIGHT + workspacesHeight,
+  );
   const modalProgress = useSharedValue(0);
   const springModal = useCallback(
     (to: 0 | 1, onEnd?: () => void) => {
@@ -405,10 +408,7 @@ export const GlobalStatusOrbHost = memo(function GlobalStatusOrbHost(props: {
     progress: modalProgress,
     onStart: useStableCallback(() => mountModal("attention")),
     onTarget: showTarget,
-    onEnd: useStableCallback((open: boolean, released: EdgeTarget) => {
-      handleCardDragEnd(open && released !== "workspaces");
-      if (open && released === "workspaces") openWorkspaces();
-    }),
+    onEnd: handleCardDragEnd,
   });
   const openModal = (next: EdgeTarget) => {
     pull.show(next, false);
@@ -441,8 +441,8 @@ export const GlobalStatusOrbHost = memo(function GlobalStatusOrbHost(props: {
     opacity: interpolate(modalProgress.get(), [0, 1], [0, 1], Extrapolation.CLAMP),
   }));
 
-  // Before any thread exists the card would be empty.
-  const hasDestination = threads.length > 0;
+  // Before any thread or workspace exists the card would be empty.
+  const hasDestination = threads.length > 0 || savedCount > 0;
   const visible = (bubbleShows && hasDestination) || modalOpen;
   // Stays on while open, or a pull would cancel itself as the card mounts.
   const dragEnabled = visible && (modalOpen || activity !== "swiping");
@@ -506,16 +506,10 @@ export const GlobalStatusOrbHost = memo(function GlobalStatusOrbHost(props: {
       )}
     </CardScrollList>
   ) : null;
-  const workspacesPanel = (
-    <View className="flex-1 items-center justify-center gap-1.5">
-      <SymbolView
-        name={EDGE_TARGET_ICONS.workspaces}
-        size={28}
-        tintColorClassName="accent-foreground"
-        type="monochrome"
-      />
-      <Text className="font-t3-semibold text-sm text-foreground">{gt`Workspaces`}</Text>
-    </View>
+  const workspacesList = (
+    <CardScrollList bounces={workspacesHeight > workspacesCardHeight - MODAL_HEADER_HEIGHT}>
+      <WorkspaceList onChosen={closeModal} />
+    </CardScrollList>
   );
   const title =
     target === "bots" ? gt`Bots` : target === "workspaces" ? gt`Workspaces` : gt`Attention`;
@@ -526,7 +520,13 @@ export const GlobalStatusOrbHost = memo(function GlobalStatusOrbHost(props: {
         <StatusGlassBackdrop
           active={modalOpen}
           opacityStyle={backdropStyle}
-          accessibilityLabel={target === "bots" ? gt`Close Bots` : gt`Close Attention`}
+          accessibilityLabel={
+            target === "bots"
+              ? gt`Close Bots`
+              : target === "workspaces"
+                ? gt`Close Workspaces`
+                : gt`Close Attention`
+          }
           onPress={closeModal}
         />
       ) : null}
@@ -542,15 +542,16 @@ export const GlobalStatusOrbHost = memo(function GlobalStatusOrbHost(props: {
         target={target}
         attentionHeight={attentionMetrics.maxCurtainHeight}
         botsHeight={botsMetrics.maxCurtainHeight}
+        workspacesHeight={workspacesCardHeight}
         accessibilityLabel={gt`Attention: running threads (${{ count: runningCount }}), waiting on you (${{ waiting: needsYouCount }})`}
         accessibilityHint={gt`Opens Attention. Swipe right to close.`}
         accessibilityActions={[
           { name: "bots", label: gt`Open Bots` },
-          { name: "workspaces", label: gt`Workspaces` },
+          { name: "workspaces", label: gt`Open Workspaces` },
         ]}
         onAccessibilityAction={(name) => {
           if (name === "bots") openModal("bots");
-          else if (name === "workspaces") openWorkspaces();
+          else if (name === "workspaces") openModal("workspaces");
         }}
         onOpen={() => openModal("attention")}
         onCardDragEnd={handleCardDragEnd}
@@ -569,11 +570,9 @@ export const GlobalStatusOrbHost = memo(function GlobalStatusOrbHost(props: {
             <Text accessibilityRole="header" className="font-t3-semibold text-sm text-foreground">
               {title}
             </Text>
-            {target === "workspaces" ? null : (
-              <Text className="text-xs tabular-nums text-adaptive-sky-600-400">
-                {shownRows.length}
-              </Text>
-            )}
+            <Text className="text-xs tabular-nums text-adaptive-sky-600-400">
+              {target === "workspaces" ? savedCount + 1 : shownRows.length}
+            </Text>
           </View>
           <View className="flex-row items-center gap-1.5">
             <View className="mr-1.5 flex-row items-center gap-1.5">
@@ -587,6 +586,12 @@ export const GlobalStatusOrbHost = memo(function GlobalStatusOrbHost(props: {
                 target="bots"
                 selected={target === "bots"}
                 label={gt`Show Bots`}
+                onPress={switchTarget}
+              />
+              <CardTargetButton
+                target="workspaces"
+                selected={target === "workspaces"}
+                label={gt`Show Workspaces`}
                 onPress={switchTarget}
               />
             </View>
@@ -634,9 +639,10 @@ export const GlobalStatusOrbHost = memo(function GlobalStatusOrbHost(props: {
           target={target}
           attentionHeight={attentionMetrics.maxCurtainHeight - MODAL_HEADER_HEIGHT}
           botsHeight={botsMetrics.maxCurtainHeight - MODAL_HEADER_HEIGHT}
+          workspacesHeight={workspacesCardHeight - MODAL_HEADER_HEIGHT}
           attention={attentionList}
           bots={botsList}
-          workspaces={workspacesPanel}
+          workspaces={workspacesList}
         />
       </EdgeStatusLayer>
     </View>

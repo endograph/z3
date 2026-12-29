@@ -148,7 +148,6 @@ export type SettingsLinkScreen =
         | "OverflowChats"
         | "OverflowPullRequests"
         | "OverflowIssues"
-        | "OverflowEnvironments"
         | "OverflowUsage"
       >;
     };

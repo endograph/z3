@@ -25,8 +25,6 @@ import {
   PanGestureRecognizer,
 } from "nitro-ui-renderer";
 import { useMessages } from "../../i18n/messages.ts";
-import { useLayoutEffect } from "react";
-import { useIsFocused } from "../../lib/screenState.ts";
 import { openWorkspaces, openAppLink } from "../../navigation/rootNavigation.ts";
 import { multiplayerEnvironment, invitations } from "../../state/multiplayer.ts";
 import { ownEnvironmentsAtom } from "../../state/threadList.ts";
@@ -109,13 +107,6 @@ export function WorkspacePager({ children }: { children: ReactNode }) {
       </View>
     </View>
   );
-}
-export function WorkspacesTab() {
-  const focused = useIsFocused();
-  useLayoutEffect(() => {
-    if (focused) openWorkspaces();
-  }, [focused]);
-  return null;
 }
 export function WorkspacesScreen() {
   const navigation = useNavigation();
@@ -207,10 +198,12 @@ export function ThreadFiltersScreen() {
         actions={{
           items: [
             { id: "close", title: m(msg("Close")), systemImage: "xmark" },
+            { id: "workspaces", title: m(msg("Workspaces")), systemImage: "square.grid.2x2" },
             { id: "reset", title: m(msg("Reset")), systemImage: "arrow.clockwise" },
           ],
           onSelect: (id) => {
             if (id === "close") navigation.goBack();
+            else if (id === "workspaces") openWorkspaces();
             else {
               setDraft(defaultFilter);
               setName(null);

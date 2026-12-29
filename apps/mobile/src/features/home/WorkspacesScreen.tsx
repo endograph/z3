@@ -1,62 +1,28 @@
 import { SettingsSelectRow } from "../settings/components/SettingsSelectRow";
 import { useAtomValue } from "@effect/atom-react";
-import { StackActions, useNavigation } from "@react-navigation/native";
+import { useNavigation } from "@react-navigation/native";
 import {
   applyFilter,
   defaultFilter,
   filterChoices,
-  removeWorkspace,
   workspaceSaveState,
   workspaceMenus,
-  type ThreadFilter,
 } from "@t3tools/client-runtime/state/thread-workspaces";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
-import { Pressable, TextInput, View } from "react-native";
+import { Platform, TextInput, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppBar } from "../../components/ui/AppBar";
 import { AppText } from "../../components/ui/AppText";
-import { SymbolView } from "../../components/ui/AppSymbol";
 import { Button } from "../../components/ui/Button";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 
-import { useWorkspaceTabControls } from "../layout/workspace/WorkspaceTabsContext";
-import { rootNavigationRef } from "../../lib/rootNavigation";
 import { sharedEnvironmentsAtom } from "../multiplayer/useMultiplayer";
 import { useThreadWorkspaces } from "./home-list-options";
 import { useHomeThreadFilters } from "./useHomeThreadFilters";
+import { WorkspaceList } from "./WorkspaceList";
 
-function Option({
-  label,
-  detail,
-  selected,
-  onPress,
-}: {
-  label: string;
-  detail?: string | undefined;
-  selected: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="checkbox"
-      accessibilityState={{ checked: selected }}
-      onPress={onPress}
-      className="min-h-12 grow shrink flex-row items-center gap-3 px-4 py-2 active:bg-card-alt"
-    >
-      <SymbolView
-        name={selected ? "checkmark.circle.fill" : "circle"}
-        size={21}
-        tintColorClassName={selected ? "accent-primary-text" : "accent-foreground-muted"}
-      />
-      <View className="flex-1">
-        <AppText className="text-base text-foreground">{label}</AppText>
-        {detail ? <AppText className="text-sm text-foreground-muted">{detail}</AppText> : null}
-      </View>
-    </Pressable>
-  );
-}
 export function ThreadFiltersScreen() {
   const gt = useGT();
   const navigation = useNavigation();
@@ -94,6 +60,16 @@ export function ThreadFiltersScreen() {
         title={gt`Filter threads`}
         onClose={() => navigation.goBack()}
         actions={[
+          // iOS opens them from Tide.
+          ...(Platform.OS === "android"
+            ? [
+                {
+                  accessibilityLabel: gt`Workspaces`,
+                  icon: "square.grid.2x2" as const,
+                  onPress: () => navigation.navigate("Workspaces"),
+                },
+              ]
+            : []),
           {
             accessibilityLabel: gt`Reset`,
             icon: "arrow.clockwise",
@@ -164,47 +140,20 @@ export function ThreadFiltersScreen() {
     </KeyboardAvoidingView>
   );
 }
+/** Android only, from Filter threads; iOS lists workspaces in Tide's card. */
 export function WorkspacesScreen() {
   const gt = useGT();
-  const tabs = useWorkspaceTabControls();
-  const { list, index, update } = useThreadWorkspaces();
   const navigation = useNavigation();
-  const choose = (filter: ThreadFilter) => {
-    void update(applyFilter(list, filter));
-    tabs?.dispatch({ type: "select", tab: "threads" });
-    rootNavigationRef.dispatch(StackActions.popTo("Home", undefined, { merge: true }));
-  };
   return (
     <View className="flex-1 bg-screen">
       <AppBar title={gt`Workspaces`} onClose={() => navigation.goBack()} />
       <ScreenScrollView
         contentInsetAdjustmentBehavior="automatic"
-        contentContainerClassName="gap-5 px-4 pt-4 pb-32"
+        contentContainerClassName="px-4 pt-4 pb-32"
       >
         <View className="overflow-hidden rounded-2xl bg-card">
-          <Option
-            label={gt`Default`}
-            detail={gt`Me · All projects · All environments`}
-            selected={index === 0}
-            onPress={() => choose(defaultFilter)}
-          />
-          {list.saved?.map(({ name, filter }, i) => (
-            <View className="flex-row items-center" key={name}>
-              <View className="flex-1">
-                <Option label={name} selected={index === i + 1} onPress={() => choose(filter)} />
-              </View>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={gt`Delete ${{ name }}`}
-                className="size-12 items-center justify-center"
-                onPress={() => void update(removeWorkspace(list, i))}
-              >
-                <SymbolView name="trash" size={17} tintColorClassName="accent-foreground-muted" />
-              </Pressable>
-            </View>
-          ))}
+          <WorkspaceList />
         </View>
-        <AppText className="px-3 text-sm text-foreground-muted">{gt`Save filters from Chats, then swipe the title to switch workspaces.`}</AppText>
       </ScreenScrollView>
     </View>
   );
