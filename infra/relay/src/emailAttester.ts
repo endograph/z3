@@ -82,15 +82,28 @@ const Jwks = Schema.Struct({
 const AccessGroup = Schema.Struct({
   success: Schema.Literal(true),
   result: Schema.Struct({
-    // Any other kind of rule fails to decode, which refuses everybody until it is corrected.
-    include: Schema.NonEmptyArray(
-      Schema.Struct({ email: Schema.Struct({ email: Schema.String }) }),
-    ),
+    include: Schema.Unknown,
     exclude: Schema.optional(Schema.NullOr(Schema.Tuple([]))),
     require: Schema.optional(Schema.NullOr(Schema.Tuple([]))),
   }),
+  result_info: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({
+        total_pages: Schema.optional(Schema.Number),
+        count: Schema.optional(Schema.Number),
+        total_count: Schema.optional(Schema.Number),
+        cursor: Schema.optional(Schema.NullOr(Schema.String)),
+      }),
+    ),
+  ),
 });
 const decodeAccessGroup = Schema.decodeUnknownSync(AccessGroup);
+// Any other kind of rule, or one that says more than an address, fails to decode, which refuses
+// everybody until it is corrected.
+const decodeEmailRules = Schema.decodeUnknownSync(
+  Schema.NonEmptyArray(Schema.Struct({ email: Schema.Struct({ email: Schema.String }) })),
+  { onExcessProperty: "error" },
+);
 const Renewal = Schema.Struct({
   email: NormalizedEmail,
   jkt: text,
@@ -113,6 +126,8 @@ const headers = {
   "x-content-type-options": "nosniff",
 };
 const deny = (reason = "Access denied") => new Response(reason, { status: 403, headers });
+const unavailable = () =>
+  new Response("Sign-in is temporarily unavailable. Try again later.", { status: 503, headers });
 // A page of any environment renews here. No cookie is read, so any origin may ask.
 const apiHeaders = {
   ...headers,
@@ -131,6 +146,45 @@ const escape = (value: string) =>
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
+/** The body as text. Undefined when it is longer, whatever length the request names. */
+async function readBody(request: Request, limit: number) {
+  const reader = request.body?.getReader();
+  const decoder = new TextDecoder();
+  let [body, size] = ["", 0];
+  while (reader !== undefined) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > limit) {
+      await reader.cancel();
+      return undefined;
+    }
+    body += decoder.decode(value, { stream: true });
+  }
+  return body + decoder.decode();
+}
+
+/** Compares two digests without telling by the time it takes where they differ. */
+const isSameDigest = (left: string, right: string) => {
+  let difference = left.length ^ right.length;
+  for (let index = 0; index < left.length; index++)
+    difference |= left.charCodeAt(index) ^ right.charCodeAt(index);
+  return difference === 0;
+};
+
+async function fetchAccessKeys(env: Bindings) {
+  try {
+    // oxlint-disable-next-line effecttsgo/global-fetch -- Standalone Worker uses the Cloudflare Fetch API.
+    const response = await fetch(env.ACCESS_ISSUER + "/cdn-cgi/access/certs", {
+      redirect: "error",
+      signal: AbortSignal.timeout(5000),
+    });
+    return response.ok ? decodeJwks(await response.json()) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 async function verifyAccess(request: Request, env: Bindings, now: number) {
   const parts = request.headers.get("Cf-Access-Jwt-Assertion")?.split(".");
   if (
@@ -142,10 +196,9 @@ async function verifyAccess(request: Request, env: Bindings, now: number) {
   )
     return;
   const header = parse(Header, parts[0]);
-  // oxlint-disable-next-line effecttsgo/global-fetch -- Standalone Worker uses the Cloudflare Fetch API.
-  const response = await fetch(env.ACCESS_ISSUER + "/cdn-cgi/access/certs", { redirect: "error" });
-  if (!response.ok) return;
-  const jwk = decodeJwks(await response.json()).keys.find((k) => k.kid === header.kid);
+  const jwks = await fetchAccessKeys(env);
+  if (jwks === undefined) return "unavailable";
+  const jwk = jwks.keys.find((k) => k.kid === header.kid);
   if (!jwk) return;
   const key = await crypto.subtle.importKey(
     "jwk",
@@ -188,8 +241,13 @@ async function isListed(email: string, env: Bindings) {
       },
     );
     if (!response.ok) return undefined;
-    const { result } = decodeAccessGroup(await response.json());
-    return result.include.some((rule) => rule.email.email.trim().toLowerCase() === email);
+    const { result, result_info: info } = decodeAccessGroup(await response.json());
+    // One of several pages is not the list.
+    if ((info?.total_pages ?? 1) > 1 || info?.cursor) return undefined;
+    if (info?.count !== undefined && info.count < (info.total_count ?? 0)) return undefined;
+    return decodeEmailRules(result.include).some(
+      (rule) => rule.email.email.trim().toLowerCase() === email,
+    );
   } catch {
     return undefined;
   }
@@ -359,9 +417,8 @@ async function handle(request: Request, env: Bindings) {
   if (url.pathname === "/renew" || url.pathname === "/reviewer") {
     if (request.method === "OPTIONS")
       return new Response(null, { status: 204, headers: apiHeaders });
-    if (request.method !== "POST" || Number(request.headers.get("content-length")) > 4096)
-      return refused();
-    const body = decodeRenewBody(await request.text());
+    if (request.method !== "POST") return refused();
+    const body = decodeRenewBody(await readBody(request, 4096));
     if (Option.isNone(body)) return refused();
     const { token } = body.value;
     const proof = verifyDpopProof({
@@ -375,7 +432,11 @@ async function handle(request: Request, env: Bindings) {
     if (!proof.ok) return reply(401, { error: "invalid_proof" });
     if (url.pathname === "/reviewer") {
       const expires = Math.floor(Date.parse(env.REVIEWER_CODE_EXPIRES ?? "") / 1000);
-      if (token.length < 24 || !(expires > now) || (await digest(token)) !== env.REVIEWER_CODE_HASH)
+      if (
+        token.length < 24 ||
+        !(expires > now) ||
+        !isSameDigest(await digest(token), env.REVIEWER_CODE_HASH ?? "")
+      )
         return refused();
       const { token: pass } = await mint(BETA_PASS_TYP, {
         aud: BETA_PASS_APP_AUDIENCE,
@@ -401,13 +462,10 @@ async function handle(request: Request, env: Bindings) {
 
   if (url.pathname !== "/attest" && url.pathname !== "/pass") return deny();
   const identity = await verifyAccess(request, env, now);
+  if (identity === "unavailable") return unavailable();
   if (!identity) return deny();
   const listed = await isListed(identity.email, env);
-  if (listed === undefined)
-    return new Response("Sign-in is temporarily unavailable. Try again later.", {
-      status: 503,
-      headers,
-    });
+  if (listed === undefined) return unavailable();
   if (!listed) return deny();
   const signIn = await readSignIn(url, env, now);
   if (signIn instanceof Response) return signIn;
@@ -435,11 +493,10 @@ async function handle(request: Request, env: Bindings) {
   if (
     request.method !== "POST" ||
     request.headers.get("origin") !== url.origin ||
-    request.headers.get("content-type") !== "application/x-www-form-urlencoded" ||
-    Number(request.headers.get("content-length")) > 256
+    request.headers.get("content-type") !== "application/x-www-form-urlencoded"
   )
     return deny();
-  const csrf = new URLSearchParams(await request.text()).get("csrf");
+  const csrf = new URLSearchParams(await readBody(request, 256)).get("csrf");
   if (
     !csrf ||
     !request.headers

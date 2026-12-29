@@ -58,8 +58,12 @@ const makeAccess = async (env: ReturnType<typeof makeEnv>) => {
   const group: { current: () => Promise<Response> } = {
     current: async () => Response.json(groupOf("A+B@example.com")),
   };
+  const certs: { current: () => Promise<Response> } = {
+    current: async () => Response.json({ keys: [{ ...jwk, kid: "access" }] }),
+  };
   return {
     group,
+    certs,
     sign: async (type: string, email = " A+B@example.com ") => {
       const input =
         encoded({ alg: "RS256", kid: "access" }) +
@@ -83,8 +87,7 @@ const makeAccess = async (env: ReturnType<typeof makeEnv>) => {
     fetch: vi
       .spyOn(globalThis, "fetch")
       .mockImplementation(async (input, init): Promise<Response> => {
-        if (String(input).startsWith(env.ACCESS_ISSUER))
-          return Response.json({ keys: [{ ...jwk, kid: "access" }] });
+        if (String(input).startsWith(env.ACCESS_ISSUER)) return certs.current();
         expect(String(input)).toBe(
           "https://api.cloudflare.com/client/v4/accounts/account/access/groups/group",
         );
@@ -287,12 +290,31 @@ it.effect(
               success: true,
               result: { ...groupOf("a+b@example.com").result, exclude: [{ everyone: {} }] },
             }),
+          () =>
+            Response.json({
+              success: true,
+              result: { include: [{ email: { email: "a+b@example.com" }, geo: {} }] },
+            }),
+          () =>
+            Response.json({
+              success: true,
+              result: { include: [{ email: { email: "a+b@example.com", except: "work" } }] },
+            }),
+          () =>
+            Response.json({
+              ...groupOf("a+b@example.com"),
+              result_info: { page: 1, per_page: 1, count: 1, total_count: 2 },
+            }),
         ]) {
           accessApp.group.current = async () => group();
           const listed = yield* answer({});
           expect(listed[0]).toBe(503);
           expect(yield* answer({}, unlisted)).toEqual(listed);
         }
+        accessApp.group.current = async () => Response.json(groupOf("a+b@example.com"));
+        expect((yield* answer({}))[0]).toBe(200);
+        accessApp.certs.current = async () => new Response(null, { status: 502 });
+        expect((yield* answer({}))[0]).toBe(503);
       } finally {
         accessApp.fetch.mockRestore();
         clock.mockRestore();
@@ -535,6 +557,14 @@ it.effect("gives a listed device a pass it renews until its address leaves the l
         expect(appOnly.aud).toBe("z3-app");
         expect(isBetaPassFor(appOnly, { id: "env", keyThumbprint })).toBe(false);
         expect(await post("/reviewer", code + "x")).toEqual(refused);
+        // A streamed body names no length.
+        const long = new Request(new URL("/reviewer", env.ATTESTER_ORIGIN), {
+          method: "POST",
+          headers: { dpop: await device.proof("POST", "/reviewer", code, at + 1) },
+          body: new Blob([JSON.stringify({ token: code }), " ".repeat(4096)]).stream(),
+          duplex: "half",
+        } as RequestInit);
+        expect((await worker.fetch(long, env)).status).toBe(403);
         at += 86400;
         clock.mockReturnValue(at * 1000);
         expect(await post("/reviewer", code)).toEqual(refused);
