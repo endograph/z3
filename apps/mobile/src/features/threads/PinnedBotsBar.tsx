@@ -150,11 +150,11 @@ export const BOT_DOT_CLASS_NAME: Record<BotStatusDot, string> = {
   waiting: "bg-foreground-muted",
 };
 
-/** Fills a dot or tick whose thread waits on its own subagents: grey and blue, with a slanted cut. */
+/** Fills a dot or tick whose thread waits on its own subagents: grey above a slanted hairline, blue below. */
 export function DelegatingHalves(props: { readonly status: BotStatusDot }) {
   return props.status === "delegating" ? (
     <View className="absolute inset-0 items-center justify-center">
-      <View className="shrink-0 rotate-45 gap-px">
+      <View className="shrink-0 -rotate-45 gap-[0.5px]">
         <View className="h-4 w-8 bg-foreground-muted" />
         <View className="h-4 w-8 bg-adaptive-sky-600-400" />
       </View>

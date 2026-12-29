@@ -100,9 +100,9 @@ export const STATUS_DOT_CLASS: Readonly<Record<BotStatusDot, string>> = {
   attention: "bg-warning",
   failed: "bg-error",
   working: "bg-info",
-  // A slanted 1px cut, so the two halves read as deliberate at this size.
+  // The thread is above a slanted hairline and its subagents below.
   delegating:
-    "bg-[linear-gradient(225deg,var(--contrast-muted-foreground)_calc(50%-0.5px),transparent_calc(50%-0.5px)_calc(50%+0.5px),var(--info)_calc(50%+0.5px))]",
+    "bg-[linear-gradient(var(--split-angle,135deg),var(--contrast-muted-foreground)_calc(50%-0.25px),transparent_calc(50%-0.25px)_calc(50%+0.25px),var(--info)_calc(50%+0.25px))]",
   waiting: "bg-muted-foreground",
   unread: "bg-success",
 };
@@ -340,7 +340,7 @@ export function SidebarStatusDialogs({ children }: { children: ReactNode }) {
             aria-hidden
             className={cn(
               "relative flex items-center justify-center rounded-full",
-              expanded && "-rotate-90",
+              expanded && "-rotate-90 [--split-angle:225deg]",
               ticks.length === 0 && "bg-sidebar-muted-foreground/35",
             )}
             style={{ width: TIDE_TICK.thickness, height: TIDE_TICK.length }}
