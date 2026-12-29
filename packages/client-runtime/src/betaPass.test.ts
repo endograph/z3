@@ -20,6 +20,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
 import { makeBetaPass, type BetaPassOptions } from "./betaPass.ts";
+import { makeBetaSignIn } from "./betaSignIn.ts";
 import * as DpopProof from "./relay/dpopProof.ts";
 import { ManagedRelayDpopSigner } from "./relay/managedRelay.ts";
 
@@ -488,5 +489,55 @@ it.live("a page shows its pass only to its own commons, and each server gets its
     await app.fetch(`${commons}/oauth/token`, { method: "POST" });
     const shown = requests.filter((request) => request.headers.has(BETA_PASS_HEADER));
     expect(shown.map((request) => request.redirect)).toEqual(Array(4).fill("error"));
+  }),
+);
+
+it.live("a sign-in counts once it is saved, and a refusal at once, which is saved later", () =>
+  withSigner(async (signer) => {
+    const test = await setUp(signer);
+    /** What becomes of the next writes, in order. Those after them succeed. */
+    const writes: Array<"saved" | "lost"> = [];
+    const options: BetaPassOptions = {
+      ...test.options,
+      storage: {
+        ...test.options.storage,
+        write: async (value) => {
+          if (writes.shift() === "lost") throw new Error("The storage is locked.");
+          await test.options.storage.write(value);
+        },
+      },
+    };
+    const restart = async () => {
+      const next = makeBetaPass(options);
+      await next.refresh();
+      return next;
+    };
+    const betaPass = await restart();
+    const view = makeBetaSignIn(betaPass);
+    writes.push("lost");
+    expect(await betaPass.signIn()).toBe(false);
+    expect(test.opened).toEqual([]);
+
+    const unsaved = await test.confirm(betaPass);
+    writes.push("saved", "lost");
+    await view.accept(unsaved);
+    expect(view.view()).toMatchObject({ screen: "sign-in", failure: expect.any(String) });
+    await view.accept(await test.confirm(betaPass));
+    expect(view.view()).toMatchObject({ screen: "open", failure: null });
+
+    // A sign-out that is not saved has not happened, on the screen either.
+    writes.push("lost");
+    await expect(betaPass.signOut()).rejects.toThrow();
+    expect(betaPass.status()).toBe("signed-in");
+
+    test.pass(12 * HOUR);
+    test.answerRenewals(() => Response.json({ error: "refused" }, { status: 403 }));
+    writes.push("lost");
+    await betaPass.refresh();
+    expect(betaPass.status()).toBe("signed-out");
+    expect(test.stored()).toContain('"session"');
+    await betaPass.refresh();
+    expect(test.stored()).toBe("{}");
+    expect((await restart()).status()).toBe("signed-out");
   }),
 );

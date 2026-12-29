@@ -71,6 +71,7 @@ export interface BetaPass {
   readonly acceptCallback: (url: string) => Promise<boolean> | undefined;
   /** Signs a store reviewer in with their code. */
   readonly enterCode: (code: string) => Promise<"signed-in" | "refused" | "unavailable">;
+  /** Rejects if it could not be saved. The device then stays signed in. */
   readonly signOut: () => Promise<void>;
   /** `options.fetch`, which shows the pass to an environment that asks for it. */
   readonly fetch: typeof globalThis.fetch;
@@ -148,6 +149,8 @@ export function makeBetaPass(options: BetaPassOptions): BetaPass {
 
   const callback = page === undefined ? BETA_PASS_NATIVE_CALLBACK : `${page}/pair`;
   let stored: Stored = {};
+  /** The state storage holds. It is not `stored` while a refusal could not be written. */
+  let written: Stored = stored;
   let status: BetaPassStatus = "loading";
   let loading: Promise<void> | undefined;
   let renewing: Promise<void> | undefined;
@@ -174,16 +177,49 @@ export function makeBetaPass(options: BetaPassOptions): BetaPass {
     status = next;
     for (const listener of listeners) listener();
   };
-  const save = async (next: Stored) => {
-    stored = next;
-    updateStatus();
-    // One at a time, so that the last state is what stays.
-    writing = writing.catch(() => {}).then(() => options.storage.write(encodeStored(next)));
-    await writing;
+  const write = async (next: Stored) => {
+    await options.storage.write(encodeStored(next));
+    written = next;
   };
-  const saveSignIn = async (session: Session) => {
-    changes += 1;
-    await save({ ...stored, session });
+  /** One at a time, so that the last state is what stays. */
+  const inTurn = <A>(run: () => Promise<A>): Promise<A> => {
+    const result = writing.then(run);
+    writing = result.then(
+      () => {},
+      () => {},
+    );
+    return result;
+  };
+  /**
+   * Counts only once it is written, so a restart never disagrees with the screen. `change` gets the
+   * state at its turn, and may give up by returning undefined.
+   */
+  const save = (change: (now: Stored) => Stored | undefined) =>
+    inTurn(async () => {
+      const before = stored;
+      const next = change(before);
+      if (next === undefined) return false;
+      await write(next);
+      // Only `drop` can have come in between, and it writes after this.
+      const kept = stored === before ? next : change(stored);
+      if (kept === undefined) return false;
+      stored = kept;
+      updateStatus();
+      return true;
+    });
+  const writeDropped = () =>
+    inTurn(async () => {
+      if (written !== stored) await write(stored);
+    });
+  /** Counts at once. If it cannot be written, `refresh` tries again. */
+  const drop = async (rest: Stored) => {
+    stored = rest;
+    updateStatus();
+    await writeDropped();
+  };
+  const saveSignIn = (session: Session) => {
+    const own = ++changes;
+    return save((now) => (changes === own ? { ...now, session } : undefined));
   };
   const thumbprint = async () => Effect.runPromise((await options.signer()).thumbprint);
   const prove = async (input: ManagedRelayDpopProofInput) =>
@@ -195,7 +231,7 @@ export function makeBetaPass(options: BetaPassOptions): BetaPass {
       const { session, ...rest }: Stored = saved;
       // A pass of a key this device no longer has is worth nothing.
       const isOurs = session !== undefined && session.jkt === (await thumbprint());
-      stored = isOurs ? saved : rest;
+      stored = written = isOurs ? saved : rest;
       updateStatus();
     })().catch((error: unknown) => {
       loading = undefined;
@@ -248,11 +284,12 @@ export function makeBetaPass(options: BetaPassOptions): BetaPass {
       // Someone signed out, or in again, meanwhile.
       if (stored.session !== session) return;
       const { session: _, ...rest } = stored;
-      if (issued === "refused") return await save(rest);
+      if (issued === "refused") return await drop(rest);
       if (renewed === undefined || issued.renewal === undefined) return;
       const { renewal } = issued;
-      await save({ ...rest, session: { ...session, ...renewed, renewal, renewedAt: Date.now() } });
-      await presentToAll();
+      const next = { ...session, ...renewed, renewal, renewedAt: Date.now() };
+      if (await save((now) => (now.session === session ? { ...now, session: next } : undefined)))
+        await presentToAll();
     })()
       .catch(() => {})
       .finally(() => {
@@ -263,6 +300,7 @@ export function makeBetaPass(options: BetaPassOptions): BetaPass {
     await load().catch(() => {});
     if (status === "loading") return;
     updateStatus();
+    if (written !== stored) await writeDropped().catch(() => {});
     const { session } = stored;
     if (session !== undefined && Date.now() >= session.renewedAt + RENEW_AFTER_MS) await renew();
   };
@@ -381,12 +419,12 @@ export function makeBetaPass(options: BetaPassOptions): BetaPass {
     const [pass, renewal] = [params.get("pass"), params.get("renewal")];
     if (pending === undefined || params.get("nonce") !== pending.nonce) return false;
     const { pending: _, ...rest } = stored;
-    await save(rest);
+    await drop(rest);
     if (pending.until <= Date.now() || !pass || !renewal) return false;
     const session = await read(pass, isOwnAudience);
     if (session === undefined || changes !== began) return false;
     const now = Date.now();
-    await saveSignIn({ ...session, renewal, signedInAt: now, renewedAt: now });
+    if (!(await saveSignIn({ ...session, renewal, signedInAt: now, renewedAt: now }))) return false;
     await presentToAll();
     return true;
   };
@@ -435,8 +473,9 @@ export function makeBetaPass(options: BetaPassOptions): BetaPass {
             return false;
           url = answer.value.url;
         }
-        if (changes !== began) return false;
-        await save({ ...stored, pending: { nonce, until: Date.now() + SIGN_IN_LIFETIME_MS } });
+        const pending = { nonce, until: Date.now() + SIGN_IN_LIFETIME_MS };
+        if (!(await save((now) => (changes === began ? { ...now, pending } : undefined))))
+          return false;
         await options.open(url);
         return true;
       } catch {
@@ -458,8 +497,8 @@ export function makeBetaPass(options: BetaPassOptions): BetaPass {
         const session = await read(issued.pass, (aud) => aud === BETA_PASS_APP_AUDIENCE);
         if (session === undefined || changes !== began) return "unavailable";
         const now = Date.now();
-        await saveSignIn({ ...session, signedInAt: now, renewedAt: now });
-        return "signed-in";
+        const isSaved = await saveSignIn({ ...session, signedInAt: now, renewedAt: now });
+        return isSaved ? "signed-in" : "unavailable";
       } catch {
         return "unavailable";
       }
@@ -467,8 +506,8 @@ export function makeBetaPass(options: BetaPassOptions): BetaPass {
     signOut: async () => {
       await load();
       changes += 1;
+      await save(() => ({}));
       for (const origin of gated.keys()) if (origin !== page) gated.delete(origin);
-      await save({});
     },
     fetch: signedFetch,
   };
