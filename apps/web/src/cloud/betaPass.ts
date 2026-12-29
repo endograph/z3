@@ -69,7 +69,7 @@ export const betaPass = makeBetaPass({
     window.location.assign(url);
   },
   fetch: (input, init) => globalThis.fetch(input, init),
-  ...(isElectron || typeof window === "undefined" ? {} : { page: window.location.origin }),
+  ...(isElectron || typeof location === "undefined" ? {} : { page: location.origin }),
 });
 
 export const betaSignIn = makeBetaSignIn(betaPass);

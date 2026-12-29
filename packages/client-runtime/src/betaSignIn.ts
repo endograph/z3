@@ -122,7 +122,7 @@ export function makeBetaSignIn(
     /** Undefined for a URL that is not a finished sign-in. Otherwise settles once it is handled. */
     accept: (url: string): Promise<void> | undefined => {
       // Android hands the same callback over twice.
-      if (url === accepted?.url) return accepted.done;
+      if (accepted !== undefined && url === accepted.url) return accepted.done;
       const result = pass.acceptCallback(url);
       if (result === undefined) return undefined;
       show("finishing");
