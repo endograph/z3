@@ -106,7 +106,7 @@ async function renameCatalogs(tree, files) {
   if (files.length === 0) return;
   const { root } = tree;
   const app = NodePath.join(root, files[0].split("/").slice(0, 2).join("/"));
-  const gt = ["gt-react", "gt-react-native"]
+  const gt = ["gt-react", "gt-react-native", "gt-i18n"]
     .map((name) => NodePath.join(app, "node_modules", name))
     .find((path) => NodeFS.existsSync(path));
   if (!gt) throw new Error(`Install the dependencies of ${app} first`);
