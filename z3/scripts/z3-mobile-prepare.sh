@@ -4,10 +4,9 @@
 #
 #   z3-mobile-prepare.sh V [--force]
 #
-# - a detached worktree of this repo at nightly/<build>, the stack ported to V
-#   (scripts/port.sh), at ~/.t3/scratch/mobile. It includes the desktop and
-#   server patches; mobile-bots builds on them. Every release uses this same
-#   folder, because Xcode's caches are keyed by path;
+# - a detached worktree of this repo at the commit the server build of V uses
+#   ($Z3_STACK, else nightly/<build>, else main), at ~/.t3/scratch/mobile. Every
+#   release uses this same folder, because Xcode's caches are keyed by path;
 # - .env from .env.example, and `pnpm install`;
 # - Z3's name and artwork (z3/brand), as a generated commit on top.
 #
@@ -15,7 +14,7 @@
 # uses as its default. --force deletes an existing tree and starts again; without
 # it, a tree with uncommitted work is refused.
 #
-# Exit codes: 0 ready, 1 failure, 3 V has no ported stack.
+# Exit codes: 0 ready, 1 failure, 3 that commit does not contain V.
 set -euo pipefail
 
 V="${1:?usage: z3-mobile-prepare.sh V [--force]}"
@@ -24,15 +23,11 @@ FORCE=0
 
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 STATE="$HOME/.t3/z3"
-BUILD="${V##*.}"
 TREE="$HOME/.t3/scratch/mobile"
 mkdir -p "$STATE"
 
-REF="${Z3_STACK:-nightly/$BUILD}"
-if ! COMMIT="$(git -C "$ROOT" rev-parse --verify --quiet "$REF^{commit}")"; then
-  echo "z3-mobile-prepare: no commit $REF; port the stack first: scripts/port.sh $V" >&2
-  exit 3
-fi
+COMMIT="$(python3 "$ROOT/z3/scripts/t3-mcp-build.py" stack "$V")" || exit 3
+COMMIT="${COMMIT##* }"
 
 if [ -e "$TREE" ] && [ "$FORCE" = 1 ]; then
   git -C "$ROOT" worktree remove --force "$TREE" 2>/dev/null || rm -rf "$TREE"

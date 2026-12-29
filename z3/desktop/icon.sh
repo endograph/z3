@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# icon.sh <out dir>: compile Z3's icon (the iOS one, from the patch stack) for macOS. Needs Xcode.
+# icon.sh <out dir>: compile Z3's icon (the iOS one) for macOS. Needs Xcode.
 set -euo pipefail
 out="${1:?usage: icon.sh <out dir>}"
 root="$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"

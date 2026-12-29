@@ -33,23 +33,23 @@ class HandoffTests(unittest.TestCase):
         self.work = self.root / 'web/.build-x'
         self.work.mkdir(parents=True)
 
-    def handoff(self, version, identity):
+    def handoff(self, version, key):
         tree = self.builder.handoff_path(version)
         (tree / 'source').mkdir(parents=True)
-        (tree / 'handoff.json').write_text(json.dumps({'source': 'a' * 40, 'identity': identity}))
+        (tree / 'handoff.json').write_text(json.dumps({'web': key}))
         return tree
 
     def test_web_build_claims_the_matching_tree(self):
-        tree = self.handoff('1.2.3', self.builder.identity('1.2.3'))
-        sha, source = self.builder.claim_source('1.2.3', self.work)
-        self.assertEqual((sha, source), ('a' * 40, self.work / 'handoff/source'))
+        tree = self.handoff('1.2.3', self.builder.input_key('HEAD', 'web'))
+        source = self.builder.claim_source('1.2.3', 'HEAD', self.work)
+        self.assertEqual(source, self.work / 'handoff/source')
         self.assertTrue(source.is_dir())
         self.assertFalse(tree.exists())
 
     def test_tree_from_other_build_inputs_is_not_claimed(self):
-        tree = self.handoff('1.2.3', '1.2.3-stale')
-        self.assertIsNone(self.builder.claim_source('1.2.3', self.work))
-        self.assertIsNone(self.builder.claim_source('9.9.9', self.work))
+        tree = self.handoff('1.2.3', 'stale')
+        self.assertIsNone(self.builder.claim_source('1.2.3', 'HEAD', self.work))
+        self.assertIsNone(self.builder.claim_source('9.9.9', 'HEAD', self.work))
         self.assertTrue(tree.is_dir())
 
     def test_discard_moves_the_tree_aside_at_once(self):
@@ -77,15 +77,7 @@ class ActivationTests(unittest.TestCase):
         (runtime / 'client').symlink_to('client-published')
         (self.artifact / 'manifest.json').write_text(json.dumps({'version': '1.2.3'}))
 
-    def test_without_web_patches_the_published_client_is_expected(self):
-        self.builder.WEB_PATCHES = []
-        self.assertEqual(self.builder.web_status(self.artifact), 'published client (no web patches enabled)')
-        self.builder.web_activate(self.artifact, self.root / 'old/client')
-        self.assertIn('stale overlay', self.builder.web_status(self.artifact))
-
     def test_activate_swaps_and_restores_the_served_client(self):
-        # As if a browser patch were enabled (none is since 2026-10-14).
-        self.builder.WEB_PATCHES = list(self.builder.DESKTOP_PATCHES[:1]) or ['sidebar-groups']
         web = self.root / 'web' / self.builder.web_identity('1.2.3') / 'client'
         web.mkdir(parents=True)
         (web / 'index.html').write_text('patched')
@@ -117,22 +109,12 @@ class ActivationTests(unittest.TestCase):
 
 
 class ClientKindTests(unittest.TestCase):
-    """Browser and desktop client builds apply different patch sets and never share a cache entry."""
-    def setUp(self):
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        self.builder = load_builder(Path(temp.name))
-
-    def test_server_patches_come_first_in_every_kind(self):
-        servers = self.builder.SERVER_PATCHES
-        for kind in ('web', 'desktop'):
-            patches = self.builder.client_patches(kind)
-            self.assertEqual(patches[:len(servers)], servers)
-        self.assertEqual(self.builder.client_patches('desktop')[len(servers):], self.builder.DESKTOP_PATCHES)
-
+    """Browser and desktop client builds never share a cache entry."""
     def test_desktop_identity_is_separate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            builder = load_builder(Path(directory))
         version = '0.0.46-nightly.20261014.3132'
-        web, desktop = self.builder.web_identity(version), self.builder.web_identity(version, 'desktop')
+        web, desktop = builder.web_identity(version), builder.web_identity(version, 'desktop')
         self.assertNotEqual(web, desktop)
         self.assertTrue(desktop.startswith(version + '-desktop-'))
 

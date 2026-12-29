@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""Build release-specific T3 server artifacts and patched web clients without
-touching a running T3 installation.
+"""Build T3 server artifacts and web clients from a commit of this repository,
+without touching a running T3 installation.
 
-The server artifact (server patches, published client) and the web client
-(all patches, built from source) are separate caches so a server sync never
+The commit has to contain the upstream release it is built as, because the
+runtime dependencies come from that release's published archive.
+
+The server artifact (with the release's published client) and the web client
+(built from source) are separate caches so a server sync never
 waits on the slow web build. An artifact's runtime/client is a symlink: to its
-own published copy, or to a cached patched client that `web-activate` swaps in
+own published copy, or to a cached Z3 client that `web-activate` swaps in
 while the server keeps running (it opens static files per request)."""
 import argparse
 import fcntl
@@ -23,65 +26,16 @@ import urllib.request
 
 TOOLS = Path(__file__).resolve().parent.parent
 ROOT = TOOLS.parent
-# Applied in this order, each with the app it changes and the focused tests
-# (relative to that app) that cover it; set T3_MCP_TESTS=1 to run them. A patch that no longer fits upstream
-# can be switched off here on its own; the builder never applies a disabled
-# patch, and the smoke test skips its checks. docs/patches.md lists them all.
-PATCHES = {
-    'external-mcp': (True, 'server', ['src/mcp/ExternalMcpAccess.test.ts', 'src/mcp/McpHttpServer.test.ts']),
-    # Ported to orchestration-v2 on 2026-10-02 (internal message.external.post command).
-    'thread-messages': (True, 'server', ['src/mcp/ThreadMessages.test.ts',
-                                         'src/orchestration-v2/ExternalMessagePost.test.ts']),
-    # Random in snooze menus. A server patch because the server must accept the new
-    # `snoozeRandomOption` setting; the desktop app gets the UI from this same patch. Its tests
-    # are in client-runtime and apps/web, which the server build doesn't install, so a port
-    # runs them by hand (docs/patches.md).
-    'snooze-random': (True, 'server', []),
-    # Per-thread custom avatars (emoji, Lucide icon, or monogram + color) on all thread rows,
-    # synced via upstream `thread.tag.set` (`avatar:*` tags) and settable by agents via the
-    # deferred `t3_thread_organize` MCP tool (`set_avatar` / `clear_avatar`). A server patch
-    # because the server runs the MCP handler; the desktop app gets the UI from this same patch.
-    'thread-avatars': (True, 'server', ['src/mcp/toolkits/thread/threadAvatar.test.ts']),
-    # Bots (2026-12-09; replaced sidebar-groups when custom groups were dropped for upstream's
-    # thread groups). Stacked on thread-avatars. A `bot` thread tag (legacy
-    # `group:bots` is recognised and migrated), `mark_bot` / `unmark_bot` on the deferred
-    # `t3_thread_organize` MCP tool, and the desktop Bots section. A server patch because the
-    # server runs those MCP actions; the desktop app gets the UI from this same patch. Its
-    # contracts test (`packages/contracts/src/botThreads.test.ts`) isn't installed by either
-    # build, so a port runs it by hand; its web test runs with reup-button's below.
-    'bots': (True, 'server', ['src/mcp/toolkits/thread/threadBot.test.ts']),
-    # Several people share one environment and its logins. Stacked on bots. The
-    # server enforces who may do what; the desktop app gets the People settings from this
-    # same patch. These tests cover the launcher, whose thread is whose, links and what each RPC
-    # allows; the lab in scripts/multiplayer covers the rest on Linux.
-    'multiplayer': (True, 'server', ['src/process/agentLaunch.test.ts',
-                                     'src/multiplayer/SharedThreads.test.ts',
-                                     'src/multiplayer/MemberLinks.test.ts',
-                                     'src/auth/RpcAuthorization.test.ts']),
-    # Client patches change apps/web, built separately from the server. A
-    # `web` patch goes into the client served to browsers (`web-sync`) and
-    # into the desktop app; a `desktop` patch only into the desktop app
-    # (`desktop-prepare`, t3-desktop-update.sh).
-    # Tappable links into a commons, on multiplayer. In browsers too, because its
-    # owner adds people from the web client of the commons itself. The hosts come from .env (link_hosts below); the
-    # iPhone's half is in mobile-multiplayer. A port runs client-runtime's
-    # memberLink.test.ts by hand.
-    'invitation-links': (True, 'web', []),
-    # Stacked on bots (its working tree commits that patch first).
-    # Includes the quiet idle look while an update waits. Also runs the web
-    # tests of thread-avatars and bots: they are server patches, and the server
-    # build doesn't install apps/web.
-    'reup-button': (True, 'desktop', ['src/components/sidebar/foxnetReup.test.ts',
-                                      'src/components/sidebar/foxnetQuietUpdate.test.ts',
-                                      'src/threadAvatars.test.ts',
-                                      'src/components/Sidebar.bots.test.ts']),
+# Z3's own tests, relative to each app. Set T3_MCP_TESTS=1 to run them in a build.
+TESTS = {
+    'server': ['src/mcp/ExternalMcpAccess.test.ts', 'src/mcp/McpHttpServer.test.ts',
+               'src/mcp/ThreadMessages.test.ts', 'src/orchestration-v2/ExternalMessagePost.test.ts',
+               'src/mcp/toolkits/thread/threadAvatar.test.ts', 'src/mcp/toolkits/thread/threadBot.test.ts',
+               'src/process/agentLaunch.test.ts', 'src/multiplayer/SharedThreads.test.ts',
+               'src/multiplayer/MemberLinks.test.ts', 'src/auth/RpcAuthorization.test.ts'],
+    'web': ['src/components/sidebar/foxnetReup.test.ts', 'src/components/sidebar/foxnetQuietUpdate.test.ts',
+            'src/threadAvatars.test.ts', 'src/components/Sidebar.bots.test.ts'],
 }
-ENABLED = [name for name, (enabled, _, _) in PATCHES.items() if enabled]
-SERVER_PATCHES = [name for name in ENABLED if PATCHES[name][1] == 'server']
-WEB_PATCHES = [name for name in ENABLED if PATCHES[name][1] == 'web']
-DESKTOP_PATCHES = [name for name in ENABLED if PATCHES[name][1] in ('web', 'desktop')]
-# Client builds start from a server-patched tree, so server patches come first.
-assert ENABLED[:len(SERVER_PATCHES)] == SERVER_PATCHES, 'list server patches before client patches'
 
 
 # A local ~/.npmrc sets the 7-day supply-chain cooldown (min-release-age=7,
@@ -91,117 +45,73 @@ assert ENABLED[:len(SERVER_PATCHES)] == SERVER_PATCHES, 'list server patches bef
 NO_COOLDOWN = ['--min-release-age=0']
 
 
-def server_inputs():
-    return SERVER_PATCHES + (['source'] if PATCH_DIR and patch_path('source').exists() else [])
-
-
-def client_patches(kind):
-    """Every patch a `web` (browser) or `desktop` client build applies, in order."""
-    extra = WEB_PATCHES if kind == 'web' else DESKTOP_PATCHES
-    changes = ['client'] if kind == 'web' else ['client', 'client-desktop']
-    return server_inputs() + extra + [name for name in changes if PATCH_DIR and patch_path(name).exists()]
-
-
-# Original release commits select features per target. Changes on top are
-# cumulative diffs, so ordinary development commits need no naming convention.
-STACK_DIR = Path.home() / '.t3/z3/patches'
-PATCH_DIR = None
-
-
 def git(*args):
-    return subprocess.run(['git', '-C', str(ROOT), *args], check=True, stdout=subprocess.PIPE).stdout
+    return subprocess.run(['git', '-C', str(ROOT), *args], check=True, encoding='utf-8',
+                          stdout=subprocess.PIPE).stdout.strip()
 
 
-def stack_ref(version):
+def git_ok(*args):
+    return subprocess.run(['git', '-C', str(ROOT), *args], stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL).returncode == 0
+
+
+def z3_ref(version):
     if os.environ.get('Z3_STACK'):
         return os.environ['Z3_STACK']
     branch = f'nightly/{version.rsplit(".", 1)[-1]}'
-    known = subprocess.run(['git', '-C', str(ROOT), 'show-ref', '-q', '--verify', f'refs/heads/{branch}']).returncode == 0
-    return branch if known else 'main'
+    return branch if git_ok('show-ref', '-q', '--verify', f'refs/heads/{branch}') else 'main'
 
 
-def stack_commits(ref):
-    """(name, commit) for each patch on `ref`, oldest first."""
-    matches = git('log', '--first-parent', '--grep=^foxnet: ', '--format=%H %s', '-n', '100', ref)
-    tip = next((line.split()[0] for line in matches.decode().splitlines()
-                if line.partition(' ')[2].startswith('foxnet: ')), None)
-    if not tip:
-        raise RuntimeError(f'{ref}: missing Z3 release commits')
-    found = []
-    for line in git('log', '--first-parent', '-n', '100', '--format=%H %s', tip).decode().splitlines():
-        commit, subject = line.split(' ', 1)
-        if not subject.startswith('foxnet: '):
-            break
-        name = subject.removeprefix('foxnet: ')
-        if not re.fullmatch(r'[a-z0-9-]+', name):
-            raise RuntimeError(f'{ref}: invalid patch name {name!r}')
-        found.insert(0, (name, commit))
-    names = [name for name, _ in found]
-    if not found or len(set(names)) != len(names):
-        raise RuntimeError(f'{ref}: expected one "foxnet: <name>" commit per patch on top of upstream, found {names}')
-    missing = [name for name in ENABLED if name not in names]
-    if missing:
-        raise RuntimeError(f'{ref} has no commit for {", ".join(missing)}')
-    return found
+def z3_commit(version):
+    """The commit a build of `version` is made from."""
+    return git('rev-parse', '--verify', f'{z3_ref(version)}^{{commit}}')
 
 
-MOBILE_ONLY = ['apps/mobile', 'apps/mobile-nitro', 'assets/foxnet/z3']
+def upstream_release(version, commit):
+    """Upstream's commit for `version`, if that is the release `commit` contains.
+
+    Read from history, so it holds after a merge and after a rebase, and nobody has to
+    keep a record up to date."""
+    # Z3's own releases are tagged v2026.… and later.
+    releases = ('refs/tags/v0.*', 'refs/tags/v[0-9]*-nightly.*')
+    tag = f'refs/tags/v{version}^{{commit}}'
+    if not (git_ok('rev-parse', '--verify', '-q', tag) and git_ok('merge-base', '--is-ancestor', tag, commit)):
+        raise RuntimeError(f'{commit[:11]} does not contain T3 Code {version}. Merge v{version} first '
+                           '(z3/docs/patches.md), or fetch its tag if it is merged')
+    release = git('rev-parse', tag)
+    # Not `git describe`, which guesses by date. Two releases can share a commit.
+    for name in git('for-each-ref', f'--merged={commit}', f'--contains={release}',
+                    '--sort=-creatordate', '--format=%(refname)', *releases).split():
+        if git('rev-parse', f'{name}^{{commit}}') != release:
+            raise RuntimeError(f'{commit[:11]} contains T3 Code {name.removeprefix("refs/tags/v")}, not {version}')
+    if git_ok('rev-parse', '--verify', '-q', 'refs/remotes/upstream/main'):
+        shared = git('merge-base', commit, 'refs/remotes/upstream/main')
+        newer = int(git('rev-list', '--count', f'{release}..{shared}'))
+        if newer:
+            raise RuntimeError(f'{commit[:11]} contains {newer} upstream commits after {version}, so no release '
+                               'has its dependencies. Merge a release instead of upstream\'s main')
+    return release
 
 
-def export_changes(work, base, head, desktop_files):
-    # Web changes apply after the invitation and desktop patches. Mobile
-    # builds use a checkout and never consume the exported patch files.
-    client = ['apps/web', 'packages/client-runtime']
-    skip = client + MOBILE_ONLY + [
-        'z3', 'desktop', 'docs', 'AGENTS.md', 'README.md', '.gitignore',
-        'scripts/port.sh', 'scripts/t3-mcp-*.py', 'scripts/z3-*.sh', 'scripts/tests',
-    ]
-    exports = [('source', ['.', *(f':(exclude){p}' for p in skip)]),
-               ('client', [*client, *(f':(exclude){p}' for p in desktop_files)])]
-    # A browser build has no such files to change.
-    if desktop_files:
-        exports.append(('client-desktop', desktop_files))
-    for name, paths in exports:
-        diff = git('diff', '--binary', '--no-ext-diff', '--no-textconv', '--no-renames',
-                   '--src-prefix=a/', '--dst-prefix=b/', base, head, '--', *paths)
-        if diff:
-            (work / f't3-{name}.patch').write_bytes(diff)
+# What no server or web client is made from: a change there must not rebuild one, and
+# above all not restart a server. z3/brand and Z3's artwork are in BRAND instead.
+NOT_BUILT = ('.repos/', '.agents/', '.cursor/', '.devcontainer/', '.github/', '.macroscope/', '.vscode/',
+             'apps/desktop/', 'apps/docs/', 'apps/marketing/', 'apps/mobile/', 'apps/mobile-nitro/',
+             'assets/foxnet/', 'docs/', 'evals/', 'infra/', 'z3/', 'desktop',
+             'scripts/multiplayer/', 'scripts/tests', 'scripts/port.sh', 'scripts/t3-mcp-', 'scripts/z3-')
+# The server artifact has the published client; ours is a build of its own.
+NOT_SERVER = ('apps/web/', 'packages/client-runtime/')
 
 
-def select_stack(version):
-    """Point patch_path at the stack for `version`, writing its files if needed."""
-    global PATCH_DIR
-    ref = stack_ref(version)
-    head = git('rev-parse', '--verify', f'{ref}^{{commit}}').decode().strip()
-    target = STACK_DIR / head
-    if not target.is_dir():
-        STACK_DIR.mkdir(parents=True, exist_ok=True)
-        work = Path(tempfile.mkdtemp(prefix='.export-', dir=STACK_DIR))
-        commits = stack_commits(head)
-        non_mobile = ['.', *(f':(exclude){p}' for p in MOBILE_ONLY)]
-        for name, commit in commits:
-            if name not in ENABLED:
-                continue
-            # Pinned options: these bytes are the build keys. Mobile paths stay
-            # out so cross-surface commits never bust server/web caches.
-            (work / f't3-{name}.patch').write_bytes(git(
-                '-c', 'core.abbrev=11', '-c', 'diff.noprefix=false', '-c', 'diff.mnemonicPrefix=false',
-                '-c', 'diff.algorithm=myers', '-c', 'diff.renames=true', 'diff', '--no-ext-diff', '--no-textconv',
-                f'{commit}^', commit, '--', *non_mobile))
-        if commits[-1][1] != head:
-            desktop_files = [path for name, commit in commits if name in DESKTOP_PATCHES and name not in WEB_PATCHES
-                             for path in git('diff', '--name-only', '--diff-filter=A', f'{commit}^', commit,
-                                             '--', 'apps/web').decode().splitlines()]
-            export_changes(work, commits[-1][1], head, desktop_files)
-        try:
-            work.rename(target)
-        except OSError:  # another run wrote the same export first
-            shutil.rmtree(work)
-    PATCH_DIR = target
-
-
-def patch_path(name):
-    return PATCH_DIR / f't3-{name}.patch'
+def build_inputs(commit, kind):
+    """`git ls-tree` lines of the files that decide what a `server` or `web` build produces."""
+    skip = NOT_BUILT + NOT_SERVER if kind == 'server' else NOT_BUILT
+    lines = []
+    for line in git('ls-tree', '-r', '-z', '--full-tree', commit).split('\0'):
+        path = line.partition('\t')[2]
+        if path and not path.startswith(skip) and not re.search(r'\.test\.[cm]?[jt]sx?$|^[^/]+\.md$', path):
+            lines.append(line)
+    return lines
 
 
 CACHE = Path(os.environ.get('T3_MCP_CACHE', str(Path.home() / '.t3/foxnet-mcp')))
@@ -293,20 +203,22 @@ def verified_archive(base, name, sums_name, destination):
     return expected
 
 
-# Cache keys cover the patches each build applies, not this file's text, so
+# Cache keys cover the files each build is made from, not this file's text, so
 # editing comments, docs or unrelated steps here doesn't rebuild the server
 # (and restart it on the next reup). Bump a recipe when a change to this file
 # changes what that build produces.
-SERVER_RECIPE = 2
-CLIENT_RECIPE = 2
-# The name and artwork of every build (z3/brand). Not part of the patches, so named here.
-BRAND = [*sorted((TOOLS / 'brand').glob('*.mjs')), ROOT / 'assets/foxnet/z3/z3-ios-1024.png',
+SERVER_RECIPE = 3
+CLIENT_RECIPE = 3
+# The name and artwork of every build (z3/brand), read from this checkout and not from the commit.
+BRAND = [*sorted((TOOLS / 'brand').glob('*.mjs')), ROOT / 'packages/client-runtime/src/z3Translations.ts',
+         ROOT / 'assets/foxnet/z3/z3-ios-1024.png',
          *sorted((ROOT / 'assets/foxnet/z3').glob('favicon-*.png'))]
 
 
-def digest_of(paths, recipe):
-    digest = hashlib.sha256(f'recipe {recipe}\n'.encode())
-    for path in [*paths, *BRAND]:
+def input_key(commit, kind):
+    recipe = SERVER_RECIPE if kind == 'server' else CLIENT_RECIPE
+    digest = hashlib.sha256('\n'.join([f'recipe {recipe}', *build_inputs(commit, kind), '']).encode())
+    for path in [*BRAND, *([TOOLS / 'scripts/t3-mcp-smoke.py'] if kind == 'server' else [])]:
         digest.update(path.read_bytes())
     return digest.hexdigest()[:20]
 
@@ -320,11 +232,7 @@ def with_settings(key, settings):
 
 def identity(version):
     check_version(version)
-    select_stack(version)
-    # Toggling a patch in PATCHES changes the list, so the key.
-    key = digest_of([patch_path(name) for name in server_inputs()]
-                    + [TOOLS / 'scripts/t3-mcp-smoke.py'], SERVER_RECIPE)
-    return version + '-' + with_settings(key, beta_pass())
+    return version + '-' + with_settings(input_key(z3_commit(version), 'server'), beta_pass())
 
 
 def build_setting(name):
@@ -358,12 +266,8 @@ def link_hosts():
 
 def web_identity(version, kind='web'):
     check_version(version)
-    select_stack(version)
-    # Every patch the build applies, in order: client patches are made on top
-    # of the server ones, and those also touch packages/contracts.
     prefix = 'desktop-' if kind == 'desktop' else ''
-    key = digest_of([patch_path(name) for name in client_patches(kind)], CLIENT_RECIPE)
-    return version + '-' + prefix + with_settings(key, link_hosts() | beta_pass())
+    return version + '-' + prefix + with_settings(input_key(z3_commit(version), 'web'), link_hosts() | beta_pass())
 
 
 def ready(path):
@@ -391,43 +295,19 @@ def require_darwin_arm64():
     # This build uses macOS native assets. Fail explicitly instead of reusing native assets
     # from a different architecture.
     if sys.platform != 'darwin' or os.uname().machine != 'arm64':
-        raise RuntimeError('The patched server build currently targets darwin-arm64')
+        raise RuntimeError('The server build currently targets darwin-arm64')
 
 
-def fetch_source(version, work):
-    """The upstream v<version> tag with `patches` applied, at work/source."""
-    refs = run(['git', 'ls-remote', 'https://github.com/pingdotgg/t3code.git',
-                f'refs/tags/v{version}', f'refs/tags/v{version}^{{}}'], capture=True)
-    refs = dict(line.split()[::-1] for line in refs.splitlines())
-    sha = refs.get(f'refs/tags/v{version}^{{}}', refs.get(f'refs/tags/v{version}'))
-    if not sha or not re.fullmatch('[0-9a-f]{40}', sha):
-        raise RuntimeError(f'No upstream source tag for t3@{version}')
+def export_source(commit, work):
+    """The files of `commit`, at work/source."""
     source = work / 'source'
     source.mkdir()
-    archive = work / 'source.tgz'
-    try:
-        run(['curl', '-fsSL', '--retry', '3', f'https://codeload.github.com/pingdotgg/t3code/tar.gz/{sha}', '-o', archive])
-        strip = ['--strip-components=1']
-    except subprocess.CalledProcessError:
-        # codeload rate-limits unauthenticated downloads (429, 2026-11-19). the local
-        # upstream clone has the same commit; git objects are content-addressed,
-        # so `git archive` of that sha is the same tree.
-        clone = ROOT
-        if not (clone / '.git').exists():
-            raise
-        run(['git', 'fetch', '-q', 'upstream', sha], cwd=clone)
-        run(['git', 'archive', '--format=tar.gz', '-o', archive, sha], cwd=clone)
-        strip = []
-    run(['tar', '-xzf', archive, *strip, '-C', source])
+    archive = work / 'source.tar'
+    # .repos holds other projects, for reading only.
+    run(['git', '-C', ROOT, 'archive', '--format=tar', '-o', archive, commit, '--', '.', ':(exclude).repos'])
+    run(['tar', '-xf', archive, '-C', source])
     archive.unlink()
-    return sha, source
-
-
-def apply_patches(source, names):
-    print(f't3-mcp: patches: {", ".join(names) or "none"}', file=sys.stderr)
-    for name in names:
-        run(['git', 'apply', '--check', patch_path(name)], cwd=source)
-        run(['git', 'apply', patch_path(name)], cwd=source)
+    return source
 
 
 def toolchain(source, version, filters):
@@ -464,13 +344,9 @@ def toolchain(source, version, filters):
     return node, env
 
 
-def focused_tests(source, env, app, names):
-    # Focused tests are opt-in (T3_MCP_TESTS=1), for when a patch is edited. They
-    # test the patches' own logic, which nightlies don't change; a patch that
-    # no longer fits upstream fails the bundle build or the smoke test anyway.
-    tests = [test for name in names if name in PATCHES for test in PATCHES[name][2]]
-    if os.environ.get('T3_MCP_TESTS') == '1' and tests:
-        run([source / 'node_modules/.bin/vp', 'test', 'run', *tests], cwd=source / 'apps' / app, env=env)
+def focused_tests(source, env, app):
+    if os.environ.get('T3_MCP_TESTS') == '1':
+        run([source / 'node_modules/.bin/vp', 'test', 'run', *TESTS[app]], cwd=source / 'apps' / app, env=env)
 
 
 def brand(node, env, *args):
@@ -483,16 +359,17 @@ def check_brand(node, env, kind, output, source):
 
 def build(version, destination):
     require_darwin_arm64()
+    commit = z3_commit(version)
+    release = upstream_release(version, commit)
     CACHE.mkdir(parents=True, exist_ok=True)
     sweep_stale(CACHE, keep=handoff_path(version).name)
     work = Path(tempfile.mkdtemp(prefix='.build-', dir=CACHE))
     try:
-        stamp(f't3-mcp: building {version}; work/log context: {work}')
-        sha, source = fetch_source(version, work)
-        apply_patches(source, server_inputs())
+        stamp(f't3-mcp: building {version} from {commit}; work/log context: {work}')
+        source = export_source(commit, work)
         node, env = toolchain(source, version, ['--filter=t3...', '--filter=@t3tools/scripts...'])
         server = source / 'apps/server'
-        focused_tests(source, env, 'server', SERVER_PATCHES)
+        focused_tests(source, env, 'server')
         journal = work / 'brand-journal'
         brand(node, env, 'server', source, '--version', version, '--journal', journal)
         # No full typecheck: upstream CI already checks each release, and a
@@ -511,7 +388,7 @@ def build(version, destination):
         runtime = artifact / 'runtime'
         shutil.copytree(server / 'dist', runtime)
         check_brand(node, env, 'server', runtime, source)
-        # The web build starts from this tree and applies more patches to it.
+        # The web build starts from this tree, and brands it for itself.
         brand(node, env, 'restore', source, '--journal', journal)
         if platform.is_dir():
             published_client = platform / 'client'
@@ -530,22 +407,19 @@ def build(version, destination):
         actual = run([node, runtime / 'bin.mjs', '--version'], env=env, capture=True).strip()
         if actual != f't3 v{version}':
             raise RuntimeError(f'Built version mismatch: {actual}')
-        run([sys.executable, TOOLS / 'scripts/t3-mcp-smoke.py', node, runtime, ','.join(SERVER_PATCHES)], env=env)
+        run([sys.executable, TOOLS / 'scripts/t3-mcp-smoke.py', node, runtime], env=env)
         (artifact / 'manifest.json').write_text(json.dumps({
-            'version': version, 'source': sha,
-            'patches': {name: hashlib.sha256(patch_path(name).read_bytes()).hexdigest() for name in server_inputs()},
+            'version': version, 'source': release, 'commit': commit,
             'identity': destination.name, 'node': node, 'validated': True,
         }, indent=2) + '\n')
         if destination.name != identity(version):
             raise RuntimeError('Build inputs changed during preparation; rerun sync')
         artifact.rename(destination)
         stamp(f't3-mcp: validated {destination}')
-        if ENABLED != SERVER_PATCHES:
-            # The web build starts from this tree (server patches applied,
-            # dependencies installed) instead of fetching and installing again.
-            (work / 'handoff.json').write_text(json.dumps({'source': sha, 'identity': destination.name}) + '\n')
-            discard(handoff_path(version), delay=0)
-            work.rename(handoff_path(version))
+        # The web build starts from this tree, with its dependencies installed.
+        (work / 'handoff.json').write_text(json.dumps({'web': input_key(commit, 'web')}) + '\n')
+        discard(handoff_path(version), delay=0)
+        work.rename(handoff_path(version))
     finally:
         discard(work)
 
@@ -554,19 +428,18 @@ def handoff_path(version):
     return CACHE / f'.source-{version}'
 
 
-def claim_source(version, work):
+def claim_source(version, commit, work):
     """The server build's tree for `version`, moved into `work`, or None."""
     handoff = handoff_path(version)
     try:
-        meta = json.loads((handoff / 'handoff.json').read_text())
-        # Only a tree built from the current server patches and builder.
-        if meta['identity'] != identity(version):
+        # A change to the web app leaves the server's key alone, so the tree has a key of its own.
+        if json.loads((handoff / 'handoff.json').read_text())['web'] != input_key(commit, 'web'):
             return None
         handoff.rename(work / 'handoff')
     except (OSError, ValueError, KeyError):
         return None
     stamp(f't3-web: reusing the server build\'s source tree ({handoff})')
-    return meta['source'], work / 'handoff/source'
+    return work / 'handoff/source'
 
 
 LICENSES_IMPORT = 'import { thirdPartyLicensesPlugin } from "../../scripts/lib/third-party-licenses";'
@@ -586,29 +459,24 @@ def skip_licenses_plugin(source):
 
 
 def build_web(version, destination, published_client, kind='web'):
-    """The `kind` patched client for `version`, finished with the release's published client files."""
-    patches = client_patches(kind)
-    extra = patches[len(server_inputs()):]
+    """The `kind` client for `version`, finished with the release's published client files."""
     require_darwin_arm64()
+    commit = z3_commit(version)
+    release = upstream_release(version, commit)
     WEB_CACHE.mkdir(parents=True, exist_ok=True)
     sweep_stale(WEB_CACHE)
     work = Path(tempfile.mkdtemp(prefix='.build-', dir=WEB_CACHE))
     try:
-        stamp(f't3-web: building the {version} client; work/log context: {work}')
-        claimed = claim_source(version, work)
-        if claimed:
-            sha, source = claimed
-            apply_patches(source, extra)
-        else:
-            sha, source = fetch_source(version, work)
-            apply_patches(source, patches)
+        stamp(f't3-web: building the {version} client from {commit}; work/log context: {work}')
+        source = claim_source(version, commit, work) or export_source(commit, work)
         node, env = toolchain(source, version, ['--filter=@t3tools/web...', '--filter=@t3tools/scripts...'])
-        focused_tests(source, env, 'web', extra)
+        focused_tests(source, env, 'web')
         brand(node, env, kind, source, '--version', version)
         skip_licenses_plugin(source)
         # Release builds ship the client without sourcemaps.
         run([source / 'node_modules/.bin/vp', 'build'], cwd=source / 'apps/web',
-            env=dict(env, T3CODE_WEB_SOURCEMAP='false', **link_hosts(), **beta_pass()))
+            env=dict(env, T3CODE_WEB_SOURCEMAP='false', **link_hosts(), **beta_pass(),
+                     **({'VITE_Z3_REUP_BUTTON': '1'} if kind == 'desktop' else {})))
         out = work / 'web'
         client = out / 'client'
         shutil.copytree(source / 'apps/web/dist', client, ignore=shutil.ignore_patterns('.vite'))
@@ -629,8 +497,7 @@ def build_web(version, destination, published_client, kind='web'):
             if not (client / asset).is_file():
                 raise RuntimeError(f'index.html references a missing asset: {asset}')
         (out / 'manifest.json').write_text(json.dumps({
-            'version': version, 'source': sha,
-            'patches': {name: hashlib.sha256(patch_path(name).read_bytes()).hexdigest() for name in patches},
+            'version': version, 'source': release, 'commit': commit,
             'kind': kind, 'identity': destination.name, 'validated': True,
         }, indent=2) + '\n')
         if destination.name != web_identity(version, kind):
@@ -676,13 +543,11 @@ def prepare_client(version, published_client, kind='web'):
 
 
 def desktop_prepare(version):
-    """The patched client for the desktop app of `version`. The desktop app
+    """The client for the desktop app of `version`. The desktop app
     bundles the same client the npm release publishes (checked file for file
-    on .3118), so this is a web build with the desktop patch set; it needs a
+    on .3118), so this is a web build with the reup button; it needs a
     published client to finish the build with, from a server artifact for
     `version` if available, else from npm."""
-    if not DESKTOP_PATCHES:
-        raise RuntimeError('No desktop patches are enabled; the desktop app would be unchanged')
     destination = WEB_CACHE / web_identity(version, 'desktop')
     if web_ready(destination):
         return destination
@@ -705,8 +570,7 @@ def desktop_prepare(version):
 # The shared, multi-person server runs on Linux, so this turns the validated
 # server build into one for Linux. The bundle is plain JavaScript; its native
 # modules and Node come from upstream's and Node's own Linux archives. Its web client
-# is built from the patched source, because the published one lacks what the server
-# patches add (joining, People).
+# is ours, because the published one lacks what Z3's server adds (joining, People).
 LINUX_CACHE = Path(os.environ.get('T3_LINUX_CACHE', str(Path.home() / '.t3/foxnet-linux')))
 LINUX_RECIPE = 1
 LINUX_ELF_MACHINE = {'arm64': 0xB7, 'x64': 0x3E}
@@ -802,7 +666,7 @@ def linux_prepare(version, arch='arm64'):
                 raise RuntimeError(f'not {arch} Linux: ' + ', '.join(str(p.relative_to(artifact)) for p in foreign))
             checksum = tree_digest(artifact)
             (artifact / 'manifest.json').write_text(json.dumps({
-                'version': version, 'source': built['source'], 'stack': PATCH_DIR.name, 'patches': built['patches'],
+                'version': version, 'source': built['source'], 'commit': z3_commit(version),
                 'identity': destination.name, 'server': server.name, 'web': client.parent.name,
                 'node': node_version, 'archives': archives, 'tree': checksum,
             }, indent=2) + '\n')
@@ -865,8 +729,6 @@ def web_status(artifact):
     current = served(artifact)
     if current is None:
         return 'combined build (predates the server/web split)'
-    if not WEB_PATCHES:
-        return 'published client (no web patches enabled)' + ('' if current == 'published' else '; stale overlay')
     if current == 'published':
         return 'published client; patched client not active'
     wanted = WEB_CACHE / web_identity(version) / 'client'
@@ -896,7 +758,7 @@ def web_sync(published=False):
         if artifact is None:
             raise RuntimeError('This host is not running a foxnet-built T3 server; run reup t3 servers')
         version = json.loads((artifact / 'manifest.json').read_text())['version']
-        if published or not WEB_PATCHES:
+        if published:
             changed = web_activate(artifact, 'published')
             print(f't3-web: serving the published {version} client' + ('' if changed else ' (already)'))
             return
@@ -936,7 +798,8 @@ def main():
         print(latest_nightly())
         return
     if args.action == 'web-patches':
-        sys.exit(0 if WEB_PATCHES else 1)
+        # Z3 always has a client of its own. t3-update.sh asks.
+        return
     if args.action == 'web-status':
         artifact = Path(args.args[0]) if args.args else live()
         print(web_status(artifact) if artifact else 'no foxnet-built server is running')
@@ -948,18 +811,19 @@ def main():
     version = args.args[0]
     if args.action == 'stack':
         check_version(version)
-        select_stack(version)
-        print(f'{stack_ref(version)} {PATCH_DIR}')
+        commit = z3_commit(version)
+        upstream_release(version, commit)
+        print(f'{z3_ref(version)} {commit}')
         return
     if args.action == 'desktop-cached':
         destination = WEB_CACHE / web_identity(version, 'desktop')
-        if not DESKTOP_PATCHES or not web_ready(destination):
+        if not web_ready(destination):
             sys.exit(1)
         print(destination / 'client')
         return
     if args.action == 'web-cached':
         destination = WEB_CACHE / web_identity(version)
-        if not WEB_PATCHES or not web_ready(destination):
+        if not web_ready(destination):
             sys.exit(1)
         print(destination / 'client')
         return

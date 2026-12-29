@@ -43,7 +43,7 @@ def dispatch(node, url, command):
         raise RuntimeError(f'Smoke setup {command["type"]} failed: {result.stderr.strip()}')
 
 
-def smoke(node, runtime, patches):
+def smoke(node, runtime):
     with tempfile.TemporaryDirectory(prefix='t3-mcp-smoke-') as directory:
         home = Path(directory)
         env = {k: v for k, v in os.environ.items() if not k.startswith(('T3CODE_', 'VITE_'))}
@@ -130,25 +130,24 @@ def smoke(node, runtime, patches):
             status, body, _ = request('/mcp', dict(jsonrpc='2.0', id=2, method='tools/list', params={}), headers)
             if status != 200 or not result(body).get('result', {}).get('tools'):
                 raise RuntimeError(f'MCP tools/list failed: HTTP {status}: {body}')
-            if 'thread-messages' in patches:
-                # Direct assistant delivery is independent of provider turns, and retry-safe.
-                for request_id in (3, 4):
-                    status, body, _ = request('/mcp', dict(jsonrpc='2.0', id=request_id, method='tools/call', params={
-                        'name': 'thread_post_message', 'arguments': {'text': 'Direct Chief smoke', 'deliveryId': 'smoke-1'},
-                    }), headers)
-                    if status != 200 or result(body).get('result', {}).get('isError'):
-                        raise RuntimeError(f'Direct message failed: HTTP {status}: {body}')
-                status, body, _ = request(f'/api/orchestration/threads/{thread}',
-                                          headers={**auth, 'x-t3-orchestration-protocol': '2'})
-                if status != 200:
-                    raise RuntimeError(f'Reading the smoke thread failed: HTTP {status}: {body}')
-                projection = json.loads(body)['projection']
-                messages = [(m['role'], m['text'], m['runId'], m['streaming']) for m in projection['messages']]
-                if messages != [('assistant', 'Direct Chief smoke', None, False)]:
-                    raise RuntimeError(f'Direct message retry created unexpected transcript: {messages!r}')
-                items = [(i['type'], i['status']) for i in projection['turnItems'] if i['type'] == 'assistant_message']
-                if items != [('assistant_message', 'completed')] or projection['runs']:
-                    raise RuntimeError(f'Direct delivery is not one completed transcript item without a run: {items!r}')
+            # Direct assistant delivery is independent of provider turns, and retry-safe.
+            for request_id in (3, 4):
+                status, body, _ = request('/mcp', dict(jsonrpc='2.0', id=request_id, method='tools/call', params={
+                    'name': 'thread_post_message', 'arguments': {'text': 'Direct Chief smoke', 'deliveryId': 'smoke-1'},
+                }), headers)
+                if status != 200 or result(body).get('result', {}).get('isError'):
+                    raise RuntimeError(f'Direct message failed: HTTP {status}: {body}')
+            status, body, _ = request(f'/api/orchestration/threads/{thread}',
+                                      headers={**auth, 'x-t3-orchestration-protocol': '2'})
+            if status != 200:
+                raise RuntimeError(f'Reading the smoke thread failed: HTTP {status}: {body}')
+            projection = json.loads(body)['projection']
+            messages = [(m['role'], m['text'], m['runId'], m['streaming']) for m in projection['messages']]
+            if messages != [('assistant', 'Direct Chief smoke', None, False)]:
+                raise RuntimeError(f'Direct message retry created unexpected transcript: {messages!r}')
+            items = [(i['type'], i['status']) for i in projection['turnItems'] if i['type'] == 'assistant_message']
+            if items != [('assistant_message', 'completed')] or projection['runs']:
+                raise RuntimeError(f'Direct delivery is not one completed transcript item without a run: {items!r}')
             for overrides in ({'Authorization': 'Bearer invalid'}, {'X-T3-Thread-Id': 'missing-thread'}):
                 status, _, _ = request('/mcp', initialize, {**headers, **overrides})
                 if status not in (401, 403):
@@ -176,4 +175,4 @@ def smoke(node, runtime, patches):
 
 
 if __name__ == '__main__':
-    smoke(sys.argv[1], sys.argv[2], set(filter(None, sys.argv[3].split(','))) if len(sys.argv) > 3 else set())
+    smoke(sys.argv[1], sys.argv[2])

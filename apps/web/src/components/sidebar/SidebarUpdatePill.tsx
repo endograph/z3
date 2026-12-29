@@ -294,6 +294,11 @@ function ManualUpdateNotice({
   );
 }
 
+// foxnet: only `desktop-prepare` in z3/scripts/t3-mcp-build.py sets this. A browser build has no
+// button for the reup, and does not read scheduled tasks for it.
+const HAS_REUP_BUTTON = import.meta.env.VITE_Z3_REUP_BUTTON === "1";
+const useReupTask = HAS_REUP_BUTTON ? useFoxnetReupTask : () => null;
+
 export function SidebarUpdatePill() {
   return <SidebarUpdateControl />;
 }
@@ -356,15 +361,17 @@ function SidebarUpdateControl() {
       everything.rows.some((row) => row.skipped !== null));
   // foxnet: with fox's reup task present, an update means asking an agent on
   // fox for a reup instead of running T3's updater (see ./foxnetReup).
-  const reupTask = useFoxnetReupTask();
+  const reupTask = useReupTask();
   const runReupTask = useAtomCommand(serverEnvironment.runScheduledTaskNow, {
     label: "foxnet reup",
   });
-  const requestsReup = shouldRequestFoxnetReup({
-    hasTask: reupTask !== null,
-    localUpdate: action !== "none",
-    restartingServers: everything.restarts.length,
-  });
+  const requestsReup =
+    HAS_REUP_BUTTON &&
+    shouldRequestFoxnetReup({
+      hasTask: reupTask !== null,
+      localUpdate: action !== "none",
+      restartingServers: everything.restarts.length,
+    });
   const run = useUpdateEverythingRun();
   const isRunningEverything = run !== null;
   const showCheckIcon = shouldShowDesktopUpdateCheckIcon({
@@ -658,7 +665,7 @@ function SidebarUpdateControl() {
       );
     } else {
       // foxnet: a waiting update looks idle until hovered (see ./foxnetQuietUpdate).
-      const quiet = !showCheckIcon && isQuietUpdateStatus(iconStatus, isActionPending);
+      const quiet = isElectron && !showCheckIcon && isQuietUpdateStatus(iconStatus, isActionPending);
       const showsUpdateIconState = showUpdateIconState && !quiet;
       const updateButton = (
         <button
