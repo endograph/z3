@@ -11,7 +11,7 @@ export const COMMONS_NOTE = msg(
 
 export const JOIN_LINK_SPENT = msg("This link was already used or has expired. Ask for a new one.");
 export const JOIN_UNREACHABLE = msg(
-  "Could not reach the commons. Check your connection and try again.",
+  "Could not reach the commons. Check your connection, or open the link in a browser.",
 );
 const JOIN_NOT_VERIFIED = msg(
   "Could not verify your invitation. Check the email and public key with the owner.",

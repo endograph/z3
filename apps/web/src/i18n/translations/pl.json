@@ -10267,7 +10267,7 @@
   "d41dd2bf9255b62f": [["count", "plural", { "few": [["count"], " inne osoby mogą otworzyć ten wątek"], "many": [["count"], " innych osób może otworzyć ten wątek"], "one": [["count"], " inna osoba może otworzyć ten wątek"], "other": [["count"], " innych osób może otworzyć ten wątek"] }]],
   "ccb1a37833bdec88": "Zaproś",
   "33541d7a93c46711": "Ten link został już użyty lub wygasł. Poproś o nowy.",
-  "feff97a5263b3171": "Nie udało się połączyć z commons. Sprawdź połączenie i spróbuj ponownie.",
+  "4228bada19232a1a": "Nie udało się połączyć z commons. Sprawdź połączenie lub otwórz link w przeglądarce.",
   "3cf6d04bbaab4558": "Kod z tym linkiem, na telefon",
   "9172c5d5e5308d91": "Nie udało się skopiować klucza publicznego.",
   "be6bcf079c3166ec": "Użyj przeglądarki",

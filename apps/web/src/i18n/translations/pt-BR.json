@@ -9555,7 +9555,7 @@
   "d41dd2bf9255b62f": [["count", "plural", { "one": [["count"], " outra pessoa pode abrir esta thread"], "other": [["count"], " outras pessoas podem abrir esta thread"] }]],
   "ccb1a37833bdec88": "Convidar",
   "33541d7a93c46711": "Este link já foi usado ou expirou. Peça um novo.",
-  "feff97a5263b3171": "Não foi possível acessar o commons. Verifique sua conexão e tente novamente.",
+  "4228bada19232a1a": "Não foi possível acessar o commons. Verifique sua conexão ou abra o link em um navegador.",
   "3cf6d04bbaab4558": "Código com este link, para o seu celular",
   "9172c5d5e5308d91": "Não foi possível copiar sua chave pública.",
   "be6bcf079c3166ec": "Usar o navegador",

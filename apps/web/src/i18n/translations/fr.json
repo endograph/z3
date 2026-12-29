@@ -9646,7 +9646,7 @@
   "d41dd2bf9255b62f": [["count", "plural", { "one": [["count"], " autre personne peut ouvrir ce fil"], "other": [["count"], " autres personnes peuvent ouvrir ce fil"] }]],
   "ccb1a37833bdec88": "Inviter",
   "33541d7a93c46711": "Ce lien a déjà été utilisé ou a expiré. Demandez-en un nouveau.",
-  "feff97a5263b3171": "Impossible de joindre le commons. Vérifiez votre connexion et réessayez.",
+  "4228bada19232a1a": "Impossible de joindre le commons. Vérifiez votre connexion ou ouvrez le lien dans un navigateur.",
   "3cf6d04bbaab4558": "Code contenant ce lien, pour votre téléphone",
   "9172c5d5e5308d91": "Impossible de copier votre clé publique.",
   "be6bcf079c3166ec": "Utiliser le navigateur",

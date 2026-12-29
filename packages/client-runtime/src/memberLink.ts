@@ -41,6 +41,30 @@ export function isThreadInviteUrl(value: string): boolean {
 const isInvitationUrl = (value: string) => isMemberPairingUrl(value) || isThreadInviteUrl(value);
 
 /**
+ * An invitation's `/join` address may only send people on to the commons' own `/join`. Follows that
+ * one step, so the person can be shown the commons before their code goes to it. `readRedirect` gets
+ * the address without the code. Any other answer leaves the link as it is.
+ */
+export async function followJoinLink(
+  value: string,
+  readRedirect: (joinUrl: string) => Promise<string | null>,
+): Promise<string> {
+  const link = parseUrl(value.trim());
+  if (link === null || !isJoinAddress(link) || !isInvitationUrl(value)) return value;
+  const address = link.origin + COMMONS_LINK_PATH;
+  const location = await readRedirect(address).catch(() => null);
+  const target = location === null ? null : parseUrl(location);
+  if (target === null || !isJoinAddress(target) || target.origin === link.origin) return value;
+  return target.origin + COMMONS_LINK_PATH + link.hash;
+}
+
+const isJoinAddress = (url: URL) =>
+  url.protocol === "https:" &&
+  url.username === "" &&
+  url.password === "" &&
+  url.pathname.replace(/\/$/, "") === COMMONS_LINK_PATH;
+
+/**
  * The public link host opens the phone app when its links are tapped, and serves nothing else. It
  * stands for one environment; without both hosts every link stays as it is.
  */

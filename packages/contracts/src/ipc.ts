@@ -1281,6 +1281,8 @@ export interface DesktopBridge {
     addToPath: () => Promise<DesktopCliCommandState>;
   };
   webLinks: {
+    /** Where an `https` `/join` address redirects, or null. A page cannot read that itself. */
+    readJoinRedirect: (joinUrl: string) => Promise<string | null>;
     setReady: (ready: boolean) => Promise<void>;
     onOpen: (listener: (url: string) => void) => () => void;
   };

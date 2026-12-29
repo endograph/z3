@@ -9335,7 +9335,7 @@
   "d41dd2bf9255b62f": [["count", "plural", { "one": [["count"], " annan person kan öppna den här tråden"], "other": [["count"], " andra personer kan öppna den här tråden"] }]],
   "ccb1a37833bdec88": "Bjud in",
   "33541d7a93c46711": "Länken har redan använts eller gått ut. Be om en ny.",
-  "feff97a5263b3171": "Det gick inte att nå commons. Kontrollera anslutningen och försök igen.",
+  "4228bada19232a1a": "Det gick inte att nå commons. Kontrollera anslutningen eller öppna länken i en webbläsare.",
   "3cf6d04bbaab4558": "Kod med den här länken, för mobilen",
   "9172c5d5e5308d91": "Det gick inte att kopiera din publika nyckel.",
   "be6bcf079c3166ec": "Använd webbläsaren",

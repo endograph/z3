@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { environmentCatalog } from "~/connection/catalog";
 import { peerNoticeMessage } from "@t3tools/client-runtime/member-people";
 import { acceptMemberCallback } from "@t3tools/client-runtime/member-enrollment";
-import { isMemberPairingUrl } from "@t3tools/client-runtime/member-link";
+import { followJoinLink, isMemberPairingUrl } from "@t3tools/client-runtime/member-link";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -165,9 +165,12 @@ export function DesktopWebLinkCoordinator() {
     );
 
   // Any page can open a pairing link, so the user confirms the host before its one-time token is spent.
-  const pairFromLink = async (pairingUrl: string) => {
+  const pairFromLink = async (openedUrl: string) => {
     // A repeated click would only ask again and then fail on the spent one-time token.
-    if (pairedUrlsRef.current.has(pairingUrl)) return;
+    if (pairedUrlsRef.current.has(openedUrl)) return;
+    const pairingUrl = webLinks
+      ? await followJoinLink(openedUrl, webLinks.readJoinRedirect)
+      : openedUrl;
     // The origin keeps the scheme visible, so a plain HTTP backend is not mistaken for HTTPS.
     let origin: string;
     let isInvite: boolean;
@@ -208,7 +211,7 @@ export function DesktopWebLinkCoordinator() {
     if (isCommons && selected && result.value.commons) {
       void linkPersonalHub(result.value.environmentId, selected);
     }
-    if (!isCommons) pairedUrlsRef.current.add(pairingUrl);
+    if (!isCommons) pairedUrlsRef.current.add(openedUrl);
     toastManager.add({
       type: "success",
       title: gt`Backend added`,

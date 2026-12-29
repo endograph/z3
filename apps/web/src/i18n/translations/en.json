@@ -9065,7 +9065,7 @@
   "d41dd2bf9255b62f": [["count", "plural", { "one": [["count"], " other person can open this thread"], "other": [["count"], " other people can open this thread"] }]],
   "ccb1a37833bdec88": "Invite",
   "33541d7a93c46711": "This link was already used or has expired. Ask for a new one.",
-  "feff97a5263b3171": "Could not reach the commons. Check your connection and try again.",
+  "4228bada19232a1a": "Could not reach the commons. Check your connection, or open the link in a browser.",
   "3cf6d04bbaab4558": "Code with this link, for your phone",
   "9172c5d5e5308d91": "Could not copy your public key.",
   "be6bcf079c3166ec": "Use the browser",

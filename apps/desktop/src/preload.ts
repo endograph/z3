@@ -401,6 +401,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     };
   },
   webLinks: {
+    readJoinRedirect: (joinUrl) =>
+      ipcRenderer.invoke(IpcChannels.WEB_LINK_JOIN_REDIRECT_CHANNEL, joinUrl),
     setReady: (ready) => ipcRenderer.invoke(IpcChannels.WEB_LINK_READY_CHANNEL, ready),
     onOpen: (listener) => {
       const wrappedListener = (_event: Electron.IpcRendererEvent, url: unknown) => {

@@ -9594,7 +9594,7 @@
   "d41dd2bf9255b62f": [["count", "plural", { "one": [["count"], " persona más puede abrir este hilo"], "other": [["count"], " personas más pueden abrir este hilo"] }]],
   "ccb1a37833bdec88": "Invitar",
   "33541d7a93c46711": "Este enlace ya se usó o ha caducado. Pide uno nuevo.",
-  "feff97a5263b3171": "No se pudo conectar con el commons. Comprueba tu conexión e inténtalo de nuevo.",
+  "4228bada19232a1a": "No se pudo conectar con el commons. Comprueba tu conexión o abre el enlace en un navegador.",
   "3cf6d04bbaab4558": "Código con este enlace, para tu teléfono",
   "9172c5d5e5308d91": "No se pudo copiar tu clave pública.",
   "be6bcf079c3166ec": "Usar el navegador",
