@@ -26,7 +26,7 @@ import * as Stream from "effect/Stream";
 import { useMessages, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
-import { betaSignIn, takeHeldLinks } from "../../cloud/betaPass";
+import { acceptBetaLink, takeHeldLinks } from "../../cloud/betaPass";
 import { openFileInPreview, openUrlInPreview } from "../../browser/openFileInPreview";
 import { isPreviewAvailableFor } from "../../browser/previewRuntime";
 import { confirmCommonsLink } from "../multiplayer/JoinOptions";
@@ -319,7 +319,7 @@ export function DesktopWebLinkCoordinator() {
   });
 
   const receiveLink = useEffectEvent((url: string) => {
-    if (betaSignIn.accept(url) !== undefined) return;
+    if (acceptBetaLink(url) !== undefined) return;
     // A sign-in can be waiting inside the pairing queue for this callback.
     if (acceptMemberCallback(readPairingAppLink(url) ?? url)) return;
     // A connected server publishes its config before its project snapshot, so a source control

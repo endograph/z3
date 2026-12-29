@@ -6,6 +6,7 @@ import { makeBetaPass } from "@t3tools/client-runtime/beta-pass";
 import { makeBetaSignIn } from "@t3tools/client-runtime/beta-sign-in";
 import { ManagedRelay } from "@t3tools/client-runtime/relay";
 import type { AuthSessionState } from "@t3tools/contracts/auth";
+import { readPairingAppLink } from "@t3tools/shared/remote";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -74,6 +75,9 @@ export const betaPass = makeBetaPass({
 
 export const betaSignIn = makeBetaSignIn(betaPass);
 
+/** `betaSignIn.accept` for a link from the OS. `z3/desktop/boot.cjs` wraps those as pairing links. */
+export const acceptBetaLink = (url: string) => betaSignIn.accept(readPairingAppLink(url) ?? url);
+
 /** The address this page was opened with. The router takes tokens out of it before it asks. */
 let pageHref = "";
 let landed: Promise<void> | undefined;
@@ -119,7 +123,7 @@ export function holdLinks() {
   const webLinks = window.desktopBridge?.webLinks;
   if (webLinks === undefined) return () => {};
   const stop = webLinks.onOpen((url) => {
-    if (betaSignIn.accept(url) === undefined) heldLinks.push(url);
+    if (acceptBetaLink(url) === undefined) heldLinks.push(url);
   });
   void webLinks.setReady(true).catch(() => undefined);
   return () => {
