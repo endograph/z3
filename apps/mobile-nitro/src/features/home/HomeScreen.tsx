@@ -1905,9 +1905,10 @@ function ChatsContent() {
           menu: {
             items: [
               { id: "home", title: home, group: "workspaces", on: selectedWorkspace === 0 },
-              ...(savedFilters.saved ?? []).map(({ name }, i) => ({
+              ...(savedFilters.saved ?? []).map(({ name, serverLabel }, i) => ({
                 id: String(i),
                 title: name,
+                ...(serverLabel ? { subtitle: serverLabel } : {}),
                 group: "workspaces",
                 on: selectedWorkspace === i + 1,
               })),
@@ -1917,7 +1918,14 @@ function ChatsContent() {
               if (id === "manage") return openWorkspaces();
               const next = id === "home" ? defaultFilter : savedFilters.saved?.[Number(id)]?.filter;
               if (next)
-                void savePreferences({ threadListFilters: applyFilter(savedFilters, next) });
+                void savePreferences({
+                  threadListFilters: applyFilter(
+                    savedFilters,
+                    next,
+                    undefined,
+                    savedFilters.saved?.[Number(id)]?.serverKey,
+                  ),
+                });
             },
           },
           ...(connectionStatus === null

@@ -1,5 +1,7 @@
 import { isBotThread } from "@t3tools/contracts/botThreads";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { SavedChatWorkspace } from "@t3tools/contracts/settings";
+import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 import type { EnvironmentProject, EnvironmentThreadShell } from "./models.ts";
 import { memberThreadOf, type MultiplayerState } from "./multiplayer.ts";
@@ -20,7 +22,18 @@ export const ThreadListFilters = Schema.Struct({
   environmentId: Schema.NullOr(EnvironmentId),
   projectKey: Schema.NullOr(Schema.String),
   active: Schema.optional(Filter),
-  saved: Schema.optional(Schema.Array(Schema.Struct({ name: Schema.String, filter: Filter }))),
+  activeServerKey: Schema.optional(Schema.String),
+  saved: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        name: Schema.String,
+        filter: Filter,
+        serverKey: Schema.optional(Schema.String),
+        serverId: Schema.optional(EnvironmentId),
+        serverLabel: Schema.optional(Schema.String),
+      }),
+    ),
+  ),
 });
 export type ThreadListFilters = typeof ThreadListFilters.Type;
 export const emptyList: ThreadListFilters = { environmentId: null, projectKey: null };
@@ -41,6 +54,7 @@ export function applyFilter(
   list: ThreadListFilters,
   active: ThreadFilter,
   name?: string,
+  serverKey?: string,
 ): ThreadListFilters {
   return {
     environmentId:
@@ -53,6 +67,7 @@ export function applyFilter(
         : null,
     projectKey: null,
     active,
+    ...(serverKey ? { activeServerKey: serverKey } : {}),
     saved: name?.trim()
       ? [...(list.saved ?? []), { name: name.trim(), filter: active }]
       : (list.saved ?? []),
@@ -184,6 +199,10 @@ export function workspaceSaveState(
     !sameFilter(defaultFilter, draft) && !list.saved?.some((s) => sameFilter(s.filter, draft));
   return {
     draft,
+    apply: () =>
+      !resolvedName && list.activeServerKey && sameFilter(activeFilter(list), draft)
+        ? list
+        : applyFilter(list, draft, resolvedName),
     sections,
     suggestion,
     resolvedName,
@@ -193,9 +212,13 @@ export function workspaceSaveState(
   };
 }
 export function workspaceIndex(list: ThreadListFilters) {
+  if (list.activeServerKey) {
+    const index = list.saved?.findIndex((w) => w.serverKey === list.activeServerKey) ?? -1;
+    return index < 0 ? -1 : index + 1;
+  }
   const active = activeFilter(list);
   if (sameFilter(active, defaultFilter)) return 0;
-  const index = list.saved?.findIndex((s) => sameFilter(active, s.filter)) ?? -1;
+  const index = list.saved?.findIndex((s) => !s.serverKey && sameFilter(active, s.filter)) ?? -1;
   return index < 0 ? -1 : index + 1;
 }
 export function workspaceLabel(list: ThreadListFilters, labels: { home: string; custom: string }) {
@@ -203,6 +226,7 @@ export function workspaceLabel(list: ThreadListFilters, labels: { home: string; 
   return index === 0 ? labels.home : (list.saved?.[index - 1]?.name ?? labels.custom);
 }
 export function removeWorkspace(list: ThreadListFilters, index: number) {
+  if (list.saved?.[index]?.serverKey) return list;
   const next = workspaceIndex(list) === index + 1 ? applyFilter(list, defaultFilter) : list;
   return { ...next, saved: list.saved?.filter((_, i) => i !== index) ?? [] };
 }
@@ -212,6 +236,51 @@ function toggleChoice<T extends string>(values: readonly T[], value: T) {
 type People = ReadonlyMap<EnvironmentId, MultiplayerState>;
 type Location = { readonly environmentId: EnvironmentId; readonly projectId: string };
 const scoped = (environmentId: EnvironmentId, id: string) => JSON.stringify([environmentId, id]);
+/** The device caches the last filters it chose. Only a snapshot from their owner can delete them. */
+export function syncChatWorkspaces(
+  list: ThreadListFilters,
+  configs: ReadonlyMap<
+    EnvironmentId,
+    {
+      environment: { label: string };
+      settings: { chatWorkspaces: readonly SavedChatWorkspace[] };
+    }
+  >,
+  catalog?: { readonly isReady: boolean; readonly entries: ReadonlyMap<EnvironmentId, unknown> },
+): ThreadListFilters {
+  const local = (list.saved ?? []).filter((w) => !w.serverKey);
+  const remote = (list.saved ?? []).filter((w) => w.serverKey);
+  const incoming = [...configs].flatMap(([environmentId, config]) =>
+    config.settings.chatWorkspaces.map((workspace) => ({
+      serverKey: scoped(environmentId, workspace.id),
+      serverId: environmentId,
+      serverLabel: config.environment.label,
+      name: workspace.name,
+      filter: combineGroups(
+        workspace.groups.map((group) => ({
+          environments: group.environments,
+          projects: group.projects.map((p) => scoped(p.environmentId, p.projectId)),
+          users: group.users.map((u) => (u === "me" ? u : scoped(u.environmentId, u.memberId))),
+        })),
+      ),
+    })),
+  );
+  const saved = [
+    ...local,
+    ...incoming,
+    ...remote.filter(
+      (w) =>
+        w.serverId &&
+        !configs.has(w.serverId) &&
+        (!catalog?.isReady || catalog.entries.has(w.serverId)),
+    ),
+  ];
+  if (Equal.equals(list.saved ?? [], saved)) return list;
+  const next = { ...list, saved };
+  if (!list.activeServerKey) return next;
+  const active = saved.find((w) => w.serverKey === list.activeServerKey);
+  return applyFilter(next, active?.filter ?? defaultFilter, undefined, active?.serverKey);
+}
 export function filterChoices(
   environments: readonly { environmentId: EnvironmentId; label: string }[],
   projects: readonly EnvironmentProject[],

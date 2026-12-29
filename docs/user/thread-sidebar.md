@@ -14,6 +14,10 @@ Choose **Add OR group** to include threads that match another set of filters. A 
 
 To keep a view on this device, choose **Save as workspace**, accept or edit the suggested name and tap **Apply**. Tap the workspace name next to **z3** to switch views. Unsaved filters appear as **Custom** until you change filters or switch workspaces. **Home** restores the original view. On iPhone and iPad, you can also pull the Attention handle inward and down to open Workspaces. The bots row stays visible across workspaces. Deleting a workspace leaves its threads and watches alone.
 
+You can also ask an agent on your server to create, list, rename, change or delete saved chat workspaces. For example, “Save a mobile chat workspace called Launch with everyone’s threads in the Storefront project or the Design commons.” The server where you ask owns the workspace. Its name appears below the workspace in the mobile switcher. Ask an agent on that server to change it. Your phone can be offline while the agent works.
+
+Selecting a workspace affects only that device. If the agent changes the selected workspace, its filters update when the device syncs. Deleting it returns that device to **Home**. The agent can’t see or change workspaces you saved only on your device.
+
 On mobile, tap the **@name** on another person’s thread to see their threads you watch, follows between your threads and theirs, and threads you’ve shared with them in that commons. Anonymous links don’t identify a recipient. Tap the thread title to open the conversation.
 
 ## Start a thread

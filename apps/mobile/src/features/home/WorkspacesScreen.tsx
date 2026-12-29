@@ -2,7 +2,6 @@ import { SettingsSelectRow } from "../settings/components/SettingsSelectRow";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import {
-  applyFilter,
   filterChoices,
   workspaceSaveState,
   editableGroups,
@@ -38,11 +37,17 @@ export function ThreadFiltersScreen() {
     allProjects: gt`All projects`,
     allEnvironments: gt`All environments`,
   };
-  const { draft, sections, nameTaken, canSave, canApply, suggestion, resolvedName } =
-    workspaceSaveState(list, groups, name, choices, labels);
+  const {
+    apply: applyDraft,
+    sections,
+    nameTaken,
+    canSave,
+    canApply,
+    suggestion,
+  } = workspaceSaveState(list, groups, name, choices, labels);
   const fields = [gt`Users`, gt`Environments`, gt`Projects`] as const;
   const apply = () => {
-    void update(applyFilter(list, draft, resolvedName));
+    void update(applyDraft());
     navigation.goBack();
   };
   return (

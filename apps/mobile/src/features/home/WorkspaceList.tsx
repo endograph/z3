@@ -58,8 +58,8 @@ export function WorkspaceList(props: { readonly onChosen?: () => void }) {
   const gt = useGT();
   const { list, index, update } = useThreadWorkspaces();
   const saved = list.saved ?? [];
-  const choose = (filter: ThreadFilter) => {
-    void update(applyFilter(list, filter));
+  const choose = (filter: ThreadFilter, serverKey?: string) => {
+    void update(applyFilter(list, filter, undefined, serverKey));
     props.onChosen?.();
     showThreadList();
   };
@@ -71,17 +71,24 @@ export function WorkspaceList(props: { readonly onChosen?: () => void }) {
         selected={index === 0}
         onPress={() => choose(defaultFilter)}
       />
-      {saved.map(({ name, filter }, i) => (
-        <View className="flex-row items-center" key={name}>
-          <WorkspaceOption label={name} selected={index === i + 1} onPress={() => choose(filter)} />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={gt`Delete ${{ name }}`}
-            className="size-12 items-center justify-center active:opacity-50"
-            onPress={() => void update(removeWorkspace(list, i))}
-          >
-            <SymbolView name="trash" size={17} tintColorClassName="accent-foreground-muted" />
-          </Pressable>
+      {saved.map(({ name, filter, serverKey, serverLabel }, i) => (
+        <View className="flex-row items-center" key={serverKey ?? name}>
+          <WorkspaceOption
+            label={name}
+            {...(serverLabel ? { detail: serverLabel } : {})}
+            selected={index === i + 1}
+            onPress={() => choose(filter, serverKey)}
+          />
+          {serverKey ? null : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={gt`Delete ${{ name }}`}
+              className="size-12 items-center justify-center active:opacity-50"
+              onPress={() => void update(removeWorkspace(list, i))}
+            >
+              <SymbolView name="trash" size={17} tintColorClassName="accent-foreground-muted" />
+            </Pressable>
+          )}
         </View>
       ))}
       {saved.length === 0 ? (

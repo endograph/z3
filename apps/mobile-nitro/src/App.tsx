@@ -30,7 +30,7 @@ import { HardwareKeyboardCommandProvider } from "./features/keyboard/HardwareKey
 import { ForgeListScreen } from "./features/forge/forgeList.tsx";
 import { SettingsTab } from "./features/settings/SettingsTab.tsx";
 import { installIncomingShareRuntime } from "./features/sharing/incomingShareRuntime.ts";
-import { installAgentThreadRowLayout } from "./features/home/agentThreadRowLayout.ts";
+import { installAgentPreferences } from "./features/home/agentPreferences.ts";
 import { installAppShortcuts } from "./features/shortcuts/appShortcutsRuntime.ts";
 import { installAppIntents } from "./features/intents/intentsRuntime.ts";
 import { GlobalVoiceInputControl } from "./features/voice/GlobalVoiceInputControl.tsx";
@@ -187,7 +187,7 @@ export function App() {
     const stopIntents = installAppIntents();
     const stopShares = installIncomingShareRuntime();
     const stopSplitSync = subscribeTabSplitLayout(syncComposeTabVisibility);
-    const stopAgentRowLayout = installAgentThreadRowLayout();
+    const stopAgentPreferences = installAgentPreferences();
     const stopMovedThreadDrafts = installMovedThreadDrafts();
     const stopIdleThreadPages = installIdleThreadPages();
     const stopStoreUpdateChecks = installStoreUpdateChecks();
@@ -196,7 +196,7 @@ export function App() {
       stopIdleThreadPages();
       stopStoreUpdateChecks();
       stopDraftFlush();
-      stopAgentRowLayout();
+      stopAgentPreferences();
       stopShortcuts();
       stopIntents();
       stopShares();

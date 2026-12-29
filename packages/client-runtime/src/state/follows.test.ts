@@ -5,6 +5,7 @@ import {
   emptyList,
   filterChoices,
   workspaceLabel,
+  syncChatWorkspaces,
   removeWorkspace,
   workspaceThreads,
   workspaceMenus,
@@ -211,6 +212,46 @@ it("suggests unique workspace names and combines consecutive menu picks", () => 
   ).toBeUndefined();
 });
 
+it("keeps local views and follows a selected server view by owner and id across edits and deletion", () => {
+  const local = applyFilter(emptyList, { ...defaultFilter, users: [] }, "Team");
+  const other = EnvironmentId.make("other");
+  const config = (label: string, name: string, users: readonly "me"[]) => ({
+    environment: { label },
+    settings: {
+      chatWorkspaces: [
+        {
+          id: "view",
+          name,
+          groups: [
+            { users, environments: [environmentId], projects: [] },
+            { users: [], environments: [other], projects: [] },
+          ],
+        },
+      ],
+    },
+  });
+  const sources = new Map([
+    [environmentId, config("One", "Team", ["me"])],
+    [other, config("Two", "Team", [])],
+  ]);
+  const merged = syncChatWorkspaces(local, sources);
+  expect(merged.saved?.length).toBe(3);
+  expect(syncChatWorkspaces(merged, sources)).toBe(merged);
+  const chosen = merged.saved![1]!;
+  const active = applyFilter(merged, chosen.filter, undefined, chosen.serverKey);
+  sources.set(environmentId, config("One", "Revised", []));
+  const revised = syncChatWorkspaces(active, sources);
+  expect(workspaceLabel(revised, { home: "Home", custom: "Custom" })).toBe("Revised");
+  expect(activeFilter(revised).users).toEqual([]);
+  expect(activeFilter(revised).or?.[0]?.environments).toEqual([other]);
+  expect(syncChatWorkspaces(revised, new Map())).toBe(revised);
+  const deleted = syncChatWorkspaces(
+    revised,
+    new Map([[environmentId, { environment: { label: "One" }, settings: { chatWorkspaces: [] } }]]),
+  );
+  expect(activeFilter(deleted)).toEqual(defaultFilter);
+  expect(deleted.saved).toEqual([local.saved![0], merged.saved![2]]);
+});
 it("labels unsaved filters and returns to Home when the active workspace is removed", () => {
   const one = applyFilter(emptyList, { ...defaultFilter, users: [] }, "Everyone");
   const two = applyFilter(one, { ...defaultFilter, environments: [environmentId] }, "Team");

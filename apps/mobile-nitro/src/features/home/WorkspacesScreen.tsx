@@ -39,8 +39,8 @@ export function WorkspacesScreen() {
   const navigation = useNavigation();
   const m = useMessages();
   const list = useAtomValue(preferencesAtom).threadListFilters;
-  const choose = (filter: ThreadFilter) => {
-    void savePreferences({ threadListFilters: applyFilter(list, filter) });
+  const choose = (filter: ThreadFilter, serverKey?: string) => {
+    void savePreferences({ threadListFilters: applyFilter(list, filter, undefined, serverKey) });
     navigation.goBack();
     openAppLink({ kind: "chats" });
   };
@@ -61,21 +61,24 @@ export function WorkspacesScreen() {
 
             onPress={() => choose(defaultFilter)}
           />
-          {list.saved?.map(({ name, filter }, i) => (
+          {list.saved?.map(({ name, filter, serverKey, serverLabel }, i) => (
             <GroupedRow
-              key={name}
+              key={serverKey ?? name}
               title={name}
+              {...(serverLabel ? { subtitle: serverLabel } : {})}
 
-              onPress={() => choose(filter)}
+              onPress={() => choose(filter, serverKey)}
               accessory={
-                <Button
-                  compact
-                  tone="text"
-                  label={m(msg("Delete"))}
-                  onPress={() =>
-                    void savePreferences({ threadListFilters: removeWorkspace(list, i) })
-                  }
-                />
+                serverKey ? null : (
+                  <Button
+                    compact
+                    tone="text"
+                    label={m(msg("Delete"))}
+                    onPress={() =>
+                      void savePreferences({ threadListFilters: removeWorkspace(list, i) })
+                    }
+                  />
+                )
               }
             />
           ))}
@@ -104,8 +107,14 @@ export function ThreadFiltersScreen() {
     allProjects: m(msg("All projects")),
     allEnvironments: m(msg("All environments")),
   };
-  const { draft, sections, nameTaken, canSave, canApply, suggestion, resolvedName } =
-    workspaceSaveState(list, groups, name, choices, labels);
+  const {
+    apply: applyDraft,
+    sections,
+    nameTaken,
+    canSave,
+    canApply,
+    suggestion,
+  } = workspaceSaveState(list, groups, name, choices, labels);
   const fields = [m(msg("Users")), m(msg("Environments")), m(msg("Projects"))] as const;
   return (
     <>
@@ -192,7 +201,7 @@ export function ThreadFiltersScreen() {
           disabled={!canApply}
           onPress={() => {
             void savePreferences({
-              threadListFilters: applyFilter(list, draft, resolvedName),
+              threadListFilters: applyDraft(),
             });
             navigation.goBack();
           }}

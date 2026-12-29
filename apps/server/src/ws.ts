@@ -2320,7 +2320,11 @@ export const layerServerConfigWsRpc = (options: {
 }) =>
   ServerConfigWsRpcGroup.toLayer(
     Effect.gen(function* () {
-      const { currentSession, settingsClient, directFileAttachments } = options;
+      const { currentSession, directFileAttachments } = options;
+      const settingsClient = {
+        ...options.settingsClient,
+        includeChatWorkspaces: currentSession.scopes.includes(AuthSettingsWriteScope),
+      };
       const checkpointStore = yield* CheckpointStore.CheckpointStore;
       const connectionScope = yield* Effect.scope;
       const keybindings = yield* Keybindings.Keybindings;
