@@ -98,8 +98,8 @@ export function AppRoot({ router }: { readonly router: AppRouter }) {
         <DesktopBetaGate>
           <AppNotifications router={router} />
           <RouterProvider router={router} />
+          <ElectronBrowserHost />
         </DesktopBetaGate>
-        <ElectronBrowserHost />
         <QuitHoldOverlay />
         {isElectron && !isMacPlatform(navigator.platform) ? <FullscreenExitHint /> : null}
       </AppAtomRegistryProvider>
