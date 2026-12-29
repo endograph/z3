@@ -12,6 +12,7 @@ import {
 import pullRequestIcon from "./assets/pull-request.png";
 import barChartFillIcon from "./ui/icons/pierre/bar-chart-fill.svg";
 import { WorkspacesScreen } from "./features/home/WorkspacesScreen.tsx";
+import compassIcon from "./assets/compass.svg";
 import barChartIcon from "./ui/icons/pierre/bar-chart.svg";
 import commentFillIcon from "./ui/icons/pierre/comment-fill.svg";
 import commentIcon from "./ui/icons/pierre/comment.svg";
@@ -36,6 +37,7 @@ import { installAppShortcuts } from "./features/shortcuts/appShortcutsRuntime.ts
 import { installAppIntents } from "./features/intents/intentsRuntime.ts";
 import { GlobalVoiceInputControl } from "./features/voice/GlobalVoiceInputControl.tsx";
 import { UsageAccountScreen } from "./features/usage/UsageAccountScreen.tsx";
+import { ExploreScreen } from "./features/ExploreScreen.tsx";
 import { UsageScreen } from "./features/usage/UsageScreen.tsx";
 import { WrappedScreen } from "./features/wrapped/WrappedScreen.tsx";
 import { WidgetSyncCoordinator } from "./widgets/WidgetSyncCoordinator.tsx";
@@ -171,6 +173,7 @@ const ROUTE_FOR_TAB: Readonly<Record<NavigationTab, keyof TabRoutes>> = {
   threads: "Chats",
   pullRequests: "PullRequests",
   issues: "IssuesTab",
+  explore: "ExploreTab",
   usage: "UsageTab",
 };
 
@@ -368,6 +371,21 @@ function TabsScreen() {
                     tabBarSelectedIcon: Platform.select({
                       ios: undefined,
                       android: squircleDotFillIcon,
+                    }),
+                  }}
+                />
+              );
+            case "explore":
+              return (
+                <Tabs.Screen
+                  key="ExploreTab"
+                  name="ExploreTab"
+                  component={ExploreScreen}
+                  options={{
+                    title: m(NAVIGATION_TAB_LABELS.explore),
+                    tabBarIcon: Platform.select({
+                      ios: { sfSymbol: "safari" },
+                      android: compassIcon,
                     }),
                   }}
                 />

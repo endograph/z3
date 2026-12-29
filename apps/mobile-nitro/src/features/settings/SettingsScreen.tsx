@@ -1,9 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { BetaPassStatus } from "@t3tools/client-runtime/beta-pass";
 import {
   hiddenSettingsVisible,
   isHiddenSettingsPhrase,
 } from "@t3tools/client-runtime/hidden-settings";
-import type { BetaPassStatus } from "@t3tools/client-runtime/beta-pass";
 import { languageSearchTerms } from "@t3tools/client-runtime/locales";
 import { msg, type Msg } from "gt-i18n";
 import { useMemo, useState } from "react";
@@ -181,6 +181,8 @@ function selectedSettingsRowId(detail: SelectedSplitDetail | null): string | nul
       return "overflow-pullRequests";
     case "OverflowIssues":
       return "overflow-issues";
+    case "OverflowExplore":
+      return "overflow-explore";
     case "OverflowUsage":
       return "overflow-usage";
     default:
@@ -191,12 +193,17 @@ function selectedSettingsRowId(detail: SelectedSplitDetail | null): string | nul
 const OVERFLOW_ROUTE: Readonly<
   Record<
     NavigationTab,
-    "OverflowChats" | "OverflowPullRequests" | "OverflowIssues" | "OverflowUsage"
+    | "OverflowChats"
+    | "OverflowPullRequests"
+    | "OverflowIssues"
+    | "OverflowExplore"
+    | "OverflowUsage"
   >
 > = {
   threads: "OverflowChats",
   pullRequests: "OverflowPullRequests",
   issues: "OverflowIssues",
+  explore: "OverflowExplore",
   usage: "OverflowUsage",
 };
 

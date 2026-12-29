@@ -12,27 +12,26 @@ import {
 } from "./navigationTabs.ts";
 
 describe("navigationTabs", () => {
-  it("keeps every tab in the bar by default", () => {
+  it("shows Explore in the bar and keeps Issues in overflow", () => {
     expect(resolveNavigationTabOrder(undefined)).toEqual(NAVIGATION_TAB_ORDER);
     expect(visibleNavigationTabs(undefined, undefined, DEFAULT_NAVIGATION_TAB_CAPACITY)).toEqual([
       "threads",
-
       "pullRequests",
       "usage",
+      "explore",
+    ]);
+    expect(overflowNavigationTabs(undefined, undefined, DEFAULT_NAVIGATION_TAB_CAPACITY)).toEqual([
       "issues",
     ]);
-    expect(overflowNavigationTabs(undefined, undefined, DEFAULT_NAVIGATION_TAB_CAPACITY)).toEqual(
-      [],
-    );
   });
 
   it("completes partial or unknown saved orders without duplicates", () => {
     expect(resolveNavigationTabOrder(["issues", "unknown", "threads", "issues"])).toEqual([
       "issues",
       "threads",
-
       "pullRequests",
       "usage",
+      "explore",
     ]);
   });
 
@@ -41,14 +40,14 @@ describe("navigationTabs", () => {
     expect(resolveHiddenNavigationTabs(hidden)).toEqual(["usage"]);
     expect(enabledNavigationTabs(NAVIGATION_TAB_ORDER, hidden)).toEqual([
       "threads",
-
       "pullRequests",
+      "explore",
       "issues",
     ]);
     expect(visibleNavigationTabs(NAVIGATION_TAB_ORDER, hidden)).toEqual([
       "threads",
-
       "pullRequests",
+      "explore",
       "issues",
     ]);
     expect(overflowNavigationTabs(NAVIGATION_TAB_ORDER, hidden)).toEqual([]);
