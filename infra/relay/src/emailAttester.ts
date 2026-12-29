@@ -20,6 +20,8 @@ import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
+import { confirmPage, messagePage } from "./signInPage.ts";
+
 interface Bindings {
   ACCESS_ISSUER: string;
   ACCESS_AUD: string;
@@ -126,9 +128,18 @@ const headers = {
     "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   "x-content-type-options": "nosniff",
 };
-const deny = (reason = "Access denied") => new Response(reason, { status: 403, headers });
-const unavailable = () =>
-  new Response("Sign-in is temporarily unavailable. Try again later.", { status: 503, headers });
+/** Adds `headers` to a page, which brings its own content security policy. */
+const send = (page: Response) => {
+  for (const [name, value] of Object.entries(headers))
+    if (!page.headers.has(name)) page.headers.set(name, value);
+  return page;
+};
+// The same for every reason, so nobody learns whether an address is on the list.
+const deny = async (
+  reason = "Go back to Z3 and start again. If this keeps happening, ask the person who invited you.",
+) => send(await messagePage(403, "Access denied", reason));
+const unavailable = async () =>
+  send(await messagePage(503, "Sign-in is temporarily unavailable", "Try again later."));
 // A page of any environment renews here. No cookie is read, so any origin may ask.
 const apiHeaders = {
   ...headers,
@@ -141,12 +152,6 @@ const reply = (status: number, body: Record<string, string>) =>
   Response.json(body, { status, headers: apiHeaders });
 /** For good. A client signs in again, whichever of the possible reasons it was. */
 const refused = () => reply(403, { error: "refused" });
-const escape = (value: string) =>
-  value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
 /** The body as text. Undefined when it is longer, whatever length the request names. */
 async function readBody(request: Request, limit: number) {
   const reader = request.body?.getReader();
@@ -479,20 +484,20 @@ async function handle(request: Request, env: Bindings) {
     digest(JSON.stringify([csrf, identity.sub, identity.email, url.href]));
   if (request.method === "GET") {
     const csrf = Base64Url.encode(crypto.getRandomValues(new Uint8Array(32)));
-    return new Response(
-      `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Confirm Z3 sign-in</title><h1>Confirm Z3 sign-in</h1><p>Sign in as <b>${escape(identity.email)}</b> to <b>${escape(signIn.to)}</b> on <b>${escape(signIn.device)}</b>.</p><p>Only continue if you requested this sign-in.</p><form method="post"><input type="hidden" name="csrf" value="${csrf}"><button>Confirm sign-in</button></form></html>`,
-      {
-        headers: {
-          ...headers,
-          "content-security-policy":
-            headers["content-security-policy"] +
-            " " +
-            (callback === "z3://attest" ? "z3:" : new URL(callback).origin),
-          "content-type": "text/html; charset=utf-8",
-          "set-cookie": `${cookieName}=${await binding(csrf)}; Max-Age=300; Path=/; HttpOnly; Secure; SameSite=Strict`,
-        },
-      },
+    const page = send(
+      await confirmPage({
+        email: identity.email,
+        to: signIn.to,
+        device: signIn.device,
+        csrf,
+        target: callback === "z3://attest" ? "z3:" : new URL(callback).origin,
+      }),
     );
+    page.headers.set(
+      "set-cookie",
+      `${cookieName}=${await binding(csrf)}; Max-Age=300; Path=/; HttpOnly; Secure; SameSite=Strict`,
+    );
+    return page;
   }
   if (
     request.method !== "POST" ||
