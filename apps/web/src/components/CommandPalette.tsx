@@ -70,6 +70,7 @@ import {
   ArrowLeftIcon,
   BotIcon,
   BugIcon,
+  CompassIcon,
   ChartNoAxesColumnIcon,
   GiftIcon,
   CheckIcon,
@@ -2073,6 +2074,16 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
+  actionItems.push({
+    kind: "action",
+    value: "action:explore",
+    searchTerms: ["explore", "environments", "people", "projects"],
+    title: gt`Explore`,
+    icon: <CompassIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/explore" });
+    },
+  });
   actionItems.push({
     kind: "action",
     value: "action:usage",
