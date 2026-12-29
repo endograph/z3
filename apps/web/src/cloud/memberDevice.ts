@@ -4,7 +4,7 @@ import {
   openMemberCallback,
   type MemberIdentity,
 } from "@t3tools/client-runtime/member-enrollment";
-import { DpopProof, ManagedRelay } from "@t3tools/client-runtime/relay";
+import { ManagedRelay } from "@t3tools/client-runtime/relay";
 import { MemberChallenge, type MemberAlgorithm } from "@t3tools/contracts/multiplayer";
 import { memberAlgorithms, memberKeyId, signMemberChallenge } from "@t3tools/shared/memberIdentity";
 import { buildThreadInviteUrl, isThreadInviteToken } from "@t3tools/shared/remote";
@@ -12,7 +12,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { offerAnotherDevice } from "../components/multiplayer/addDeviceOfferStorage";
-import { layer as cryptoLayer, loadOrCreateProofKey } from "./dpop";
+import { betaPass } from "./betaPass";
+import { signerLayer } from "./dpop";
 
 type Stored = { alg: MemberAlgorithm; pair: CryptoKeyPair };
 async function generate(): Promise<Stored> {
@@ -97,7 +98,7 @@ export const memberDevice = (): MemberDevice["Service"] => ({
   // oxlint-disable-next-line t3code/no-untranslated-copy -- Fixed client product name sent to the external attester.
   label: window.desktopBridge ? "Z3-Desktop" : "Z3-Web",
   callback: window.desktopBridge ? "z3://attest" : window.location.origin + "/pair",
-  fetch: (input, init) => window.fetch(input, init),
+  fetch: betaPass.fetch,
   attest: async (url, challenge) => {
     if (window.desktopBridge)
       return openMemberCallback(
@@ -125,10 +126,6 @@ export const memberDevice = (): MemberDevice["Service"] => ({
 });
 
 export const deviceLayer = Layer.sync(MemberDevice, memberDevice);
-const signerLayer = DpopProof.layerSigner({
-  keyStore: "indexed-db",
-  loadOrCreateKey: loadOrCreateProofKey(),
-}).pipe(Layer.provide(cryptoLayer));
 export async function browserEnroll(code: string, resume: ReturnType<typeof browserReturn>) {
   const device = memberDevice();
   const signer = window.isSecureContext
@@ -157,7 +154,7 @@ export async function browserEnroll(code: string, resume: ReturnType<typeof brow
   const proof = signer
     ? await Effect.runPromise(signer.createProof({ method: "POST", url }))
     : undefined;
-  const response = await window.fetch(url, {
+  const response = await betaPass.fetch(url, {
     method: "POST",
     redirect: "error",
     headers: { "content-type": "application/json", ...(proof ? { DPoP: proof } : {}) },

@@ -45,6 +45,7 @@ import {
   resolveLocalVersionStatusLabel,
   resolveTailscaleServeBaseUrl,
 } from "./ConnectionsSettings.logic";
+import { BetaAccountSection } from "../multiplayer/BetaGate";
 import { useAccessEnvironment } from "./useAccessEnvironment";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { ManagedByOrganization } from "../ManagedPolicy";
@@ -1650,6 +1651,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
           <LocalEnvironmentSetting />
         </SettingsSection>
       ) : null}
+      <BetaAccountSection />
       <SettingsSection
         {...searchableSetting("remote-environments")}
         title={gt`Environments`}

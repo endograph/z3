@@ -27,6 +27,7 @@ import {
 
 import { PrimaryEnvironmentHttpClient } from "./httpClient";
 import { readDesktopPrimaryBearerToken } from "./desktopAuth";
+import { betaSignInLanded, requireBetaSignIn } from "../../cloud/betaPass";
 import { runPrimaryHttp } from "../../lib/runtime";
 import { multiplayerMemory } from "../../multiplayerMemory";
 import { getMessages, msg } from "gt-react";
@@ -215,7 +216,15 @@ async function requestSessionState(): Promise<AuthSessionState> {
   return runPrimaryHttp(requestSessionStateEffect);
 }
 
+/** Throws `BetaSignInRequired` before anything is spent in a commons that wants a beta pass. */
 export async function fetchSessionState(): Promise<AuthSessionState> {
+  await betaSignInLanded();
+  const session = await fetchOpenSessionState();
+  await requireBetaSignIn(session);
+  return session;
+}
+
+async function fetchOpenSessionState(): Promise<AuthSessionState> {
   return retryTransientBootstrap(async () => {
     try {
       return await requestSessionState();
