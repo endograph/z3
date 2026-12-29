@@ -178,6 +178,16 @@ export function summarizeT3ToolCalls(
   });
   let label: string;
   switch (action) {
+    case "git-bridge-send":
+      label = done
+        ? resolve(msg("Sent a branch to a commons"))
+        : resolve(msg("Tried to send a branch to a commons"));
+      break;
+    case "git-bridge-receive":
+      label = done
+        ? resolve(msg("Received a branch for review"))
+        : resolve(msg("Tried to receive a branch for review"));
+      break;
     case "delegate": {
       const count = countEntities(entityIds("taskId"));
       label = done
