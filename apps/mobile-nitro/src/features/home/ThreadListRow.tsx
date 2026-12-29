@@ -109,6 +109,7 @@ import {
 } from "./threadGroupActions.ts";
 import { threadPrBadge } from "./threadPrBadge.ts";
 import { rememberActiveThreadSearch } from "./threadSearchHistory.ts";
+import { viewEnvironment } from "./viewEnvironment.ts";
 import {
   HighlightedTitle,
   renderThreadRowToken,
@@ -1455,6 +1456,9 @@ function ThreadListRowView(props: ThreadRowData) {
       case "mark-unread":
         Actions.markThreadUnread(thread);
         return;
+      case "view-environment":
+        viewEnvironment(thread.environmentId);
+        return;
       case "share":
         navigation.push("ShareThread", {
           environmentId: thread.environmentId,
@@ -2258,6 +2262,7 @@ function threadRowMenu(input: {
       : []),
   ];
   const copy: RowMenuAction[] = [
+    { id: "view-environment", title: m(msg("View environment")), image: "server.rack" },
     { id: "copy-thread", title: m(msg("Copy thread")), image: "text.bubble" },
     { id: "copy-thread-id", title: m(msg("Copy thread ID")), image: "doc.on.doc" },
   ];

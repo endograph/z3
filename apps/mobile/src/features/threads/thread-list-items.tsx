@@ -134,6 +134,7 @@ import {
   type ThreadPrPresentation,
 } from "../../state/thread-pr-presentation";
 import { useThreadPr } from "../../state/use-thread-pr";
+import { useViewEnvironment } from "../home/useViewEnvironment";
 import { useSwipeRowDormant } from "../home/swipe-row-activation";
 import { ThreadSwipeable, type ThreadSwipeAccessibility } from "../home/thread-swipe-actions";
 import { buildThreadTitleRegenerationMenuItems } from "./thread-title-regeneration-menu";
@@ -1791,6 +1792,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     threadCanChangeProject(thread) &&
     thread.archivedAt === null;
   const navigation = useNavigation();
+  const viewEnvironment = useViewEnvironment();
   const handleOpenIssues = useCallback(() => {
     const issues = thread.issues;
     if (!issues || !firstIssue || !issueBadgeLabel) return;
@@ -2097,6 +2099,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       ...(canShare ? [{ id: "share", title: gt`Share…`, image: "person.badge.plus" }] : []),
     ];
     const copyActions: MenuAction[] = [
+      { id: "view-environment", title: gt`View environment`, image: "server.rack" },
       { id: "copy-thread", title: gt`Copy thread`, image: "text.bubble" },
       { id: "copy-thread-id", title: gt`Copy thread ID`, image: "doc.on.doc" },
     ];
@@ -2254,6 +2257,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       if (nativeEvent.event === "copy-thread-id") {
         copyTextWithHaptic(thread.id, { target: "thread-id" });
       }
+      if (nativeEvent.event === "view-environment") viewEnvironment(thread.environmentId);
       if (nativeEvent.event === "share") {
         navigation.navigate("ShareThread", {
           environmentId: thread.environmentId,
@@ -2319,6 +2323,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       setCustomSnoozeOpen,
       snoozePresets,
       props.snoozePresets,
+      viewEnvironment,
     ],
   );
   const defaultAction = useMemo(() => {

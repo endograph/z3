@@ -3908,6 +3908,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           case "share":
             shareThreadDialog.open(threadRef);
             return;
+          case "view-environment":
+            if (isMobile) setOpenMobile(false);
+            void router.navigate({
+              to: "/environments/$environmentId",
+              params: { environmentId: threadRef.environmentId },
+            });
+            return;
           case "move-workspace":
             openThreadWorkspaceDialog(threadRef, "project");
             return;

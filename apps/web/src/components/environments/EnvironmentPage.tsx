@@ -1,21 +1,35 @@
 import type { EnvironmentPageRow } from "@t3tools/client-runtime/state/environment-page";
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { memberOf } from "@t3tools/client-runtime/state/multiplayer";
 import { ACCESS_ENDED } from "@t3tools/client-runtime/state/thread-access";
 import { settledShelfFrontier } from "@t3tools/client-runtime/state/threads";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { foldSearchText } from "@t3tools/shared/path";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useMessages, Var } from "gt-react";
-import { MessagesSquareIcon, UnplugIcon, UserIcon, UsersIcon } from "lucide-react";
+import {
+  MessagesSquareIcon,
+  PlusIcon,
+  SquarePenIcon,
+  UnplugIcon,
+  UserIcon,
+  UsersIcon,
+} from "lucide-react";
 import { useState } from "react";
 
+import { openCommandPalette } from "~/commandPaletteBus";
 import { isElectron } from "~/env";
+import { pickHomeProject } from "~/homeDraft";
+import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
+import { useProjects, useVisibleThreadShells } from "~/state/entities";
 import { useEnvironmentAvailability, useEnvironmentPageRows } from "~/state/environmentPage";
 import { useEnvironmentLabel, useEnvironmentMachine } from "~/state/environments";
 import { useIsInvited, useMultiplayer } from "~/state/multiplayer";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "~/state/olderSettledShelf";
 import { useThreadSearch } from "~/state/queries";
+import { useEnvironmentScope } from "~/state/session";
 import { useEnvironmentShellHasSnapshot } from "~/state/shell";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { MemberLinkSettings } from "../multiplayer/MemberLinkControls";
@@ -223,6 +237,11 @@ export function EnvironmentPage({
             </WorkspaceBreadcrumbItem>
           </WorkspaceBreadcrumb>
           {availability === undefined ? null : <EnvironmentStatus availability={availability} />}
+          {availability === "online" && hasSnapshot && !isInvited ? (
+            <div className="ms-auto">
+              <NewThreadHereButton environmentId={environmentId} />
+            </div>
+          ) : null}
         </WorkspacePageHeader>
         <div className="topbar-scroll-fade scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
           <WorkspacePageContainer width="expanded" className="min-h-full gap-4">
@@ -261,6 +280,11 @@ export function EnvironmentPage({
             )}
             {state === null ? null : (
               <>
+                {state.people.purpose ? (
+                  <p dir="auto" className="whitespace-pre-wrap text-sm">
+                    {state.people.purpose}
+                  </p>
+                ) : null}
                 <SharedEnvironmentNote />
                 {me === undefined ? null : (
                   <MemberLinkSettings
@@ -293,6 +317,36 @@ export function EnvironmentPage({
         </div>
       </div>
     </SidebarInset>
+  );
+}
+
+/** Starts in the project of this environment that was worked in last. The composer can change it. */
+function NewThreadHereButton({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const gt = useGT();
+  const startNewThread = useNewThreadHandler();
+  const canStart = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const threads = useVisibleThreadShells();
+  const projects = useProjects().filter((project) => project.environmentId === environmentId);
+  const project = pickHomeProject({
+    projects,
+    threads,
+    connectedEnvironmentIds: [environmentId],
+    primary: null,
+  });
+  if (!canStart) return null;
+  return project === null ? (
+    <Button size="xs" onClick={() => openCommandPalette({ open: "add-project" })}>
+      <PlusIcon aria-hidden />
+      <T>Add project</T>
+    </Button>
+  ) : (
+    <Button
+      size="xs"
+      onClick={() => void startNewThread(scopeProjectRef(environmentId, project.id))}
+    >
+      <SquarePenIcon aria-hidden />
+      {gt`New thread`}
+    </Button>
   );
 }
 

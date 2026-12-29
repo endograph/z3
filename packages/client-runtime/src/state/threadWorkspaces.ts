@@ -40,6 +40,9 @@ export function applyFilter(
       : (list.saved ?? []),
   };
 }
+/** Everyone's threads of one environment, which is what "View environment" shows on a phone. */
+export const showEnvironment = (list: ThreadListFilters, environmentId: EnvironmentId) =>
+  applyFilter(list, { environments: [environmentId], projects: [], users: [] });
 export function sameFilter(a: ThreadFilter, b: ThreadFilter) {
   return (["projects", "users", "environments"] as const).every(
     (k) => a[k].length === b[k].length && a[k].every((v) => b[k].some((x) => x === v)),
