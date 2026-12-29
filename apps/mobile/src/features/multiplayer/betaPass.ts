@@ -11,9 +11,10 @@ import Constants from "expo-constants";
 import * as ExpoCrypto from "expo-crypto";
 import * as Linking from "expo-linking";
 import * as SecureStore from "expo-secure-store";
-import { AppState } from "react-native";
+import { AppState, Platform } from "react-native";
 
 import { whenProtectedDataAvailable } from "../../lib/protectedData";
+import { consumeAndroidLaunchIntent } from "../../native/androidLaunchIntent";
 import { signerLayer } from "../cloud/dpop";
 
 const PASS_KEY = "z3.beta.pass";
@@ -78,7 +79,10 @@ export function installBetaPass(): () => void {
   });
   // Android can end the app behind its browser, which then opens it again with the sign-in.
   void Linking.getInitialURL().then((url) => {
-    if (url !== null) void betaSignIn.accept(url);
+    if (url === null || betaSignIn.accept(url) === undefined || Platform.OS !== "android") return;
+    // The link carries the pass and its renewal, so the activity must not keep it.
+    Linking.clearInitialURL();
+    void consumeAndroidLaunchIntent("url").catch(() => {});
   });
   return () => {
     stop();
