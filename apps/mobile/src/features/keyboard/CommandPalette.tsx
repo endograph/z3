@@ -90,6 +90,7 @@ import { parseActiveThreadPath, type HardwareKeyboardCommand } from "./hardwareK
 import { threadJumpIndex } from "./threadKeyboardShortcuts";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import { openSettings } from "../settings/settings-navigation";
+import { useEnabledNavigationTabs } from "../layout/workspace/navigation-tabs";
 import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { useProjectsInSidebarOrder } from "../home/projects-in-sidebar-order";
@@ -114,6 +115,7 @@ const ACTION_ICONS: Record<string, AppSymbolName> = {
   appearance: "paintbrush",
   toggleBoringSidebar: "folder",
   environments: "desktopcomputer",
+  explore: "globe",
   usage: "chart.bar.xaxis",
   wrapped: "star",
   archive: "archivebox",
@@ -258,6 +260,7 @@ export function CommandPalette(props: {
   const gt = useGT();
   const m = useMessages();
   const selectTab = useSelectWorkspaceTab();
+  const showExplore = useEnabledNavigationTabs().includes("environments");
   const { themeVariables } = useAppearancePreferences();
   const selectDetail = useSelectWorkspaceDetail();
   const runCommand = props.onCommand;
@@ -423,6 +426,17 @@ export function CommandPalette(props: {
         searchTerms: ["wrapped", "year", "recap", "review", "stats", "share"],
         run: () => navigation.navigate("Wrapped"),
       },
+      ...(showExplore
+        ? [
+            {
+              key: "explore",
+              kind: "action" as const,
+              title: gt`Explore`,
+              searchTerms: ["people", "environments", "projects"],
+              run: () => selectTab("environments"),
+            },
+          ]
+        : []),
       {
         key: "usage",
         kind: "action",
@@ -635,6 +649,7 @@ export function CommandPalette(props: {
     return [...actions, ...projectItems, ...threadItems];
   }, [
     selectTab,
+    showExplore,
     m,
     activeThread,
     activeThreadRef,
