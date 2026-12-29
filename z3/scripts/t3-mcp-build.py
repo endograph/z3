@@ -291,7 +291,8 @@ def verified_archive(base, name, sums_name, destination):
 SERVER_RECIPE = 2
 CLIENT_RECIPE = 2
 # The name and artwork of every build (z3/brand). Not part of the patches, so named here.
-BRAND = [*sorted((TOOLS / 'brand').glob('*.mjs')), ROOT / 'assets/foxnet/z3/z3-ios-1024.png']
+BRAND = [*sorted((TOOLS / 'brand').glob('*.mjs')), ROOT / 'assets/foxnet/z3/z3-ios-1024.png',
+         *sorted((ROOT / 'assets/foxnet/z3').glob('favicon-*.png'))]
 
 
 def digest_of(paths, recipe):

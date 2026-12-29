@@ -3,6 +3,7 @@
 // T3 Code's name in what people read, and swap the icons. TRADEMARK.md asks forks for this. Every Z3
 // build runs it on its own copy, never on a working checkout.
 import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
@@ -12,6 +13,7 @@ import * as NodeUtil from "node:util";
 
 import {
   AUTOMATION_EMAIL,
+  FAVICONS,
   FEATURES,
   LINK_SCHEME,
   MAC_ICON,
@@ -48,6 +50,8 @@ const BUILT = new Set(["node_modules", "dist", "dist-electron", "ios", ".expo"])
 const FIXES = [
   ["apps/web/index.html", /(#boot-shell-logo \{\s*width: )64px/u, "$196px"],
   ["apps/web/index.html", 'src="/apple-touch-icon.png" alt', 'src="/z3-mark.svg" alt'],
+  // An installed app needs the dark tile, which the tab icon does not have.
+  ["apps/web/public/manifest.webmanifest", /\{\s*"src": "\/favicon-32x32\.png",[^}]*\},\s*/u, ""],
   // The icon GitHub shows for T3 Code's own app, which the icons below would replace.
   [
     "apps/web/src/components/T3AppIcon.tsx",
@@ -214,8 +218,6 @@ function listFiles(root, folders) {
 }
 
 const TILE_SIZES = {
-  "favicon-16x16.png": 16,
-  "favicon-32x32.png": 32,
   "apple-touch-icon.png": 180,
   "icon-192x192.png": 192,
   "icon-512x512.png": 512,
@@ -245,19 +247,24 @@ function tile(size) {
   }
 }
 
-/** An .ico may hold one PNG: a 6-byte header, one 16-byte entry, then the image. */
-function favicon() {
-  const png = tile(48);
-  const head = Buffer.alloc(22);
+/** An .ico may hold PNGs: a 6-byte header, a 16-byte entry for each, then the images. */
+function favicon(images) {
+  const sizes = Object.keys(images).map(Number);
+  const head = Buffer.alloc(6 + 16 * sizes.length);
   head.writeUInt16LE(1, 2);
-  head.writeUInt16LE(1, 4);
-  head.writeUInt8(48, 6);
-  head.writeUInt8(48, 7);
-  head.writeUInt16LE(1, 10);
-  head.writeUInt16LE(32, 12);
-  head.writeUInt32LE(png.length, 14);
-  head.writeUInt32LE(22, 18);
-  return Buffer.concat([head, png]);
+  head.writeUInt16LE(sizes.length, 4);
+  let offset = head.length;
+  for (const [index, size] of sizes.entries()) {
+    const entry = 6 + 16 * index;
+    head.writeUInt8(size, entry);
+    head.writeUInt8(size, entry + 1);
+    head.writeUInt16LE(1, entry + 4);
+    head.writeUInt16LE(32, entry + 6);
+    head.writeUInt32LE(images[size].length, entry + 8);
+    head.writeUInt32LE(offset, entry + 12);
+    offset += images[size].length;
+  }
+  return Buffer.concat([head, ...Object.values(images)]);
 }
 
 function writeWebIcons(tree) {
@@ -265,7 +272,25 @@ function writeWebIcons(tree) {
     "assets/prod/t3-code-for-github.png",
     NodeFS.readFileSync(NodePath.join(tree.root, "assets/prod/t3-black-web-apple-touch-180.png")),
   );
-  const icons = { "favicon.ico": favicon() };
+  const images = Object.fromEntries(
+    Object.entries(FAVICONS).map(([size, file]) => [
+      size,
+      NodeFS.readFileSync(NodePath.join(REPO, file)),
+    ]),
+  );
+  const icons = {
+    "favicon.ico": favicon(images),
+    "favicon-16x16.png": images[16],
+    "favicon-32x32.png": images[32],
+  };
+  // Browsers keep a tab icon for a long time, so another picture needs another address.
+  const revision = NodeCrypto.createHash("sha256").update(icons["favicon.ico"]).digest("hex");
+  replaceOnce(
+    tree,
+    "apps/web/index.html",
+    '<link rel="icon" href="/favicon.ico" sizes="48x48" />',
+    `<link rel="icon" href="/favicon.ico?v=${revision.slice(0, 8)}" sizes="16x16 32x32 48x48" />`,
+  );
   for (const [name, size] of Object.entries(TILE_SIZES)) icons[name] = tile(size);
   for (const [name, prod] of Object.entries(PROD_ICONS)) {
     for (const file of [

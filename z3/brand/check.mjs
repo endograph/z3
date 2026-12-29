@@ -7,7 +7,7 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import * as NodeUtil from "node:util";
 
-import { FEATURES, NAME, NOTICE } from "./config.mjs";
+import { FAVICONS, FEATURES, NAME, NOTICE } from "./config.mjs";
 import { keepsCopy } from "./rename.mjs";
 
 const REPO = NodePath.resolve(NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)), "../..");
@@ -151,6 +151,17 @@ export function check(target, output, source = REPO) {
     const html = NodeFS.readFileSync(page, "utf8");
     if (!html.includes('src="/z3-mark.svg"')) problems.push("index.html: no Z3 mark while loading");
     if (!html.includes(`<title>${NAME}</title>`)) problems.push(`index.html: not titled ${NAME}`);
+    if (!/href="\/favicon\.ico\?v=\w+"/u.test(html)) {
+      problems.push(
+        "index.html: the tab icon's address has no version, so browsers keep the old one",
+      );
+    }
+    const favicon = NodeFS.readFileSync(NodePath.join(output, "favicon.ico"));
+    for (const [size, file] of Object.entries(FAVICONS)) {
+      if (!favicon.includes(NodeFS.readFileSync(NodePath.join(REPO, file)))) {
+        problems.push(`favicon.ico: not Z3's transparent icon at ${size} pixels`);
+      }
+    }
     for (const mark of ["z3-mark.svg", "z3-mark-small.svg"]) {
       if (!NodeFS.existsSync(NodePath.join(output, mark))) problems.push(`${mark} is missing`);
     }

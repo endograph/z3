@@ -5,9 +5,19 @@ export const LINK_SCHEME = "z3";
 export const NOTICE =
   "Z3 is an unofficial fork of T3 Code. It is not made, endorsed or supported by T3 Tools Inc.";
 
-/** With the dark tile: browser tabs, installed web apps, the Dock and the home screen. */
+/** With the dark tile: installed web apps, the Dock and the home screen. */
 export const TILE = "assets/foxnet/z3/z3-ios-1024.png";
 export const MAC_ICON = "assets/foxnet/z3/app-icon.icon";
+
+/**
+ * Without it: browser tabs, by size in pixels. Renders of the SVGs beside them. At 16 pixels the
+ * white line inside the neon only blurs, so that size has its own drawing.
+ */
+export const FAVICONS = {
+  16: "assets/foxnet/z3/favicon-16.png",
+  32: "assets/foxnet/z3/favicon-32.png",
+  48: "assets/foxnet/z3/favicon-48.png",
+};
 
 /** Where people get the phone app. Null hides rating, store links and QR codes. */
 export const STORES = { ios: null, android: null };

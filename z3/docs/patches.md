@@ -63,7 +63,9 @@ tree gets the change as a generated commit on a detached HEAD; `z3-mobile-prepar
 the source branch.
 
 `apps/web/public/z3-mark.svg` is the logo without its tile, and `z3-mark-small.svg` has shorter tails
-for text size. The phone's PNGs are renders of them. Icons keep the dark tile.
+for text size. The phone's PNGs are renders of them. Tab icons have no tile either: `favicon-*.png` in
+`assets/foxnet/z3` are renders of the two SVGs there, and the step puts a version in their address so
+that browsers fetch a changed one. Home screen, installed web app and Dock icons keep the dark tile.
 
 ## The desktop app: Z3 beside vanilla
 
