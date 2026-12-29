@@ -94,7 +94,10 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
         onCompose={() => onCompose?.()}
         onSelectionChange={({ nativeEvent }) => {
           const tab = tabs.find((candidate) => candidate === nativeEvent.tab);
-          if (tab) selectTab(tab);
+          if (!tab) return;
+          const reselected = !workspace.settingsOpen && tab === workspace.state.selectedTab;
+          selectTab(tab);
+          if (reselected) workspace.reselectTab(tab);
         }}
         // Keep the host stable while UIKit updates the bars' intrinsic size and safe area together.
         style={{
