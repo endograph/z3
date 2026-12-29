@@ -100,9 +100,9 @@ export const STATUS_DOT_CLASS: Readonly<Record<BotStatusDot, string>> = {
   attention: "bg-warning",
   failed: "bg-error",
   working: "bg-info",
-  // The thread is above a slanted hairline and its subagents below.
+  // The thread is above the slant and its subagents below.
   delegating:
-    "bg-[linear-gradient(var(--split-angle,135deg),var(--contrast-muted-foreground)_calc(50%-0.25px),transparent_calc(50%-0.25px)_calc(50%+0.25px),var(--info)_calc(50%+0.25px))]",
+    "bg-[linear-gradient(var(--split-angle,135deg),var(--contrast-muted-foreground)_50%,var(--info)_50%)]",
   waiting: "bg-muted-foreground",
   unread: "bg-success",
 };
