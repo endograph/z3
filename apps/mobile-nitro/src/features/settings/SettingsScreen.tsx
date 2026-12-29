@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { BetaPassStatus } from "@t3tools/client-runtime/beta-pass";
 import { languageSearchTerms } from "@t3tools/client-runtime/locales";
 import { msg, type Msg } from "gt-i18n";
 import { useMemo, useState } from "react";
@@ -33,6 +34,7 @@ import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { useListBottomPadding } from "../../ui/bottomInsets.ts";
 import { useTheme } from "../../ui/theme.ts";
+import { betaAccountRows, useBetaSignIn } from "../connection/BetaGate.tsx";
 import { NOT_AVAILABLE_YET } from "./controls.tsx";
 import { useSettingsEnvironmentMenu } from "./EnvironmentPicker.tsx";
 import { NAVIGATION_TAB_ICONS } from "./NavigationTabsScreen.tsx";
@@ -190,6 +192,7 @@ function settingsSections(input: {
   readonly environmentCount: number;
   readonly accountLabel: string;
   readonly accountLoaded: boolean;
+  readonly betaStatus: BetaPassStatus;
   readonly noServerTargets: boolean;
   readonly hasAgentFeedback: boolean;
   readonly m: MessageResolver;
@@ -260,6 +263,7 @@ function settingsSections(input: {
           ],
           open: openPage("Access"),
         },
+        ...betaAccountRows(input.betaStatus, m),
         {
           id: "notifications",
           icon: "bell.badge",
@@ -662,6 +666,7 @@ export function SettingsScreen() {
     preferences.navigationTabOrder,
     preferences.hiddenNavigationTabs,
   );
+  const { status: betaStatus } = useBetaSignIn();
   const accountLabel = !accountLoaded
     ? m(msg("Checking"))
     : account === null
@@ -676,6 +681,7 @@ export function SettingsScreen() {
         environmentCount,
         accountLabel,
         accountLoaded,
+        betaStatus,
         noServerTargets,
         hasAgentFeedback,
         m,
@@ -685,6 +691,7 @@ export function SettingsScreen() {
       environmentCount,
       accountLabel,
       accountLoaded,
+      betaStatus,
       noServerTargets,
       hasAgentFeedback,
       m,

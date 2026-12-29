@@ -14,6 +14,7 @@ import type { ComponentRef } from "react";
 import { Platform } from "nitro-ui-core";
 import type { NavigationContainer } from "nitro-ui-navigation";
 
+import { betaSignIn } from "../connection/betaPass.ts";
 import { m } from "../i18n/messages.ts";
 
 import {
@@ -735,12 +736,12 @@ export function installAppLinks(): void {
   installed = true;
   const platform = t3Platform();
   platform.setOpenURLListener((url) => {
-    if (acceptMemberCallback(url)) return;
+    if (betaSignIn.accept(url) !== undefined || acceptMemberCallback(url)) return;
     const link = parseAppLink(url.replace(/^z3:\/\/pair\?/u, "t3nitro://connections/new?"));
-    if (link !== null) openAppLink(link);
+    if (link !== null) betaSignIn.whenOpen(() => openAppLink(link));
   });
   platform.setNotificationResponseListener((body) => {
     const link = notificationLinkFromBody(body);
-    if (link !== null) openAppLink(link);
+    if (link !== null) betaSignIn.whenOpen(() => openAppLink(link));
   });
 }

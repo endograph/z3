@@ -11,12 +11,12 @@ import { useSafeArea } from "../../ui/safeArea.ts";
 import { useTheme } from "../../ui/theme.ts";
 
 // Backgrounds match the edges of the welcome artwork.
-const palettes = {
+export const palettes = {
   dark: { background: "#000000", foreground: "#ffffff", muted: "#aaa9b2", underline: "#626168" },
   light: { background: "#ffffff", foreground: "#000000", muted: "#6c6b74", underline: "#b4b3ba" },
 } as const;
 
-const buttonLayout = {
+export const buttonLayout = {
   minHeight: 54,
   alignSelf: "stretch",
   flexDirection: "row",
