@@ -299,23 +299,44 @@ def digest_of(paths, recipe):
     return digest.hexdigest()[:20]
 
 
+def with_settings(key, settings):
+    """The cache key for a build that bakes in `settings`; unchanged without any."""
+    if not settings:
+        return key
+    return hashlib.sha256(json.dumps([key, settings], sort_keys=True).encode()).hexdigest()[:20]
+
+
 def identity(version):
     check_version(version)
     select_stack(version)
     # Toggling a patch in PATCHES changes the list, so the key.
-    return version + '-' + digest_of([patch_path(name) for name in server_inputs()]
-                                     + [TOOLS / 'scripts/t3-mcp-smoke.py'], SERVER_RECIPE)
+    key = digest_of([patch_path(name) for name in server_inputs()]
+                    + [TOOLS / 'scripts/t3-mcp-smoke.py'], SERVER_RECIPE)
+    return version + '-' + with_settings(key, beta_pass())
+
+
+def build_setting(name):
+    """From the environment, else z3/.env (z3/.env.example)."""
+    env = TOOLS / '.env'
+    saved = re.search(rf'^(?:export )?{name}=(.*)$', env.read_text() if env.is_file() else '', re.M)
+    return os.environ.get(name, saved[1] if saved else '').strip().strip('"\'')
+
+
+def beta_pass():
+    """What the private beta bakes into server and client builds. Empty without it."""
+    names = ('T3CODE_BETA_PASS_ISSUER', 'T3CODE_BETA_PASS_PUBLIC_KEYS')
+    values = {name: value for name in names if (value := build_setting(name))}
+    if len(values) == 1:
+        raise RuntimeError('Set both ' + ' and '.join(names) + ', or neither: one alone turns the beta gate off')
+    return values
 
 
 def link_hosts():
-    """The link hosts for a commons, as the VITE_ settings a client build bakes in: from
-    the environment, else z3/.env (z3/.env.example). Unset ones are left out."""
-    env = TOOLS / '.env'
-    text = env.read_text() if env.is_file() else ''
+    """The link hosts for a commons, as the VITE_ settings a client build bakes in. Unset
+    ones are left out."""
     hosts = {}
     for name in ('Z3_JOIN_HOST', 'Z3_SHARED_HOST'):
-        saved = re.search(rf'^(?:export )?{name}=(.*)$', text, re.M)
-        host = os.environ.get(name, saved[1] if saved else '').strip().strip('"\'')
+        host = build_setting(name)
         if host and not re.fullmatch(r'[a-z0-9-]+(\.[a-z0-9-]+)+', host):
             raise RuntimeError(f'{name} must be a bare lowercase hostname')
         if host:
@@ -330,10 +351,7 @@ def web_identity(version, kind='web'):
     # of the server ones, and those also touch packages/contracts.
     prefix = 'desktop-' if kind == 'desktop' else ''
     key = digest_of([patch_path(name) for name in client_patches(kind)], CLIENT_RECIPE)
-    hosts = link_hosts()
-    if hosts:
-        key = hashlib.sha256(json.dumps([key, hosts], sort_keys=True).encode()).hexdigest()[:20]
-    return version + '-' + prefix + key
+    return version + '-' + prefix + with_settings(key, link_hosts() | beta_pass())
 
 
 def ready(path):
@@ -457,7 +475,8 @@ def build(version, destination):
         focused_tests(source, env, 'server', SERVER_PATCHES)
         # No full typecheck: upstream CI already checks each release, and a
         # whole-server tsc costs ~2 minutes on the build host.
-        run([source / 'node_modules/.bin/vp', 'run', 'build:bundle'], cwd=server, env=env)
+        run([source / 'node_modules/.bin/vp', 'run', 'build:bundle'], cwd=server,
+            env=dict(env, **beta_pass()))
         artifact = work / 'artifact'
         artifact.mkdir()
         # Retain an untouched published installation for diagnostics/rollback.
@@ -563,7 +582,7 @@ def build_web(version, destination, published_client, kind='web'):
         skip_licenses_plugin(source)
         # Release builds ship the client without sourcemaps.
         run([source / 'node_modules/.bin/vp', 'build'], cwd=source / 'apps/web',
-            env=dict(env, T3CODE_WEB_SOURCEMAP='false', **link_hosts()))
+            env=dict(env, T3CODE_WEB_SOURCEMAP='false', **link_hosts(), **beta_pass()))
         out = work / 'web'
         client = out / 'client'
         shutil.copytree(source / 'apps/web/dist', client, ignore=shutil.ignore_patterns('.vite'))

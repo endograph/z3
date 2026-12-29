@@ -70,7 +70,9 @@ export APP_VARIANT=production T3CODE_IOS_PERSONAL_TEAM=1 \
   T3CODE_APPLE_TEAM_ID="$Z3_APPLE_TEAM_ID" T3CODE_MOBILE_UPDATES_ENABLED=0 \
   EXPO_NO_GIT_STATUS=1 CI=1
 # For app.config.ts, and so part of the fingerprint: changing one makes a native build.
-export Z3_JOIN_HOST="${Z3_JOIN_HOST:-}" Z3_SHARED_HOST="${Z3_SHARED_HOST:-}"
+export Z3_JOIN_HOST="${Z3_JOIN_HOST:-}" Z3_SHARED_HOST="${Z3_SHARED_HOST:-}" \
+  T3CODE_BETA_PASS_ISSUER="${T3CODE_BETA_PASS_ISSUER:-}" \
+  T3CODE_BETA_PASS_PUBLIC_KEYS="${T3CODE_BETA_PASS_PUBLIC_KEYS:-}"
 eval "$(fnm env --shell bash)"
 fnm use 26.13.1 >/dev/null
 

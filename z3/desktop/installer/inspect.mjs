@@ -11,6 +11,28 @@ const run = (command, ...args) =>
     stdio: ["ignore", "pipe", "pipe"],
   });
 
+/** The private beta's build values. They are public: every app of the beta carries them. */
+export const BETA_NAMES = ["T3CODE_BETA_PASS_ISSUER", "T3CODE_BETA_PASS_PUBLIC_KEYS"];
+
+/** Every `[name, value, file]` in the env files of `repo` and of the checkout it belongs to. */
+export function savedValues(repo) {
+  const checkout = NodePath.dirname(
+    run("git", "-C", repo, "rev-parse", "--path-format=absolute", "--git-common-dir").trim(),
+  );
+  const saved = [];
+  for (const root of new Set([repo, checkout])) {
+    for (const file of ["z3/.env", ".env", ".env.local"]) {
+      const path = NodePath.join(root, file);
+      if (!NodeFS.existsSync(path)) continue;
+      for (const line of NodeFS.readFileSync(path, "utf8").split("\n")) {
+        const [, name, value] = /^\s*(?:export\s+)?(\w+)=["']?(.*?)["']?\s*$/u.exec(line) ?? [];
+        if (value) saved.push([name, value, file]);
+      }
+    }
+  }
+  return saved;
+}
+
 /** Names for what must not ship, with the text to look for. Messages only ever show the name. */
 function privateValues(repo) {
   const values = new Map([
@@ -19,18 +41,8 @@ function privateValues(repo) {
     ["the computer's name", NodeOS.hostname().replace(/\.local$/u, "")],
     ["the git email", run("git", "-C", repo, "config", "user.email").trim()],
   ]);
-  const checkout = NodePath.dirname(
-    run("git", "-C", repo, "rev-parse", "--path-format=absolute", "--git-common-dir").trim(),
-  );
-  for (const root of new Set([repo, checkout])) {
-    for (const file of ["z3/.env", ".env", ".env.local"]) {
-      const path = NodePath.join(root, file);
-      if (!NodeFS.existsSync(path)) continue;
-      for (const line of NodeFS.readFileSync(path, "utf8").split("\n")) {
-        const [, name, value] = /^\s*(?:export\s+)?(\w+)=["']?(.*?)["']?\s*$/u.exec(line) ?? [];
-        if (value && value.length >= 6) values.set(`${name} from ${file}`, value);
-      }
-    }
+  for (const [name, value, file] of savedValues(repo)) {
+    if (value.length >= 6 && !BETA_NAMES.includes(name)) values.set(`${name} from ${file}`, value);
   }
   return values;
 }

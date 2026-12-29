@@ -9,7 +9,7 @@ import * as NodeURL from "node:url";
 import * as NodeUtil from "node:util";
 
 import { brand, NAME, REPOSITORY } from "./brand.mjs";
-import { inspect } from "./inspect.mjs";
+import { BETA_NAMES, inspect, savedValues } from "./inspect.mjs";
 import { nextVersion, VERSION_PATTERN } from "./version.mjs";
 
 const { values: options } = NodeUtil.parseArgs({
@@ -71,6 +71,14 @@ const env = {
   ].join(":"),
   ...(options["test-feed-port"] ? {} : { T3CODE_DESKTOP_UPDATE_REPOSITORY: REPOSITORY }),
 };
+const saved = savedValues(repo);
+for (const name of BETA_NAMES) {
+  const value = process.env[name] ?? saved.find(([key]) => key === name)?.[1];
+  if (value) env[name] = value;
+}
+if (Boolean(env[BETA_NAMES[0]]) !== Boolean(env[BETA_NAMES[1]])) {
+  throw new Error(`Set both ${BETA_NAMES.join(" and ")}, or neither`);
+}
 if (options.signed) {
   for (const name of ["CSC_NAME", "CSC_KEYCHAIN", "APPLE_KEYCHAIN_PROFILE"]) {
     if (process.env[name]) env[name] = process.env[name];
@@ -87,6 +95,7 @@ const run = (command, ...args) =>
   });
 
 console.log(`${NAME} ${version} from ${commit.slice(0, 11)}, on T3 Code ${upstreamVersion}`);
+console.log(env[BETA_NAMES[0]] ? "The private beta is on" : "Without the private beta");
 run("pnpm", "install", "--frozen-lockfile", "--reporter=silent");
 await brand(source, { version, upstreamVersion });
 run("node", "scripts/i18n-check.ts", "apps/web", "apps/desktop");

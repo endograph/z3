@@ -97,6 +97,15 @@ The web page and both phone apps share their note and error texts in
 `packages/client-runtime/src/memberJoin.ts`. The phone apps read the name of the commons from the same
 public address and send the code only on **Join**.
 
+## The private beta
+
+`T3CODE_BETA_PASS_ISSUER` and `T3CODE_BETA_PASS_PUBLIC_KEYS` in `z3/.env` turn on the sign-in of the
+private beta. The server, web and desktop builds and both iOS scripts take them, and they are in the
+cache keys of all of these, so changing one rebuilds everything. Set both or neither. Without them a
+build has no gate. An app with them still works with servers that have none.
+
+The sign-in service and its keys are described in `infra/relay/email-attester.md`.
+
 ## A commons on Linux
 
 `z3/scripts/t3-mcp-build.py linux-prepare V` builds a shared server for arm64 Linux.

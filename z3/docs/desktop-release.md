@@ -46,7 +46,8 @@ release had an Intel version, every later one needs it too, or Intel Macs cannot
 - It clones the commit to `/private/tmp/z3-desktop-release` and passes on a fixed list of
   environment variables. T3 Code's build bakes in many others, and paths of the checkout would show
   in the app. `inspect.mjs` then searches the finished app for your home folder, email, computer
-  name and every value in `z3/.env`, and stops if it finds one. Only the Apple team's id may appear,
+  name and every value in `z3/.env`, and stops if it finds one. The two public values of the private
+  beta are the exception: the build takes them from the environment or `z3/.env`. Only the Apple team's id may appear,
   inside code signatures: every signed app shows it there, with the team's name.
 - `brand.mjs` writes `packages/shared/src/distribution.ts` and replaces the name in the source and
   in every translation. In the repository `distribution` is `null`, so other builds do not change.

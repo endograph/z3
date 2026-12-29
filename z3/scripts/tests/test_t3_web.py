@@ -159,6 +159,18 @@ class LinkHostTests(unittest.TestCase):
             with patch.dict(os.environ, Z3_JOIN_HOST=bad), self.assertRaises(RuntimeError):
                 self.builder.link_hosts()
 
+    def test_beta_values_change_every_key_and_come_as_a_pair(self):
+        issuer = {'T3CODE_BETA_PASS_ISSUER': 'https://beta.example.test'}
+        both = issuer | {'T3CODE_BETA_PASS_PUBLIC_KEYS': 'pem'}
+        keys = set()
+        for values in ({}, both):
+            with patch.dict(os.environ, values):
+                self.assertEqual(self.builder.beta_pass(), values)
+                keys |= {self.builder.identity('1.2.3'), self.builder.web_identity('1.2.3')}
+        self.assertEqual(len(keys), 4)
+        with patch.dict(os.environ, issuer), self.assertRaises(RuntimeError):
+            self.builder.beta_pass()
+
 
 if __name__ == '__main__':
     unittest.main()
