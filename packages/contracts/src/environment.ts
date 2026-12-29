@@ -210,6 +210,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
       in them. Absent on servers from before linking, which clients must not
       offer linking for. */
   peerLinks: Schema.optionalKey(Schema.Boolean),
+  commonsEnrollment: Schema.optionalKey(Schema.Boolean),
   /** Answers `multiplayer.*`: several people can share this environment, or already do. */
   multiplayer: Schema.optionalKey(Schema.Boolean),
   /** Answers `threadFollows.*`: a thread here can follow another. */

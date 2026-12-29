@@ -100,10 +100,14 @@ export const memberDevice = (): MemberDevice["Service"] => ({
   fetch: (input, init) => window.fetch(input, init),
   attest: async (url, challenge) => {
     if (window.desktopBridge)
-      return openMemberCallback(url, async (value) => {
-        const { readLocalApi } = await import("~/localApi");
-        await readLocalApi()?.shell.openExternal(value);
-      });
+      return openMemberCallback(
+        url,
+        async (value) => {
+          const { readLocalApi } = await import("~/localApi");
+          await readLocalApi()?.shell.openExternal(value);
+        },
+        challenge.nonce,
+      );
     const channel = new BroadcastChannel("z3.member." + challenge.nonce);
     return new Promise<string>((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -183,7 +187,7 @@ export function forwardBrowserReturn() {
       "",
       isThreadInviteToken(pendingReturn.code)
         ? buildThreadInviteUrl(window.location.origin, pendingReturn.code)
-        : "/pair#token=z3m_email&shared=1",
+        : "/pair?join=1",
     );
     return;
   }

@@ -17,6 +17,8 @@ import {
 } from "~/state/memberLinks";
 import { accessConfig } from "../auth/ConnectAgentSurface";
 import { useForgetPeerLink } from "../settings/LinkedEnvironmentsSettings";
+import { Label } from "../ui/label";
+import { Checkbox } from "../ui/checkbox";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { MultiplayerItemRow } from "./MultiplayerItemRow";
@@ -98,9 +100,12 @@ function MemberLinkRow({
   const linkAsMember = useLinkAsMember();
   const [access, setAccess] = useState<MemberLinkAccess>(MEMBER_LINK_DEFAULT_ACCESS);
   const [busy, setBusy] = useState(false);
+  const [enrollDevices, setEnrollDevices] = useState(source.supportsEnrollment === true);
   if (offerOnly && (standing.kind === "linked" || standing.kind === "unknown")) return null;
   if (standing.kind === "linked") {
-    return <LinkedRow source={source} link={standing.link} memberName={memberName} />;
+    return (
+      <LinkedRow sharedId={sharedId} source={source} link={standing.link} memberName={memberName} />
+    );
   }
   return (
     <MultiplayerItemRow
@@ -117,6 +122,12 @@ function MemberLinkRow({
               : gt`Your agents there can then send tasks here. Nothing here can reach ${{ source: source.label }}.`
       }
     >
+      {source.supportsEnrollment ? (
+        <Label>
+          <Checkbox checked={enrollDevices} disabled={busy} onCheckedChange={setEnrollDevices} />
+          {gt`Add other devices automatically`}
+        </Label>
+      ) : null}
       <AccessSelect value={access} onChange={setAccess} disabled={busy} />
       <Button
         size="xs"
@@ -124,7 +135,10 @@ function MemberLinkRow({
         disabled={busy || standing.kind === "unknown"}
         onClick={async () => {
           setBusy(true);
-          await linkAsMember({ source, access, replaces: replacesLink(standing) }, sharedId);
+          await linkAsMember(
+            { source, access, enrollDevices, replaces: replacesLink(standing) },
+            sharedId,
+          );
           setBusy(false);
         }}
       >
@@ -139,16 +153,21 @@ function MemberLinkRow({
 }
 
 function LinkedRow({
+  sharedId,
   source,
   link,
   memberName,
 }: {
   readonly source: MemberLinkSource;
+  readonly sharedId: EnvironmentId;
   readonly link: PeerLinkSummary;
   readonly memberName: string;
 }) {
   const gt = useGT();
   const m = useMessages();
+  const linkAsMember = useLinkAsMember();
+  const failure = useMemberLinkFailure(sharedId);
+  const [changing, setChanging] = useState(false);
   const { busy, forget } = useForgetPeerLink(source.environmentId, link);
   return (
     <MultiplayerItemRow
@@ -156,13 +175,60 @@ function LinkedRow({
       description={
         <>
           {gt`Access level · ${{ access: m(accessConfig[link.access].label) }}`}
+          {failure ? <span className="block">{failure}</span> : null}
           {link.status === "reachable" ? null : (
             <span className="block">{gt`${{ source: source.label }} cannot reach this environment right now.`}</span>
           )}
         </>
       }
     >
-      <Button size="xs" variant="destructive-outline" disabled={busy} onClick={() => void forget()}>
+      <AccessSelect
+        value={link.access}
+        disabled={busy || changing}
+        onChange={async (access) => {
+          setChanging(true);
+          await linkAsMember(
+            {
+              source,
+              access,
+              replaces: true,
+              replaceSessionId: link.sessionId,
+              enrollDevices: link.enrollDevices === true,
+            },
+            sharedId,
+          );
+          setChanging(false);
+        }}
+      />
+      {source.supportsEnrollment ? (
+        <Label>
+          <Checkbox
+            checked={link.enrollDevices === true}
+            disabled={busy || changing}
+            onCheckedChange={async (enrollDevices) => {
+              setChanging(true);
+              await linkAsMember(
+                {
+                  source,
+                  access: link.access,
+                  replaces: true,
+                  replaceSessionId: link.sessionId,
+                  enrollDevices,
+                },
+                sharedId,
+              );
+              setChanging(false);
+            }}
+          />
+          {gt`Add other devices automatically`}
+        </Label>
+      ) : null}
+      <Button
+        size="xs"
+        variant="destructive-outline"
+        disabled={busy || changing}
+        onClick={() => void forget()}
+      >
         {gt({ context: "verb, end a link between environments" })`Unlink`}
       </Button>
     </MultiplayerItemRow>

@@ -99,8 +99,9 @@ export const revokeGrants = Effect.fn("SharedGrants.revoke")(function* (
   yield* sql`UPDATE shared_grant_keys SET revoked_at=${now} WHERE member_id=${id} AND revoked_at IS NULL`;
 });
 
-// Only an owner may replace a pending secret. A continuing factor returns a routing
-// marker, never a pairing credential, so the new device must go through enrollment.
+// Only an owner may replace a pending secret. Pending factor grants return a
+// routing marker so the first device goes through enrollment; once active, a
+// member's devices or vouched hub can pair directly via `pairingFor`.
 export const enrollmentLink = Effect.fn("SharedGrants.enrollmentLink")(function* (
   sql: SqlClient.SqlClient,
   id: MemberId,
@@ -114,8 +115,8 @@ export const enrollmentLink = Effect.fn("SharedGrants.enrollmentLink")(function*
     require_email: string | null;
   }>`SELECT state, invite_token_hash, require_key, require_email FROM shared_grants
     WHERE member_id=${id} AND state IN ('pending','active') AND revoked_at IS NULL AND (membership_expires_at IS NULL OR membership_expires_at>${DateTime.formatIso(now)})`;
-  if (!grant) return;
-  if (grant.state === "pending" && grant.invite_token_hash) {
+  if (!grant || grant.state === "active") return;
+  if (grant.invite_token_hash) {
     if (!manager) return yield* new AdmissionDenied();
     const token =
       (grant.require_email ? "z3e_" : "z3i_") + NodeCrypto.randomBytes(32).toString("base64url");
@@ -126,8 +127,7 @@ export const enrollmentLink = Effect.fn("SharedGrants.enrollmentLink")(function*
     if (!rotated.length) return yield* new AdmissionDenied();
     return { token, expiresAt };
   }
-  if (grant.require_email || grant.require_key)
-    return { token: grant.require_email ? "z3m_email" : "z3m_key" };
+  if (grant.require_email || grant.require_key) return { token: "z3m_auto" };
 });
 
 export const revokeKey = Effect.fn("SharedGrants.revokeKey")(function* (
@@ -142,13 +142,19 @@ export const revokeKey = Effect.fn("SharedGrants.revokeKey")(function* (
       SELECT 1 FROM shared_grants g WHERE g.member_id=${id} AND g.revoked_at IS NULL AND
         (g.require_key=0 OR EXISTS(SELECT 1 FROM shared_grant_keys k WHERE k.member_id=${id} AND k.key_id!=${key} AND k.revoked_at IS NULL)))
     RETURNING grant_id`;
-  if (!removed) return yield* new AdmissionDenied();
+  // A previous attempt may have committed the key removal before session cleanup finished.
+  const grant =
+    removed ??
+    (yield* sql<{
+      grant_id: string;
+    }>`SELECT grant_id FROM shared_grant_keys WHERE member_id=${id} AND key_id=${key} AND revoked_at IS NOT NULL`)[0];
+  if (!grant) return yield* new AdmissionDenied();
   const sessions = yield* sql<{
     session_id: AuthSessionId;
-  }>`SELECT session_id FROM shared_grant_sessions WHERE grant_id=${removed.grant_id} AND key_id=${key}`;
+  }>`SELECT session_id FROM shared_grant_sessions WHERE grant_id=${grant.grant_id} AND key_id=${key}`;
   const pairings = yield* sql<{
     pairing_id: string;
-  }>`SELECT pairing_id FROM shared_grant_pairings WHERE grant_id=${removed.grant_id} AND key_id=${key}`;
+  }>`SELECT pairing_id FROM shared_grant_pairings WHERE grant_id=${grant.grant_id} AND key_id=${key}`;
   return { sessions, pairings };
 });
 
@@ -158,8 +164,32 @@ export const authorizeDeviceLink = Effect.fn("SharedGrants.authorizeDeviceLink")
 ) {
   const now = DateTime.formatIso(yield* DateTime.now);
   const blocked = yield* sql`SELECT 1 FROM shared_grants WHERE member_id=${id} AND
-    (state!='active' OR revoked_at IS NOT NULL OR membership_expires_at<=${now} OR require_email IS NOT NULL OR require_key=1)`;
+    (state!='active' OR revoked_at IS NOT NULL OR membership_expires_at<=${now})`;
   if (blocked.length) return yield* new AdmissionDenied();
+});
+
+/** Binds a pairing link minted for an already-active member to their grant, if they have one. */
+export const bindActiveGrantPairing = Effect.fn("SharedGrants.bindActiveGrantPairing")(function* (
+  sql: SqlClient.SqlClient,
+  memberId: MemberId,
+  pairingId: string,
+  expiresAt: string,
+  keyId?: string,
+) {
+  const [grant] = yield* sql<{
+    grant_id: string;
+  }>`SELECT grant_id FROM shared_grants WHERE member_id=${memberId}`;
+  if (!grant) return;
+  const now = DateTime.formatIso(yield* DateTime.now);
+  yield* sql`DELETE FROM shared_grant_pairings WHERE expires_at<=${now}`;
+  const bound = yield* sql`INSERT INTO shared_grant_pairings(pairing_id,grant_id,key_id,expires_at)
+    SELECT ${pairingId},grant_id,${keyId ?? null},${expiresAt}
+    FROM shared_grants WHERE grant_id=${grant.grant_id} AND state='active' AND revoked_at IS NULL
+      AND (${keyId ?? null} IS NULL OR EXISTS (SELECT 1 FROM shared_grant_keys
+        WHERE grant_id=${grant.grant_id} AND key_id=${keyId ?? null} AND revoked_at IS NULL))
+      AND (membership_expires_at IS NULL OR membership_expires_at>${now})
+    RETURNING pairing_id`;
+  if (!bound.length) return yield* new AdmissionDenied();
 });
 
 type Proofs = {

@@ -1,8 +1,10 @@
+import { unsupportedEnrollment } from "@t3tools/client-runtime/member-people";
 import { useAtomValue } from "@effect/atom-react";
 import { type MemberLinkStanding, memberLinkStanding } from "@t3tools/client-runtime/member-link";
 import {
   createMemberLinkSourceAtoms,
   linkAsMember,
+  linkPersonalHubOnJoin,
   reachableMachine,
   type MemberLinkChoice,
   type MemberLinkOutcome,
@@ -10,7 +12,8 @@ import {
 } from "@t3tools/client-runtime/state/member-links";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Atom from "effect/reactivity/Atom";
-import { useMessages } from "gt-react";
+import { toastManager } from "../components/ui/toast";
+import { useGT, useMessages } from "gt-react";
 
 import { environmentCatalog } from "../connection/catalog";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -39,7 +42,7 @@ const linkFailureAtom = Atom.family((sharedId: EnvironmentId) =>
 const NO_FAILURE = Atom.make(null);
 
 const NO_SOURCE = Atom.make((): MemberLinkSource | null => null);
-const { sourceAtom, ownSourceAtom } = createMemberLinkSourceAtoms({
+const { sourceAtom, ownSourceAtom, enrollmentSourcesAtom } = createMemberLinkSourceAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   presentationAtom: environmentPresentations.presentationAtom,
   canLinkAtom: peerLinkEnvironment.link.permissionAtom,
@@ -58,17 +61,19 @@ export function useMemberLinkSource(sharedId: EnvironmentId | null): MemberLinkS
 }
 
 /** The environment from which this person could follow what they were invited to, this computer's first. */
+export const useEnrollmentSources = () => useAtomValue(enrollmentSourcesAtom);
 export const useOwnLinkSource = () => useAtomValue(ownSourceAtom);
 
 /** What both sides know of the link from `source`. */
 export function useMemberLinkStanding(
   sharedId: EnvironmentId,
-  source: MemberLinkSource,
+  source: MemberLinkSource | null,
 ): MemberLinkStanding {
   const people = useAtomValue(multiplayerEnvironment.peopleAtom(sharedId));
   const held = useEnvironmentQuery(
-    peerLinkEnvironment.list({ environmentId: source.environmentId, input: {} }),
+    source ? peerLinkEnvironment.list({ environmentId: source.environmentId, input: {} }) : null,
   );
+  if (!source) return { kind: "unknown" };
   return memberLinkStanding({
     sourceId: source.environmentId,
     sharedId,
@@ -109,5 +114,54 @@ export function useLinkAsMember() {
       outcome.kind === "failed" ? outcome.reason : null,
     );
     return outcome;
+  };
+}
+
+/** Links this person's personal environment to a newly joined commons once it connects. */
+export function useLinkPersonalHubOnJoin() {
+  const link = useLinkAsMember();
+  const gt = useGT();
+  const m = useMessages();
+  return function attempt(
+    sharedId: EnvironmentId,
+    source: MemberLinkSource,
+    replaceExisting = false,
+  ) {
+    return linkPersonalHubOnJoin({
+      heldLinks: peerLinkEnvironment.list({ environmentId: source.environmentId, input: {} }),
+      replaceExisting,
+      registry: appAtomRegistry,
+      sharedId,
+      source,
+      peopleAtom: multiplayerEnvironment.peopleAtom,
+      presentationAtom: environmentPresentations.presentationAtom,
+      readMachine: readReachableMachine,
+      link,
+    }).then((outcome) => {
+      if (outcome?.kind === "unsupported") {
+        toastManager.add({ type: "info", title: m(unsupportedEnrollment) });
+        return;
+      }
+      if (outcome?.kind === "linked") return;
+      const kept = outcome?.kind === "kept";
+      const id = toastManager.add({
+        type: kept ? "info" : "error",
+        title: kept
+          ? gt`Existing link kept`
+          : gt`Joined, but could not link ${{ source: source.label }}`,
+        description: kept
+          ? gt`Update the existing link to add your other devices?`
+          : outcome?.kind === "failed"
+            ? outcome.reason
+            : gt`Check both connections and server versions.`,
+        actionProps: {
+          children: kept ? gt`Replace link` : gt`Retry`,
+          onClick: () => {
+            toastManager.close(id);
+            void attempt(sharedId, source, kept);
+          },
+        },
+      });
+    });
   };
 }

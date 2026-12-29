@@ -42,7 +42,11 @@ vi.mock("@react-navigation/native", () => ({
   useNavigation: () => harness.navigation,
   useRoute: () => ({ name: "ConnectionsNew" }),
 }));
-vi.mock("@effect/atom-react", () => ({ useAtomValue: () => null }));
+vi.mock("../../connection/catalog", () => ({ environmentCatalog: { peerNotices: "notices" } }));
+vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => vi.fn() }));
+vi.mock("@effect/atom-react", () => ({
+  useAtomValue: (atom: unknown) => (atom === "notices" ? [] : null),
+}));
 vi.mock("@clerk/expo", () => ({ useAuth: () => ({ isLoaded: false, isSignedIn: false }) }));
 vi.mock("expo-camera", () => ({
   CameraView: () => null,
@@ -55,6 +59,8 @@ vi.mock("expo-haptics", () => ({
   notificationAsync: harness.haptics,
   NotificationFeedbackType: { Success: "success", Error: "error" },
 }));
+vi.mock("../../components/ui/Button", () => ({ Button: () => null }));
+vi.mock("../../components/ui/Notice", () => ({ Notice: () => null }));
 vi.mock("../../components/ui/ListRow", () => ({ ListRow: () => null }));
 vi.mock("../../components/ui/Dialog", () => ({ alert: vi.fn() }));
 vi.mock("../../components/ui/ScreenScrollView", () => ({ ScreenScrollView: Children }));
@@ -174,6 +180,10 @@ it("splits a pasted pairing link and preserves the code during address edits", (
       expect(address.value).toBe(value);
       expect(code.value).toBe("replacement-code");
     }
+    const invitation = "https://shared.example.com/pair#token=CODE&shared=1";
+    enter(address, `z3://pair?pairingUrl=${encodeURIComponent(invitation)}`);
+    expect(container.querySelector("p")?.textContent).toBe(invitation);
+    expect(harness.connectPress).not.toHaveBeenCalled();
   } finally {
     act(() => root.unmount());
   }

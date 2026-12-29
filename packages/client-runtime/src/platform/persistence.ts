@@ -58,6 +58,10 @@ export class ConnectionTargetStore extends Context.Service<
     readonly list: Effect.Effect<ReadonlyArray<ConnectionTarget>, ConnectionPersistenceError>;
     readonly listDisabled: Effect.Effect<ReadonlyArray<EnvironmentId>, ConnectionPersistenceError>;
     /** Environments removed on this device and not registered again since. */
+    readonly listRemovedPeers?: Effect.Effect<
+      ReadonlyArray<EnvironmentId>,
+      ConnectionPersistenceError
+    >;
     readonly listRemoved: Effect.Effect<ReadonlyArray<EnvironmentId>, ConnectionPersistenceError>;
     readonly listPinned: Effect.Effect<ReadonlyArray<EnvironmentId>, ConnectionPersistenceError>;
     readonly listLastConnectedRoutes: Effect.Effect<
@@ -87,7 +91,7 @@ export class ConnectionRegistrationStore extends Context.Service<
     ) => Effect.Effect<void, ConnectionPersistenceError>;
     readonly remove: (
       environmentId: EnvironmentId,
-      options?: { readonly preservePin?: boolean },
+      options?: { readonly preservePin?: boolean; readonly signOut?: boolean },
     ) => Effect.Effect<void, ConnectionPersistenceError>;
     readonly setEnabled: (
       environmentId: EnvironmentId,

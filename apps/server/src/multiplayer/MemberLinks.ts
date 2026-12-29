@@ -1,3 +1,4 @@
+import { OWNER_MEMBER_ID } from "@t3tools/contracts/multiplayer";
 import { AuthMcpTokenError } from "@t3tools/contracts/auth";
 import { PeerLinkError } from "@t3tools/contracts/peerLink";
 import * as Schema from "effect/Schema";
@@ -106,7 +107,7 @@ export const layerAuth = Layer.effect(
         }
         if (!store.isShared()) return client;
         const link = store.linkSession(client.sessionId);
-        if (client.peerLink && link && (yield* store.isActive(link.memberId))) return client;
+        if (client.peerLink && link && (yield* store.isLinkActive(link))) return client;
         return yield* refuse("The session does not belong to anyone in this commons.");
       }),
     });
@@ -213,17 +214,20 @@ export const layerOAuth = Layer.effect(
         if (
           entry === undefined ||
           entry.expiresAt <= (yield* Clock.currentTimeMillis) ||
-          !(yield* store.isActive(entry.link.memberId))
+          !(yield* store.isLinkActive(entry.link))
         ) {
           return yield* invalid;
         }
-        const issued = yield* base.exchangeCode(input);
+        const issued = yield* base.exchangeCode({
+          ...input,
+          memberLink: entry.link.memberId !== OWNER_MEMBER_ID,
+        });
         const session = yield* sessions
           .verify(issued.access_token)
           .pipe(Effect.mapError(() => invalid));
         yield* store.bindLinkSession(session.sessionId, entry.link);
         // Someone removed meanwhile was signed out before this session belonged to them.
-        if (!(yield* store.isActive(entry.link.memberId))) {
+        if (!(yield* store.isLinkActive(entry.link))) {
           yield* auth.revokeSession(session.sessionId).pipe(Effect.ignore);
           return yield* invalid;
         }

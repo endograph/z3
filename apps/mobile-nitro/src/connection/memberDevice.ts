@@ -18,5 +18,6 @@ export const deviceLayer = Layer.succeed(MemberDevice, {
   label: "Z3-Mobile",
   callback: "z3://attest",
   fetch: platformFetch,
-  attest: (url) => openMemberCallback(url, (value) => t3Platform().openURL(value)),
+  attest: (url, challenge) =>
+    openMemberCallback(url, (value) => t3Platform().openURL(value), challenge.nonce),
 });

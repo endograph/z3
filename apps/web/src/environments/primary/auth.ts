@@ -17,6 +17,8 @@ import * as HttpClientError from "effect/http/HttpClientError";
 import { recallInvited } from "@t3tools/client-runtime/state/multiplayer";
 import {
   buildThreadInviteUrl,
+  COMMONS_LINK_PATH,
+  COMMONS_SIGN_IN_CODE,
   getPairingTokenFromUrl,
   isMarkedCommonsLink,
   isThreadInviteToken,
@@ -368,7 +370,23 @@ async function readWaitingLink(): Promise<{
 } | null> {
   const url = new URL(window.location.href);
   const token = getPairingTokenFromUrl(url);
-  if (token === null) return null;
+  if (token === null) {
+    const path = url.pathname.replace(/\/+$/u, "");
+    const wantsJoin =
+      path === COMMONS_LINK_PATH ||
+      (path === "/pair" && (url.searchParams.get("join") === "1" || isMarkedCommonsLink(url)));
+    if (!wantsJoin) return null;
+    const { commons, label: name } = await fetchEnvironmentDescriptor();
+    return commons === true || isMarkedCommonsLink(url)
+      ? {
+          commons: {
+            name,
+            token: COMMONS_SIGN_IN_CODE,
+            url: new URL(COMMONS_LINK_PATH, url.origin).href,
+          },
+        }
+      : null;
+  }
   const { commons, label: name } = await fetchEnvironmentDescriptor();
   if (isThreadInviteToken(token)) {
     return { threadInvite: { name, token, url: buildThreadInviteUrl(url.origin, token) } };

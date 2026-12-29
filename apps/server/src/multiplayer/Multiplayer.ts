@@ -10,13 +10,14 @@ import {
   AuthDiagnosticsReadScope,
   AuthFilesystemReadScope,
   AuthFilesystemWriteScope,
+  AuthSettingsWriteScope,
   AuthSourceControlWriteScope,
   AuthStandardClientScopes,
   AuthTerminalOperateScope,
   AuthTerminalReadScope,
   mcpClientScopes,
 } from "@t3tools/contracts/auth";
-import { CommandId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { CommandId, type AuthSessionId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   MemberId,
   type MultiplayerAction,
@@ -35,7 +36,14 @@ import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Config from "effect/Config";
-import { addGrant, authorizeDeviceLink, enrollmentLink, revokeKey } from "./grants.ts";
+import { emailOrigins } from "./emailOrigins.ts";
+import {
+  addGrant,
+  authorizeDeviceLink,
+  bindActiveGrantPairing,
+  enrollmentLink,
+  revokeKey,
+} from "./grants.ts";
 import * as Stream from "effect/Stream";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
@@ -80,7 +88,11 @@ const NEW_PERSON_LINK_TTL = Duration.days(1);
 /** The person's own environment redeems it as soon as it has it. */
 const LINK_CODE_TTL = Duration.minutes(3);
 
-type Caller = { readonly memberId: MemberId; readonly scopes: ReadonlyArray<AuthEnvironmentScope> };
+type Caller = {
+  readonly sessionId?: string;
+  readonly memberId: MemberId;
+  readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
+};
 
 export class Multiplayer extends Context.Service<
   Multiplayer,
@@ -112,11 +124,17 @@ export const layer = Layer.effect(
     const providerAuth = yield* ProviderAuthService.ProviderAuthService;
     const environment = yield* ServerEnvironment.ServerEnvironment;
     const guestShares = yield* GuestShareService.GuestShareService;
-    const canInvite =
+    const emailConfigured =
       (yield* Config.String("T3CODE_EMAIL_ATTESTER_URL").pipe(Config.withDefault(""))) !== "";
+    const canInvite = emailConfigured && (yield* emailOrigins).size > 0;
 
     const isManager = (caller: Caller) =>
       caller.memberId === OWNER_MEMBER_ID && caller.scopes.includes(AuthAccessWriteScope);
+
+    const canEnrollDevices = (caller: Caller) =>
+      (caller.memberId === OWNER_MEMBER_ID ? AuthStandardClientScopes : MEMBER_SCOPES).every(
+        (scope) => caller.scopes.includes(scope),
+      );
 
     const peopleFor = Effect.fn("Multiplayer.peopleFor")(function* (caller: Caller) {
       const canManage = isManager(caller);
@@ -152,11 +170,42 @@ export const layer = Layer.effect(
         })),
         instructions: store.instructions(),
         purpose: store.purpose(),
+        ...(canEnrollDevices(caller) && store.isShared()
+          ? {
+              devices: sessions.flatMap((session) =>
+                MultiplayerStore.memberOfSession(session) !== me ||
+                session.client.deviceType === "bot"
+                  ? []
+                  : [
+                      {
+                        sessionId: session.sessionId,
+                        label:
+                          session.client.label ??
+                          ([session.client.browser, session.client.os]
+                            .filter(Boolean)
+                            .join(" · ") ||
+                            session.client.deviceType),
+                        current: session.sessionId === caller.sessionId,
+                        connected: session.connected,
+                        lastSeen: DateTime.formatIso(session.lastConnectedAt ?? session.issuedAt),
+                      },
+                    ],
+              ),
+            }
+          : {}),
         links: sessions.flatMap((session) => {
           const link = store.linkSession(session.sessionId);
           if (link?.memberId !== me) return [];
           const { environmentId, label, access } = link;
-          return [{ environmentId, label, access, sessionId: session.sessionId }];
+          return [
+            {
+              environmentId,
+              label,
+              access,
+              sessionId: session.sessionId,
+              enrollDevices: link.enrollDevices === true,
+            },
+          ];
         }),
       } satisfies MultiplayerPeople;
     });
@@ -179,6 +228,7 @@ export const layer = Layer.effect(
           contacts: isOwner ? yield* inviteContacts(sql) : [],
           canShare: isManager(caller),
           canInvite,
+          ...(isOwner && emailConfigured && !canInvite ? { emailOriginMissing: true } : {}),
         } satisfies MultiplayerEvent;
       },
       Effect.mapError(() => fail("Could not list who can open threads.")),
@@ -290,29 +340,43 @@ export const layer = Layer.effect(
 
     /** An ordinary pairing link for one more device of this person, or for their first. */
     const pairingFor = Effect.fn("Multiplayer.pairingFor")(
-      function* (memberId: MemberId) {
+      function* (memberId: MemberId, keyId?: string) {
         yield* authorizeDeviceLink(sql, memberId).pipe(
           Effect.mapError(() => fail("Join with your invited email or key.")),
         );
+        let issued;
         if (memberId === OWNER_MEMBER_ID) {
-          return yield* auth.createPairingLink({
+          issued = yield* auth.createPairingLink({
+            ...(store.isShared() ? { subject: MultiplayerStore.memberSubject(memberId) } : {}),
             scopes: AuthStandardClientScopes,
             ttl: DEVICE_LINK_TTL,
           });
+        } else {
+          const member = store.member(memberId);
+          if (member === undefined || member.removed) {
+            return yield* fail("That person is not a member.");
+          }
+          const isNew = (yield* sessionsOf(memberId)).length === 0;
+          // One link per newcomer, so a lost one is worth nothing once they have another.
+          if (isNew) yield* endPairingLinks(memberId);
+          issued = yield* auth.createPairingLink({
+            subject: MultiplayerStore.memberSubject(memberId),
+            scopes: MEMBER_SCOPES,
+            label: member.name,
+            ttl: isNew ? NEW_PERSON_LINK_TTL : DEVICE_LINK_TTL,
+          });
         }
-        const member = store.member(memberId);
-        if (member === undefined || member.removed) {
-          return yield* fail("That person is not a member.");
-        }
-        const isNew = (yield* sessionsOf(memberId)).length === 0;
-        // One link per newcomer, so a lost one is worth nothing once they have another.
-        if (isNew) yield* endPairingLinks(memberId);
-        return yield* auth.createPairingLink({
-          subject: MultiplayerStore.memberSubject(memberId),
-          scopes: MEMBER_SCOPES,
-          label: member.name,
-          ttl: isNew ? NEW_PERSON_LINK_TTL : DEVICE_LINK_TTL,
-        });
+        yield* bindActiveGrantPairing(
+          sql,
+          memberId,
+          issued.id,
+          DateTime.formatIso(issued.expiresAt),
+          keyId,
+        ).pipe(
+          Effect.tapError(() => auth.revokePairingLink(issued.id).pipe(Effect.ignore)),
+          Effect.mapError(() => fail("Join with your invited email or key.")),
+        );
+        return issued;
       },
       Effect.mapError((error) => (error._tag === "MultiplayerError" ? error : fail(error.message))),
       Effect.map((issued) => ({
@@ -426,6 +490,8 @@ export const layer = Layer.effect(
           yield* store.setPurpose(action.text.trim());
           return {};
         case "member.invite": {
+          if (action.email && !canInvite)
+            return yield* fail("This environment is not set up to check email addresses.");
           const id = MemberId.make("m" + NodeCrypto.randomBytes(16).toString("hex"));
           const token = action.link
             ? (action.email ? "z3e_" : "z3i_") + NodeCrypto.randomBytes(32).toString("base64url")
@@ -451,11 +517,20 @@ export const layer = Layer.effect(
             .withTransaction(revokeKey(sql, action.memberId, action.keyId))
             .pipe(Effect.mapError(() => fail("Cannot remove the last required key.")));
           yield* store.peopleChanged;
-          const denied = Effect.mapError(() => fail("Could not sign out this device."));
-          for (const row of removed.pairings)
-            yield* auth.revokePairingLink(row.pairing_id).pipe(denied);
-          for (const row of removed.sessions)
-            yield* auth.revokeSession(row.session_id).pipe(denied);
+          const links = yield* sql<{
+            session_id: AuthSessionId;
+          }>`SELECT session_id FROM shared_link_sessions WHERE member_id=${action.memberId} AND key_id=${action.keyId}`.pipe(
+            Effect.orDie,
+          );
+          const results = yield* Effect.all(
+            [
+              ...removed.pairings.map((row) => auth.revokePairingLink(row.pairing_id)),
+              ...[...removed.sessions, ...links].map((row) => auth.revokeSession(row.session_id)),
+            ],
+            { mode: "result" },
+          );
+          if (results.some((result) => result._tag === "Failure"))
+            return yield* fail("Could not sign out every device.");
           return {};
         }
         case "member.remove":
@@ -532,6 +607,15 @@ export const layer = Layer.effect(
     const run: Multiplayer["Service"]["run"] = Effect.fn("Multiplayer.run")(
       function* (caller, action) {
         const me = caller.memberId;
+        const sourceKey = Effect.gen(function* () {
+          if (!caller.sessionId) return undefined;
+          const [row] = yield* sql<{
+            key_id: string | null;
+          }>`SELECT key_id FROM shared_grant_sessions WHERE session_id=${caller.sessionId}`.pipe(
+            Effect.orDie,
+          );
+          return row?.key_id ?? undefined;
+        });
         if (isInvitedId(me)) {
           if (action.type === "thread.watch") {
             yield* store.changeWatch(me, action);
@@ -567,10 +651,45 @@ export const layer = Layer.effect(
           case "thread.access.remove":
             if (!isManager(caller)) return yield* fail("Only the owner can do that.");
             return yield* share(action);
+          case "device.revoke": {
+            if (
+              !store.isShared() ||
+              !canEnrollDevices(caller) ||
+              !caller.sessionId ||
+              caller.sessionId === action.sessionId
+            )
+              return yield* fail("Choose another device signed in as you.");
+            const sessions = yield* auth
+              .listSessions()
+              .pipe(Effect.mapError(() => fail("Could not list devices.")));
+            const target = sessions.find((session) => session.sessionId === action.sessionId);
+            if (
+              !target ||
+              target.client.deviceType === "bot" ||
+              MultiplayerStore.memberOfSession(target) !== me
+            )
+              return yield* fail("Choose another device signed in as you.");
+            yield* auth
+              .revokeSession(target.sessionId)
+              .pipe(Effect.mapError(() => fail("Could not sign out this device.")));
+            yield* store.peopleChanged;
+            return {};
+          }
+          case "link.revoke": {
+            if (!canEnrollDevices(caller) || store.linkSession(action.sessionId)?.memberId !== me)
+              return yield* fail("You can only revoke your own links from a trusted device.");
+            yield* auth
+              .revokeSession(action.sessionId)
+              .pipe(Effect.mapError(() => fail("Could not revoke this link.")));
+            yield* store.peopleChanged;
+            return {};
+          }
           case "device.link": {
             const memberId = action.memberId ?? me;
             // The owner's own link is as good as the owner, so it takes a device that may share.
-            if ((memberId !== me || me === OWNER_MEMBER_ID) && !isManager(caller)) {
+            if (!canEnrollDevices(caller))
+              return yield* fail("This device cannot enroll other devices.");
+            if (memberId !== me && !isManager(caller)) {
               return yield* fail("You can only link your own devices.");
             }
             const enrollment = store.isShared()
@@ -578,12 +697,24 @@ export const layer = Layer.effect(
                   Effect.mapError(() => fail("Could not issue an invitation.")),
                 )
               : undefined;
-            return enrollment ?? (yield* pairingFor(memberId));
+            return (
+              enrollment ??
+              (yield* pairingFor(memberId, me === memberId ? yield* sourceKey : undefined))
+            );
           }
           case "link.begin": {
             if (!store.isShared()) return yield* fail("This environment is not a commons.");
-            // A link is one more way to use what this session may do.
-            if (!mcpClientScopes(action.access).every((scope) => caller.scopes.includes(scope))) {
+            if (action.enrollDevices && !canEnrollDevices(caller))
+              return yield* fail("This device cannot enroll other devices.");
+            // A link is one more way to use what this session may do. Non-owners never hold
+            // settings:write, and environment-settings tools enforce owner-only separately.
+            const requiredScopes =
+              me === OWNER_MEMBER_ID
+                ? mcpClientScopes(action.access)
+                : mcpClientScopes(action.access).filter(
+                    (scope) => scope !== AuthSettingsWriteScope,
+                  );
+            if (!requiredScopes.every((scope) => caller.scopes.includes(scope))) {
               return yield* fail("This device cannot start work here, so a link cannot either.");
             }
             if (action.environmentId === (yield* environment.getDescriptor).environmentId) {
@@ -596,10 +727,13 @@ export const layer = Layer.effect(
                 label: `Link · ${action.label}`,
               })
               .pipe(Effect.mapError((error) => fail(error.message)));
+            const keyId = yield* sourceKey;
             yield* store.bindLinkCode(
               MultiplayerStore.hashLinkCode(issued.credential),
               {
                 memberId: me,
+                ...(keyId ? { keyId } : {}),
+                enrollDevices: action.enrollDevices === true,
                 environmentId: action.environmentId,
                 label: action.label,
                 access: action.access,

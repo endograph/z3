@@ -14,7 +14,7 @@ import {
   parseMemberKeys,
   type EnrollmentBinding,
 } from "@t3tools/shared/memberIdentity";
-import { isThreadInviteToken } from "@t3tools/shared/remote";
+import { COMMONS_SIGN_IN_CODE, isThreadInviteToken } from "@t3tools/shared/remote";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
@@ -22,6 +22,7 @@ import * as Schema from "effect/Schema";
 import type { ManagedRelayDpopSigner } from "./relay/managedRelay.ts";
 
 export const isEnrollmentCode = (code: string) =>
+  code === COMMONS_SIGN_IN_CODE ||
   code === "z3m_key" ||
   code === "z3m_email" ||
   /^z3[ei]_[A-Za-z0-9_-]{43}$/u.test(code) ||
@@ -98,9 +99,13 @@ export function acceptMemberCallback(value: string) {
   return true;
 }
 
-export function openMemberCallback(url: string, open: (url: string) => void | Promise<unknown>) {
+export function openMemberCallback(
+  url: string,
+  open: (url: string) => void | Promise<unknown>,
+  expectedNonce?: string,
+) {
   return new Promise<string>((resolve, reject) => {
-    const nonce = new URL(url).searchParams.get("nonce")!;
+    const nonce = expectedNonce ?? new URL(url).searchParams.get("nonce")!;
     const cleanup = () => {
       callbacks.delete(nonce);
       clearTimeout(timer);
@@ -154,13 +159,19 @@ export const enrollMember = Effect.fn("MemberEnrollment.enroll")(function* (inpu
       },
       catch: invalid,
     });
+  const dpopJkt = signer ? yield* signer.thumbprint : undefined;
   const challenge =
     input.resume?.challenge ??
-    (yield* decodeChallenge((yield* post(MEMBER_CHALLENGE_PATH, {})).data));
+    (yield* decodeChallenge(
+      (yield* post(MEMBER_CHALLENGE_PATH, {
+        callback: device.callback,
+        device: device.label,
+        ...(dpopJkt ? { dpopJkt } : {}),
+      })).data,
+    ));
   if (input.environmentId && challenge.environmentId !== input.environmentId)
     return yield* invalid();
   const inviteToken = code.startsWith("z3m_") ? undefined : code;
-  const dpopJkt = signer ? yield* signer.thumbprint : undefined;
   if (!dpopJkt && (!inviteToken || !origin.startsWith("http:"))) return yield* invalid();
   // Someone invited to a thread is known by email alone, so no lasting key of theirs is sent.
   const needsEmail = code === "z3m_email" || code.startsWith("z3e_") || isThreadInviteToken(code);
@@ -187,21 +198,28 @@ export const enrollMember = Effect.fn("MemberEnrollment.enroll")(function* (inpu
     );
   });
   if (!input.resume && !needsEmail) {
-    const result = yield* submit();
-    if (result.status === 200) return yield* decodeResult(result.data);
-    if (!needsFactor(result.data) || result.data.required !== "email") return yield* invalid();
+    const canTryKey = code !== COMMONS_SIGN_IN_CODE || challenge.methods.includes("key");
+    if (canTryKey) {
+      const result = yield* submit();
+      if (result.status === 200) return yield* decodeResult(result.data);
+      const canFallbackToEmail =
+        code === COMMONS_SIGN_IN_CODE &&
+        challenge.methods.includes("email") &&
+        challenge.attesterUrl !== undefined &&
+        challenge.attesterRequest !== undefined;
+      if (!canFallbackToEmail && (!needsFactor(result.data) || result.data.required !== "email"))
+        return yield* invalid();
+    }
   }
-  if (!dpopJkt || !challenge.attesterUrl || !challenge.attesterUrl.startsWith("https://"))
+  if (
+    !dpopJkt ||
+    !challenge.attesterUrl ||
+    !challenge.attesterUrl.startsWith("https://") ||
+    !challenge.attesterRequest
+  )
     return yield* invalid();
   const url = new URL(challenge.attesterUrl);
-  url.search = new URLSearchParams({
-    envId: challenge.environmentId,
-    origin,
-    nonce: challenge.nonce,
-    jkt: dpopJkt,
-    device: device.label,
-    callback: device.callback,
-  }).toString();
+  url.search = new URLSearchParams({ req: challenge.attesterRequest }).toString();
   const response =
     input.resume?.response ??
     (yield* Effect.tryPromise({ try: () => device.attest(url.href, challenge), catch: invalid }));

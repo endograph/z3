@@ -39,6 +39,12 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
 | Managed policy                                                                                   | Admin-deployed or signed remote file, read at startup                    | Ceilings and locks the server enforces for every client.                                                                                                                                                                 |
 | Preview pages, HTML renders, file previews, agent output                                         | Rendered by clients                                                      | Untrusted content. It must never run script in the app's origin or reach Electron IPC or Node.                                                                                                                           |
 
+## Commons enrollment
+
+A member can authorize a personal computer to enroll other devices as that member. This trusts the computer with the member’s device grant even when its agents have read-only access. Agent access alone does not grant enrollment. The commons checks the link, key and membership at issuance. Removing the member or originating key cuts off derived access. Unlinking ends future enrollment through that link, while already enrolled devices have independent sessions.
+
+Email challenges bind to a configured server origin. The attester accepts a hosted web return address only when its operator has explicitly allowed it.
+
 ## A real finding crosses one of these
 
 1. **No credential → session.** Any route or socket granting access without

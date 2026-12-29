@@ -10,6 +10,8 @@ const PAIRING_APP_LINK_PARAM = "pairingUrl";
 const COMMONS_PARAM = "shared";
 /** Phones may open this path in the app. A commons sends browsers on from it to its `/pair`. */
 export const COMMONS_LINK_PATH = "/join";
+/** Internal enrollment code used when opening a bare `/join` URL without a one-time secret token. */
+export const COMMONS_SIGN_IN_CODE = "z3m_auto";
 const APP_LINK_PROTOCOL = /^(?:t3code(?:-[a-z]+)?|z3):$/;
 const SUPPORTED_REMOTE_BACKEND_PROTOCOLS = new Set(["http:", "https:", "ws:", "wss:"]);
 
@@ -186,6 +188,10 @@ export const markCommonsLink = (url: URL): URL => {
 export const isMarkedCommonsLink = (url: URL): boolean =>
   readHashParams(url).get(COMMONS_PARAM) === "1";
 
+/** A bare `/join` URL with no secret token: opens key/email sign-in on a commons. */
+export const isCommonsSignInUrl = (url: URL): boolean =>
+  url.pathname.replace(/\/+$/u, "") === COMMONS_LINK_PATH && getPairingTokenFromUrl(url) === null;
+
 const THREAD_INVITE_PREFIX = "z3t_";
 
 /**
@@ -235,7 +241,9 @@ export const readHostedPairingRequest = (url: URL): HostedPairingRequest | null 
  */
 export const buildPairingAppLink = (pairingUrl: string): string => {
   const url = parseUrl(pairingUrl);
-  const isForZ3 = url !== null && (isMarkedCommonsLink(url) || isThreadInviteLink(url));
+  const isForZ3 =
+    url !== null &&
+    (isMarkedCommonsLink(url) || isCommonsSignInUrl(url) || isThreadInviteLink(url));
   const scheme = isForZ3 ? "z3" : "t3code";
   return `${scheme}://pair?${new URLSearchParams([[PAIRING_APP_LINK_PARAM, pairingUrl]])}`;
 };
@@ -282,6 +290,13 @@ export const resolveRemotePairingTarget = (input: {
 
     const credential = getPairingTokenFromUrl(url) ?? "";
     if (!credential) {
+      if (isCommonsSignInUrl(url) || isMarkedCommonsLink(url)) {
+        return {
+          credential: COMMONS_SIGN_IN_CODE,
+          httpBaseUrl: toHttpBaseUrl(url),
+          wsBaseUrl: toWsBaseUrl(url),
+        };
+      }
       throw new RemotePairingTokenMissingError({ host: url.host });
     }
     return {

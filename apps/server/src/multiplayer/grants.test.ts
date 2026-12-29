@@ -5,6 +5,7 @@ import { MemberId } from "@t3tools/contracts/multiplayer";
 import { parseMemberGrant } from "@t3tools/shared/memberIdentity";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import { recordShared } from "./MultiplayerStore.ts";
@@ -12,6 +13,7 @@ import {
   addGrant,
   admit,
   authorizeDeviceLink,
+  bindActiveGrantPairing,
   enrollmentLink,
   provision,
   revokeGrants,
@@ -43,15 +45,17 @@ it.effect("consumes an invite only once and enforces both factors on every subse
     expect(yield* Effect.flip(enroll({ identity, token: "secret" }))).toMatchObject({
       required: "key",
     });
+    expect(yield* Effect.flip(authorizeDeviceLink(sql, id))).toMatchObject({
+      _tag: "AdmissionDenied",
+    });
     const results = yield* Effect.forEach(
       ["a", "b"],
       (nonce) => Effect.option(enroll({ key, identity, nonce, token: "secret" })),
       { concurrency: 2 },
     );
     expect(results.map((r) => r._tag).sort()).toEqual(["None", "Some"]);
-    expect(yield* Effect.flip(authorizeDeviceLink(sql, id))).toMatchObject({
-      _tag: "AdmissionDenied",
-    });
+    // Once active, additional devices can be paired from an existing session or vouched hub.
+    yield* authorizeDeviceLink(sql, id);
     expect(yield* Effect.flip(enroll({ key }))).toMatchObject({ required: "email" });
     expect(
       yield* Effect.flip(enroll({ key, identity: { ...identity, sub: "other" } })),
@@ -95,12 +99,62 @@ it.effect("rotates a lost invite without losing factors and retires a single key
       yield* Effect.flip(sql.withTransaction(admit(sql, { ...proof, token, key }))),
     ).toMatchObject({ required: "email" });
     yield* use(token);
-    expect(yield* enrollmentLink(sql, id, false)).toEqual({ token: "z3m_email" });
-    yield* sql.withTransaction(revokeKey(sql, id, key));
+    // Active members fall through to ordinary device pairing instead of repeating enrollment.
+    expect(yield* enrollmentLink(sql, id, false)).toBeUndefined();
+    const removed = yield* sql.withTransaction(revokeKey(sql, id, key));
+    expect(yield* sql.withTransaction(revokeKey(sql, id, key))).toEqual(removed);
     expect(yield* Effect.isFailure(sql.withTransaction(revokeKey(sql, id, second)))).toBe(true);
     const next = (key: string) =>
       sql.withTransaction(admit(sql, { ...proof, nonce: "another", key, identity }));
     expect(yield* Effect.isFailure(next(key))).toBe(true);
     expect((yield* next(second)).memberId).toBe(id);
+  }).pipe(Effect.provide(db)),
+);
+
+it.effect("ties a pairing to the key behind it, so none outlives the key's removal", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* recordShared(sql);
+    const [sam, kim] = [MemberId.make("sam"), MemberId.make("kim")];
+    const [second, kims] = ["B", "C"].map((char) => "key:es384:" + char.repeat(64)) as [
+      string,
+      string,
+    ];
+    yield* sql`INSERT INTO shared_members(id,name) VALUES(${sam},'Sam'),(${kim},'Kim')`;
+    yield* addGrant(sql, sam, { name: "Sam", email: null, keys: [key, second] });
+    yield* addGrant(sql, kim, { name: "Kim", email: null, keys: [kims] });
+    const expires = "2999-01-01T00:00:00.000Z";
+    const bind = (pairing: string, keyId?: string) =>
+      bindActiveGrantPairing(sql, sam, pairing, expires, keyId);
+    const isRefused = (pairing: string, keyId?: string) => Effect.isFailure(bind(pairing, keyId));
+
+    expect(yield* isRefused("pending", key)).toBe(true);
+    yield* sql.withTransaction(admit(sql, { ...proof, key }));
+    yield* bind("first", key);
+    yield* bind("other", second);
+    yield* bind("keyless");
+    expect(yield* isRefused("unknown", "key:es384:" + "D".repeat(64))).toBe(true);
+    expect(yield* isRefused("someone else's", kims)).toBe(true);
+
+    const race = (name: string) =>
+      Effect.forEach(
+        Array.from({ length: 10 }, (_, index) => `${name} ${index}`),
+        (pairing) => Effect.option(Effect.as(bind(pairing, key), pairing)),
+        { concurrency: "unbounded" },
+      );
+    const [before, removed, after] = yield* Effect.all(
+      [race("before"), sql.withTransaction(revokeKey(sql, sam, key)), race("after")],
+      { concurrency: "unbounded" },
+    );
+    const bound = [...before, ...after];
+    expect(new Set(removed.pairings.map((row) => row.pairing_id))).toEqual(
+      new Set(["first", ...bound.flatMap(Option.toArray)]),
+    );
+    expect(yield* isRefused("late", key)).toBe(true);
+    yield* bind("other again", second);
+
+    yield* revokeGrants(sql, sam);
+    expect(yield* isRefused("removed", second)).toBe(true);
+    expect(yield* isRefused("removed")).toBe(true);
   }).pipe(Effect.provide(db)),
 );

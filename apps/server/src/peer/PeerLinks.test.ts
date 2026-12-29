@@ -167,6 +167,50 @@ const serveApart = (descriptor: ExecutionEnvironmentDescriptor) =>
     Effect.flatMap((server) => serveB(descriptor).pipe(Effect.provideContext(server))),
   );
 
+it.effect("only an explicitly enrolled commons is discoverable for device pairing", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const b = yield* serveB({
+        ...box,
+        commons: true,
+        capabilities: { ...box.capabilities, commonsEnrollment: true },
+      });
+      const a = yield* makeA(laptop);
+      for (const enrollDevices of [false, true, false]) {
+        const access = enrollDevices ? "read-only" : "full-access";
+        const pairing = yield* b.auth.issuePairingCredential({ access, purpose: "peer-link" });
+        yield* a.links.link({ url: b.url, pairingCode: pairing.credential, access, enrollDevices });
+        expect((yield* a.links.enrollmentLinks!).map((link) => link.environmentId)).toEqual(
+          enrollDevices ? [box.environmentId] : [],
+        );
+      }
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+it.effect("personal machines require both full access and opt-in for discovery", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const b = yield* serveB({
+        ...box,
+        capabilities: { ...box.capabilities, commonsEnrollment: true },
+      });
+      const a = yield* makeA(laptop);
+      for (const access of ["read-only", "full-access"] as const) {
+        const pairing = yield* b.auth.issuePairingCredential({ access, purpose: "peer-link" });
+        const link = a.links.link({
+          url: b.url,
+          pairingCode: pairing.credential,
+          access,
+          enrollDevices: true,
+        });
+        if (access === "read-only") yield* Effect.flip(link);
+        else yield* link;
+        expect((yield* a.links.enrollmentLinks!).length).toBe(access === "full-access" ? 1 : 0);
+      }
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
 it.effect("links with a pairing code, and the peer holds its agents to the limits they carry", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -902,6 +946,22 @@ it.effect(
           Result.isFailure(result) ? [result.failure.reason] : [],
         );
         expect(failures).toEqual(["already_linked"]);
+        const replaceSessionId = (yield* a.links.list)[0]?.sessionId;
+        if (!replaceSessionId) throw new Error("Missing peer session");
+        const replace = Effect.gen(function* () {
+          const pairing = yield* b.auth.issuePairingCredential();
+          return yield* a.links.link({
+            url: b.url,
+            pairingCode: pairing.credential,
+            access: "approval-required",
+            replaceSessionId,
+          });
+        });
+        yield* replace;
+        const updated = (yield* a.links.list)[0]?.sessionId;
+        expect(updated).not.toBe(replaceSessionId);
+        expect(yield* Effect.flip(replace)).toMatchObject({ reason: "already_linked" });
+        expect((yield* a.links.list)[0]?.sessionId).toBe(updated);
         // The one that lost ended its session there, and the kept one still works.
         expect((yield* linkedSessions(b)).length).toBe(1);
         yield* probe(a);

@@ -66,6 +66,12 @@ export type SharedGrantKey = typeof SharedGrantKey.Type;
 
 export const MEMBER_CHALLENGE_PATH = "/api/auth/member/challenge";
 export const MEMBER_ENROLL_PATH = "/api/auth/member/enroll";
+export const MemberChallengeRequest = Schema.Struct({
+  callback: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(256))),
+  device: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(64))),
+  dpopJkt: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(64))),
+});
+export type MemberChallengeRequest = typeof MemberChallengeRequest.Type;
 export const MemberChallenge = Schema.Struct({
   challengeToken: TrimmedNonEmptyString,
   environmentId: EnvironmentId,
@@ -73,6 +79,8 @@ export const MemberChallenge = Schema.Struct({
   methods: Schema.Array(Schema.Literals(["key", "email"])),
   keyAlgorithms: Schema.Array(MemberAlgorithm),
   attesterUrl: Schema.optionalKey(TrimmedNonEmptyString),
+  /** Environment-signed request token for the email attester, binding origin, callback, nonce and DPoP key. */
+  attesterRequest: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type MemberChallenge = typeof MemberChallenge.Type;
 export const MemberKeyProof = Schema.Struct({
@@ -116,13 +124,8 @@ export type Member = typeof Member.Type;
 export const MemberThread = Schema.Struct({ threadId: ThreadId, memberId: MemberId });
 export type MemberThread = typeof MemberThread.Type;
 
-/** What a link from someone's own environment may do here; never everything that person may. */
-export const MemberLinkAccess = AuthMcpClientAccess.pick([
-  "read-only",
-  "approval-required",
-  "auto-accept-edits",
-  "auto",
-]);
+/** What a link from someone's own environment may do here. */
+export const MemberLinkAccess = AuthMcpClientAccess;
 export type MemberLinkAccess = typeof MemberLinkAccess.Type;
 
 /** A live link from one of the caller's own environments. Its agents work here as the caller. */
@@ -130,6 +133,7 @@ export const MemberLink = Schema.Struct({
   environmentId: EnvironmentId,
   label: Schema.String,
   access: MemberLinkAccess,
+  enrollDevices: Schema.optionalKey(Schema.Boolean),
   /** The linking side lists the same one for its link. */
   sessionId: AuthSessionId,
 });
@@ -161,6 +165,17 @@ const People = Schema.Struct({
    */
   purpose: Schema.optionalKey(Schema.String),
   /** Only the caller's own. */
+  devices: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        sessionId: AuthSessionId,
+        label: Schema.String,
+        current: Schema.Boolean,
+        connected: Schema.Boolean,
+        lastSeen: IsoDateTime,
+      }),
+    ),
+  ),
   links: ForwardCompatibleArray(MemberLink).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
 });
 
@@ -230,6 +245,7 @@ export const MultiplayerEvent = ForwardCompatibleUnion(
       canShare: Schema.Boolean,
       /** Whether the environment can check an email at all. */
       canInvite: Schema.Boolean,
+      emailOriginMissing: Schema.optionalKey(Schema.Boolean),
     }),
     /** This session was invited to these threads and has nothing else here. */
     Schema.Struct({ type: Schema.Literal("invited"), threadIds: Schema.Array(ThreadId) }),
@@ -267,6 +283,8 @@ export const MultiplayerAction = Schema.Union([
     membershipExpiresAt: Schema.optionalKey(IsoDateTime),
   }),
   /** Links another device to `memberId`; without one, to the caller. */
+  Schema.Struct({ type: Schema.Literal("device.revoke"), sessionId: AuthSessionId }),
+  Schema.Struct({ type: Schema.Literal("link.revoke"), sessionId: AuthSessionId }),
   Schema.Struct({ type: Schema.Literal("device.link"), memberId: Schema.optional(MemberId) }),
   /**
    * A one-time code with which the caller's own environment links here, so its agents can start
@@ -277,6 +295,7 @@ export const MultiplayerAction = Schema.Union([
     environmentId: EnvironmentId,
     label: Schema.String.check(Schema.isMaxLength(120)),
     access: MemberLinkAccess,
+    enrollDevices: Schema.optionalKey(Schema.Boolean),
   }),
   Schema.Struct({
     type: Schema.Literal("member.key.remove"),

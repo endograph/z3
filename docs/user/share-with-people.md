@@ -50,7 +50,7 @@ t3 serve --commons --owner "key:mldsa65:<owner-fingerprint>" \
 
 Replace the placeholders with the copied identifiers. Commas let any listed device sign in. A semicolon requires both factors. Startup grants are initial provisions. Repeating a name, email or key does not change an existing grant or restore a removed person. Keep a second owner key for recovery.
 
-Send the host's `/pair#token=z3m_key&shared=1` URL to the owner and key holders, or `/pair#token=z3m_email&shared=1` to email invitees. These two URLs contain no secret. Email requires a [configured attester](../../infra/relay/email-attester.md). Check the email, hostname and device on the confirmation page before continuing.
+Send the host's `/join` URL to the owner, key holders, and email invitees. That URL contains no secret and automatically runs key or email sign-in. Email requires a [configured attester](../../infra/relay/email-attester.md). Check the email, hostname and device on the confirmation page before continuing.
 
 `--commons` only takes an environment nobody has worked in, and it stays a commons from then on. `--shared`, its earlier name, still works. If something is in the way, the command ends and says what to do.
 
@@ -61,8 +61,8 @@ Open **Settings → Sharing & access → People** of the commons. On the phone, 
 1. Choose **Change name** for yourself, so that others see who you are.
 2. Under **Purpose**, write what this commons is for, who it is for, and what does and does not belong here. Everyone here can read it, and their agents use it to [choose where work belongs](#start-work-there-from-your-own-computer). Leave it empty if you don't need it.
 3. Under **Instructions for agents here**, write what every agent should know or avoid. This text is injected into every agent session in this commons, just like an `AGENTS.md` file. It guides agents and does not restrict them.
-4. Enter the person's name. You can require an email, a list of allowed public keys, or both. Each new device must meet those requirements. For an extra secret, select **Require a one-time invite link**. With no other requirements the link itself grants admission.
-5. Choose **Add person** and send them the link. The phone also shows it as a QR code and can share it with another app. A secret invitation works once for a day. Send it privately. Without a secret the link only opens sign-in.
+4. Enter the person's name and choose **Email** (when email sign-in is set up) or **Invite link**. Under **More options**, you can also pin allowed public keys or require a one-time invite link alongside email/keys.
+5. Choose **Add person** and send them the link. The phone also shows it as a QR code and can share it with another app. A secret invitation works once for a day; send it privately. Without a secret, the link is the commons's `/join` URL and only opens sign-in.
 
 Until they use it, they show as **Not connected yet**. **New link** replaces a link that got lost.
 
@@ -74,11 +74,17 @@ When you get such a link, open it. If the app doesn't open by itself, a page say
 
 On a computer, the page also has a code to scan with your phone. You can paste the link into **Settings → Environments → Add environment** in your own T3 Code app too. If you open the phone app before the link, choose **I have an invitation** and paste it there.
 
-After joining in a browser, choose **Add your phone** (on a phone, **Add another device**) to get a link for your next device. The offer appears once. Later, use **Add a device** in the People list.
+When you join, choose which computers can add your other devices. Only the local computer is selected by default. Any device that can manage a selected computer can join as you. Agents on a newly linked computer need approval to act. Clear all selections to join on this device alone.
+
+After joining, each device connects independently. If you replace a computer, open **People** on a connected device and choose **Unlink** beside the old computer, even if it’s offline. Join on the new computer and enable linking there. Unlinking stops future joins. Devices that already joined stay signed in.
+
+If you lose a device, sign it out of your linked computers first so it can’t rejoin automatically. In the commons, open **People → Your devices** and sign it out there too.
+
+If you remove the commons, open **Add environment** to add it again through a linked computer when available. Otherwise use an invitation. In a standalone browser, choose **Add your phone** (on a phone, **Add another device**), or later use **Add a device** in the People list.
 
 Before your first message, [sign in to your own coding agents](#coding-agent-accounts). Nothing else needs setting up.
 
-**Add a device** gives someone a link for their next browser or phone, with a QR code to scan. **Remove key** signs out devices enrolled with that key. Keep at least one key when a key is required. If you no longer trust someone who had terminal access, destroy the machine and rebuild from trusted sources.
+**Add a device** gives someone a link for their next browser or phone, with a QR code to scan. **Remove key** signs out devices enrolled with that key and ends links and device pairings made through it. Older links created before key tracking need to be unlinked separately. Keep at least one key when a key is required. If you no longer trust someone who had terminal access, destroy the machine and rebuild from trusted sources.
 
 **Remove** signs out all of a person's devices, ends their links, stops their threads and scheduled tasks, closes their terminals, and signs out and deletes their coding agent accounts there. What they wrote stays. So do:
 
@@ -93,7 +99,7 @@ If the commons has a **Purpose**, your agents see it when they look up the envir
 
 The link goes one way: nothing in the commons can reach your computer through T3 Code. A commons cannot link to others at all, and only its people's own links can connect to it; other apps cannot.
 
-The same choice is in **Settings → Sharing & access → People** of the commons, where you can also unlink. The phone app does not have it.
+In **Settings → Sharing & access → People** of the commons on your computer, you can also unlink or change **Add other devices automatically**. Existing links keep this setting off until you turn it on. On a phone you can unlink a computer or replace a link while joining. For links between personal machines, automatic enrollment is optional and requires full access.
 
 ## Work beside each other
 

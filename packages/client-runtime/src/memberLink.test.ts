@@ -54,6 +54,7 @@ it("takes invitations to a commons or a thread out of any link, and no pairing l
   expect(invitation("https://links.example/join#token=x&shared=1")).toBe(
     "https://work.example/pair#token=x&shared=1",
   );
+  expect(invitation("https://links.example/join")).toBe("https://work.example/join");
   for (const other of ["https://home.example/pair#token=x", thread.slice(0, -1)]) {
     expect(invitation(other)).toBeNull();
   }
@@ -68,13 +69,19 @@ it("moves only pairing links between the link host and its environment", () => {
   expect(hosts.forServer("https://work.example/join#token=x")).toBe(
     "https://work.example/pair#token=x",
   );
+  expect(memberPairingUrl("https://work.example/settings", "z3m_auto")).toBe(
+    "https://work.example/join",
+  );
+  expect(hosts.forSharing("https://work.example/join")).toBe("https://links.example/join");
+  expect(hosts.forServer("https://links.example/join")).toBe("https://work.example/join");
   expect(isMemberPairingUrl(direct)).toBe(true);
+  expect(isMemberPairingUrl("https://work.example/join")).toBe(true);
   expect(isMemberPairingUrl("https://work.example/pair#token=x")).toBe(false);
   expect(memberLinkHosts().forSharing(direct)).toBe(direct);
   for (const other of [
     "https://links.example.evil.example/join#token=x",
     "https://links.example/other#token=x",
-    "https://links.example/join",
+    "https://links.example/pair",
     "http://links.example/join#token=x",
     "z3://threads/project/thread",
   ]) {

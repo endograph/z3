@@ -217,7 +217,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           yield* provision(sql, [], [{ name: "Sam", email: null, keys: [key] }]);
           const proof = { thumbprint: "transport", consume: Effect.void };
           const device = Effect.gen(function* () {
-            const challenge = yield* enrollment.challenge;
+            const challenge = yield* enrollment.challenge();
             const keyProof = yield* Effect.promise(() =>
               signMemberChallenge("es384", pair, { ...challenge, dpopJkt: proof.thumbprint }),
             );

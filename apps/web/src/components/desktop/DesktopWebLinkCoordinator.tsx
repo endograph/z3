@@ -1,3 +1,6 @@
+import { useAtomValue } from "@effect/atom-react";
+import { environmentCatalog } from "~/connection/catalog";
+import { peerNoticeMessage } from "@t3tools/client-runtime/member-people";
 import { acceptMemberCallback } from "@t3tools/client-runtime/member-enrollment";
 import { isMemberPairingUrl } from "@t3tools/client-runtime/member-link";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -25,6 +28,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { openFileInPreview, openUrlInPreview } from "../../browser/openFileInPreview";
 import { isPreviewAvailableFor } from "../../browser/previewRuntime";
+import { confirmCommonsLink } from "../multiplayer/JoinOptions";
 import { requestConfirmDialog } from "../../confirmDialog";
 import { connectPairing } from "../../connection/onboarding";
 import { isLocalEnvironmentDisabled } from "../../localEnvironment";
@@ -39,6 +43,7 @@ import { resolveThreadRouteTarget } from "../../threadRoutes";
 import { assetEnvironment } from "../../state/assets";
 import { readProject, readThreadShell } from "../../state/entities";
 import { useEnvironmentHttpBaseUrl, usePrimaryEnvironment } from "../../state/environments";
+import { useLinkPersonalHubOnJoin, useEnrollmentSources } from "../../state/memberLinks";
 import { previewEnvironment } from "../../state/preview";
 import { allReachableShellsLiveAtom } from "../../state/shell";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -94,6 +99,30 @@ export function DesktopWebLinkCoordinator() {
   const m = useMessages();
   const router = useRouter();
   const gt = useGT();
+  const resolveNotice = useMessages();
+  const offers = useAtomValue(environmentCatalog.peerNotices);
+  const dismiss = useAtomCommand(environmentCatalog.respondToPeer);
+  const removePeer = useAtomCommand(environmentCatalog.remove);
+  const shown = useRef(new WeakSet<object>());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- forward background enrollments to the app toast manager
+  useEffect(() => {
+    for (const offer of offers) {
+      if (offer.status !== "added" || shown.current.has(offer)) continue;
+      shown.current.add(offer);
+      void dismiss(offer);
+      const id = toastManager.add({
+        type: "success",
+        title: peerNoticeMessage(offer, resolveNotice),
+        actionProps: {
+          children: gt`Remove`,
+          onClick: () => {
+            toastManager.close(id);
+            void removePeer(offer.environmentId);
+          },
+        },
+      });
+    }
+  }, [offers, dismiss, removePeer, resolveNotice, gt]);
   const primaryEnvironment = usePrimaryEnvironment();
   const openPullRequestsInApp = useClientSettings((settings) => settings.pullRequestLinksOpenInApp);
   const openChangeRequest = useOpenChangeRequestLink();
@@ -105,6 +134,8 @@ export function DesktopWebLinkCoordinator() {
     refresh: true,
   });
   const connectPairingEnvironment = useAtomCommand(connectPairing, { reportFailure: false });
+  const sources = useEnrollmentSources();
+  const linkPersonalHub = useLinkPersonalHubOnJoin();
   const httpBaseUrl = useEnvironmentHttpBaseUrl(primaryEnvironment?.environmentId ?? null);
   const queueRef = useRef(Promise.resolve());
   const pairedUrlsRef = useRef(new Set<string>());
@@ -148,14 +179,16 @@ export function DesktopWebLinkCoordinator() {
       reportPairingFailure(error);
       return;
     }
-    const confirmed =
-      (await requestConfirmDialog(
-        isInvite
-          ? gt`Open the thread shared with you at ${{ origin }}? You sign in with the email you were invited with.`
-          : isMemberPairingUrl(pairingUrl)
-            ? gt`Join the commons at ${{ origin }}?`
-            : gt`Add the backend at ${{ origin }}?`,
-      )) ?? false;
+    const isCommons = isMemberPairingUrl(pairingUrl);
+    const message = isInvite
+      ? gt`Open the thread shared with you at ${{ origin }}? You sign in with the email you were invited with.`
+      : isCommons
+        ? gt`Join the commons at ${{ origin }}?`
+        : gt`Add the backend at ${{ origin }}?`;
+    const { confirmed, selected } =
+      isCommons && !isInvite && sources.length
+        ? await confirmCommonsLink(message, sources)
+        : { confirmed: await requestConfirmDialog(message), selected: null };
     if (!confirmed) return;
     const result = await connectPairingEnvironment({ pairingUrl });
     if (result._tag === "Failure") {
@@ -172,7 +205,10 @@ export function DesktopWebLinkCoordinator() {
       });
       return;
     }
-    pairedUrlsRef.current.add(pairingUrl);
+    if (isCommons && selected && result.value.commons) {
+      void linkPersonalHub(result.value.environmentId, selected);
+    }
+    if (!isCommons) pairedUrlsRef.current.add(pairingUrl);
     toastManager.add({
       type: "success",
       title: gt`Backend added`,

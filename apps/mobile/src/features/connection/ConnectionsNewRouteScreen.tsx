@@ -1,3 +1,6 @@
+import { peerNoticeMessage } from "@t3tools/client-runtime/member-people";
+import { environmentCatalog } from "../../connection/catalog";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { memberIdentity } from "../multiplayer/memberDevice";
 import * as Clipboard from "expo-clipboard";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -144,6 +147,8 @@ function PairingForm({
   account,
 }: PairingFormProps & { readonly account?: "loading" | "signed-in" | "signed-out" }) {
   const m = useMessages();
+  const offers = useAtomValue(environmentCatalog.peerNotices);
+  const respond = useAtomCommand(environmentCatalog.respondToPeer);
   const gt = useGT();
   const { connectionPairingUrl, onChangeConnectionPairingUrl, onConnectPress } =
     useRemoteConnections();
@@ -190,13 +195,17 @@ function PairingForm({
     setOwnAttempt(true);
   };
 
+  // A route to a saved environment is not something to join.
+  const openInvitation = (value: string) => {
+    const url = routeFor === undefined ? invitationUrl(value) : null;
+    if (url === null) return false;
+    onInvitation(url);
+    return true;
+  };
+
   const handleHostChange = (value: string) => {
     const pairingUrl = serverPairingUrl(value);
-    // Its code opens the email sign-in only, which the form has no place for.
-    if (routeFor === undefined && isThreadInviteUrl(pairingUrl)) {
-      onInvitation(pairingUrl);
-      return;
-    }
+    if (openInvitation(pairingUrl)) return;
     const pairing = parsePairingUrl(pairingUrl);
     if (pairing.code) {
       setForShared(isMemberPairingUrl(value));
@@ -217,10 +226,6 @@ function PairingForm({
     if (await camera.request()) setScannerPaused(false);
   };
 
-  // A route to a saved environment is not something to join.
-  const isInvitation = (pairingUrl: string) =>
-    routeFor === undefined && invitationUrl(pairingUrl) !== null;
-
   const handleQrScan = ({ data }: { readonly data: string }) => {
     if (scannerLocked) {
       return;
@@ -230,10 +235,7 @@ function PairingForm({
 
     try {
       const pairingUrl = serverPairingUrl(extractPairingUrlFromQrPayload(data));
-      if (isInvitation(pairingUrl)) {
-        onInvitation(pairingUrl);
-        return;
-      }
+      if (openInvitation(pairingUrl)) return;
       const { host, code } = parsePairingUrl(pairingUrl);
       setHostInput(host);
       setCodeInput(code);
@@ -330,6 +332,19 @@ function PairingForm({
       >
         <View collapsable={false} className="gap-6.5">
           {signInFirst ? signIn : null}
+          {routeFor === undefined &&
+            offers
+              .filter((row) => row.status !== "added")
+              .map((row) => (
+                <Button
+                  key={row.via + row.environmentId}
+                  label={
+                    peerNoticeMessage(row, m) + (row.status === "failed" ? " · " + gt`Retry` : "")
+                  }
+                  disabled={row.status === "requested"}
+                  onPress={() => void respond(row)}
+                />
+              ))}
           <PairingScanCard
             compact={signInFirst}
             cameraActive={cameraActive}

@@ -1,6 +1,11 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it, vi } from "@effect/vitest";
-import { importAttester, verifyEmailAttestation } from "@t3tools/shared/emailAttestation";
+import {
+  EMAIL_ATTESTATION_TYP,
+  EMAIL_ATTESTATION_REQUEST_TYP,
+  importAttester,
+  verifyEmailAttestation,
+} from "@t3tools/shared/emailAttestation";
 import { verifyRelayKeyManifest } from "@t3tools/shared/relayJwt";
 import * as Effect from "effect/Effect";
 import * as Jwk from "effect/jose/Jwk";
@@ -10,30 +15,74 @@ import * as TestClock from "effect/testing/TestClock";
 import worker from "./emailAttester.ts";
 
 it.effect(
-  "requires an Access app assertion and confirmed, device-bound, environment-specific sign-in",
+  "requires an Access app assertion and confirmed, device-bound, environment-signed sign-in",
   () =>
     Effect.gen(function* () {
-      const env = {
+      const env: {
+        ACCESS_ISSUER: string;
+        ACCESS_AUD: string;
+        ATTESTER_ORIGIN: string;
+        ATTESTER_SEED: string;
+        CALLBACKS?: string;
+      } = {
         ACCESS_ISSUER: "https://team.example.com",
         ACCESS_AUD: "app-aud",
         ATTESTER_ORIGIN: "https://auth.example.com",
         ATTESTER_SEED: Buffer.alloc(32, 3).toString("base64url"),
-        TARGETS: '{"env":"https://work.example.com"}',
-        CALLBACKS: '["https://work.example.com/pair"]',
       };
       const now = 1800000000;
       const clock = vi.spyOn(Date, "now").mockReturnValue(now * 1000);
       yield* TestClock.setTime(now * 1000);
-      const binding = { environmentId: "env", nonce: "a".repeat(43), dpopJkt: "b".repeat(43) };
-      const url = new URL("/attest", env.ATTESTER_ORIGIN);
-      url.search = new URLSearchParams({
-        envId: "env",
-        nonce: binding.nonce,
-        jkt: binding.dpopJkt,
-        origin: "https://work.example.com",
-        device: "Laptop",
-        callback: "https://work.example.com/pair",
-      }).toString();
+      const envKeyPair = yield* Effect.promise(() =>
+        crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]),
+      );
+      const envKeyDer = new Uint8Array(
+        yield* Effect.promise(() => crypto.subtle.exportKey("spki", envKeyPair.publicKey)),
+      );
+      const envKeySpki = Buffer.from(envKeyDer).toString("base64url");
+      const envKeyThumbprint = Buffer.from(
+        new Uint8Array(yield* Effect.promise(() => crypto.subtle.digest("SHA-256", envKeyDer))),
+      ).toString("base64url");
+
+      const encoded = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+      const signRequest = async (overrides: Record<string, unknown> = {}) => {
+        const input =
+          encoded({ alg: "EdDSA", typ: EMAIL_ATTESTATION_REQUEST_TYP }) +
+          "." +
+          encoded({
+            aud: env.ATTESTER_ORIGIN,
+            envId: "env",
+            envKey: envKeySpki,
+            origin: "https://work.example.com",
+            callback: "https://work.example.com/pair",
+            nonce: binding.nonce,
+            jkt: binding.dpopJkt,
+            device: "Laptop",
+            iat: now,
+            exp: now + 300,
+            ...overrides,
+          });
+        const sig = await crypto.subtle.sign(
+          { name: "Ed25519" },
+          envKeyPair.privateKey,
+          Buffer.from(input),
+        );
+        return input + "." + Buffer.from(sig).toString("base64url");
+      };
+
+      const binding = {
+        environmentId: "env",
+        envKey: envKeyThumbprint,
+        nonce: "a".repeat(43),
+        dpopJkt: "b".repeat(43),
+      };
+      const makeUrl = async (overrides: Record<string, unknown> = {}) => {
+        const target = new URL("/attest", env.ATTESTER_ORIGIN);
+        target.search = new URLSearchParams({ req: await signRequest(overrides) }).toString();
+        return target;
+      };
+      const url = yield* Effect.promise(() => makeUrl());
+
       const pair = yield* Effect.promise(() =>
         crypto.subtle.generateKey(
           {
@@ -47,8 +96,7 @@ it.effect(
         ),
       );
       const jwk = yield* Effect.promise(() => crypto.subtle.exportKey("jwk", pair.publicKey));
-      const encoded = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
-      const sign = async (type: string) => {
+      const signAccess = async (type: string) => {
         const input =
           encoded({ alg: "RS256", kid: "access" }) +
           "." +
@@ -68,11 +116,11 @@ it.effect(
         );
         return input + "." + Buffer.from(sig).toString("base64url");
       };
-      const assertion = yield* Effect.promise(() => sign("app"));
-      const request = (headers: Record<string, string>, body?: string) =>
+      const assertion = yield* Effect.promise(() => signAccess("app"));
+      const request = (headers: Record<string, string>, body?: string, targetUrl: URL = url) =>
         Effect.promise(() =>
           worker.fetch(
-            new Request(url, { headers, ...(body ? { method: "POST", body } : {}) }),
+            new Request(targetUrl, { headers, ...(body ? { method: "POST", body } : {}) }),
             env,
           ),
         );
@@ -84,7 +132,7 @@ it.effect(
         expect((yield* request({ cookie: "CF_Authorization=" + assertion })).status).toBe(403);
         expect(
           (yield* request({
-            "Cf-Access-Jwt-Assertion": yield* Effect.promise(() => sign("service")),
+            "Cf-Access-Jwt-Assertion": yield* Effect.promise(() => signAccess("service")),
           })).status,
         ).toBe(403);
         const page = yield* request(access);
@@ -131,6 +179,7 @@ it.effect(
         expect((yield* verifyEmailAttestation(pin, token, binding)).sub).toBe("person");
         for (const change of [
           { environmentId: "sibling" },
+          { envKey: "wrong-env-key" },
           { dpopJkt: "other" },
           { nonce: "other" },
         ]) {
@@ -140,40 +189,49 @@ it.effect(
         }
         yield* TestClock.adjust("60 seconds");
         expect(yield* Effect.isFailure(verifyEmailAttestation(pin, token, binding))).toBe(true);
+
         const answer = Effect.fnUntraced(function* (
-          change: Record<string, string>,
+          overrides: Record<string, unknown>,
           sent: Record<string, string> = access,
         ) {
-          for (const [name, value] of Object.entries(change)) url.searchParams.set(name, value);
-          const response = yield* request(sent);
+          const next = yield* Effect.promise(() => makeUrl(overrides));
+          const response = yield* request(sent, undefined, next);
           return [response.status, yield* Effect.promise(() => response.text())] as const;
         });
+
+        // Any HTTPS origin works automatically when its callback is same-origin /pair or z3://attest.
         const [work, relay, other] = ["work", "relay", "other"].map(
           (name) => `https://${name}.example.com`,
         ) as [string, string, string];
-        const at = (origin: string, callback = origin + "/pair") => ({ origin, callback });
-        const refused = (reason: string) => [403, expect.stringContaining(reason)];
-        expect(yield* answer(at(work, other + "/pair"))).toEqual(refused("not allowed to receive"));
-        expect(yield* answer(at(relay))).toEqual(refused("at https://relay.example.com"));
+        expect((yield* answer({ origin: relay, callback: relay + "/pair" }))[0]).toBe(200);
+        expect((yield* answer({ origin: relay, callback: "z3://attest" }))[0]).toBe(200);
+        // Plain HTTP origin allows installed app callback only, never a web callback.
+        expect(
+          (yield* answer({ origin: "http://100.64.0.1:3773", callback: "z3://attest" }))[0],
+        ).toBe(200);
+        expect(
+          (yield* answer({
+            origin: "http://100.64.0.1:3773",
+            callback: "http://100.64.0.1:3773/pair",
+          }))[0],
+        ).toBe(403);
+        // Cross-origin callback is refused unless listed in optional CALLBACKS.
+        expect((yield* answer({ origin: work, callback: other + "/pair" }))[0]).toBe(403);
+        env.CALLBACKS = JSON.stringify([other + "/pair"]);
+        expect((yield* answer({ origin: work, callback: other + "/pair" }))[0]).toBe(200);
+        delete env.CALLBACKS;
 
-        env.TARGETS = JSON.stringify({ env: [work, relay], sibling: other });
-        env.CALLBACKS = JSON.stringify([
-          ...[work, relay, other].map((origin) => origin + "/pair"),
-          "z3://attest",
-        ]);
-        for (const origin of [work, relay]) {
-          expect((yield* answer(at(origin)))[0]).toBe(200);
-          expect((yield* answer(at(origin, "z3://attest")))[0]).toBe(200);
-        }
-        for (const [origin, elsewhere] of [
-          [work, relay],
-          [relay, work],
-          [work, other],
-        ] as const)
-          expect(yield* answer(at(origin, elsewhere + "/pair"))).toEqual([403, "Access denied"]);
-        expect(yield* answer(at(other))).toEqual(refused("at https://other.example.com"));
-        expect(yield* answer({ envId: "unknown" })).toEqual(refused("not set up for email"));
-        expect(yield* answer({}, {})).toEqual([403, "Access denied"]);
+        // Expired, wrong audience, or tampered signed requests are refused.
+        expect((yield* answer({ iat: now + 10 }))[0]).toBe(200);
+        expect((yield* answer({ iat: now + 30 }))[0]).toBe(403);
+        expect((yield* answer({ exp: now - 1 }))[0]).toBe(403);
+        expect((yield* answer({ aud: "https://other-attester.example.com" }))[0]).toBe(403);
+        const tampered = new URL("/attest", env.ATTESTER_ORIGIN);
+        tampered.search = new URLSearchParams({
+          req: (yield* Effect.promise(() => signRequest())).slice(0, -4) + "AAAA",
+        }).toString();
+        expect((yield* request(access, undefined, tampered)).status).toBe(403);
+        expect((yield* answer({}, {}))[0]).toBe(403);
       } finally {
         jwks.mockRestore();
         clock.mockRestore();
@@ -184,7 +242,7 @@ it.effect(
 it.effect("accepts an ML-DSA-87 pin and rejects a classical attestation key", () =>
   Effect.gen(function* () {
     const issuer = "https://auth.example.com";
-    const binding = { environmentId: "work", nonce: "nonce", dpopJkt: "device" };
+    const binding = { environmentId: "work", nonce: "nonce", dpopJkt: "device", envKey: "machine" };
     const pair = yield* Jwk.generateKeyPair({ algorithm: "ML-DSA-87" });
     const publicKey = yield* Jwk.importPublic(pair.publicKey, "ML-DSA-87");
     const pin = yield* importAttester(issuer, yield* Jwk.exportSpki(publicKey, { format: "pem" }));
@@ -195,6 +253,7 @@ it.effect("accepts an ML-DSA-87 pin and rejects a classical attestation key", ()
           sub: "sam",
           iss: issuer,
           aud: "env:work",
+          env_key: binding.envKey,
           nonce: binding.nonce,
           cnf: { jkt: binding.dpopJkt },
           iat: 0,
@@ -202,7 +261,7 @@ it.effect("accepts an ML-DSA-87 pin and rejects a classical attestation key", ()
         }),
       ),
       yield* Jwk.importPrivate(pair.privateKey, "ML-DSA-87"),
-      { typ: "t3-email-attestation+jwt", kid: pin.kid },
+      { typ: EMAIL_ATTESTATION_TYP, kid: pin.kid },
     );
     expect((yield* verifyEmailAttestation(pin, Redacted.value(token), binding)).sub).toBe("sam");
     const other = yield* Jwk.generateKeyPair({ algorithm: "EdDSA" });

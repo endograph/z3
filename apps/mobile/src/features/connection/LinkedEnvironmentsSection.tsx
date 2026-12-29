@@ -1,4 +1,5 @@
-import { useGT, plural, part } from "gt-react-native";
+import { memberLinkDescription } from "@t3tools/client-runtime/member-people";
+import { useMessages, useGT, plural, part } from "gt-react-native";
 import { RegistryContext } from "@effect/atom-react";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import { peerLinkHealth } from "@t3tools/client-runtime/state/peerLinks";
@@ -21,6 +22,7 @@ export function LinkedEnvironmentsSection(props: {
   readonly environmentLabel: string;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const config = useEnvironmentServerConfig(props.environmentId);
   const canRead = useEnvironmentScope(props.environmentId, AuthAccessReadScope);
   const supported = canRead && offersLinkedEnvironments(config);
@@ -95,7 +97,7 @@ export function LinkedEnvironmentsSection(props: {
                 }
                 numberOfLines={2}
               >
-                {status}
+                {memberLinkDescription(link, m)} · {status}
               </Text>
             </View>
           );

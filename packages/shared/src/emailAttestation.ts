@@ -7,12 +7,14 @@ import * as Schema from "effect/Schema";
 import type { EnrollmentBinding } from "./memberIdentity.ts";
 import { readRelayJwtKeyId, relayKeyId } from "./relayJwt.ts";
 
-export const EMAIL_ATTESTATION_TYP = "t3-email-attestation+jwt";
+export const EMAIL_ATTESTATION_TYP = "t3-email-attestation-v2+jwt";
+export const EMAIL_ATTESTATION_REQUEST_TYP = "t3-email-attest-request+jwt";
 const claims = Schema.Struct({
   iss: Schema.String,
   sub: Schema.Trimmed.check(Schema.isNonEmpty()),
   email: NormalizedEmail,
   aud: Schema.String,
+  env_key: Schema.Trimmed.check(Schema.isNonEmpty()),
   nonce: Schema.String,
   cnf: Schema.Struct({ jkt: Schema.String }),
   iat: Schema.Int,
@@ -38,7 +40,7 @@ export const importAttester = Effect.fn("EmailAttestation.import")(function* (
 export const verifyEmailAttestation = Effect.fn("EmailAttestation.verify")(function* (
   pinned: Effect.Success<ReturnType<typeof importAttester>>,
   token: string,
-  binding: EnrollmentBinding,
+  binding: EnrollmentBinding & { readonly envKey: string },
 ) {
   if ((yield* readRelayJwtKeyId(token)) !== pinned.kid) return yield* new InvalidEmailAttestation();
   const audience = "env:" + binding.environmentId;
@@ -47,13 +49,14 @@ export const verifyEmailAttestation = Effect.fn("EmailAttestation.verify")(funct
     issuer: pinned.issuer,
     audience,
     maxTokenAge: "60 seconds",
-    clockTolerance: "0 seconds",
+    clockTolerance: "15 seconds",
   });
   const value = verified.claims;
   const now = Math.floor((yield* Clock.currentTimeMillis) / 1000);
   if (
     value.aud !== audience ||
-    value.iat > now ||
+    value.env_key !== binding.envKey ||
+    value.iat > now + 15 ||
     value.exp <= now ||
     value.exp > value.iat + 60 ||
     value.nonce !== binding.nonce ||

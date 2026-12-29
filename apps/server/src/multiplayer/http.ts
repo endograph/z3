@@ -1,6 +1,7 @@
 import {
   MEMBER_CHALLENGE_PATH,
   MEMBER_ENROLL_PATH,
+  MemberChallengeRequest,
   MemberEnrollRequest,
 } from "@t3tools/contracts/multiplayer";
 import { isPrivateNetworkHost, isTailnetHost } from "@t3tools/shared/hostClassification";
@@ -29,12 +30,22 @@ const denied = (error: unknown) =>
   );
 
 export const layer = Layer.mergeAll(
-  HttpRouter.add("GET", "/join", HttpServerResponse.redirect("/pair", { headers })),
+  HttpRouter.add("GET", "/join", HttpServerResponse.redirect("/pair?join=1", { headers })),
   HttpRouter.add(
     "POST",
     MEMBER_CHALLENGE_PATH,
     Effect.gen(function* () {
-      return yield* (yield* Enrollment.Enrollment).challenge;
+      const request = yield* HttpServerRequest.HttpServerRequest;
+      const origin = Option.map(requestUrl(request), (url) => url.origin);
+      const body = yield* request.json.pipe(
+        Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(4096)),
+        Effect.flatMap(Schema.decodeUnknownEffect(MemberChallengeRequest)),
+        Effect.orElseSucceed(() => ({}) as MemberChallengeRequest),
+      );
+      return yield* (yield* Enrollment.Enrollment).challenge({
+        ...(Option.isSome(origin) ? { origin: origin.value } : {}),
+        ...body,
+      });
     }).pipe(Effect.flatMap(success), Effect.catch(denied)),
   ),
   HttpRouter.add(

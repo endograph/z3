@@ -866,6 +866,19 @@ const make = Effect.gen(function* () {
       ),
   );
 
+  // Session cleanup can be interrupted after the grant transaction commits.
+  const verifyPerson = (subject: string, sessionId: AuthSessionId, now: DateTime.Utc) =>
+    isPersonSubject(subject)
+      ? personGrant(sql, subject, now, { sessionId }).pipe(
+          Effect.mapError((cause) =>
+            cause._tag === "AdmissionDenied"
+              ? new SessionTokenRevokedError({ sessionId, revokedAt: now })
+              : new SessionCredentialVerificationError({ sessionId, cause }),
+          ),
+          Effect.asVoid,
+        )
+      : Effect.void;
+
   const verify: SessionStore["Service"]["verify"] = Effect.fn("SessionStore.verify")(
     function* (token) {
       if (devAuth?.matches(token)) {
@@ -960,6 +973,7 @@ const make = Effect.gen(function* () {
         });
       }
 
+      yield* verifyPerson(row.value.subject, claims.sid, observedAt);
       return {
         sessionId: claims.sid,
         token,
@@ -1000,6 +1014,7 @@ const make = Effect.gen(function* () {
         observedAt,
       });
     }
+    yield* verifyPerson(row.value.subject, sessionId, observedAt);
   });
 
   const extend: SessionStore["Service"]["extend"] = Effect.fn("SessionStore.extend")(

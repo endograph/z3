@@ -1,12 +1,21 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { MCP_PEER_LINK_SOFTWARE_ID } from "@t3tools/contracts/auth";
+import {
+  AuthAccessWriteScope,
+  type AuthEnvironmentScope,
+  AuthOrchestrationReadScope,
+  AuthStandardClientScopes,
+  MCP_PEER_LINK_SOFTWARE_ID,
+} from "@t3tools/contracts/auth";
 import { AuthSessionId, EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { MemberId, OWNER_MEMBER_ID } from "@t3tools/contracts/multiplayer";
 import { expect, it } from "@effect/vitest";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -17,20 +26,25 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as PeerClientPairing from "../peer/PeerClientPairing.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as MemberLinks from "./MemberLinks.ts";
+import { MEMBER_SCOPES } from "./Multiplayer.ts";
 import * as MultiplayerStore from "./MultiplayerStore.ts";
+import { addGrant, admit, revokeKey } from "./grants.ts";
 
-const layer = MemberLinks.layerOAuth.pipe(
-  Layer.provide(McpOAuth.layer),
+const layer = Layer.mergeAll(
+  MemberLinks.layerOAuth.pipe(Layer.provide(McpOAuth.layer)),
+  PeerClientPairing.layerIssuer,
+).pipe(
   Layer.provideMerge(MemberLinks.layerAuth),
   Layer.provideMerge(EnvironmentAuth.layer),
   Layer.provideMerge(MultiplayerStore.layer.pipe(Layer.provide(ProjectionStore.layer))),
   Layer.provide(ManagedPolicy.layerTest()),
   Layer.provide(ServerSettings.layerTest()),
-  Layer.provide(
+  Layer.provideMerge(
     Layer.effectDiscard(Effect.flatMap(SqlClient.SqlClient, MultiplayerStore.recordShared)).pipe(
       Layer.provideMerge(Sqlite.layerMemory),
     ),
@@ -59,15 +73,16 @@ const share = Effect.gen(function* () {
   yield* store.saveMember({ id: alice, name: "Alice", removed: false });
 });
 
-const linkCode = Effect.gen(function* () {
+const linkCodeFor = Effect.fnUntraced(function* (access: MultiplayerStore.LinkBinding["access"]) {
   const auth = yield* EnvironmentAuth.EnvironmentAuth;
-  return (yield* auth.issuePairingCredential({ access: link.access, purpose: "peer-link" }))
-    .credential;
+  return (yield* auth.issuePairingCredential({ access, purpose: "peer-link" })).credential;
 });
+const linkCode = linkCodeFor(link.access);
 
 const approveWith = Effect.fnUntraced(function* (
   code: string,
   software: string | undefined = MCP_PEER_LINK_SOFTWARE_ID,
+  access: MultiplayerStore.LinkBinding["access"] = link.access,
 ) {
   const oauth = yield* McpOAuth.McpOAuth;
   const client = yield* oauth.register({
@@ -88,7 +103,7 @@ const approveWith = Effect.fnUntraced(function* (
   const redirect = yield* oauth.approve({
     request: requestWith(),
     authorization,
-    decision: { _tag: "pairing-code", code, access: link.access },
+    decision: { _tag: "pairing-code", code, access },
   });
   const exchange = oauth.exchangeCode({
     request: requestWith(),
@@ -173,5 +188,252 @@ it.effect("a guest link is listed for the owner and whose thread it is, not for 
     expect(yield* listFor("custom-cli-subject")).toEqual(shares);
     expect(yield* listFor(MultiplayerStore.memberSubject(alice))).toEqual([ownLink]);
     expect(yield* listFor("mcp-client")).toEqual([]);
+  }).pipe(Effect.provide(layer)),
+);
+
+const laptopKey = "key:mldsa65:" + "A".repeat(64);
+const desktopKey = "key:es384:" + "B".repeat(64);
+
+/** An active member who signed in with their laptop's key and may use their desktop's. */
+const enroll = Effect.fnUntraced(function* (memberId: MemberId) {
+  yield* share;
+  const sql = yield* SqlClient.SqlClient;
+  yield* addGrant(sql, memberId, { name: "Alice", email: null, keys: [laptopKey, desktopKey] });
+  const exp = (yield* Clock.currentTimeMillis) + 60_000;
+  yield* sql.withTransaction(admit(sql, { nonce: "enroll", exp, key: laptopKey }));
+});
+
+/** The session of a link that Alice's own environment made. */
+const linkAs = Effect.fnUntraced(function* (binding: MultiplayerStore.LinkBinding) {
+  const store = yield* MultiplayerStore.MultiplayerStore;
+  const code = yield* linkCodeFor(binding.access);
+  yield* store.bindLinkCode(MultiplayerStore.hashLinkCode(code), binding, Duration.minutes(1));
+  const { exchange } = yield* approveWith(code, undefined, binding.access);
+  return yield* authenticate((yield* exchange).access_token);
+});
+
+const pair = Effect.fnUntraced(function* (
+  caller: EnvironmentAuth.McpClientSession,
+  clientLabel = "Alice's iPhone",
+  scopes: ReadonlyArray<AuthEnvironmentScope> = AuthStandardClientScopes,
+) {
+  const issuer = yield* PeerClientPairing.PeerClientPairingIssuer;
+  return (yield* issuer.issue(caller, { scopes, clientLabel })).credential;
+});
+
+const redeem = Effect.fnUntraced(function* (credential: string) {
+  const auth = yield* EnvironmentAuth.EnvironmentAuth;
+  return yield* auth.exchangeBootstrapCredentialForAccessToken(credential, undefined, {
+    deviceType: "mobile",
+  });
+});
+
+const enrollAlice = enroll(alice);
+
+const sessionsOf = Effect.fnUntraced(function* (memberId: MemberId) {
+  const auth = yield* EnvironmentAuth.EnvironmentAuth;
+  const subject = MultiplayerStore.memberSubject(memberId);
+  return (yield* auth.listSessions()).filter((session) => session.subject === subject);
+});
+
+it.effect.each(["read-only", "full-access"] as const)(
+  "a %s link pairs a member's devices only if they said so, and never as the owner",
+  (access) =>
+    Effect.gen(function* () {
+      yield* enrollAlice;
+      const unasked = yield* linkAs({ ...link, access });
+      const declined = yield* linkAs({ ...link, access, enrollDevices: false });
+      for (const caller of [unasked, declined]) {
+        const refused = yield* Effect.flip(pair(caller));
+        expect(refused._tag).toBe("PeerClientPairingRefused");
+      }
+
+      const caller = yield* linkAs({ ...link, access, enrollDevices: true, keyId: laptopKey });
+      const all = yield* redeem(yield* pair(caller));
+      expect(new Set(all.scope.split(" "))).toEqual(new Set(MEMBER_SCOPES));
+      const narrow = yield* redeem(
+        yield* pair(caller, "Alice's watch", [AuthOrchestrationReadScope, AuthAccessWriteScope]),
+      );
+      expect(narrow.scope).toBe(AuthOrchestrationReadScope);
+      expect(yield* sessionsOf(alice)).toHaveLength(2);
+      const auth = yield* EnvironmentAuth.EnvironmentAuth;
+      const subjects = (yield* auth.listSessions()).map((session) => session.subject);
+      expect(subjects).not.toContain("one-time-token");
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("pairing devices does not let a read-only link make a stronger link", () =>
+  Effect.gen(function* () {
+    yield* enrollAlice;
+    const issuer = yield* PeerClientPairing.PeerClientPairingIssuer;
+    const caller = yield* linkAs({
+      ...link,
+      access: "read-only",
+      enrollDevices: true,
+      keyId: laptopKey,
+    });
+    const refused = yield* Effect.flip(
+      issuer.issue(caller, {
+        scopes: AuthStandardClientScopes,
+        clientLabel: "Alice's laptop",
+        link: { access: "full-access", sourceEnvironmentId: EnvironmentId.make("other") },
+      }),
+    );
+    expect(refused).toMatchObject({ reason: "not_a_full_access_link" });
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a link made over a link keeps its key and may not pair devices by itself", () =>
+  Effect.gen(function* () {
+    yield* enrollAlice;
+    const store = yield* MultiplayerStore.MultiplayerStore;
+    const issuer = yield* PeerClientPairing.PeerClientPairingIssuer;
+    const caller = yield* linkAs({
+      ...link,
+      access: "full-access",
+      enrollDevices: true,
+      keyId: laptopKey,
+    });
+    const tablet = EnvironmentId.make("alice-tablet");
+    const { credential } = yield* issuer.issue(caller, {
+      scopes: AuthStandardClientScopes,
+      clientLabel: "Alice's laptop",
+      link: { access: "full-access", sourceEnvironmentId: tablet },
+    });
+    const made = yield* store.takeLinkCode(MultiplayerStore.hashLinkCode(credential));
+    expect(made).toMatchObject({ memberId: alice, environmentId: tablet, keyId: laptopKey });
+    expect(made?.enrollDevices ?? false).toBe(false);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each([alice, OWNER_MEMBER_ID])(
+  "removing a key of %s ends every device paired through its links, and no others",
+  (memberId) =>
+    Effect.gen(function* () {
+      yield* enroll(memberId);
+      const sql = yield* SqlClient.SqlClient;
+      const auth = yield* EnvironmentAuth.EnvironmentAuth;
+      const enrolling = { ...link, memberId, access: "full-access", enrollDevices: true } as const;
+      const laptop = yield* linkAs({ ...enrolling, keyId: laptopKey });
+      const desktop = yield* linkAs({ ...enrolling, keyId: desktopKey });
+
+      const devices = Array.from({ length: 8 }, (_, index) => `Device ${index}`);
+      yield* Effect.forEach(devices, (name) => Effect.flatMap(pair(laptop, name), redeem), {
+        concurrency: 4,
+      });
+      const laptopSessions = (yield* sessionsOf(memberId)).map((session) => session.sessionId);
+      expect(laptopSessions).toHaveLength(devices.length);
+      yield* redeem(yield* pair(desktop));
+      const unused = yield* pair(laptop);
+
+      // Pairings race the removal. Each must be refused or come out worthless.
+      const race = Effect.forEach(devices, (name) => Effect.option(pair(laptop, name)), {
+        concurrency: "unbounded",
+      });
+      const [before, removed, after] = yield* Effect.all(
+        [race, sql.withTransaction(revokeKey(sql, memberId, laptopKey)), race],
+        { concurrency: "unbounded" },
+      );
+      const racing = [...before, ...after];
+      expect(new Set(removed.sessions.map((row) => row.session_id))).toEqual(
+        new Set(laptopSessions),
+      );
+      for (const credential of [unused, ...racing.flatMap(Option.toArray)]) {
+        expect(yield* Effect.isFailure(redeem(credential))).toBe(true);
+      }
+      expect((yield* Effect.flip(pair(laptop)))._tag).toBe("PeerClientPairingRefused");
+
+      // As Multiplayer does with what the removal names.
+      for (const row of removed.sessions) yield* auth.revokeSession(row.session_id);
+      expect(yield* sessionsOf(memberId)).toHaveLength(1);
+      yield* redeem(yield* pair(desktop));
+      expect(yield* sessionsOf(memberId)).toHaveLength(2);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("removing a key ends the links still being made with it", () =>
+  Effect.gen(function* () {
+    yield* enrollAlice;
+    const sql = yield* SqlClient.SqlClient;
+    const store = yield* MultiplayerStore.MultiplayerStore;
+    const codeWith = Effect.fnUntraced(function* (keyId: string) {
+      const code = yield* linkCode;
+      const hash = MultiplayerStore.hashLinkCode(code);
+      yield* store.bindLinkCode(hash, { ...link, keyId }, Duration.minutes(1));
+      return code;
+    });
+    const unused = yield* codeWith(laptopKey);
+    const approved = yield* approveWith(yield* codeWith(laptopKey));
+    const other = yield* approveWith(yield* codeWith(desktopKey));
+
+    yield* sql.withTransaction(revokeKey(sql, alice, laptopKey));
+    const connects = (code: string) =>
+      Effect.flatMap(approveWith(code), ({ exchange }) => exchange);
+    expect(yield* Effect.isFailure(connects(unused))).toBe(true);
+    expect(yield* Effect.isFailure(approved.exchange)).toBe(true);
+    yield* authenticate((yield* other.exchange).access_token);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("removing a person refuses their pairings, both new and already handed out", () =>
+  Effect.gen(function* () {
+    yield* enrollAlice;
+    const store = yield* MultiplayerStore.MultiplayerStore;
+    const enrolling = { ...link, enrollDevices: true } as const;
+    const links = [
+      yield* linkAs({ ...enrolling, access: "read-only", keyId: laptopKey }),
+      yield* linkAs({ ...enrolling, access: "full-access", keyId: desktopKey }),
+      yield* linkAs({ ...enrolling, access: "full-access" }),
+    ];
+    const unused = yield* Effect.forEach(links, (caller) => pair(caller));
+
+    yield* store.saveMember({ id: alice, name: "Alice", removed: true });
+    for (const credential of unused) {
+      expect(yield* Effect.isFailure(redeem(credential))).toBe(true);
+    }
+    for (const caller of links) {
+      expect((yield* Effect.flip(pair(caller)))._tag).toBe("PeerClientPairingRefused");
+    }
+    expect(yield* sessionsOf(alice)).toEqual([]);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("links from before the choice existed pair no devices, and a choice is kept", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const reopened = Effect.map(
+      Layer.build(
+        Layer.fresh(
+          MultiplayerStore.layer.pipe(
+            Layer.provide(ProjectionStore.layer),
+            Layer.provide(NodeCrypto.layer),
+          ),
+        ),
+      ),
+      Context.get(MultiplayerStore.MultiplayerStore),
+    );
+    yield* sql`DROP TABLE shared_link_codes`;
+    yield* sql`CREATE TABLE shared_link_codes (
+      code_hash TEXT PRIMARY KEY, member_id TEXT NOT NULL, environment_id TEXT NOT NULL,
+      label TEXT NOT NULL, access TEXT NOT NULL, expires_at INTEGER NOT NULL)`;
+    yield* sql`DROP TABLE shared_link_sessions`;
+    yield* sql`CREATE TABLE shared_link_sessions (
+      session_id TEXT PRIMARY KEY, member_id TEXT NOT NULL, environment_id TEXT NOT NULL,
+      label TEXT NOT NULL, access TEXT NOT NULL)`;
+    yield* sql`INSERT INTO shared_link_sessions
+      VALUES ('old', ${alice}, ${link.environmentId}, ${link.label}, 'full-access')`;
+
+    const upgraded = yield* reopened;
+    expect(upgraded.linkSession("old")).toMatchObject({ memberId: alice, access: "full-access" });
+    expect(upgraded.linkSession("old")?.enrollDevices ?? false).toBe(false);
+    const chosen = { ...link, enrollDevices: true, keyId: laptopKey };
+    yield* upgraded.saveMember({ id: alice, name: "Alice", removed: false });
+    yield* upgraded.bindLinkCode("code", chosen, Duration.minutes(1));
+    yield* upgraded.bindLinkSession("new", chosen);
+
+    const restarted = yield* reopened;
+    expect(restarted.linkSession("old")?.enrollDevices ?? false).toBe(false);
+    expect(restarted.linkSession("new")).toEqual(chosen);
+    expect(yield* restarted.takeLinkCode("code")).toEqual(chosen);
   }).pipe(Effect.provide(layer)),
 );

@@ -3530,6 +3530,7 @@ const layerWsRpc = (
         const linkedFollows = yield* LinkedFollows.LinkedFollows;
         const caller = {
           memberId: MultiplayerStore.memberOfSession(currentSession),
+          sessionId: currentSession.sessionId,
           scopes: currentSession.scopes,
         };
         const pullRequests = yield* PullRequestService.PullRequestService;
@@ -4449,8 +4450,13 @@ const layerWsRpc = (
           [WS_METHODS.serverGetStorageCleanupReport]: () => storageCleanup.reports,
           [WS_METHODS.serverGetDatabaseStorage]: () => databaseStorage.status,
           [WS_METHODS.serverReclaimDatabaseSpace]: () => databaseStorage.requestReclaim,
-          [WS_METHODS.peerLinksList]: (_input) =>
-            peerLinks.list.pipe(Effect.map((links) => ({ links }))),
+          [WS_METHODS.peerLinksList]: ({ enrollmentOnly }) =>
+            enrollmentOnly
+              ? (peerLinks.disabled === undefined && peerLinks.enrollmentLinks
+                  ? peerLinks.enrollmentLinks
+                  : Effect.succeed([])
+                ).pipe(Effect.map((enrollmentCandidates) => ({ links: [], enrollmentCandidates })))
+              : peerLinks.list.pipe(Effect.map((links) => ({ links }))),
           [WS_METHODS.peerLinksNames]: (_input) =>
             peerLinks.names.pipe(Effect.map((links) => ({ links }))),
           [WS_METHODS.peerLinksLink]: (input) => peerLinks.link(input),

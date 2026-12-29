@@ -4,6 +4,7 @@ import type { PeerLinkSummary } from "@t3tools/contracts/peerLink";
 import {
   COMMONS_LINK_PATH,
   getPairingTokenFromUrl,
+  isCommonsSignInUrl,
   isMarkedCommonsLink,
   isThreadInviteToken,
   markCommonsLink,
@@ -16,12 +17,18 @@ const PAIR_PATH = "/pair";
 
 /** An ordinary pairing link for someone who will work in the commons at `baseUrl`. */
 export function memberPairingUrl(baseUrl: string, token: string): string {
+  if (token === "" || token.startsWith("z3m_")) {
+    return new URL(COMMONS_LINK_PATH, baseUrl).href;
+  }
   return markCommonsLink(setPairingTokenOnUrl(new URL(PAIR_PATH, baseUrl), token)).href;
 }
 
 export function isMemberPairingUrl(value: string): boolean {
   const url = parseUrl(value.trim());
-  return url !== null && getPairingTokenFromUrl(url) !== null && isMarkedCommonsLink(url);
+  if (url === null) return false;
+  return (
+    isCommonsSignInUrl(url) || (getPairingTokenFromUrl(url) !== null && isMarkedCommonsLink(url))
+  );
 }
 
 /** A link that lets one invited person read one thread. */
@@ -42,8 +49,12 @@ export function memberLinkHosts(linkHost?: string, sharedHost?: string) {
     if (!linkHost || !sharedHost) return value;
     const url = parseUrl(value.trim());
     if (url === null || url.origin !== `https://${from}`) return value;
-    if (![COMMONS_LINK_PATH, PAIR_PATH].includes(url.pathname.replace(/\/$/, ""))) return value;
-    return getPairingTokenFromUrl(url) === null ? value : `https://${to}${path}${url.hash}`;
+    const normalizedPath = url.pathname.replace(/\/$/, "");
+    if (![COMMONS_LINK_PATH, PAIR_PATH].includes(normalizedPath)) return value;
+    if (getPairingTokenFromUrl(url) === null) {
+      return normalizedPath === COMMONS_LINK_PATH ? `https://${to}${COMMONS_LINK_PATH}` : value;
+    }
+    return `https://${to}${path}${url.hash}`;
   };
   const forServer = (value: string) =>
     move(move(value, linkHost, sharedHost, PAIR_PATH), sharedHost, sharedHost, PAIR_PATH);

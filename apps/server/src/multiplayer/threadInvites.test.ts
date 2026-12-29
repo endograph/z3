@@ -1,11 +1,13 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
+  AuthOrchestrationReadScope,
   AuthThreadWatchScope,
   type EnvironmentAuthorizationError,
   MCP_PEER_LINK_SOFTWARE_ID,
 } from "@t3tools/contracts/auth";
 import {
+  EnvironmentId,
   CommandId,
   EventId,
   ProjectId,
@@ -46,6 +48,8 @@ import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as McpOAuth from "../auth/McpOAuth.ts";
 import * as RpcAuthorization from "../auth/RpcAuthorization.ts";
 import { CloudManagedEndpointRuntime } from "../cloud/ManagedEndpointRuntime.ts";
+import { hostKeyThumbprint } from "@t3tools/shared/hostRequest";
+import * as EnvironmentKeys from "../cloud/environmentKeys.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as GuestShareService from "../guest/GuestShareService.ts";
 import * as NativeAppIconResolver from "../assets/NativeAppIconResolver.ts";
@@ -118,6 +122,7 @@ const layerWith = (databaseLayer?: DatabaseLayer) =>
     ),
     Layer.provideMerge(CommandOutputHub.layer),
     Layer.provideMerge(MemberLinks.layerAuth),
+    Layer.provideMerge(EnvironmentKeys.layer),
     Layer.provideMerge(EnvironmentAuth.layer),
     Layer.provideMerge(Layer.merge(MultiplayerStore.layer, OrchestrationEventStore.layer)),
     Layer.provide(layerConnect),
@@ -132,6 +137,7 @@ const layerWith = (databaseLayer?: DatabaseLayer) =>
     Layer.provide(
       ConfigProvider.layer(
         ConfigProvider.fromUnknown({
+          T3CODE_EMAIL_ORIGINS: "https://work.example.com",
           T3CODE_EMAIL_ATTESTER_URL: attesterUrl,
           T3CODE_EMAIL_ATTESTER_PUBLIC_KEY: attesterPem,
         }),
@@ -146,6 +152,27 @@ const layerWith = (databaseLayer?: DatabaseLayer) =>
     ),
   );
 const layer = layerWith();
+it.live("only signs email challenges for configured origins, including hosted web callbacks", () =>
+  Effect.gen(function* () {
+    yield* setUp;
+    const enrollment = yield* Enrollment.Enrollment;
+    const input = {
+      origin: "https://work.example.com",
+      callback: "https://app.example.com/pair",
+      device: "Web",
+      dpopJkt: "a".repeat(43),
+    };
+    expect((yield* enrollment.challenge(input)).attesterRequest).toBeDefined();
+    expect(
+      (yield* enrollment.challenge({ ...input, origin: "https://unknown.example.com" }))
+        .attesterRequest,
+    ).toBeUndefined();
+    expect(
+      (yield* enrollment.challenge({ ...input, callback: "https://app.example.com/elsewhere" }))
+        .attesterRequest,
+    ).toBeUndefined();
+  }).pipe(Effect.scoped, Effect.provide(layerWith())),
+);
 const layerCommons = layerWith(
   Layer.effectDiscard(
     Effect.flatMap(SqlClient.SqlClient, MultiplayerStore.recordShared).pipe(Effect.orDie),
@@ -219,6 +246,7 @@ const attest = Effect.fnUntraced(function* (
       sub: `subject of ${address}`,
       email: address,
       aud: `env:${challenge.environmentId}`,
+      env_key: hostKeyThumbprint((yield* EnvironmentKeys.EnvironmentSigningKey).publicKey),
       nonce: challenge.nonce,
       cnf: { jkt },
       iat,
@@ -234,7 +262,7 @@ const proof = { thumbprint: "device", consume: Effect.void };
 const signIn = Effect.fnUntraced(function* (token: string, address: string = email) {
   const enrollment = yield* Enrollment.Enrollment;
   const auth = yield* EnvironmentAuth.EnvironmentAuth;
-  const challenge = yield* enrollment.challenge;
+  const challenge = yield* enrollment.challenge();
   const emailJwt = yield* attest(challenge, address, proof.thumbprint);
   const body = { challengeToken: challenge.challengeToken, inviteToken: token, emailJwt };
   const enrolled = yield* enrollment.enroll(body, proof);
@@ -622,7 +650,7 @@ it.live("a member of a commons who was also invited signs in as the one their li
     const { token, multiplayer } = yield* setUp;
     const enrollment = yield* Enrollment.Enrollment;
     const joinCommons = Effect.gen(function* () {
-      const { challengeToken, ...challenge } = yield* enrollment.challenge;
+      const { challengeToken, ...challenge } = yield* enrollment.challenge();
       const emailJwt = yield* attest(challenge, email, proof.thumbprint);
       return yield* enrollment.enroll({ challengeToken, emailJwt }, proof);
     });
@@ -658,7 +686,57 @@ it.live("members read what a commons is for, and someone invited to a thread doe
     const store = yield* MultiplayerStore.MultiplayerStore;
     yield* store.saveMember({ id: sam, name: "Sam", removed: false });
     const member = { memberId: sam, scopes: Multiplayer.MEMBER_SCOPES };
+    const auth = yield* EnvironmentAuth.EnvironmentAuth;
+    const issue = Effect.fnUntraced(function* (person = member) {
+      const device = yield* multiplayer.run(person, { type: "device.link" });
+      return yield* auth.createBrowserSession(device.token!, { deviceType: "desktop" });
+    });
+    yield* issue();
+    yield* issue();
+    const [current, lost] = (yield* multiplayer.people(member)).devices!;
+    if (!current || !lost) throw new Error("Missing member devices");
+    const caller = { ...member, sessionId: current.sessionId };
+    const action = { type: "device.revoke", sessionId: lost.sessionId } as const;
+    expect((yield* multiplayer.people(caller)).devices).toHaveLength(2);
+    yield* Effect.flip(multiplayer.run(caller, { ...action, sessionId: current.sessionId }));
+    yield* Effect.flip(
+      multiplayer.run({ ...caller, scopes: [AuthOrchestrationReadScope] }, action),
+    );
+    const other = { ...member, memberId: MemberId.make("other-member") };
+    yield* store.saveMember({ id: other.memberId, name: "Other", removed: false });
+    yield* issue(other);
+    const [foreign] = (yield* multiplayer.people(other)).devices!;
+    if (!foreign) throw new Error("Missing other member device");
+    yield* Effect.flip(multiplayer.run(caller, { ...action, sessionId: foreign.sessionId }));
+    expect((yield* multiplayer.people(other)).devices).toEqual([foreign]);
+    yield* multiplayer.run(caller, action);
+    expect((yield* multiplayer.people(caller)).devices?.map((d) => d.sessionId)).toEqual([
+      current.sessionId,
+    ]);
     expect(yield* multiplayer.people(member)).toMatchObject(texts);
+    const enroll = {
+      type: "link.begin",
+      environmentId: EnvironmentId.make("other"),
+      label: "Other",
+      access: "read-only",
+      enrollDevices: true,
+    } as const;
+    for (const memberId of [sam, OWNER_MEMBER_ID]) {
+      yield* Effect.flip(
+        multiplayer.run({ memberId, scopes: [AuthOrchestrationReadScope] }, enroll),
+      );
+    }
+    const code = (yield* multiplayer.run(member, enroll)).token!;
+    yield* linkWith(code);
+    const [machine] = (yield* multiplayer.people(member)).links;
+    expect(machine?.enrollDevices).toBe(true);
+    const revoke = { type: "link.revoke", sessionId: machine!.sessionId } as const;
+    yield* Effect.flip(multiplayer.run(owner, revoke));
+    yield* Effect.flip(
+      multiplayer.run({ memberId: sam, scopes: [AuthOrchestrationReadScope] }, revoke),
+    );
+    yield* multiplayer.run(member, revoke);
+    expect((yield* multiplayer.people(member)).links).toEqual([]);
     yield* Effect.flip(multiplayer.run(member, { type: "purpose.set", text: "Mine" }));
     yield* Effect.flip(multiplayer.run(invited, { type: "purpose.set", text: "Mine" }));
 

@@ -23,6 +23,7 @@ import {
   ConnectionCatalogDocument,
   EMPTY_CONNECTION_CATALOG_DOCUMENT,
   catalogRoutes,
+  forgetRemovedConnectionsInCatalog,
   lastConnectedRoutesFromCatalog,
   setRoutesInCatalog,
   putRemoteDpopTokenInCatalog,
@@ -219,7 +220,19 @@ describe("ConnectionCatalogDocument", () => {
     expect(removed).toEqual({
       ...EMPTY_CONNECTION_CATALOG_DOCUMENT,
       removedEnvironmentIds: [ENVIRONMENT_ID],
+      removedPeerIds: [ENVIRONMENT_ID],
     });
+    const oldCatalog = {
+      ...EMPTY_CONNECTION_CATALOG_DOCUMENT,
+      removedEnvironmentIds: [ENVIRONMENT_ID],
+    };
+    expect(forgetRemovedConnectionsInCatalog(oldCatalog).removedPeerIds).toEqual([ENVIRONMENT_ID]);
+    const signedOut = forgetRemovedConnectionsInCatalog(removed);
+    expect(signedOut.removedPeerIds).toEqual([ENVIRONMENT_ID]);
+    expect(registerConnectionInCatalog(signedOut, registration).removedPeerIds).toEqual([]);
+    expect(
+      removeConnectionFromCatalog(registered, ENVIRONMENT_ID, { signOut: true }).removedPeerIds,
+    ).toEqual([]);
     expect(registerConnectionInCatalog(removed, registration).removedEnvironmentIds).toEqual([]);
   });
 

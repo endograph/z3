@@ -29,19 +29,26 @@ it.effect(
         callback: "z3://attest",
         identity,
         attest: async (url) => {
-          expect(new URL(url).searchParams.get("jkt")).toBe(binding.dpopJkt);
+          expect(new URL(url).searchParams.get("req")).toBe("signed-attester-request");
           return "z3://attest#nonce=nonce&emailJwt=attestation";
         },
         fetch: async (url, init) => {
           const request = new Request(url, init);
-          if (request.url === origin + "/api/auth/member/challenge")
+          if (request.url === origin + "/api/auth/member/challenge") {
+            expect(await request.json()).toEqual({
+              callback: "z3://attest",
+              device: "Mobile",
+              dpopJkt: binding.dpopJkt,
+            });
             return Response.json({
               ...binding,
               methods: ["key", "email"],
               keyAlgorithms: ["mldsa65"],
               challengeToken: "signed",
               attesterUrl: "https://auth.example.com/attest",
+              attesterRequest: "signed-attester-request",
             });
+          }
           expect(request.headers.get("DPoP")).toBe("proof");
           const body = decodeRequest(await request.json());
           observed.push(await verifyMemberChallenge(body.keyProof!, binding));

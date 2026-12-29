@@ -45,7 +45,15 @@ vi.mock(import("~/state/peerLinks"), async (original) => {
 vi.mock(import("~/state/environments"), async (original) => ({
   ...(await original()),
   useEnvironment: ((environmentId: string | null) =>
-    environmentId === "nucbox" ? { environmentId, label: "nucbox" } : null) as never,
+    environmentId === "nucbox"
+      ? { environmentId, label: "nucbox" }
+      : environmentId === "mac"
+        ? {
+            environmentId,
+            label: "mac",
+            serverConfig: { environment: { capabilities: { commonsEnrollment: true } } },
+          }
+        : null) as never,
 }));
 vi.mock(import("~/state/session"), async (original) => ({
   ...(await original()),
@@ -114,6 +122,19 @@ describe("LinkEnvironmentDialog", () => {
     });
   });
 
+  it("enables automatic enrollment only when the user selects it at full access", async () => {
+    await using _screen = await renderDialog();
+    await userEvent.click(page.getByRole("combobox", { name: "What agents here may do there" }));
+    await userEvent.click(page.getByRole("option", { name: /full access/i }));
+    const enroll = page.getByRole("checkbox", { name: "Add other devices automatically" });
+    await expect.element(enroll).not.toBeChecked();
+    await userEvent.click(enroll);
+    await userEvent.fill(page.getByPlaceholder("From Sharing & access there, or t3 pair"), "CODE");
+    await userEvent.click(page.getByRole("button", { name: "Link", exact: true }));
+    await vi.waitFor(() => expect(mocks.link).toHaveBeenCalledOnce());
+    expect(linkInput()).toMatchObject({ access: "full-access", enrollDevices: true });
+  });
+
   it("still names the map machine when its address only gains surrounding spaces", async () => {
     await using _screen = await renderDialog();
 
@@ -168,7 +189,7 @@ describe("LinkEnvironmentDialog", () => {
     await vi.waitFor(() => expect(mocks.link).toHaveBeenCalledOnce());
     expect(mocks.pairThrough).toHaveBeenCalledWith({
       environmentId: through.viaEnvironmentId,
-      input: { environmentId: vmId, access: "approval-required" },
+      input: { environmentId: vmId, access: "approval-required", sourceEnvironmentId: sourceId },
     });
     expect(linkInput()).toMatchObject({
       url: "https://vm.other.example",

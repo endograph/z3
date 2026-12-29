@@ -1,5 +1,8 @@
 import { NormalizedEmail } from "@t3tools/contracts/multiplayer";
-import { EMAIL_ATTESTATION_TYP } from "@t3tools/shared/emailAttestation";
+import {
+  EMAIL_ATTESTATION_REQUEST_TYP,
+  EMAIL_ATTESTATION_TYP,
+} from "@t3tools/shared/emailAttestation";
 import { memberPqcSigner } from "@t3tools/shared/memberPqc";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Result from "effect/Result";
@@ -10,18 +13,38 @@ interface Bindings {
   ACCESS_AUD: string;
   ATTESTER_ORIGIN: string;
   ATTESTER_SEED: string;
-  TARGETS: string;
-  CALLBACKS: string;
+  /** Optional JSON array of additional trusted HTTPS callback URLs (e.g. a hosted web client). */
+  CALLBACKS?: string;
 }
 
 const bytes = (value: string) => new TextEncoder().encode(value);
-const digest = async (value: string) =>
-  Base64Url.encode(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes(value))));
+const digest = async (value: string | Uint8Array<ArrayBuffer>) =>
+  Base64Url.encode(
+    new Uint8Array(
+      await crypto.subtle.digest("SHA-256", typeof value === "string" ? bytes(value) : value),
+    ),
+  );
 const segment = (value: unknown) => Base64Url.encode(bytes(JSON.stringify(value)));
 const parse = <A>(schema: Schema.Codec<A, unknown>, part: string) =>
   Schema.decodeUnknownSync(schema)(JSON.parse(Result.getOrThrow(Base64Url.decodeString(part))));
 const text = Schema.Trimmed.check(Schema.isNonEmpty());
 const Header = Schema.Struct({ alg: Schema.Literal("RS256"), kid: text });
+const RequestHeader = Schema.Struct({
+  alg: Schema.Literal("EdDSA"),
+  typ: Schema.Literal(EMAIL_ATTESTATION_REQUEST_TYP),
+});
+const RequestClaims = Schema.Struct({
+  aud: text,
+  envId: text,
+  envKey: text,
+  origin: text,
+  callback: text,
+  nonce: text,
+  jkt: text,
+  device: text,
+  iat: Schema.Int,
+  exp: Schema.Int,
+});
 const Identity = Schema.Struct({
   iss: text,
   aud: Schema.Array(text),
@@ -35,9 +58,6 @@ const Identity = Schema.Struct({
 const Jwks = Schema.Struct({
   keys: Schema.Array(Schema.Struct({ kid: text, kty: Schema.Literal("RSA"), n: text, e: text })),
 });
-const decodeTargets = Schema.decodeSync(
-  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Union([text, Schema.Array(text)]))),
-);
 const decodeCallbacks = Schema.decodeSync(Schema.fromJsonString(Schema.Array(text)));
 const decodeJwks = Schema.decodeUnknownSync(Jwks);
 const headers = {
@@ -98,6 +118,40 @@ async function verifyAccess(request: Request, env: Bindings, now: number) {
   return { sub: claims.sub, email: NormalizedEmail.make(claims.email.trim().toLowerCase()) };
 }
 
+async function verifySignedRequest(raw: string, env: Bindings, now: number) {
+  const parts = raw.split(".");
+  if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) return;
+  parse(RequestHeader, parts[0]);
+  const claims = parse(RequestClaims, parts[1]);
+  if (
+    claims.aud !== env.ATTESTER_ORIGIN ||
+    claims.iat > now + 15 ||
+    claims.exp <= now ||
+    claims.exp > claims.iat + 300
+  )
+    return;
+  const spki = new Uint8Array(Result.getOrThrow(Base64Url.decode(claims.envKey)));
+  const key = await crypto.subtle.importKey("spki", spki, { name: "Ed25519" }, false, ["verify"]);
+  const verified = await crypto.subtle.verify(
+    { name: "Ed25519" },
+    key,
+    new Uint8Array(Result.getOrThrow(Base64Url.decode(parts[2]))),
+    bytes(parts[0] + "." + parts[1]),
+  );
+  if (!verified) return;
+  return { ...claims, envKeyThumbprint: await digest(spki) };
+}
+
+function isAllowedCallback(origin: string, callback: string, env: Bindings): boolean {
+  if (callback === "z3://attest") return true;
+  if (origin.startsWith("https://") && callback === `${origin}/pair`) return true;
+  if (!env.CALLBACKS) return false;
+  const extra = decodeCallbacks(env.CALLBACKS);
+  if (!extra.includes(callback)) return false;
+  const parsed = new URL(callback);
+  return parsed.protocol === "https:" && parsed.href === callback && !parsed.hash;
+}
+
 async function handle(request: Request, env: Bindings) {
   const url = new URL(request.url);
   if (url.origin !== env.ATTESTER_ORIGIN || url.protocol !== "https:") return deny();
@@ -122,37 +176,16 @@ async function handle(request: Request, env: Bindings) {
   const now = Math.floor(Date.now() / 1000);
   const identity = await verifyAccess(request, env, now);
   if (!identity) return deny();
-  const param = (key: string) => url.searchParams.get(key) ?? "";
-  const envId = param("envId"),
-    origin = param("origin"),
-    nonce = param("nonce"),
-    jkt = param("jkt"),
-    device = param("device"),
-    callback = param("callback");
-  const targets = decodeTargets(env.TARGETS);
-  const callbacks = decodeCallbacks(env.CALLBACKS);
-  const origins = Object.hasOwn(targets, envId) ? [targets[envId] ?? []].flat() : [];
-  if (origins.length === 0)
-    return deny("This machine is not set up for email sign-in. Ask the person who runs it.");
-  if (new URL(origin).origin !== origin) return deny();
-  if (!origins.includes(origin))
-    return deny(
-      `This machine is not set up for email sign-in at ${origin}. Ask the person who runs it to allow this address, or to send a link with another one.`,
-    );
-  if (!callbacks.includes(callback))
+  const signed = await verifySignedRequest(url.searchParams.get("req") ?? "", env, now);
+  if (!signed) return deny("This sign-in request is invalid or expired. Start again from the app.");
+  const { envId, origin, nonce, jkt, device, callback, envKeyThumbprint } = signed;
+  if (new URL(origin).origin !== origin || !["http:", "https:"].includes(new URL(origin).protocol))
+    return deny();
+  if (!isAllowedCallback(origin, callback, env))
     return deny(
       "The app or page that asked for this sign-in is not allowed to receive it. Ask the person who runs this machine.",
     );
   if (
-    !["http:", "https:"].includes(new URL(origin).protocol) ||
-    (Object.values(targets).flat().includes(new URL(callback).origin) &&
-      new URL(callback).origin !== origin) ||
-    !(
-      callback === "z3://attest" ||
-      (callback.startsWith("https://") &&
-        new URL(callback).href === callback &&
-        !new URL(callback).hash)
-    ) ||
     !/^[\w-]{43}$/u.test(jkt) ||
     !/^[\w-]{43}$/u.test(nonce) ||
     !/^[\p{L}\p{N} ._()-]{1,64}$/u.test(device)
@@ -197,6 +230,7 @@ async function handle(request: Request, env: Bindings) {
   const { token } = await mint(EMAIL_ATTESTATION_TYP, {
     ...identity,
     aud: "env:" + envId,
+    env_key: envKeyThumbprint,
     nonce,
     cnf: { jkt },
     iat: now,

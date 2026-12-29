@@ -1,3 +1,10 @@
+import {
+  memberLinkDescription,
+  deviceSignOutWarning,
+  deviceActivity,
+  unlinkWarning,
+} from "@t3tools/client-runtime/member-people";
+import { useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { type StaticScreenProps, useNavigation } from "@react-navigation/native";
 import { memberInvitation } from "@t3tools/client-runtime/member-enrollment";
@@ -36,6 +43,7 @@ import { ListToggleRow } from "../../../components/ui/ListToggleRow";
 import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
 import { tryCopyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
 import { useEnvironmentPresentation } from "../../../state/presentation";
+import { multiplayerEnvironment } from "../../../state/threads";
 import { MemberAvatar } from "../../multiplayer/MemberAvatar";
 import { memberIdentity } from "../../multiplayer/memberDevice";
 import { sharedPairingUrl } from "../../multiplayer/pairingLinks";
@@ -82,7 +90,9 @@ export function SettingsPeopleRouteScreen({
 function CommonsPeople({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
   const navigation = useNavigation();
+  const m = useMessages();
   const { people, label, connected } = useCommons(environmentId);
+  const run = useMultiplayerAction(environmentId);
   if (people === null) return null;
   return (
     <>
@@ -107,6 +117,62 @@ function CommonsPeople({ environmentId }: { readonly environmentId: EnvironmentI
           />
         ) : null}
       </SettingsSection>
+      {people.devices?.length ? (
+        <SettingsSection title={gt`Your devices`}>
+          {people.devices.map((device) =>
+            device.current ? (
+              <ListRowLayout
+                key={device.sessionId}
+                label={device.label}
+                description={deviceActivity(device, m)}
+              />
+            ) : (
+              <ListRow
+                key={device.sessionId}
+                label={device.label}
+                description={deviceActivity(device, m)}
+                detail={gt`Sign out`}
+                disabled={!connected}
+                onPress={() =>
+                  void Dialog.confirm({
+                    title: gt`Sign out ${{ device: device.label }}?`,
+                    message: m(deviceSignOutWarning),
+                    confirmText: gt`Sign out`,
+                    destructive: true,
+                    onConfirm: () =>
+                      void run({ type: "device.revoke", sessionId: device.sessionId }),
+                  })
+                }
+              />
+            ),
+          )}
+        </SettingsSection>
+      ) : null}
+      {people.links.map((machine) =>
+        machine.enrollDevices === undefined ? null : (
+          <SettingsSection
+            key={machine.sessionId}
+            title={machine.label}
+            footer={memberLinkDescription(machine, m)}
+          >
+            <ListActionRow
+              icon="xmark.circle"
+              tone="danger"
+              label={gt`Unlink`}
+              disabled={!connected}
+              onPress={() =>
+                void Dialog.confirm({
+                  title: gt`Unlink ${{ source: machine.label }}?`,
+                  message: m(unlinkWarning),
+                  confirmText: gt`Unlink`,
+                  destructive: true,
+                  onConfirm: () => void run({ type: "link.revoke", sessionId: machine.sessionId }),
+                })
+              }
+            />
+          </SettingsSection>
+        ),
+      )}
       <CommonsTexts environmentId={environmentId} people={people} />
     </>
   );
@@ -476,15 +542,21 @@ export function SettingsAddPersonRouteScreen({
   const { environmentId } = route.params;
   const gt = useGT();
   const { people, label, connected } = useCommons(environmentId);
+  const access = useAtomValue(multiplayerEnvironment.accessAtom(environmentId));
+  const canInviteByEmail = access?.canInvite === true;
   const run = useMultiplayerAction(environmentId);
   const [name, setName] = useState("");
+  const [inviteMode, setInviteMode] = useState<"email" | "link" | null>(null);
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [email, setEmail] = useState("");
   const [keys, setKeys] = useState("");
   const [secret, setSecret] = useState(false);
   const [problem, setProblem] = useState(false);
   const [adding, setAdding] = useState(false);
   const [link, setLink] = useState<NewMemberLink | null>(null);
-  const needsLink = invitationNeedsLink(email, keys);
+  const activeMode = inviteMode ?? (canInviteByEmail ? "email" : "link");
+  const effectiveEmail = activeMode === "email" ? email : "";
+  const needsLink = invitationNeedsLink(effectiveEmail, keys);
   if (people === null || !people.canManage) return <UnavailablePage people={people} />;
   if (link !== null) {
     return (
@@ -502,7 +574,10 @@ export function SettingsAddPersonRouteScreen({
   }
   const add = async () => {
     const trimmed = name.trim();
-    const action = memberInvitation(trimmed, email, keys, secret || needsLink);
+    const action =
+      activeMode === "email" && !effectiveEmail.trim()
+        ? null
+        : memberInvitation(trimmed, effectiveEmail, keys, secret || needsLink);
     setProblem(action === null);
     if (action === null) return;
     Keyboard.dismiss();
@@ -534,38 +609,72 @@ export function SettingsAddPersonRouteScreen({
           disabled={adding}
           returnKeyType="done"
         />
+        {access?.emailOriginMissing ? (
+          <Text
+            textRole="footnote"
+            className="px-4 py-3"
+          >{gt`Set T3CODE_EMAIL_ORIGINS on the server to enable email sign-in.`}</Text>
+        ) : null}
+        {canInviteByEmail ? (
+          <SettingsSelectRow
+            label={gt`Sign-in`}
+            value={activeMode === "email" ? gt`Email` : gt`Invite link`}
+            actions={[
+              {
+                id: "email",
+                title: gt`Email`,
+                state: activeMode === "email" ? ("on" as const) : ("off" as const),
+              },
+              {
+                id: "link",
+                title: gt`Invite link`,
+                state: activeMode === "link" ? ("on" as const) : ("off" as const),
+              },
+            ]}
+            onSelect={(id) => setInviteMode(id === "email" ? "email" : "link")}
+          />
+        ) : null}
+        {activeMode === "email" ? (
+          <ListInputRow
+            label={gt`Email`}
+            accessibilityLabel={gt`Required email`}
+            placeholder={gt`name@example.com`}
+            keyboard="verbatim"
+            value={email}
+            onChangeText={setEmail}
+            disabled={adding}
+            returnKeyType="done"
+          />
+        ) : null}
       </SettingsSection>
-      <SettingsSection
-        title={gt`Who can use the link`}
-        problem={problem ? gt`Check the email address and public keys.` : undefined}
-        footer={gt`Leave the email and keys empty to let in whoever has the link. Separate several keys with commas.`}
-      >
-        <ListInputRow
-          label={gt`Email`}
-          accessibilityLabel={gt`Required email`}
-          placeholder={gt`Optional`}
-          keyboard="verbatim"
-          value={email}
-          onChangeText={setEmail}
-          disabled={adding}
-          returnKeyType="done"
+      <SettingsSection problem={problem ? gt`Check the email address and public keys.` : undefined}>
+        <ListActionRow
+          icon={showAdvanced ? "chevron.up" : "chevron.down"}
+          label={showAdvanced ? gt`Less options` : gt`More options`}
+          onPress={() => setShowAdvanced((open) => !open)}
         />
-        <ListInputRow
-          label={gt`Public keys`}
-          accessibilityLabel={gt`Allowed public keys, separated by commas`}
-          placeholder={gt`Optional`}
-          keyboard="verbatim"
-          value={keys}
-          onChangeText={setKeys}
-          disabled={adding}
-          returnKeyType="done"
-        />
-        <ListToggleRow
-          label={gt`Require a one-time invite link`}
-          value={secret || needsLink}
-          disabled={adding || needsLink}
-          onValueChange={setSecret}
-        />
+        {showAdvanced ? (
+          <>
+            <ListInputRow
+              label={gt`Public keys`}
+              accessibilityLabel={gt`Allowed public keys, separated by commas`}
+              placeholder={gt`Optional`}
+              keyboard="verbatim"
+              value={keys}
+              onChangeText={setKeys}
+              disabled={adding}
+              returnKeyType="done"
+            />
+            {!needsLink ? (
+              <ListToggleRow
+                label={gt`Also require a one-time invite link`}
+                value={secret}
+                disabled={adding}
+                onValueChange={setSecret}
+              />
+            ) : null}
+          </>
+        ) : null}
       </SettingsSection>
     </PeoplePage>
   );

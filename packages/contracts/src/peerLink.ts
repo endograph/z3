@@ -21,6 +21,7 @@ export const PeerLink = Schema.Struct({
   /** Addresses the peer was linked at, tried in order. */
   urls: Schema.Array(TrimmedNonEmptyString),
   access: AuthMcpClientAccess,
+  enrollDevices: Schema.optionalKey(Schema.Boolean),
   linkedAt: Schema.DateTimeUtc,
   expiresAt: Schema.DateTimeUtc,
   lastReachedAt: Schema.NullOr(Schema.DateTimeUtc),
@@ -65,8 +66,10 @@ export const PeerLinkCreateInput = Schema.Struct({
   expectedEnvironmentId: Schema.optionalKey(EnvironmentId),
   /** What the user calls that environment, to name it when it cannot be reached. */
   expectedLabel: Schema.optionalKey(TrimmedNonEmptyString),
+  enrollDevices: Schema.optionalKey(Schema.Boolean),
   /** Fails with `already_linked` instead of replacing a link that has not expired. */
   keepExisting: Schema.optionalKey(Schema.Boolean),
+  replaceSessionId: Schema.optionalKey(AuthSessionId),
 });
 export type PeerLinkCreateInput = typeof PeerLinkCreateInput.Type;
 
@@ -198,6 +201,7 @@ export type PeerLinkClientPairingInput = typeof PeerLinkClientPairingInput.Type;
  */
 export const PeerLinkLinkPairingInput = Schema.Struct({
   environmentId: EnvironmentId,
+  sourceEnvironmentId: Schema.optionalKey(EnvironmentId),
   /** The access the new link will have. */
   access: AuthMcpClientAccess,
 });
@@ -248,7 +252,12 @@ export const PeerLinkClientPairingRequest = Schema.Struct({
    * Set when the pairing is for a link from another environment, not for the client itself: the
    * credential is then a link pairing code at this access, and `scopes` is not used.
    */
-  link: Schema.optionalKey(Schema.Struct({ access: AuthMcpClientAccess })),
+  link: Schema.optionalKey(
+    Schema.Struct({
+      access: AuthMcpClientAccess,
+      sourceEnvironmentId: Schema.optionalKey(EnvironmentId),
+    }),
+  ),
 });
 export type PeerLinkClientPairingRequest = typeof PeerLinkClientPairingRequest.Type;
 

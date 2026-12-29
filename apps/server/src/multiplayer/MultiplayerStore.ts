@@ -60,6 +60,8 @@ export interface LinkBinding {
   readonly environmentId: EnvironmentId;
   readonly label: string;
   readonly access: MemberLinkAccess;
+  readonly enrollDevices?: boolean;
+  readonly keyId?: string;
 }
 
 const isLinkAccess = Schema.is(MemberLinkAccess);
@@ -68,7 +70,11 @@ const toBinding = (row: {
   readonly environment_id: string;
   readonly label: string;
   readonly access: string;
+  readonly enroll_devices?: number;
+  readonly key_id?: string | null;
 }): LinkBinding => ({
+  ...(row.enroll_devices === 1 ? { enrollDevices: true } : {}),
+  ...(row.key_id ? { keyId: row.key_id } : {}),
   memberId: MemberId.make(row.member_id),
   environmentId: EnvironmentId.make(row.environment_id),
   label: row.label,
@@ -118,6 +124,15 @@ const createTables = Effect.fn("MultiplayerStore.createTables")(function* (
     (statement) => sql.unsafe(statement),
     { discard: true },
   );
+  for (const table of ["shared_link_codes", "shared_link_sessions"]) {
+    const fields = yield* sql.unsafe<{ name: string }>(`PRAGMA table_info(${table})`);
+    if (!fields.some((field) => field.name === "enroll_devices"))
+      yield* sql.unsafe(
+        `ALTER TABLE ${table} ADD COLUMN enroll_devices INTEGER NOT NULL DEFAULT 0`,
+      );
+    if (!fields.some((field) => field.name === "key_id"))
+      yield* sql.unsafe(`ALTER TABLE ${table} ADD COLUMN key_id TEXT`);
+  }
   // A commons started by an earlier build has the table without it.
   const columns = yield* sql<{ name: string }>`PRAGMA table_info(shared_environment)`;
   if (!columns.some(({ name }) => name === "purpose")) {
@@ -380,9 +395,9 @@ const make = Effect.gen(function* () {
       yield* sql`DELETE FROM shared_link_codes WHERE expires_at <= ${now}`;
       yield* sql`
         INSERT INTO shared_link_codes
-          (code_hash, member_id, environment_id, label, access, expires_at)
+          (code_hash, member_id, environment_id, label, access, enroll_devices, key_id, expires_at)
         VALUES (${codeHash}, ${binding.memberId}, ${binding.environmentId}, ${binding.label},
-          ${binding.access}, ${now + Duration.toMillis(ttl)})`;
+          ${binding.access}, ${binding.enrollDevices ? 1 : 0}, ${binding.keyId ?? null}, ${now + Duration.toMillis(ttl)})`;
     }, Effect.orDie),
     takeLinkCode: Effect.fn("MultiplayerStore.takeLinkCode")(function* (codeHash) {
       const now = yield* Clock.currentTimeMillis;
@@ -402,11 +417,18 @@ const make = Effect.gen(function* () {
     }, Effect.orDie),
     bindLinkSession: Effect.fn("MultiplayerStore.bindLinkSession")(function* (sessionId, binding) {
       yield* sql`
-        INSERT INTO shared_link_sessions (session_id, member_id, environment_id, label, access)
+        INSERT INTO shared_link_sessions (session_id, member_id, environment_id, label, access, enroll_devices, key_id)
         VALUES (${sessionId}, ${binding.memberId}, ${binding.environmentId}, ${binding.label},
-          ${binding.access})`;
+          ${binding.access}, ${binding.enrollDevices ? 1 : 0}, ${binding.keyId ?? null})`;
       linkSessions.set(sessionId, binding);
       yield* peopleChanged;
+    }, Effect.orDie),
+    isLinkActive: Effect.fn("MultiplayerStore.isLinkActive")(function* (binding: LinkBinding) {
+      if (!(yield* isActive(binding.memberId))) return false;
+      if (!binding.keyId) return true;
+      const rows =
+        yield* sql`SELECT 1 FROM shared_grant_keys WHERE member_id=${binding.memberId} AND key_id=${binding.keyId} AND revoked_at IS NULL`;
+      return rows.length > 0;
     }, Effect.orDie),
     linkSession: (sessionId) => linkSessions.get(sessionId),
     isActive,
@@ -465,6 +487,7 @@ export class MultiplayerStore extends Context.Service<
     readonly takeLinkCode: (codeHash: string) => Effect.Effect<LinkBinding | undefined>;
     readonly dropLinkCodes: (memberId: MemberId) => Effect.Effect<void>;
     readonly bindLinkSession: (sessionId: string, binding: LinkBinding) => Effect.Effect<void>;
+    readonly isLinkActive: (binding: LinkBinding) => Effect.Effect<boolean>;
     /** Kept once the session ends, so its threads stay their person's. */
     readonly linkSession: (sessionId: string) => LinkBinding | undefined;
     readonly isActive: (memberId: MemberId) => Effect.Effect<boolean>;

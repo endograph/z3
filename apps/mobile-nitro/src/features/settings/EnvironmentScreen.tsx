@@ -15,7 +15,7 @@ import { useIsInvited } from "../../state/multiplayer.ts";
 import { environmentSession } from "../../state/server.ts";
 import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import { useTheme } from "../../ui/theme.ts";
-import { CommonsPurposeSection } from "./CommonsPurpose.tsx";
+import { CommonsLinksSection, CommonsPurposeSection } from "./CommonsPurpose.tsx";
 import { Note, SettingsPage, ToggleRow } from "./controls.tsx";
 import { selectOnlySettingsEnvironment } from "./EnvironmentPicker.tsx";
 import { ProvidersSection, RoutesSection, ServerUpdateSection } from "./EnvironmentSections.tsx";
@@ -88,6 +88,7 @@ export function EnvironmentScreen() {
       </GroupedSection>
       {isInvited ? null : (
         <>
+          <CommonsLinksSection environmentId={environmentId} />
           <CommonsPurposeSection environmentId={environmentId} />
           <RoutesSection environmentId={environmentId} />
           <GroupedSection>

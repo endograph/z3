@@ -1,5 +1,7 @@
 import { ORCHESTRATION_PROTOCOL_VERSION } from "@t3tools/contracts/environment";
-import { describe, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import { describe, it, expect } from "@effect/vitest";
 
 import * as Story from "../testkit/story/Story.ts";
 
@@ -452,3 +454,100 @@ describe("Spec: Onboarding, Pairing, SSH, and Direct Pairing", () => {
     },
   );
 });
+
+for (const mode of ["direct", "relay", "personal"] as const)
+  it.effect(
+    mode === "personal"
+      ? "a full-access personal machine is adopted only after opt-in"
+      : mode === "relay"
+        ? "a commons adopted through Connect is removed on sign-out"
+        : "a mobile resume adopts only opted-in commons and respects removal",
+    () => {
+      const relay = mode === "relay";
+      const capabilities = {
+        repositoryIdentity: true,
+        connectionProbe: true,
+        commonsEnrollment: true,
+      };
+      const source = Story.Host.define("personal", {
+        label: "Personal",
+        httpBaseUrl: "https://personal.example.test",
+        capabilities,
+      });
+      const url = "https://commons.example.test";
+      const peer = Story.Host.define("shared", {
+        label: "Shared",
+        httpBaseUrl: url,
+        capabilities,
+        dpopEnabled: true,
+      });
+      let enabled = false;
+      let issued = 0;
+      const target = {
+        environmentId: peer.environmentId,
+        label: "Shared",
+        urls: [url],
+        expiresAt: "2035-01-01T00:00:00.000Z",
+      };
+      return Story.make({
+        name: "commons-adoption",
+        hosts: [source, peer],
+        initialCloudAccount: { accountId: "account-1" },
+      })(
+        Story.Host.configure(peer, "set machine type", (host) => {
+          host.descriptor = { ...host.descriptor, commons: mode !== "personal" };
+        }),
+        Story.Host.configure(source, "serve device enrollment", (host) => {
+          host.setRpcHandler(WS_METHODS.peerLinksList, ({ socket, request }) =>
+            Effect.sync(() => {
+              socket.sendExitSuccess(request.id, {
+                links: [],
+                enrollmentCandidates: [
+                  {
+                    ...target,
+                    access: mode === "personal" ? "full-access" : "read-only",
+                    linkedAt: "2025-01-01T00:00:00.000Z",
+                    lastReachedAt: null,
+                    lastError: null,
+                    enrollDevices: enabled,
+                  },
+                ],
+              });
+            }),
+          );
+          host.setRpcHandler(WS_METHODS.peerLinksPairClient, ({ socket, request }) =>
+            Effect.sync(() => {
+              issued++;
+              socket.sendExitSuccess(request.id, {
+                ...target,
+                type: "credential",
+                credential: "device-code",
+              });
+            }),
+          );
+        }),
+        ...(relay
+          ? [
+              Story.Relay.linkHost(source, { httpBaseUrl: "https://personal.example.test" }),
+              Story.Client.registerRelay(source),
+            ]
+          : [Story.Client.pair(source, { pairingCode: "source-code" })]),
+        Story.Client.awaitConnected(source, { minGeneration: 1 }),
+        Story.advance("50 seconds"),
+        Story.do("enable enrollment", () => {
+          expect(issued).toBe(0);
+          enabled = true;
+        }),
+        Story.Network.wakeup("application-active-long"),
+
+        Story.Client.awaitConnected(peer, { minGeneration: 1 }),
+        relay ? Story.Relay.signOut() : Story.Client.remove(peer),
+        Story.Network.wakeup("network-changed"),
+        Story.advance("3 minutes"),
+        Connection.expectEntry(peer, { present: false }),
+        Story.do("do not reissue", () => {
+          expect(issued).toBe(1);
+        }),
+      );
+    },
+  );

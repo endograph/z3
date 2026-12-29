@@ -1,3 +1,9 @@
+import {
+  memberLinkDescription,
+  deviceSignOutWarning,
+  deviceActivity,
+  unlinkWarning,
+} from "@t3tools/client-runtime/member-people";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ENVIRONMENT_PURPOSE_MAX_LENGTH } from "@t3tools/contracts/multiplayer";
@@ -13,9 +19,81 @@ import { environmentPresentations } from "../../state/environments.ts";
 import { multiplayerEnvironment } from "../../state/multiplayer.ts";
 import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
-import { dismissKeyboard } from "../../ui/uikit.ts";
+import { dismissKeyboard, showAlert } from "../../ui/uikit.ts";
 import { runMultiplayerAction } from "../multiplayer/useMultiplayerAction.ts";
 import { FieldRow, Note, SettingsPage, TextBlock } from "./controls.tsx";
+
+export function CommonsLinksSection({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const m = useMessages();
+  const people = useCommonsPeople(environmentId);
+  const access = useAtomValue(multiplayerEnvironment.accessAtom(environmentId));
+  if (!people?.shared) return null;
+  return (
+    <>
+      {access?.emailOriginMissing ? (
+        <Note>{m(msg`Set T3CODE_EMAIL_ORIGINS on the server to enable email sign-in.`)}</Note>
+      ) : null}
+      {people.devices?.length ? (
+        <GroupedSection title={m(msg("Your devices"))}>
+          {people.devices.map((device) => (
+            <GroupedRow
+              key={device.sessionId}
+              title={device.label}
+              subtitle={deviceActivity(device, m)}
+              {...(device.current
+                ? {}
+                : {
+                    detail: m(msg("Sign out")),
+                    onPress: async () => {
+                      const choice = await showAlert(
+                        m(msg`Sign out ${{ device: device.label }}?`),
+                        m(deviceSignOutWarning),
+                        [
+                          { title: m(msg("Cancel")), style: "cancel" },
+                          { title: m(msg("Sign out")), style: "destructive" },
+                        ],
+                      );
+                      if (choice === 1)
+                        await runMultiplayerAction(environmentId, {
+                          type: "device.revoke",
+                          sessionId: device.sessionId,
+                        });
+                    },
+                  })}
+            />
+          ))}
+        </GroupedSection>
+      ) : null}
+      {people.links.map((machine) =>
+        machine.enrollDevices === undefined ? null : (
+          <GroupedSection key={machine.sessionId}>
+            <GroupedRow
+              icon="link"
+              title={machine.label}
+              subtitle={memberLinkDescription(machine, m)}
+              detail={m(msg("Unlink"))}
+              onPress={async () => {
+                const choice = await showAlert(
+                  m(msg`Unlink ${{ source: machine.label }}?`),
+                  m(unlinkWarning),
+                  [
+                    { title: m(msg("Cancel")), style: "cancel" },
+                    { title: m(msg("Unlink")), style: "destructive" },
+                  ],
+                );
+                if (choice === 1)
+                  await runMultiplayerAction(environmentId, {
+                    type: "link.revoke",
+                    sessionId: machine.sessionId,
+                  });
+              }}
+            />
+          </GroupedSection>
+        ),
+      )}
+    </>
+  );
+}
 
 const PURPOSE = msg({ context: "noun, what a shared environment is for" })`Purpose`;
 
