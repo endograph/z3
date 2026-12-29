@@ -150,6 +150,8 @@ if [ "$FORCE_NATIVE" = 0 ] && [ "$fp" = "$last_fp" ] && [ -d "$app_out" ]; then
   echo "path: JS only"
   work="$(mktemp -d "$STATE/js.XXXXXX")"
   cp -R "$app_out" "$work/Z3.app"
+  # The export only adds images. Ones the app no longer uses would stay.
+  rm -rf "$work/Z3.app/assets"
   bg npx expo export:embed --platform ios --dev false --bytecode \
     --entry-file index.ts \
     --bundle-output "$work/Z3.app/main.jsbundle" \
@@ -176,6 +178,8 @@ PY
   (cd ios && bg pod install > "$STATE/pod.log" 2>&1) \
     || { tail -20 "$STATE/pod.log" >&2; exit 1; }
   ws="$(ls -d ios/*.xcworkspace | head -n1)"; scheme="$(basename "$ws" .xcworkspace)"
+  # The export only adds images. Ones the app no longer uses would stay.
+  rm -rf "$DD/Build/Products/Release-iphoneos/$scheme.app/assets"
   bg xcodebuild -workspace "$ws" -scheme "$scheme" -configuration Release \
     -destination generic/platform=iOS -derivedDataPath "$DD" \
     -allowProvisioningUpdates DEVELOPMENT_TEAM="$Z3_APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic \
