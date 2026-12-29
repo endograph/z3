@@ -2,15 +2,16 @@ import { distribution } from "@t3tools/shared/distribution";
 import type { SVGProps } from "react";
 
 import { T3_WORDMARK_PATH } from "./t3WordmarkPath";
+import { Z3Mark } from "./Z3Mark";
 
 export function T3Wordmark(props: SVGProps<SVGSVGElement>) {
   if (distribution) {
     return (
-      <svg {...props} viewBox="0 0 24 16" xmlns="http://www.w3.org/2000/svg">
-        <text x="12" y="14" textAnchor="middle" fontSize="18" fontWeight="800" fill="currentColor">
-          {distribution.name}
-        </text>
-      </svg>
+      <Z3Mark
+        small
+        className={props.className}
+        alt={props["aria-hidden"] ? "" : distribution.name}
+      />
     );
   }
   return (

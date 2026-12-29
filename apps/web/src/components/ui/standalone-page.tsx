@@ -2,6 +2,7 @@ import { distribution } from "@t3tools/shared/distribution";
 import type { ReactNode } from "react";
 
 import { T3Wordmark } from "../T3Wordmark";
+import { Z3Mark } from "../Z3Mark";
 
 export function StandalonePage({ children }: { readonly children: ReactNode }) {
   return (
@@ -36,7 +37,8 @@ export function StandalonePageHeader({
             <span className="text-lg font-medium tracking-tight">Code</span>
           </span>
         ) : (
-          <span className="text-lg font-semibold tracking-tight text-foreground">{appName}</span>
+          // Wide enough for the name, so its glow may hang over the edge of the text column.
+          <Z3Mark alt={appName} className="-my-2 -ml-3 h-11 w-auto shrink-0" />
         )}
         {context ? <span className="text-sm">{context}</span> : null}
       </div>
