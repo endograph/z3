@@ -83,6 +83,8 @@ import {
   takeCachedAndroidNotificationPath,
 } from "./lib/appLinking";
 import { consumeAndroidLaunchIntent } from "./native/androidLaunchIntent";
+import { BetaGate } from "./features/multiplayer/BetaGate";
+import { betaSignIn, installBetaPass, takeLaunchLink } from "./features/multiplayer/betaPass";
 import { pairingNavigationUrl } from "./features/multiplayer/pairingLinks";
 import { hasCloudPublicConfig } from "./features/cloud/publicConfig";
 import { WelcomeAfterSignOut } from "./features/connection/WelcomeRouteScreen";
@@ -188,6 +190,7 @@ const appLinking = {
   filter: (url: string) => shouldHandleAppLink(url, hasCloudPublicConfig()),
   subscribe(listener: (url: string) => void) {
     const subscription = Linking.addEventListener("url", ({ url }) => {
+      if (betaSignIn.accept(url) !== undefined) return;
       if (Platform.OS === "android" && rootNavigationRef.isReady()) {
         takeCachedAndroidNotificationPath(Linking, url);
       }
@@ -197,7 +200,7 @@ const appLinking = {
   },
   getInitialURL: async () => {
     const url = await consumeInitialAppURL({
-      getInitialURL: () => Linking.getInitialURL(),
+      getInitialURL: () => takeLaunchLink(() => Linking.getInitialURL()),
       clearInitialURL: () => Linking.clearInitialURL(),
       consumeNativeLaunchIntent: () => consumeAndroidLaunchIntent("url"),
       cloudConfigured: hasCloudPublicConfig(),
@@ -280,6 +283,7 @@ function installForegroundReturns(): () => void {
 }
 
 const appServiceDisposers = [
+  installBetaPass(),
   installUiRuntimeMemoryWarningGc(),
   installForegroundReturns(),
   subscribeComposerDraftModelReconciliation({
@@ -416,7 +420,9 @@ export default function App() {
       <CloudAuthProvider>
         <AppearancePreferencesProvider>
           <I18nProvider>
-            <AppContent />
+            <BetaGate>
+              <AppContent />
+            </BetaGate>
           </I18nProvider>
         </AppearancePreferencesProvider>
       </CloudAuthProvider>

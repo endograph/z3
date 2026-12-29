@@ -3,6 +3,8 @@ import * as Layer from "effect/Layer";
 import * as ExpoCrypto from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
 
+import { betaPass } from "./betaPass";
+
 export const memberIdentity = secureMemberIdentity({
   read: (key) => SecureStore.getItemAsync(key),
   write: (key, value) =>
@@ -16,7 +18,7 @@ export const deviceLayer = Layer.succeed(MemberDevice, {
   // oxlint-disable-next-line t3code/no-untranslated-copy -- Fixed client product name sent to the external attester.
   label: "Z3-Mobile",
   callback: "z3://attest",
-  fetch: (input, init) => globalThis.fetch(input, init),
+  fetch: betaPass.fetch,
   attest: async (url) => {
     const { openAuthSessionAsync } = await import("expo-web-browser");
     const result = await openAuthSessionAsync(url, "z3://attest");

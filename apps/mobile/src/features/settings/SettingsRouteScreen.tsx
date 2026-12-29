@@ -23,6 +23,7 @@ import { deriveProjectGroupLabel } from "@t3tools/client-runtime/state/project-g
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
+import { useBetaAccountRow } from "../multiplayer/BetaGate";
 import { useHasSharedEnvironment } from "../multiplayer/useMultiplayer";
 import { useAdaptiveWorkspaceLayout } from "../layout/adaptive-workspace-context";
 import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
@@ -196,13 +197,14 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
   const overflowRows = useOverflowRows();
   const indexSections = useSettingsIndexSections();
   const hasCommons = useHasSharedEnvironment();
+  const connections = [...props.connections, ...useBetaAccountRow()];
   const sections = filterSettingsSections(
     [
       { rows: overflowRows },
       {
         title: gt`Connections`,
         rows: hasCommons
-          ? props.connections.flatMap((row) =>
+          ? connections.flatMap((row) =>
               row.id === "SettingsAccess"
                 ? [
                     row,
@@ -215,7 +217,7 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
                   ]
                 : [row],
             )
-          : props.connections,
+          : connections,
       },
       ...indexSections,
     ],

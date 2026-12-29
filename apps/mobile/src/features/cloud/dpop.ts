@@ -226,3 +226,8 @@ export const loadOrCreateProofKey = Effect.fn("dpop.loadOrCreateProofKey")(funct
       }),
   } satisfies DpopProof.DpopProofKey;
 });
+
+export const signerLayer = DpopProof.layerSigner({
+  keyStore: "expo-secure-store",
+  loadOrCreateKey: loadOrCreateProofKey(),
+}).pipe(Layer.provide(layer));

@@ -29,6 +29,24 @@ import {
 import { useLaunchSplashHidden } from "../../lib/launch-splash";
 import { useControlTheme } from "./useControlTheme";
 
+// Backgrounds match the native splash and the edges of the welcome artwork.
+export const welcomePalettes = {
+  dark: {
+    background: "#000000",
+    foreground: "#ffffff",
+    muted: "#aaa9b2",
+    underline: "#626168",
+    statusBar: "light-content",
+  },
+  light: {
+    background: "#ffffff",
+    foreground: "#000000",
+    muted: "#6c6b74",
+    underline: "#b4b3ba",
+    statusBar: "dark-content",
+  },
+} as const;
+
 type Scheme = "light" | "dark";
 type LayerName = (typeof layers)[number]["name"];
 const sources = {

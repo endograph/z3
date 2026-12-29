@@ -44,6 +44,7 @@ import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
 import { tryCopyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
 import { useEnvironmentPresentation } from "../../../state/presentation";
 import { multiplayerEnvironment } from "../../../state/threads";
+import { OwnerJoinSection } from "../../multiplayer/BetaGate";
 import { MemberAvatar } from "../../multiplayer/MemberAvatar";
 import { memberIdentity } from "../../multiplayer/memberDevice";
 import { sharedPairingUrl } from "../../multiplayer/pairingLinks";
@@ -93,6 +94,7 @@ function CommonsPeople({ environmentId }: { readonly environmentId: EnvironmentI
   const m = useMessages();
   const { people, label, connected } = useCommons(environmentId);
   const run = useMultiplayerAction(environmentId);
+  const endpoints = usePairingEndpoints(environmentId);
   if (people === null) return null;
   return (
     <>
@@ -173,6 +175,11 @@ function CommonsPeople({ environmentId }: { readonly environmentId: EnvironmentI
           </SettingsSection>
         ),
       )}
+      <OwnerJoinSection
+        environmentId={environmentId}
+        people={people}
+        baseUrl={endpoints[0]?.httpBaseUrl}
+      />
       <CommonsTexts environmentId={environmentId} people={people} />
     </>
   );
