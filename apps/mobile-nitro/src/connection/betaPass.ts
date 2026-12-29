@@ -41,7 +41,9 @@ export const betaPass = makeBetaPass({
     })),
   random: () => new Uint8Array(t3Platform().randomBytes(32)),
   device: "Z3-Mobile",
-  open: (url) => t3Platform().openURL(url),
+  open: async (url) => {
+    if (!(await t3Platform().openURL(url))) throw new Error("No browser opened");
+  },
   fetch: startupFetch,
 });
 

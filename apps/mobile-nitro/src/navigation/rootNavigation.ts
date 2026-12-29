@@ -117,8 +117,9 @@ export function flushRootNavigation(): void {
   const link = queued;
   queued = null;
   syncComposeTabVisibility();
-  // Before the link: its thread is not on a stack yet, so recording would drop its pending prompt.
-  recordRootNavigationState();
+  // A link is recorded by the state change it makes. Recording Chats first would open Welcome over
+  // it, and recording right after it, before its thread is on a stack, would drop its prompt.
+  if (link === null || link.kind === "chats") recordRootNavigationState();
   if (link !== null) openAppLink(link);
 }
 

@@ -134,6 +134,7 @@ function SignInScreen() {
             </View>
           ) : null}
           <Pressable
+            disabled={busy}
             onPress={() => (enteringCode ? submitCode(code) : void betaSignIn.signIn())}
             layout={{ marginTop: enteringCode ? 12 : 28, ...buttonLayout }}
             style={{ background: colors.foreground, cornerRadius: 18, opacity: busy ? 0.6 : 1 }}
@@ -162,6 +163,7 @@ function SignInScreen() {
             </Text>
           )}
           <Pressable
+            disabled={busy}
             onPress={() => setEnteringCode(!enteringCode)}
             layout={{
               marginTop: 12,
