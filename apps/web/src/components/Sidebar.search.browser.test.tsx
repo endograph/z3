@@ -1,3 +1,4 @@
+import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type * as Context from "effect/Context";
 import { expect, it, vi } from "vite-plus/test";
@@ -6,6 +7,7 @@ import { cdp, page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 
 import * as primaryAuth from "~/environments/primary/auth";
+import { openCommandPalette } from "../commandPaletteBus";
 import { useSearchQueryHistoryStore } from "~/searchQueryHistoryStore";
 import {
   ENVIRONMENT_ID,
@@ -184,7 +186,7 @@ it("widens the header icon buttons' touch targets without covering each other", 
   await using _touch = { [Symbol.asyncDispose]: () => touch(false) };
   const { app } = await openSearchApp();
   await using _app = app;
-  const projectsLocator = page.getByRole("combobox", { name: "Projects" });
+  const projectsLocator = page.getByRole("combobox", { name: "Workspaces" });
   await expect.element(projectsLocator).toBeVisible();
   const projects = projectsLocator.element();
   const newThread = page.getByRole("button", { name: "New thread" }).element();
@@ -193,4 +195,59 @@ it("widens the header icon buttons' touch targets without covering each other", 
   expect(hit(box.left + box.width / 2, box.bottom + 8)).toBe(newThread);
   const edge = projects.getBoundingClientRect();
   expect(hit(edge.right - 2, edge.top + edge.height / 2)).toBe(projects);
+});
+
+it("switches to a saved workspace without navigating and extends its filters as a custom view", async () => {
+  const projectId = ProjectId.make("docs");
+  const { app, router, search, results } = await openSearchApp([], {
+    extraProjects: [{ id: projectId, title: "Docs" }],
+    settings: {
+      chatWorkspaces: [
+        {
+          id: "writing",
+          name: "Writing",
+          groups: [
+            {
+              users: ["me"],
+              environments: [],
+              projects: [{ environmentId: ENVIRONMENT_ID, projectId }],
+            },
+          ],
+        },
+      ],
+    },
+  });
+  await using _app = app;
+  const picker = page.getByRole("combobox", { name: "Workspaces" });
+  const modifier = isMacPlatform(navigator.platform) ? "Meta" : "Control";
+  await userEvent.keyboard(`{${modifier}>}{Alt>}j{/Alt}{/${modifier}}`);
+  const writing = page.getByRole("option", { name: "Writing" });
+  await expect.element(writing).toBeVisible();
+  await writing.click();
+  await expect.element(picker).toHaveTextContent("Writing");
+  await expect.element(page.getByText("No threads in this workspace")).toBeVisible();
+  expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${second.id}`);
+  await picker.click();
+  await page.getByRole("option", { name: "Custom filters" }).click();
+  await page.getByRole("button", { name: "Add OR group" }).click();
+  await page.getByRole("button", { name: "Projects", exact: true }).last().click();
+  await page.getByRole("menuitemcheckbox", { name: /render/ }).click();
+  await userEvent.keyboard("{Escape}");
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  await expect.element(picker).toHaveTextContent("Custom");
+  await picker.click();
+  await page.getByRole("option", { name: "Custom filters" }).click();
+  await expect.element(page.getByRole("button", { name: "Projects", exact: true })).toHaveLength(2);
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await userEvent.fill(search, "search-");
+  await expect.element(results.getByRole("option")).toHaveLength(2);
+  await picker.click();
+  await page.getByRole("option", { name: "Home", exact: true }).click();
+  await expect.element(picker).toHaveTextContent("Home");
+  openCommandPalette({ query: "Writing" });
+  await page.getByRole("option", { name: /Switch workspace.*Writing/ }).click();
+  await expect.element(picker).toHaveTextContent("Writing");
+  await expect.element(results.getByRole("option")).toHaveLength(0);
+  await picker.click();
+  await page.getByRole("option", { name: "Home", exact: true }).click();
 });

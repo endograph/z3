@@ -159,7 +159,7 @@ const McpServerUpdateTool = Tool.make("t3_mcp_server_update", {
 const ChatWorkspaceList = Tool.make("t3_chat_workspace_list", {
   ...shared,
   description:
-    "List saved mobile chat workspaces owned by this server. Device-only filters and views from other servers are separate.",
+    "List saved chat workspaces owned by this server. Device-only filters and views from other servers are separate.",
   success: Schema.Struct({ workspaces: Schema.Array(SavedChatWorkspace) }),
 })
   .annotate(Tool.Readonly, true)
@@ -168,7 +168,7 @@ const ChatWorkspaceSet = Tool.make("t3_chat_workspace_set", {
   ...shared,
   dependencies: [...shared.dependencies, SecureRandom.SecureRandom],
   description:
-    "On request, create a saved mobile chat filter with name and groups, or edit by id from t3_chat_workspace_list (omitted fields stay). Groups are OR. Within each, users, environments and projects are AND, empty arrays mean everyone or all. Use ['me'] for own and watched threads. Get environment ids from t3_environment_read or t3_environment_links and project ids from t3_project_list. Does not switch devices or modify code checkouts.",
+    "On request, create a saved chat filter with name and groups, or edit by id from t3_chat_workspace_list (omitted fields stay). Groups are OR. Within each, users, environments and projects are AND, empty arrays mean everyone or all. Use ['me'] for own and watched threads. Get environment ids from t3_environment_read or t3_environment_links and project ids from t3_project_list. Does not switch devices or modify code checkouts.",
   parameters: Schema.Struct({
     id: Schema.optionalKey(SavedChatWorkspace.fields.id),
     name: Schema.optionalKey(SavedChatWorkspace.fields.name),
@@ -179,7 +179,7 @@ const ChatWorkspaceSet = Tool.make("t3_chat_workspace_set", {
 const ChatWorkspaceDelete = Tool.make("t3_chat_workspace_delete", {
   ...shared,
   description:
-    "Only on explicit request, delete a saved mobile chat workspace by id from t3_chat_workspace_list. Threads are preserved.",
+    "Only on explicit request, delete a saved chat workspace by id from t3_chat_workspace_list. Threads are preserved.",
   parameters: Schema.Struct({ id: SavedChatWorkspace.fields.id }),
   success: Schema.Struct({ id: SavedChatWorkspace.fields.id }),
 }).annotate(Tool.Destructive, true);

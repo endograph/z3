@@ -21,7 +21,7 @@ import { multiplayerEnvironment } from "./threads";
 
 const NOTHING = Atom.make(null);
 
-const sharedEnvironmentsAtom = Atom.make((get) => {
+export const sharedEnvironmentsAtom = Atom.make((get) => {
   const shared = new Map<EnvironmentId, MultiplayerState>();
   for (const environmentId of enabledEnvironmentIds(get(environmentCatalog.catalogValueAtom))) {
     const state = get(multiplayerEnvironment.stateAtom(environmentId));

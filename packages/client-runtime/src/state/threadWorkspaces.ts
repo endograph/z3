@@ -393,3 +393,51 @@ export function workspaceRows(
   );
   return { threads: rows, botCandidates };
 }
+
+export function workspaceProjectScope(
+  filter: ThreadFilter,
+  projects: readonly EnvironmentProject[],
+) {
+  const groups = filterGroups(filter);
+  const unrestricted = groups.some((group) => !group.projects.length && !group.environments.length);
+  const refs = projects.map((project) => ({
+    environmentId: project.environmentId,
+    projectId: project.id,
+  }));
+  const scope = unrestricted
+    ? refs
+    : refs.filter((ref) => groups.some((group) => matchesLocation(group, ref)));
+  const keys = (items: readonly Location[]) =>
+    new Set(items.map((ref) => ref.environmentId + ":" + ref.projectId));
+  const own = filterOwnTasks(filter, refs);
+  return {
+    refs: scope,
+    singleProject:
+      !unrestricted &&
+      scope.length === 1 &&
+      projects.some(
+        (p) =>
+          !p.archivedAt &&
+          p.environmentId === scope[0]?.environmentId &&
+          p.id === scope[0]?.projectId,
+      )
+        ? scope[0]
+        : null,
+    keys: unrestricted ? null : keys(scope),
+    draftKeys: own === refs ? null : keys(own),
+  };
+}
+
+export function quickWorkspaceFilter(
+  environments: readonly { environmentId: EnvironmentId }[],
+  excluded: ReadonlySet<EnvironmentId>,
+  projects: readonly Location[],
+): ThreadFilter {
+  return {
+    ...defaultFilter,
+    environments: excluded.size
+      ? environments.map((e) => e.environmentId).filter((id) => !excluded.has(id))
+      : [],
+    projects: projects.map((p) => scoped(p.environmentId, p.projectId)),
+  };
+}
