@@ -1,5 +1,9 @@
 /** The private beta's sign-in screen. Temporary: see `betaPass.ts`. */
-import { BETA_COPY, mayNeedOwnerJoin } from "@t3tools/client-runtime/beta-sign-in";
+import {
+  BETA_COPY,
+  mayNeedOwnerJoin,
+  ownerJoinAddress,
+} from "@t3tools/client-runtime/beta-sign-in";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { memberPairingUrl } from "@t3tools/client-runtime/member-link";
 import {
@@ -8,7 +12,6 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { MultiplayerPeople } from "@t3tools/contracts/multiplayer";
-import { parseUrl } from "@t3tools/shared/url";
 import * as Option from "effect/Option";
 import { useGT, useMessages } from "gt-react-native";
 import * as SplashScreen from "expo-splash-screen";
@@ -165,6 +168,7 @@ function SignInScreen() {
 
 /** For Settings: nothing unless someone signed in. */
 export function useBetaAccountRow() {
+  const gt = useGT();
   const m = useMessages();
   const { status } = useBetaSignIn();
   if (status !== "signed-in" && status !== "reviewer") return [];
@@ -180,7 +184,10 @@ export function useBetaAccountRow() {
           message: m(BETA_COPY.signOutDetail),
           confirmText: m(BETA_COPY.signOut),
           destructive: true,
-          onConfirm: () => void betaPass.signOut(),
+          onConfirm: () =>
+            void betaPass
+              .signOut()
+              .catch(() => Dialog.alert(gt`That did not work`, gt`Try again.`)),
         }),
     } as const,
   ];
@@ -204,10 +211,8 @@ export function OwnerJoinSection({
   if (connection === undefined || !mayNeedOwnerJoin(status, people)) return null;
   const join = async () => {
     // The link would pair this device at an address of T3 Connect, which does not last.
-    if (
-      connection.target._tag !== "BearerConnectionTarget" ||
-      !/^https?:$/u.test(parseUrl(connection.httpBaseUrl)?.protocol ?? "")
-    ) {
+    const address = ownerJoinAddress(connection);
+    if (address === null) {
       Dialog.alert(
         gt`This needs a direct connection`,
         gt`Connect to the commons at its own address, not through T3 Connect. Then try again.`,
@@ -217,7 +222,7 @@ export function OwnerJoinSection({
     const link = await run({ type: "device.link", memberId: people.me });
     if (link?.token === undefined) return;
     const result = await connect({
-      pairingUrl: memberPairingUrl(connection.httpBaseUrl, link.token),
+      pairingUrl: memberPairingUrl(address, link.token),
       expectedEnvironmentId: environmentId,
     });
     if (result._tag === "Success") Dialog.alert(gt`This device joined as you`);

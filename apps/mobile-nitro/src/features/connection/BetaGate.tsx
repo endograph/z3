@@ -1,6 +1,10 @@
 /** The private beta's sign-in screen. Temporary: see `connection/betaPass.ts`. */
 import type { BetaPassStatus } from "@t3tools/client-runtime/beta-pass";
-import { BETA_COPY, mayNeedOwnerJoin } from "@t3tools/client-runtime/beta-sign-in";
+import {
+  BETA_COPY,
+  mayNeedOwnerJoin,
+  ownerJoinAddress,
+} from "@t3tools/client-runtime/beta-sign-in";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { memberPairingUrl } from "@t3tools/client-runtime/member-link";
 import {
@@ -10,7 +14,6 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { MultiplayerPeople } from "@t3tools/contracts/multiplayer";
-import { parseUrl } from "@t3tools/shared/url";
 import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
 import { msg } from "gt-i18n";
@@ -197,7 +200,9 @@ export function betaAccountRows(status: BetaPassStatus, m: MessageResolver) {
           message: m(BETA_COPY.signOutDetail),
           confirmTitle: m(BETA_COPY.signOut),
           destructive: true,
-        }).then((confirmed) => (confirmed ? betaPass.signOut() : undefined));
+        })
+          .then((confirmed) => (confirmed ? betaPass.signOut() : undefined))
+          .catch(() => alert(m(msg("That did not work")), m(msg("Try again."))));
       },
     },
   ];
@@ -220,10 +225,8 @@ export function OwnerJoinSection({
   if (connection === undefined || !mayNeedOwnerJoin(status, people)) return null;
   const join = async () => {
     // The link would pair this device at an address of T3 Connect, which does not last.
-    if (
-      connection.target._tag !== "BearerConnectionTarget" ||
-      !/^https?:$/u.test(parseUrl(connection.httpBaseUrl)?.protocol ?? "")
-    ) {
+    const address = ownerJoinAddress(connection);
+    if (address === null) {
       alert(
         m(msg("This needs a direct connection")),
         m(
@@ -241,7 +244,7 @@ export function OwnerJoinSection({
       appAtomRegistry,
       connectExpectedPairingUrl,
       {
-        pairingUrl: memberPairingUrl(connection.httpBaseUrl, link.token),
+        pairingUrl: memberPairingUrl(address, link.token),
         expectedEnvironmentId: environmentId,
       },
       { reportFailure: false, reportDefect: false },
