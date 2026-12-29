@@ -42,6 +42,7 @@ import {
   threadRefsEqual,
 } from "./entities.ts";
 
+const MAX_TIDE_DEPTH = 64;
 const EMPTY_THREADS: ReadonlyArray<OrchestrationV2ThreadShell> = Object.freeze([]);
 const EMPTY_SCOPED_THREAD_REFS: ReadonlyArray<ScopedThreadRef> = Object.freeze([]);
 const EMPTY_THREAD_INDEX: ReadonlyMap<ThreadId, OrchestrationV2ThreadShell> = new Map();
@@ -662,31 +663,37 @@ export function createEnvironmentThreadShellAtoms(input: {
   let previousWork: ReadonlyMap<string, ChildWork> = new Map();
   const childWorkAtom = Atom.make((get) => {
     const next = new Map<string, ChildWork>();
+    // Breadth first so the nearest active descendant sets the depth, independent
+    // of shell order. Each parent enters the queue once, even in a cycle.
+    const queue: ScopedThreadRef[] = [];
     for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
       if (get(input.connectionPhaseAtom(environmentId)) !== "connected") continue;
       for (const thread of get(environmentThreadsAtom(environmentId))) {
         if (thread.archivedAt !== null) continue;
-        let parent = subagentParent(environmentId, thread);
-        if (!parent) continue;
-        const working = delegatedChildIsWorking(thread);
-        if (!working && !thread.runningSubagentCount) continue;
-        let kind: ChildWork =
-          parent.environmentId !== environmentId && working ? "remote" : "nested";
-        while (parent) {
-          const key = threadKey(parent);
-          if (next.has(key)) {
-            if (kind === "remote") next.set(key, kind);
-            break;
-          }
-          next.set(key, kind);
-          if (get(input.connectionPhaseAtom(parent.environmentId)) !== "connected") break;
-          const ancestor = get(environmentThreadIndexAtom(parent.environmentId)).get(
-            parent.threadId,
-          );
-          if (!ancestor || ancestor.archivedAt !== null) break;
-          parent = subagentParent(parent.environmentId, ancestor);
-          kind = "nested";
+        const parent = subagentParent(environmentId, thread);
+        if (!parent || !delegatedChildIsWorking(thread)) continue;
+        const key = threadKey(parent);
+        if (!next.has(key)) {
+          next.set(key, "nested");
+          queue.push(parent);
         }
+        if (parent.environmentId !== environmentId) next.set(key, "remote");
+      }
+    }
+    let cursor = 0;
+    for (let depth = 1; depth < MAX_TIDE_DEPTH && cursor < queue.length; depth++) {
+      const end = queue.length;
+      while (cursor < end) {
+        const { environmentId, threadId } = queue[cursor++]!;
+        if (get(input.connectionPhaseAtom(environmentId)) !== "connected") continue;
+        const ancestor = get(environmentThreadIndexAtom(environmentId)).get(threadId);
+        if (!ancestor || ancestor.archivedAt !== null) continue;
+        const parent = subagentParent(environmentId, ancestor);
+        if (!parent) continue;
+        const key = threadKey(parent);
+        if (next.has(key)) continue;
+        next.set(key, "nested");
+        queue.push(parent);
       }
     }
     if (

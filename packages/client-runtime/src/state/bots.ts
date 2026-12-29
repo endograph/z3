@@ -165,13 +165,14 @@ export function partitionBotThreads(input: {
 
 export function resolveTideStatus(
   thread: Parameters<typeof resolveThreadListRowStatus>[0] &
-    Pick<EnvironmentThreadShell, "runningSubagentCount" | "hasWorkingDescendant">,
+    Pick<EnvironmentThreadShell, "hasWorkingDescendant">,
 ): ThreadListStatus {
   const status = resolveThreadListRowStatus(thread);
-  return status === "waiting" &&
-    ((thread.runningSubagentCount ?? 0) > 0 || thread.hasWorkingDescendant)
-    ? "working"
-    : status;
+  // The count includes unfinished agents parked on processes or other agents.
+  if (status === "waiting" || (status === "working" && thread.runtime?.status === "waiting")) {
+    return thread.hasWorkingDescendant ? "working" : "waiting";
+  }
+  return status;
 }
 
 export interface AttentionBranch {

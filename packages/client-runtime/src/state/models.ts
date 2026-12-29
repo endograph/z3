@@ -321,9 +321,11 @@ function terminalRunStatus(status: OrchestrationV2RunStatus): boolean {
   );
 }
 
-/** Whether a delegated child's thread is at work now, read the way its own row reads. */
+/** An unfinished task may itself be waiting on another agent or a process. */
 export function delegatedChildIsWorking(thread: OrchestrationV2ThreadShell): boolean {
-  return threadRuntimeIsActive(shellRuntime(thread)) && thread.blockedOnThreadWait !== true;
+  if (thread.blockedOnThreadWait || thread.pendingRuntimeRequest != null) return false;
+  const status = shellRuntime(thread)?.status;
+  return status === "running" || status === "starting" || status === "preparing";
 }
 
 // Only work the agent waits on holds it: commands and monitors it left running

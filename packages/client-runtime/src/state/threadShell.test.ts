@@ -538,6 +538,7 @@ describe("v2 thread shell lists", () => {
       ...v2ThreadShell,
       status: "running" as const,
       latestRunId: RunId.make("waiting-run"),
+      runningSubagentCount: 1,
       activityRunStatus: "running" as const,
       blockedOnThreadWait: true,
     };
@@ -567,7 +568,11 @@ describe("v2 thread shell lists", () => {
         .find((t) => t.id === waiting.id)!;
       expect(resolveThreadListRowStatus(row)).toBe("waiting");
       expect(resolveTideStatus(row)).toBe(active ? "working" : "waiting");
-      expect(resolveTideStatus({ ...row, runningSubagentCount: 1 })).toBe("working");
+      expect(row.runningSubagentCount).toBe(1);
+      const remote = registry.get(
+        threads.threadShellAtom({ environmentId: remoteEnvironmentId, threadId: delegate.id }),
+      )!;
+      expect(resolveTideStatus(remote)).toBe(active ? "working" : "waiting");
       expect(resolveTideStatus({ ...row, hasPendingUserInput: true })).toBe("input");
       const expanded = new Set([
         `${environmentId}:${row.id}`,
@@ -577,6 +582,66 @@ describe("v2 thread shell lists", () => {
       expect(tree.rows.map((t) => t.id)).toEqual(
         active ? [row.id, delegate.id, child.id] : [row.id, delegate.id],
       );
+    }
+    registry.dispose();
+  });
+
+  it("ignores unfinished counts and process waits, including when the last working sibling parks", () => {
+    const { registry, threads, snapshotAtom } = makeHarness();
+    const parent = {
+      ...v2ThreadShell,
+      runningSubagentCount: 2,
+      pendingBackgroundTasks: [{ kind: "command", taskId: "tests", awaited: true }] as const,
+    };
+    const child = {
+      ...parent,
+      lineage: {
+        relationshipToParent: "subagent" as const,
+        parentThreadId: parent.id,
+        rootThreadId: parent.id,
+      },
+      id: ThreadId.make("process-wait"),
+    };
+    const sibling = { ...child, id: ThreadId.make("sibling"), pendingBackgroundTasks: [] };
+    for (const activityRunStatus of ["running", "waiting"] as const) {
+      registry.set(snapshotAtom(environmentId), {
+        ...v2ShellSnapshot,
+        threads: [parent, child, { ...sibling, activityRunStatus }],
+      });
+      const [row, parked, other] = registry.get(threads.quietThreadShellsAtom);
+      expect(resolveTideStatus(parked!)).toBe("waiting");
+      expect(resolveTideStatus(other!)).toBe(
+        activityRunStatus === "running" ? "working" : "waiting",
+      );
+      expect(resolveTideStatus(row!)).toBe(activityRunStatus === "running" ? "working" : "waiting");
+    }
+    registry.dispose();
+  });
+
+  it("bounds Tide at 64 links from the nearest working agent regardless of shell order", () => {
+    const { registry, threads, snapshotAtom } = makeHarness();
+    const chain = Array.from({ length: 67 }, (_, index) => ({
+      ...v2ThreadShell,
+      id: ThreadId.make("node-" + index),
+      lineage:
+        index === 0
+          ? v2ThreadShell.lineage
+          : {
+              relationshipToParent: "subagent" as const,
+              rootThreadId: ThreadId.make("node-0"),
+              parentThreadId: ThreadId.make("node-" + (index - 1)),
+            },
+      activityRunStatus: "running" as const,
+      blockedOnThreadWait: index < 65,
+    }));
+    for (const order of [chain, chain.toReversed()]) {
+      registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: order });
+      const statusAt = (index: number) =>
+        resolveTideStatus(
+          registry.get(threads.threadShellAtom({ environmentId, threadId: chain[index]!.id }))!,
+        );
+      expect(statusAt(0)).toBe("waiting");
+      expect(statusAt(1)).toBe("working");
     }
     registry.dispose();
   });
