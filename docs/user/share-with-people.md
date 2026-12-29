@@ -39,6 +39,8 @@ Whoever pairs this way owns the commons.
 
 For Git, GitHub and everything else that is not a coding agent, one login serves everybody: every agent, terminal, commit and pull request here uses it. Take accounts made for this commons, not anyone's personal ones, and give them access to only what the work needs. You can also [limit what a tool does there](#limit-a-command-line-tool).
 
+For GitHub you can also do without an account: ask an agent there to connect the commons to your organization's repositories. Claude, Codex and Antigravity come with a `github-commons` skill for this in a commons. It has them set up a private GitHub App that your organization owns, and you confirm it on GitHub. To change how it works, install your own skill with that name; yours is then used instead.
+
 To provision the owner without printing an administrative pairing secret, use **Copy my public key** on each owner device and pass the comma-separated identifiers to `--owner` on every start. On the web, copy the key from the bottom of the sign-in page of the commons, using the browser profile you will keep. On phones, use **Add environment**, or open a key or email invitation. To preauthorize people, repeat `--allow` or supply a JSON array of the same strings with `--allow-file`.
 
 ```sh
