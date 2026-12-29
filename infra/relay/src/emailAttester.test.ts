@@ -87,6 +87,8 @@ const makeAccess = async (env: ReturnType<typeof makeEnv>) => {
     fetch: vi
       .spyOn(globalThis, "fetch")
       .mockImplementation(async (input, init): Promise<Response> => {
+        // As the Workers runtime does. Node allows it.
+        if (init?.redirect === "error") throw new TypeError("Invalid redirect value");
         if (String(input).startsWith(env.ACCESS_ISSUER)) return certs.current();
         expect(String(input)).toBe(
           "https://api.cloudflare.com/client/v4/accounts/account/access/groups/group",

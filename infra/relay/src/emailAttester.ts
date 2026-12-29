@@ -177,7 +177,8 @@ async function fetchAccessKeys(env: Bindings) {
   try {
     // oxlint-disable-next-line effecttsgo/global-fetch -- Standalone Worker uses the Cloudflare Fetch API.
     const response = await fetch(env.ACCESS_ISSUER + "/cdn-cgi/access/certs", {
-      redirect: "error",
+      // Refused below, as it is not `ok`. Workers throw on "error", which Node allows.
+      redirect: "manual",
       signal: AbortSignal.timeout(5000),
     });
     return response.ok ? decodeJwks(await response.json()) : undefined;
@@ -237,7 +238,7 @@ async function isListed(email: string, env: Bindings) {
       `https://api.cloudflare.com/client/v4/accounts/${env.ACCESS_ACCOUNT_ID}/access/groups/${env.ACCESS_GROUP_ID}`,
       {
         headers: { authorization: `Bearer ${env.ACCESS_GROUP_TOKEN}` },
-        redirect: "error",
+        redirect: "manual",
         signal: AbortSignal.timeout(5000),
       },
     );

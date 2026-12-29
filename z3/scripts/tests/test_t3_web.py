@@ -164,11 +164,12 @@ class LinkHostTests(unittest.TestCase):
         both = issuer | {'T3CODE_BETA_PASS_PUBLIC_KEYS': 'pem'}
         keys = set()
         for values in ({}, both):
-            with patch.dict(os.environ, values):
+            # Over any real values in z3/.env.
+            with patch.dict(os.environ, dict.fromkeys(both, '') | values):
                 self.assertEqual(self.builder.beta_pass(), values)
                 keys |= {self.builder.identity('1.2.3'), self.builder.web_identity('1.2.3')}
         self.assertEqual(len(keys), 4)
-        with patch.dict(os.environ, issuer), self.assertRaises(RuntimeError):
+        with patch.dict(os.environ, dict.fromkeys(both, '') | issuer), self.assertRaises(RuntimeError):
             self.builder.beta_pass()
 
 
