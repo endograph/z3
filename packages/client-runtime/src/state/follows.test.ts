@@ -4,9 +4,8 @@ import {
   defaultFilter,
   emptyList,
   filterChoices,
-  pageWorkspace,
+  workspaceLabel,
   removeWorkspace,
-  workspaceIndex,
   workspaceThreads,
   workspaceMenus,
   workspaceSaveState,
@@ -170,13 +169,16 @@ it("suggests unique workspace names and combines consecutive menu picks", () => 
   expect(workspaceSaveState(existing, team, null, menus(team)).resolvedName).toBeUndefined();
 });
 
-it("pages through saved filters and returns to Me when the active workspace is removed", () => {
+it("labels unsaved filters and returns to Home when the active workspace is removed", () => {
   const one = applyFilter(emptyList, { ...defaultFilter, users: [] }, "Everyone");
   const two = applyFilter(one, { ...defaultFilter, environments: [environmentId] }, "Team");
-  expect(pageWorkspace(two, 12, 80)).toBe(two);
-  expect(workspaceIndex(pageWorkspace(two, 80, 0))).toBe(1);
-  expect(workspaceIndex(pageWorkspace(two, -80, 0))).toBe(0);
+  const labels = { home: "Home", custom: "Custom" };
+  expect(workspaceLabel(two, labels)).toBe("Team");
+  const custom = applyFilter(two, { ...defaultFilter, projects: ["other"] });
+  expect(workspaceLabel(custom, labels)).toBe("Custom");
+  expect(custom.saved).toEqual(two.saved);
   const next = removeWorkspace(two, 1);
+  expect(workspaceLabel(next, labels)).toBe("Home");
   expect(activeFilter(next)).toEqual(defaultFilter);
   expect(next.saved).toEqual(one.saved);
 });

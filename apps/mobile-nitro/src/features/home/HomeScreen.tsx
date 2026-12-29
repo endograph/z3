@@ -5,9 +5,11 @@ import {
   filterOwnTasks,
   workspaceRows,
   workspaceIndex,
+  workspaceLabel,
+  defaultFilter,
 } from "@t3tools/client-runtime/state/thread-workspaces";
 import { partitionBotThreads, sortBotThreads } from "@t3tools/client-runtime/state/bots";
-import { WorkspacePager, sharedPeople } from "./WorkspacesScreen.tsx";
+import { sharedPeople } from "./WorkspacesScreen.tsx";
 import { foldSearchText } from "@t3tools/shared/path";
 import { peerNoticeMessage } from "@t3tools/client-runtime/member-people";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -187,6 +189,7 @@ import { ThreadListSelectionBar } from "./ThreadListSelectionBar.tsx";
 import { ThreadSearchRecents } from "./ThreadSearchRecents.tsx";
 import {
   openAppLink,
+  openWorkspaces,
   openNewChatWithDraft,
   useSelectedSplitDetail,
 } from "../../navigation/rootNavigation.ts";
@@ -770,6 +773,8 @@ function ChatsContent() {
     [environments],
   );
   const savedFilters = preferences.threadListFilters;
+  const selectedWorkspace = workspaceIndex(savedFilters);
+  const home = m(msg("Home"));
   const environmentFilter: EnvironmentId | "all" =
     savedFilters.environmentId !== null &&
     filterEnvironments.some(
@@ -1896,8 +1901,25 @@ function ChatsContent() {
       {focused ? null : <HiddenInboxObserver searching={searching} />}
       <NavigationBar
         title={{
-          text: "T3 Code",
-          brand: true,
+          text: "z3  " + workspaceLabel(savedFilters, { home, custom: m(msg("Custom")) }),
+          menu: {
+            items: [
+              { id: "home", title: home, group: "workspaces", on: selectedWorkspace === 0 },
+              ...(savedFilters.saved ?? []).map(({ name }, i) => ({
+                id: String(i),
+                title: name,
+                group: "workspaces",
+                on: selectedWorkspace === i + 1,
+              })),
+              { id: "manage", title: m(msg("Workspaces")), group: "manage", on: false },
+            ],
+            onSelect: (id) => {
+              if (id === "manage") return openWorkspaces();
+              const next = id === "home" ? defaultFilter : savedFilters.saved?.[Number(id)]?.filter;
+              if (next)
+                void savePreferences({ threadListFilters: applyFilter(savedFilters, next) });
+            },
+          },
           ...(connectionStatus === null
             ? {}
             : {
@@ -1921,7 +1943,7 @@ function ChatsContent() {
               id: "filters",
               title: m(msg("Filter threads")),
               systemImage:
-                workspaceIndex(savedFilters) === 0
+                selectedWorkspace === 0
                   ? "line.3.horizontal.decrease.circle"
                   : "line.3.horizontal.decrease.circle.fill",
             },
@@ -1946,21 +1968,21 @@ function ChatsContent() {
         railCompose
       />
       {botChips.length ? <MenuChips groups={botChips} inset={20} /> : null}
-      <WorkspacePager>
-        {hasAnyThreads ? (
-          chatsList
-        ) : (
-          <HomeEmptyState
-            title={emptyState.title}
-            detail={emptyState.detail}
-            loading={emptyState.loading}
-            sidebarPane={inSidebar}
-            {...(emptyState.showsAddEnvironment
-              ? { action: { label: m(msg("Add environment")), onPress: openAddEnvironment } }
-              : {})}
-          />
-        )}
-      </WorkspacePager>
+
+      {hasAnyThreads ? (
+        chatsList
+      ) : (
+        <HomeEmptyState
+          title={emptyState.title}
+          detail={emptyState.detail}
+          loading={emptyState.loading}
+          sidebarPane={inSidebar}
+          {...(emptyState.showsAddEnvironment
+            ? { action: { label: m(msg("Add environment")), onPress: openAddEnvironment } }
+            : {})}
+        />
+      )}
+
       {showSearchRecents ? (
         <View
           layout={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}

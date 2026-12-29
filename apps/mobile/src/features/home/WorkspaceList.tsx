@@ -28,19 +28,19 @@ function WorkspaceOption(props: {
 }) {
   return (
     <Pressable
-      accessibilityRole="radio"
-      accessibilityState={{ checked: props.selected }}
+      accessibilityRole="button"
+      accessibilityState={{ selected: props.selected }}
       onPress={props.onPress}
-      className="flex-1 flex-row items-center gap-3 px-4 py-2 active:bg-foreground/8"
+      className="flex-1 flex-row items-center px-4 py-2 active:bg-foreground/8"
       style={{ minHeight: WORKSPACE_ROW_HEIGHT }}
     >
-      <SymbolView
-        name={props.selected ? "checkmark.circle.fill" : "circle"}
-        size={21}
-        tintColorClassName={props.selected ? "accent-primary-text" : "accent-foreground-muted"}
-      />
       <View className="flex-1">
-        <AppText numberOfLines={1} className="text-base text-foreground">
+        <AppText
+          numberOfLines={1}
+          className={
+            props.selected ? "text-base font-semibold text-foreground" : "text-base text-foreground"
+          }
+        >
           {props.label}
         </AppText>
         {props.detail ? (
@@ -53,7 +53,7 @@ function WorkspaceOption(props: {
   );
 }
 
-/** Default and the saved workspaces. Choosing one shows its chats. */
+/** Home and the saved workspaces. Choosing one shows its chats. */
 export function WorkspaceList(props: { readonly onChosen?: () => void }) {
   const gt = useGT();
   const { list, index, update } = useThreadWorkspaces();
@@ -66,7 +66,7 @@ export function WorkspaceList(props: { readonly onChosen?: () => void }) {
   return (
     <>
       <WorkspaceOption
-        label={gt`Default`}
+        label={gt`Home`}
         detail={gt`Me · All projects · All environments`}
         selected={index === 0}
         onPress={() => choose(defaultFilter)}
@@ -85,7 +85,7 @@ export function WorkspaceList(props: { readonly onChosen?: () => void }) {
         </View>
       ))}
       {saved.length === 0 ? (
-        <AppText className="px-4 py-2 text-sm text-foreground-muted">{gt`Save filters from Chats, then swipe the title to switch workspaces.`}</AppText>
+        <AppText className="px-4 py-2 text-sm text-foreground-muted">{gt`Save filters from Chats to add a workspace.`}</AppText>
       ) : null}
     </>
   );

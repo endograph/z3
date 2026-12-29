@@ -1,4 +1,3 @@
-import { FixedBotsBar } from "./workspace-motion";
 import { filterOwnTasks } from "@t3tools/client-runtime/state/thread-workspaces";
 import { useThreadsOfInterest } from "../multiplayer/useMultiplayer";
 import { useThreadWorkspaces } from "./home-list-options";
@@ -1270,7 +1269,7 @@ function WorkspaceThreadList(props: HomeScreenProps) {
           </SwipeableScrollGateProvider>
           {recentSearchesOverlay}
           {showPinnedBotsBar ? (
-            <FixedBotsBar>
+            <View pointerEvents="box-none" className="absolute inset-0">
               <PinnedBotsBar
                 bots={botThreads}
                 topInset={Platform.OS === "ios" ? contentTopInset : 0}
@@ -1288,7 +1287,7 @@ function WorkspaceThreadList(props: HomeScreenProps) {
                 onSelectThread={selectThread}
                 onSetThreadAutoSettle={handleSetThreadAutoSettle}
               />
-            </FixedBotsBar>
+            </View>
           ) : null}
         </View>
       </ScreenContent>

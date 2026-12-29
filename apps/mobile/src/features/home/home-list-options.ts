@@ -1,4 +1,3 @@
-import { MotionProvider, Preview } from "./workspace-motion";
 import { useAtomValue } from "@effect/atom-react";
 import {
   activeFilter,
@@ -20,19 +19,13 @@ export function HomeListOptionsProvider({
   children,
   projectGroupingMode,
 }: PropsWithChildren<{ readonly projectGroupingMode: SidebarProjectGroupingMode }>) {
-  return createElement(
-    Grouping,
-    { value: projectGroupingMode },
-    createElement(MotionProvider, null, children),
-  );
+  return createElement(Grouping, { value: projectGroupingMode }, children);
 }
 export function useThreadWorkspaces() {
   const preferences = useAtomValue(mobilePreferencesAtom);
-  const list =
-    useContext(Preview) ??
-    (AsyncResult.isSuccess(preferences)
-      ? (preferences.value.threadListFilters ?? emptyList)
-      : emptyList);
+  const list = AsyncResult.isSuccess(preferences)
+    ? (preferences.value.threadListFilters ?? emptyList)
+    : emptyList;
   const save = useAtomCommand(saveMobilePreferences);
   return {
     list,

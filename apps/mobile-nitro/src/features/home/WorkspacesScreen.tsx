@@ -8,22 +8,12 @@ import {
   removeWorkspace,
   workspaceSaveState,
   workspaceMenus,
-  pageWorkspace,
-  workspaceIndex,
   type ThreadFilter,
 } from "@t3tools/client-runtime/state/thread-workspaces";
 import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-i18n";
-import { useRef, type ReactNode, useMemo, useState } from "react";
+import { useState } from "react";
 import { useNavigation } from "nitro-ui-navigation";
-import {
-  AnimationCurve,
-  type ViewRef,
-  View,
-  Text,
-  GestureRecognizerState,
-  PanGestureRecognizer,
-} from "nitro-ui-renderer";
 import { useMessages } from "../../i18n/messages.ts";
 import { openWorkspaces, openAppLink } from "../../navigation/rootNavigation.ts";
 import { multiplayerEnvironment, invitations } from "../../state/multiplayer.ts";
@@ -33,7 +23,6 @@ import { preferencesAtom, savePreferences } from "../../state/preferences.ts";
 import { GroupedSection, GroupedRow } from "../../ui/Grouped.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { Button } from "../../ui/Button.tsx";
-import { useTheme } from "../../ui/theme.ts";
 import { FieldRow, SettingsPage, Note, ValueRow } from "../settings/controls.tsx";
 
 export const sharedPeople = Atom.make(
@@ -45,74 +34,10 @@ export const sharedPeople = Atom.make(
       }),
     ),
 );
-const check = (selected: boolean) => (selected ? "checkmark.circle.fill" : "circle");
-export function WorkspacePager({ children }: { children: ReactNode }) {
-  const page = useRef<ViewRef | null>(null);
-  const m = useMessages();
-  const theme = useTheme();
-  const list = useAtomValue(preferencesAtom).threadListFilters;
-  const index = workspaceIndex(list);
-  const gestures = useMemo(() => {
-    const pan = new PanGestureRecognizer();
-    pan.onPan = (g, view) => {
-      const node = page.current;
-      if (!node || !list.saved?.length) return;
-      const { x, y } = g.translation(view);
-      const width = node.getFrame().width;
-      if (g.state === GestureRecognizerState.Changed) {
-        node.setTranslation(
-          Math.abs(x) > Math.abs(y) ? Math.min(width, Math.max(-width, x)) : 0,
-          0,
-          0,
-        );
-        return;
-      }
-      if (g.state === GestureRecognizerState.Began) return;
-      const next = g.state === GestureRecognizerState.Ended ? pageWorkspace(list, x, y) : list;
-      if (next !== list) {
-        node.setTranslation(-Math.sign(x) * width, 0, 0);
-        void savePreferences({ threadListFilters: next });
-      }
-      node.animate(0.19, AnimationCurve.EaseOut, () => node.setTranslation(0, 0, 0));
-    };
-    return [pan];
-  }, [list]);
-  return (
-    <View layout={{ flex: 1, overflow: "hidden" }}>
-      <View ref={page} layout={{ flex: 1 }}>
-        {list.saved?.length || index !== 0 ? (
-          <View
-            gestureRecognizers={gestures}
-            layout={{
-              paddingHorizontal: 20,
-              height: 44,
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 8,
-            }}
-          >
-            <Text numberOfLines={1} fontWeight="bold" fontSize={18} color={theme.foreground}>
-              {index === 0
-                ? m(msg("Default"))
-                : (list.saved?.[index - 1]?.name ?? m(msg("Filters")))}
-            </Text>
-            {index >= 0 && list.saved?.length ? (
-              <Text color={theme.muted} fontSize={13}>
-                {index + 1 + "/" + (list.saved.length + 1)}
-              </Text>
-            ) : null}
-          </View>
-        ) : null}
-        {children}
-      </View>
-    </View>
-  );
-}
 export function WorkspacesScreen() {
   const navigation = useNavigation();
   const m = useMessages();
   const list = useAtomValue(preferencesAtom).threadListFilters;
-  const index = workspaceIndex(list);
   const choose = (filter: ThreadFilter) => {
     void savePreferences({ threadListFilters: applyFilter(list, filter) });
     navigation.goBack();
@@ -128,20 +53,18 @@ export function WorkspacesScreen() {
         }}
       />
       <SettingsPage>
-        <GroupedSection
-          footer={m(msg("Save filters from Chats, then swipe the title to switch workspaces."))}
-        >
+        <GroupedSection footer={m(msg("Save filters from Chats to add a workspace."))}>
           <GroupedRow
-            title={m(msg("Default"))}
+            title={m(msg("Home"))}
             subtitle={m(msg("Me · All projects · All environments"))}
-            icon={check(index === 0)}
+
             onPress={() => choose(defaultFilter)}
           />
           {list.saved?.map(({ name, filter }, i) => (
             <GroupedRow
               key={name}
               title={name}
-              icon={check(index === i + 1)}
+
               onPress={() => choose(filter)}
               accessory={
                 <Button

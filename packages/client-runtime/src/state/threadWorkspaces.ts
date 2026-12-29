@@ -140,16 +140,9 @@ export function workspaceIndex(list: ThreadListFilters) {
   const index = list.saved?.findIndex((s) => sameFilter(active, s.filter)) ?? -1;
   return index < 0 ? -1 : index + 1;
 }
-export function pageWorkspace(list: ThreadListFilters, dx: number, dy: number) {
-  if (Math.abs(dx) < 32 || Math.abs(dx) < Math.abs(dy) * 1.5) return list;
-  return adjacentWorkspace(list, dx);
-}
-export function adjacentWorkspace(list: ThreadListFilters, dx: number) {
-  const saved = list.saved ?? [];
-  if (!saved.length) return list;
-  const index = Math.max(0, workspaceIndex(list));
-  const next = (index + (dx < 0 ? 1 : -1) + saved.length + 1) % (saved.length + 1);
-  return applyFilter(list, saved[next - 1]?.filter ?? defaultFilter);
+export function workspaceLabel(list: ThreadListFilters, labels: { home: string; custom: string }) {
+  const index = workspaceIndex(list);
+  return index === 0 ? labels.home : (list.saved?.[index - 1]?.name ?? labels.custom);
 }
 export function removeWorkspace(list: ThreadListFilters, index: number) {
   const next = workspaceIndex(list) === index + 1 ? applyFilter(list, defaultFilter) : list;

@@ -1,12 +1,10 @@
-import { WorkspacePages } from "./workspace-motion";
-
 import { useThreadWorkspaces, useHomeListOptions } from "./home-list-options";
 import { uuidv4 } from "../../lib/uuid";
 import { use, useEffect } from "react";
 import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
 import { useNavigation } from "@react-navigation/native";
 import { useState } from "react";
-import { Platform } from "react-native";
+import { Platform, View } from "react-native";
 import { useGT } from "gt-react-native";
 
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
@@ -176,7 +174,7 @@ export function HomeRouteScreen() {
         customized={index !== 0}
       />
 
-      <WorkspacePages index={index}>
+      <View key={index} className="flex-1 overflow-hidden">
         <HomeScreen
           bulkActions={threadListActions}
           catalogState={catalogState}
@@ -235,7 +233,7 @@ export function HomeRouteScreen() {
           threads={threads}
           visible={visible}
         />
-      </WorkspacePages>
+      </View>
     </>
   );
 }

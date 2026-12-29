@@ -1,5 +1,3 @@
-import { FixedBotsBar, Preview, WorkspacePages } from "../home/workspace-motion";
-import { useContext } from "react";
 import { filterOwnTasks, showInvitations } from "@t3tools/client-runtime/state/thread-workspaces";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
@@ -165,9 +163,9 @@ export function ThreadNavigationSidebar(props: ThreadNavigationSidebarProps) {
   return (
     <ThreadPrDemandProvider visible={props.visible}>
       <WorkspaceSidebarColumn width={props.width}>
-        <WorkspacePages index={index}>
+        <View key={index} className="flex-1 overflow-hidden">
           <ThreadNavigationSidebarPane {...props} />
-        </WorkspacePages>
+        </View>
       </WorkspaceSidebarColumn>
     </ThreadPrDemandProvider>
   );
@@ -812,7 +810,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         );
     }
   };
-  const header = useContext(Preview) ? null : (
+  const header = (
     <WorkspaceListHeader
       accessibilityLabel={gt`${{ appName: "T3 Code" }}, Threads`}
       onOpenEnvironments={props.onOpenEnvironmentSettings}
@@ -891,7 +889,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   );
 
   const botsBar = showPinnedBotsBar ? (
-    <FixedBotsBar>
+    <View pointerEvents="box-none" className="absolute inset-0">
       <PinnedBotsBar
         bots={botThreads}
         topInset={Platform.OS === "ios" ? barInset : 0}
@@ -908,7 +906,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         onSelectThread={handleSelectThread}
         onSetThreadAutoSettle={setThreadAutoSettle}
       />
-    </FixedBotsBar>
+    </View>
   ) : null;
   if (Platform.OS === "ios") {
     return (
