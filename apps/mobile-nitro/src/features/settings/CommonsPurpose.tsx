@@ -1,3 +1,4 @@
+import { COMMONS_LINK_NOTE } from "@t3tools/client-runtime/member-join";
 import {
   memberLinkDescription,
   deviceSignOutWarning,
@@ -31,6 +32,7 @@ export function CommonsLinksSection({ environmentId }: { readonly environmentId:
   if (!people?.shared) return null;
   return (
     <>
+      <Note>{m(COMMONS_LINK_NOTE)}</Note>
       {access?.emailOriginMissing ? (
         <Note>{m(msg`Set T3CODE_EMAIL_ORIGINS on the server to enable email sign-in.`)}</Note>
       ) : null}

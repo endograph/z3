@@ -1,3 +1,5 @@
+import { commonsThreadScope } from "@t3tools/client-runtime/member-join";
+import { useCommonsLabel } from "~/state/environments";
 import { useAtomValue } from "@effect/atom-react";
 import type { FollowDirection } from "@t3tools/client-runtime/state/follows";
 import { memberThreadOf, otherMemberOf } from "@t3tools/client-runtime/state/multiplayer";
@@ -6,7 +8,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { useNavigate } from "@tanstack/react-router";
-import { T, useGT, Var } from "gt-react";
+import { T, useGT, useMessages, Var } from "gt-react";
 import { PlusIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -64,6 +66,8 @@ function FollowThreadDialog({
   const gt = useGT();
   const navigate = useNavigate();
   const { environmentId, threadId } = threadRef;
+  const m = useMessages();
+  const commonsLabel = useCommonsLabel(environmentId);
   const isOthers = useIsSomeoneElses(threadRef);
   const title = useThreadShell(threadRef)?.title || gt`Untitled thread`;
   const rows = useThreadFollows(threadRef);
@@ -228,6 +232,9 @@ function FollowThreadDialog({
                 <T>This thread is followed by</T>
               </Toggle>
             </ToggleGroup>
+          ) : null}
+          {direction === "follows" && commonsLabel ? (
+            <p className="text-xs text-muted-foreground">{m(commonsThreadScope(commonsLabel))}</p>
           ) : null}
           {place !== undefined && environments.length > 1 ? (
             <Select

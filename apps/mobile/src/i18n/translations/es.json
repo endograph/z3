@@ -3224,6 +3224,8 @@
   "ea8581ebb8f9741b": "Este nombre ya se usa arriba.",
   "053e2daa6d09b84c": "Escribe un valor o quítalo.",
   "d0ac7748c5bef346": ["Escribe ", ["reference"], " para leer un valor de las variables del entorno en lugar de guardarlo aquí."],
+  "264e57954971cba4": ["Solo hilos del espacio común ", ["name"]],
+  "8011b36694845b6e": "Este espacio común solo admite enlaces entrantes. Los hilos de aquí no pueden mencionar ni seguir hilos externos ni trasladarse a otro entorno.",
   "ecc6d3027eee509d": "Normal",
   "4d4fa2e9cff279f9": [["label"], " activado"],
   "c3ebf54d06929c29": [["label"], " desactivado"],

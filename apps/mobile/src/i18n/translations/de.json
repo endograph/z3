@@ -3252,6 +3252,8 @@
   "ea8581ebb8f9741b": "Dieser Name wird oben bereits verwendet.",
   "053e2daa6d09b84c": "Gib einen Wert ein oder entferne ihn.",
   "d0ac7748c5bef346": ["Schreibe ", ["reference"], ", um einen Wert aus den Variablen der Umgebung zu lesen, statt ihn hier zu speichern."],
+  "264e57954971cba4": ["Nur Threads im Commons ", ["name"]],
+  "8011b36694845b6e": "Dieses Commons lässt nur eingehende Verbindungen zu. Threads hier können keine externen Threads erwähnen oder ihnen folgen und lassen sich nicht in eine andere Umgebung verschieben.",
   "ecc6d3027eee509d": "Normal",
   "4d4fa2e9cff279f9": [["label"], " an"],
   "c3ebf54d06929c29": [["label"], " aus"],

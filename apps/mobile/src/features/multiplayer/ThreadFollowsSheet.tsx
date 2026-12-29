@@ -1,3 +1,4 @@
+import { commonsThreadScope } from "@t3tools/client-runtime/member-join";
 import { LegendList } from "@legendapp/list/react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { type StaticScreenProps, useNavigation } from "@react-navigation/native";
@@ -199,10 +200,15 @@ function PickThread({
   const gt = useGT();
   const [search, setSearch] = useState("");
   const { busy, change, identities } = useChangeFollow();
+  const m = useMessages();
   const outgoing = direction === "follows";
   const places = useAtomValue(followReach.environmentsAtom(current, direction));
   const writable = useAtomValue(writableFollowersAtom);
   const shared = useAtomValue(sharedEnvironmentsAtom);
+  const commonsLabel =
+    outgoing && shared.has(current.environmentId)
+      ? identities.find((entry) => entry.environmentId === current.environmentId)?.label
+      : null;
   const projects = useProjects();
   const all = useDestinationThreadShells();
   const mine = useMyThreads(all);
@@ -269,6 +275,11 @@ function PickThread({
                   </T>
                 )}
               </AppText>
+              {commonsLabel ? (
+                <AppText className="text-xs text-foreground-muted">
+                  {m(commonsThreadScope(commonsLabel))}
+                </AppText>
+              ) : null}
               <AppTextInput
                 accessibilityLabel={gt`Search threads`}
                 placeholder={gt`Search threads`}

@@ -3224,6 +3224,8 @@
   "ea8581ebb8f9741b": "Ce nom est déjà utilisé plus haut.",
   "053e2daa6d09b84c": "Saisissez une valeur ou retirez-la.",
   "d0ac7748c5bef346": ["Écrivez ", ["reference"], " pour lire une valeur dans les variables de l’environnement au lieu de l’enregistrer ici."],
+  "264e57954971cba4": ["Uniquement les fils de l’espace commun ", ["name"]],
+  "8011b36694845b6e": "Cet espace commun accepte uniquement les liens entrants. Les fils d’ici ne peuvent ni mentionner ni suivre des fils externes, ni être déplacés vers un autre environnement.",
   "ecc6d3027eee509d": "Normal",
   "4d4fa2e9cff279f9": [["label"], " activé"],
   "c3ebf54d06929c29": [["label"], " désactivé"],

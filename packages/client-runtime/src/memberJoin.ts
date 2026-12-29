@@ -4,6 +4,12 @@ import { msg } from "gt-i18n";
 import { ConnectionBlockedError, ConnectionTransientError } from "./connection/model.ts";
 import { isSignInLink } from "./memberPeople.ts";
 
+export const commonsThreadScope = (name: string) => msg`Only threads in the ${{ name }} commons`;
+
+export const COMMONS_LINK_NOTE = msg(
+  "Links go into this commons only. Threads here can’t mention or follow outside threads, or move to another environment.",
+);
+
 /** Said wherever someone lets a person into a commons, or is let in. */
 export const COMMONS_NOTE = msg(
   "A commons is a separate machine you share with people who were invited. Everyone in it can see and change everything there. Each person signs in to their own coding agents. All other logins saved there, such as GitHub, are for everyone.",

@@ -3224,6 +3224,8 @@
   "ea8581ebb8f9741b": "Este nome já está em uso acima.",
   "053e2daa6d09b84c": "Digite um valor ou remova-o.",
   "d0ac7748c5bef346": ["Escreva ", ["reference"], " para ler um valor das variáveis do ambiente em vez de salvá-lo aqui."],
+  "264e57954971cba4": ["Somente conversas no espaço compartilhado ", ["name"]],
+  "8011b36694845b6e": "Este espaço compartilhado só aceita vínculos de entrada. As conversas daqui não podem mencionar ou seguir conversas externas nem ser movidas para outro ambiente.",
   "ecc6d3027eee509d": "Normal",
   "4d4fa2e9cff279f9": [["label"], " ativado"],
   "c3ebf54d06929c29": [["label"], " desativado"],

@@ -1,3 +1,4 @@
+import { COMMONS_LINK_NOTE } from "@t3tools/client-runtime/member-join";
 import {
   memberLinkDescription,
   deviceSignOutWarning,
@@ -132,6 +133,7 @@ export function PeopleSettings({
       )}
       {people.shared ? (
         <>
+          <p className="text-xs text-muted-foreground">{m(COMMONS_LINK_NOTE)}</p>
           {listedMembers(people).map((member) => (
             <MemberRow
               key={member.id}

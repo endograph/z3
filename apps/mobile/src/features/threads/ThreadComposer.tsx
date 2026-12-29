@@ -658,11 +658,18 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const editorPlaceholder = offeredPromptSuggestion ?? props.placeholder;
   const editorPlaceholderHint = offeredPromptSuggestion === null ? undefined : gt`Space to use`;
   const { usesLargeControls, paddingVertical: surfacePaddingVertical } = useComposerChrome();
+  const commonsLabel =
+    props.serverConfig?.environment.commons && composerMenu.trigger?.kind === "path"
+      ? (mentionableEnvironments.find((entry) => entry.environmentId === props.environmentId)
+          ?.label ?? props.serverConfig.environment.label)
+      : null;
   const showsCommandMenu =
     !isEditorLocked &&
     composerMenu.trigger !== null &&
     composerMenu.trigger !== undefined &&
-    (composerMenu.items.length > 0 || composerMenu.trigger.kind === "pull-request");
+    (composerMenu.items.length > 0 ||
+      composerMenu.trigger.kind === "pull-request" ||
+      (commonsLabel !== null && !/\s/u.test(composerMenu.trigger.query)));
   const dictationError =
     voiceInput.state.phase === "error" &&
     (!showsCommandMenu || voiceInput.state.errorCode !== "no-speech") ? (
@@ -1021,6 +1028,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                 <ComposerCommandPopover
                   items={composerMenu.items}
                   triggerKind={composerMenu.trigger.kind}
+                  commonsLabel={commonsLabel}
                   isLoading={composerMenu.isLoading}
                   error={composerMenu.error}
                   onSelect={async (item) => {

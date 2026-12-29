@@ -3227,6 +3227,8 @@
   "ea8581ebb8f9741b": "Ta nazwa jest już używana powyżej.",
   "053e2daa6d09b84c": "Wpisz wartość lub ją usuń.",
   "d0ac7748c5bef346": ["Wpisz ", ["reference"], ", aby odczytać wartość ze zmiennych środowiska zamiast zapisywać ją tutaj."],
+  "264e57954971cba4": ["Tylko wątki w przestrzeni wspólnej ", ["name"]],
+  "8011b36694845b6e": "Ta przestrzeń wspólna przyjmuje tylko połączenia przychodzące. Tutejsze wątki nie mogą wspominać ani obserwować zewnętrznych wątków. Nie można ich też przenieść do innego środowiska.",
   "ecc6d3027eee509d": "Zwykły",
   "4d4fa2e9cff279f9": [["label"], " wł."],
   "c3ebf54d06929c29": [["label"], " wył."],

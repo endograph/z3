@@ -1,3 +1,4 @@
+import { COMMONS_LINK_NOTE } from "@t3tools/client-runtime/member-join";
 import { memberLinkDescription } from "@t3tools/client-runtime/member-people";
 import { useMessages, useGT, plural, part } from "gt-react-native";
 import { RegistryContext } from "@effect/atom-react";
@@ -63,6 +64,8 @@ export function LinkedEnvironmentsSection(props: {
       };
     }, [hasLinks]),
   );
+  if (config?.environment.commons)
+    return <Text className="mt-5 text-sm text-foreground-muted">{m(COMMONS_LINK_NOTE)}</Text>;
   if (!supported || links.error || !links.data || links.data.links.length === 0) return null;
   const now = DateTime.makeUnsafe(nowMs);
   return (
