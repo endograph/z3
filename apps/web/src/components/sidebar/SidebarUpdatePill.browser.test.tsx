@@ -216,26 +216,51 @@ describe("SidebarUpdatePill install", () => {
   });
 });
 
-describe("SidebarChromeFooter at the narrowest sidebar", () => {
-  it.each([
-    ["one update button", "up-to-date", 6],
-    ["the manual update notice and Update everything", "manual", 7],
-  ] as const)("keeps every button inside with %s", async (_, status, count) => {
+describe("SidebarChromeFooter", () => {
+  it("keeps Settings at the end when there is no update control", async () => {
     await page.viewport(1280, 800);
-    setup({ ...nightlyUpdate([]), status }, { hasUpdates: true });
+    setup(null, { isElectron: false });
     await using screen = await render(
-      <SidebarProvider style={{ "--sidebar-width": "13rem" } as CSSProperties}>
+      <SidebarProvider style={{ "--sidebar-width": "22rem" } as CSSProperties}>
         <Sidebar>
-          <SidebarChromeFooter isElectron />
+          <SidebarChromeFooter isElectron={false} />
         </Sidebar>
       </SidebarProvider>,
     );
-    const last = screen.getByRole("button", { name: "Update everything" });
-    await expect.element(last).toBeVisible();
-    const footer = last.element().closest('[data-sidebar="footer"]')!;
-    expect(footer.querySelectorAll("button")).toHaveLength(count);
-    expect(last.element().getBoundingClientRect().right).toBeLessThanOrEqual(
-      footer.getBoundingClientRect().right,
+    const settings = screen.getByRole("button", { name: "Settings" });
+    await expect.element(settings).toBeVisible();
+    const menu = settings.element().closest('[data-sidebar="menu"]')!;
+    expect(menu.querySelector("[data-sidebar-update]")).toBeNull();
+    expect(settings.element().getBoundingClientRect().right).toBeCloseTo(
+      menu.getBoundingClientRect().right,
     );
   });
+
+  it.each([
+    ["one update button", "up-to-date", 7],
+    ["the manual update notice and Update everything", "manual", 8],
+  ] as const)(
+    "keeps every button inside the narrowest sidebar with %s",
+    async (_, status, count) => {
+      await page.viewport(1280, 800);
+      setup({ ...nightlyUpdate([]), status }, { hasUpdates: true });
+      await using screen = await render(
+        <SidebarProvider style={{ "--sidebar-width": "13rem" } as CSSProperties}>
+          <Sidebar>
+            <SidebarChromeFooter isElectron />
+          </Sidebar>
+        </SidebarProvider>,
+      );
+      const last = screen.getByRole("button", { name: "Update everything" });
+      await expect.element(last).toBeVisible();
+      const footer = last.element().closest('[data-sidebar="footer"]')!;
+      const buttons = footer.querySelectorAll("button");
+      expect(buttons).toHaveLength(count);
+      expect(buttons[0]).toBe(screen.getByRole("button", { name: "Explore" }).element());
+      expect(buttons[5]).toBe(screen.getByRole("button", { name: "Settings" }).element());
+      expect(last.element().getBoundingClientRect().right).toBeLessThanOrEqual(
+        footer.getBoundingClientRect().right,
+      );
+    },
+  );
 });
