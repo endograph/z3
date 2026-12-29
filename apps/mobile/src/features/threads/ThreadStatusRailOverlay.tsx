@@ -345,7 +345,7 @@ export const GlobalStatusOrbHost = memo(function GlobalStatusOrbHost(props: {
   });
 
   const runningCount = statuses.filter(
-    (status) => status === "working" || status === "delegating" || status === "waiting",
+    (status) => status === "working" || status === "waiting",
   ).length;
   const needsYouCount = statuses.filter(isNeedsYouStatus).length;
   const ticks = activityThreads.map((thread, index) => ({

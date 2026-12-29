@@ -163,15 +163,14 @@ export function partitionBotThreads(input: {
   return { bots, nonBots };
 }
 
-/** `delegating`: the thread itself waits while its subagents work. */
 export function resolveTideStatus(
   thread: Parameters<typeof resolveThreadListRowStatus>[0] &
     Pick<EnvironmentThreadShell, "runningSubagentCount" | "hasWorkingDescendant">,
-): ThreadListStatus | "delegating" {
+): ThreadListStatus {
   const status = resolveThreadListRowStatus(thread);
   return status === "waiting" &&
     ((thread.runningSubagentCount ?? 0) > 0 || thread.hasWorkingDescendant)
-    ? "delegating"
+    ? "working"
     : status;
 }
 

@@ -146,21 +146,8 @@ export const BOT_DOT_CLASS_NAME: Record<BotStatusDot, string> = {
   failed: "bg-danger-foreground",
   unread: "bg-adaptive-emerald-600-400",
   working: "bg-adaptive-sky-600-400",
-  delegating: "",
   waiting: "bg-foreground-muted",
 };
-
-/** Fills a dot or tick whose thread waits on its own subagents: grey above the slant, blue below. */
-export function DelegatingHalves(props: { readonly status: BotStatusDot }) {
-  return props.status === "delegating" ? (
-    <View className="absolute inset-0 items-center justify-center">
-      <View className="shrink-0 -rotate-45">
-        <View className="h-4 w-8 bg-foreground-muted" />
-        <View className="h-4 w-8 bg-adaptive-sky-600-400" />
-      </View>
-    </View>
-  ) : null;
-}
 
 interface ModalStatusPill {
   readonly label: string;
@@ -223,7 +210,7 @@ function resolveModalStatusPill(
       textClassName: "text-adaptive-sky-600-400",
     };
   }
-  if (status === "delegating" || status === "waiting") {
+  if (status === "waiting") {
     return {
       label: gt`Waiting`,
       badgeClassName: "border-foreground/12 bg-foreground/8",
@@ -443,7 +430,7 @@ const StatusModalThreadRow = memo(function StatusModalThreadRow(props: StatusMod
   const isBot = isBotThread(thread.source.tags);
   const working = isThreadWorking(thread);
   const dot = resolveBotStatusDot(thread);
-  const waiting = dot === "delegating" || dot === "waiting";
+  const waiting = dot === "waiting";
   const isUnread = !working && threadHasUnseenCompletion(thread);
   const statusPill = resolveModalStatusPill(thread, wasLatchedRunning, gt);
   const subagentCount = props.branch?.count ?? thread.runningSubagentCount ?? 0;
@@ -500,12 +487,10 @@ const StatusModalThreadRow = memo(function StatusModalThreadRow(props: StatusMod
         {dot ? (
           <View
             className={cn(
-              "absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 overflow-hidden rounded-full border-[1.5px] border-screen",
+              "absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full border-[1.5px] border-screen",
               BOT_DOT_CLASS_NAME[dot],
             )}
-          >
-            <DelegatingHalves status={dot} />
-          </View>
+          />
         ) : null}
       </View>
 
@@ -812,14 +797,9 @@ const FlyingBotAvatar = memo(function FlyingBotAvatar(props: {
       <ThreadFace thread={bot} project={project} size={faceSize} />
       {dot ? (
         <View
-          className={cn(
-            "absolute overflow-hidden rounded-full border-screen",
-            BOT_DOT_CLASS_NAME[dot],
-          )}
+          className={cn("absolute rounded-full border-screen", BOT_DOT_CLASS_NAME[dot])}
           style={BOT_ROW_DOT_STYLE}
-        >
-          <DelegatingHalves status={dot} />
-        </View>
+        />
       ) : null}
     </Reanimated.View>
   );
@@ -1087,14 +1067,12 @@ const BotsModal = memo(function BotsModal(props: {
                           {dot ? (
                             <View
                               className={cn(
-                                "absolute overflow-hidden rounded-full",
+                                "absolute rounded-full",
                                 dotBorderClass,
                                 BOT_DOT_CLASS_NAME[dot],
                               )}
                               style={BOT_ROW_DOT_STYLE}
-                            >
-                              <DelegatingHalves status={dot} />
-                            </View>
+                            />
                           ) : null}
                         </Pressable>
                       </Reanimated.View>

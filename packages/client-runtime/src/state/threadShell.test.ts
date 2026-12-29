@@ -532,7 +532,7 @@ describe("v2 thread shell lists", () => {
     registry.dispose();
   });
 
-  it("shows Tide delegating through a waiting remote delegate until its last child stops", () => {
+  it("keeps Tide working through a waiting remote delegate until its last child stops", () => {
     const { registry, threads, snapshotAtom } = makeHarness([environmentId, remoteEnvironmentId]);
     const waiting = {
       ...v2ThreadShell,
@@ -566,8 +566,8 @@ describe("v2 thread shell lists", () => {
         .get(threads.navigationThreadShellsAtom)
         .find((t) => t.id === waiting.id)!;
       expect(resolveThreadListRowStatus(row)).toBe("waiting");
-      expect(resolveTideStatus(row)).toBe(active ? "delegating" : "waiting");
-      expect(resolveTideStatus({ ...row, runningSubagentCount: 1 })).toBe("delegating");
+      expect(resolveTideStatus(row)).toBe(active ? "working" : "waiting");
+      expect(resolveTideStatus({ ...row, runningSubagentCount: 1 })).toBe("working");
       expect(resolveTideStatus({ ...row, hasPendingUserInput: true })).toBe("input");
       const expanded = new Set([
         `${environmentId}:${row.id}`,

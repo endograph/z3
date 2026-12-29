@@ -100,9 +100,6 @@ export const STATUS_DOT_CLASS: Readonly<Record<BotStatusDot, string>> = {
   attention: "bg-warning",
   failed: "bg-error",
   working: "bg-info",
-  // The thread is above the slant and its subagents below.
-  delegating:
-    "bg-[linear-gradient(var(--split-angle,135deg),var(--contrast-muted-foreground)_50%,var(--info)_50%)]",
   waiting: "bg-muted-foreground",
   unread: "bg-success",
 };
@@ -191,7 +188,7 @@ function resolveStatusBadge(
       className: "border-info/30 bg-info/12 text-info-foreground",
     };
   }
-  if (status === "delegating" || status === "waiting") {
+  if (status === "waiting") {
     return {
       label: gt`Waiting`,
       className: "border-border bg-muted/60 text-muted-foreground",
@@ -301,13 +298,12 @@ export function SidebarStatusDialogs({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const waitingCount = groups.delegating.length + groups.waiting.length;
   const breakdown = [
     groups.input.length && gt`${{ count: groups.input.length }} need input`,
     groups.attention.length && gt`${{ count: groups.attention.length }} need attention`,
     groups.failed.length && gt`${{ count: groups.failed.length }} failed`,
     groups.working.length && gt`${{ count: groups.working.length }} running`,
-    waitingCount && gt`${{ count: waitingCount }} waiting`,
+    groups.waiting.length && gt`${{ count: groups.waiting.length }} waiting`,
     groups.unread.length && gt`${{ count: groups.unread.length }} unread`,
   ]
     .filter(Boolean)
@@ -340,7 +336,7 @@ export function SidebarStatusDialogs({ children }: { children: ReactNode }) {
             aria-hidden
             className={cn(
               "relative flex items-center justify-center rounded-full",
-              expanded && "-rotate-90 [--split-angle:225deg]",
+              expanded && "-rotate-90",
               ticks.length === 0 && "bg-sidebar-muted-foreground/35",
             )}
             style={{ width: TIDE_TICK.thickness, height: TIDE_TICK.length }}
@@ -383,7 +379,7 @@ export function SidebarStatusDialogs({ children }: { children: ReactNode }) {
               latchedActiveKeys,
               botThreadKeys,
               shortcutLabel,
-              running: groups.working.length + groups.delegating.length > 0,
+              running: groups.working.length > 0,
             }}
           />
         </DialogPortal>
@@ -622,7 +618,7 @@ function StatusDialogBody({
                     const isBot = attention?.botThreadKeys.has(threadKey);
                     const working = isThreadWorking(thread);
                     const dot = resolveBotStatusDot(thread);
-                    const waiting = dot === "delegating" || dot === "waiting";
+                    const waiting = dot === "waiting";
                     const isUnread = !working && hasUnseenCompletion(thread);
                     const resolvedWhileOpen =
                       !working && dot === null && (latchedKeySet.has(threadKey) || !!branch?.depth);
