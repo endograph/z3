@@ -265,6 +265,11 @@ export function openThreadList(): void {
 }
 
 /** Pushes a drill-in detail screen onto `tab`'s stack (used by Command Palette and global shortcuts). */
+export function openWorkspaces() {
+  if (!container?.isReady()) return;
+  openAppLink({ kind: "chats" });
+  container.navigate("Workspaces");
+}
 export function openTabDetail(tab: keyof TabRoutes, name: string, params?: object): void {
   if (container === null || !container.isReady()) return;
   pushInTab(tab, [{ name, ...(params === undefined ? {} : { params }) }], (route) => {

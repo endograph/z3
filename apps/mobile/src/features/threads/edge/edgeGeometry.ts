@@ -35,10 +35,10 @@ export function edgeCardOffset(span: number, progress: number): number {
   return span * (1 - Math.max(0, Math.min(1, progress)));
 }
 
-/** What the pulled-out card shows. Up from where the pull began is Bots, down is Home. */
-export type EdgeTarget = "attention" | "bots" | "home";
+/** What the pulled-out card shows. Up from where the pull began is Bots, down is Workspaces. */
+export type EdgeTarget = "attention" | "bots" | "workspaces";
 
-/** Vertical travel, in points, that turns a short pull to Bots or Home. */
+/** Vertical travel, in points, that turns a short pull to Bots or Workspaces. */
 export const EDGE_TARGET_ENTER = 50;
 /** Back within this much vertical travel returns to Attention. The gap to entering stops flicker. */
 export const EDGE_TARGET_EXIT = 32;
@@ -71,7 +71,7 @@ export function resolveEdgeTarget(input: {
   readonly roomBelow: number;
 }): EdgeTarget {
   "worklet";
-  const toward = input.dy < 0 ? "bots" : "home";
+  const toward = input.dy < 0 ? "bots" : "workspaces";
   const room = input.dy < 0 ? input.roomAbove : input.roomBelow;
   const reachable = Math.max(EDGE_TARGET_ENTER_MIN, room * EDGE_TARGET_ROOM_SHARE);
   const pastDrift = Math.max(

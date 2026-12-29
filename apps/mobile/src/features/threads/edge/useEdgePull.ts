@@ -20,14 +20,14 @@ import {
   resolveEdgeTarget,
 } from "./edgeGeometry";
 
-/** Bots waits above Attention and Home below it. */
-const PAGE: Record<EdgeTarget, number> = { bots: -1, attention: 0, home: 1 };
+/** Bots waits above Attention and Workspaces below it. */
+const PAGE: Record<EdgeTarget, number> = { bots: -1, attention: 0, workspaces: 1 };
 const PAGE_MS = 220;
 const GUIDE_FADE_MS = 140;
 
 /** One pull from the edge, whichever view it began on. `begin`, `move` and `end` run on the UI thread. */
 export interface EdgePull {
-  /** Eases to the current target's page: -1 Bots, 0 Attention, 1 Home. */
+  /** Eases to the current target's page: -1 Bots, 0 Attention, 1 Workspaces. */
   readonly page: SharedValue<number>;
   readonly guideOpacity: SharedValue<number>;
   readonly startY: SharedValue<number>;

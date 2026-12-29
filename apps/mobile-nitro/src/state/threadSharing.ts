@@ -45,7 +45,7 @@ export const canShareThreadAtom = createCanShareThreadAtom({
   guestSharePermissionAtom: serverEnvironment.createGuestShare.permissionAtom,
 });
 
-const follows = createThreadFollowAtoms(connectionAtomRuntime, {
+export const follows = createThreadFollowAtoms(connectionAtomRuntime, {
   isSupportedAtom: Atom.family((environmentId: EnvironmentId) =>
     Atom.make(
       (get) =>

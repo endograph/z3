@@ -1,6 +1,6 @@
 import { SettingsSelectRow } from "../settings/components/SettingsSelectRow";
 import { useAtomValue } from "@effect/atom-react";
-import { useNavigation } from "@react-navigation/native";
+import { StackActions, useNavigation } from "@react-navigation/native";
 import {
   applyFilter,
   defaultFilter,
@@ -20,8 +20,9 @@ import { AppText } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { Button } from "../../components/ui/Button";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
-import { useContentTopInset } from "../../components/ui/useBarInset";
-import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
+
+import { useWorkspaceTabControls } from "../layout/workspace/WorkspaceTabsContext";
+import { rootNavigationRef } from "../../lib/rootNavigation";
 import { sharedEnvironmentsAtom } from "../multiplayer/useMultiplayer";
 import { useThreadWorkspaces } from "./home-list-options";
 import { useHomeThreadFilters } from "./useHomeThreadFilters";
@@ -165,16 +166,21 @@ export function ThreadFiltersScreen() {
 }
 export function WorkspacesScreen() {
   const gt = useGT();
-  const selectTab = useSelectWorkspaceTab();
+  const tabs = useWorkspaceTabControls();
   const { list, index, update } = useThreadWorkspaces();
-  const paddingTop = useContentTopInset();
+  const navigation = useNavigation();
   const choose = (filter: ThreadFilter) => {
     void update(applyFilter(list, filter));
-    selectTab("threads");
+    tabs?.dispatch({ type: "select", tab: "threads" });
+    rootNavigationRef.dispatch(StackActions.popTo("Home", undefined, { merge: true }));
   };
   return (
-    <View className="flex-1 bg-screen" style={{ paddingTop }}>
-      <ScreenScrollView contentContainerClassName="gap-5 px-4 pt-4 pb-32">
+    <View className="flex-1 bg-screen">
+      <AppBar title={gt`Workspaces`} onClose={() => navigation.goBack()} />
+      <ScreenScrollView
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerClassName="gap-5 px-4 pt-4 pb-32"
+      >
         <View className="overflow-hidden rounded-2xl bg-card">
           <Option
             label={gt`Default`}

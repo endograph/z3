@@ -25,7 +25,9 @@ import {
   PanGestureRecognizer,
 } from "nitro-ui-renderer";
 import { useMessages } from "../../i18n/messages.ts";
-import { openAppLink } from "../../navigation/rootNavigation.ts";
+import { useLayoutEffect } from "react";
+import { useIsFocused } from "../../lib/screenState.ts";
+import { openWorkspaces, openAppLink } from "../../navigation/rootNavigation.ts";
 import { multiplayerEnvironment, invitations } from "../../state/multiplayer.ts";
 import { ownEnvironmentsAtom } from "../../state/threadList.ts";
 import { environmentProjects } from "../../state/threads.ts";
@@ -108,46 +110,63 @@ export function WorkspacePager({ children }: { children: ReactNode }) {
     </View>
   );
 }
+export function WorkspacesTab() {
+  const focused = useIsFocused();
+  useLayoutEffect(() => {
+    if (focused) openWorkspaces();
+  }, [focused]);
+  return null;
+}
 export function WorkspacesScreen() {
+  const navigation = useNavigation();
   const m = useMessages();
   const list = useAtomValue(preferencesAtom).threadListFilters;
   const index = workspaceIndex(list);
   const choose = (filter: ThreadFilter) => {
     void savePreferences({ threadListFilters: applyFilter(list, filter) });
+    navigation.goBack();
     openAppLink({ kind: "chats" });
   };
   return (
-    <SettingsPage>
-      <GroupedSection
-        title={m(msg("Workspaces"))}
-        footer={m(msg("Save filters from Chats, then swipe the title to switch workspaces."))}
-      >
-        <GroupedRow
-          title={m(msg("Default"))}
-          subtitle={m(msg("Me · All projects · All environments"))}
-          icon={check(index === 0)}
-          onPress={() => choose(defaultFilter)}
-        />
-        {list.saved?.map(({ name, filter }, i) => (
+    <>
+      <NavigationBar
+        title={{ text: m(msg("Workspaces")) }}
+        actions={{
+          items: [{ id: "close", title: m(msg("Close")), systemImage: "xmark" }],
+          onSelect: () => navigation.goBack(),
+        }}
+      />
+      <SettingsPage>
+        <GroupedSection
+          footer={m(msg("Save filters from Chats, then swipe the title to switch workspaces."))}
+        >
           <GroupedRow
-            key={name}
-            title={name}
-            icon={check(index === i + 1)}
-            onPress={() => choose(filter)}
-            accessory={
-              <Button
-                compact
-                tone="text"
-                label={m(msg("Delete"))}
-                onPress={() =>
-                  void savePreferences({ threadListFilters: removeWorkspace(list, i) })
-                }
-              />
-            }
+            title={m(msg("Default"))}
+            subtitle={m(msg("Me · All projects · All environments"))}
+            icon={check(index === 0)}
+            onPress={() => choose(defaultFilter)}
           />
-        ))}
-      </GroupedSection>
-    </SettingsPage>
+          {list.saved?.map(({ name, filter }, i) => (
+            <GroupedRow
+              key={name}
+              title={name}
+              icon={check(index === i + 1)}
+              onPress={() => choose(filter)}
+              accessory={
+                <Button
+                  compact
+                  tone="text"
+                  label={m(msg("Delete"))}
+                  onPress={() =>
+                    void savePreferences({ threadListFilters: removeWorkspace(list, i) })
+                  }
+                />
+              }
+            />
+          ))}
+        </GroupedSection>
+      </SettingsPage>
+    </>
   );
 }
 export function ThreadFiltersScreen() {

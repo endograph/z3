@@ -1,7 +1,11 @@
 import { followedThreadLabel } from "@t3tools/client-runtime/state/follows";
 import { useIsInvited } from "../../state/invitations";
 import { useOtherPersonsThread } from "../multiplayer/useMultiplayer";
-import { watchingLabel, threadByline } from "@t3tools/client-runtime/state/thread-watches";
+import {
+  memberHandle,
+  watchingLabel,
+  threadByline,
+} from "@t3tools/client-runtime/state/thread-watches";
 import { threadWatches } from "../../state/threadWatches";
 import {
   threadGroupRowLayout,
@@ -1624,10 +1628,12 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     onToggleMultiSelect,
   } = props;
   const ref = { environmentId: thread.environmentId, threadId: thread.id };
+  const owner = useOtherPersonsThread(ref);
+  const watch = useAtomValue(threadWatches.indicator(ref));
   const { readOnly, watching, prefix } = threadByline(
-    useOtherPersonsThread(ref),
+    owner,
     useIsInvited(ref.environmentId),
-    useAtomValue(threadWatches.indicator(ref)),
+    watch,
     gt`Read only`,
   );
   const displayTitle = prefix + thread.title;
@@ -2465,9 +2471,51 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     : muteTitle
       ? rowAppearance.mutedForegroundClassName
       : rowAppearance.foregroundClassName;
+  const openOwner =
+    owner && !props.preview && !selectionMode
+      ? () =>
+          navigation.navigate("MemberProfile", {
+            environmentId: thread.environmentId,
+            memberId: owner.id,
+          })
+      : null;
+  const ownerPill = owner ? (
+    <Pressable
+      accessibilityRole="link"
+      accessibilityLabel={memberHandle(owner.name)}
+      disabled={!openOwner}
+      onPress={openOwner ?? undefined}
+      hitSlop={{ top: 5, bottom: 5, left: 3, right: 3 }}
+      className={cn(
+        "max-w-[45%] flex-row items-center gap-1 rounded-full px-2 active:opacity-70",
+        selected ? "bg-thread-selected-foreground/15" : "bg-primary/10",
+      )}
+      style={{ minHeight: metrics.titleLineHeight }}
+    >
+      {watch === "unread" ? (
+        <View
+          className={cn(
+            "size-1.5 rounded-full",
+            selected ? "bg-thread-selected-foreground" : "bg-primary",
+          )}
+        />
+      ) : null}
+      <Text
+        numberOfLines={1}
+        className={cn(
+          "shrink text-sm font-t3-medium",
+          selected ? selectedThreadRowColors.foregroundClassName : "text-primary",
+        )}
+      >
+        {memberHandle(owner.name)}
+      </Text>
+    </Pressable>
+  ) : null;
+  const titleText = owner ? thread.title : displayTitle;
   const rowItemContent: ThreadRowItemContent = {
     environmentId: thread.environmentId,
-    title: displayTitle,
+    title: titleText,
+    ownerPill,
     titleClassName: cn(
       "text-base",
       !recede && "font-t3-medium",
@@ -2742,10 +2790,12 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   // iOS exposes the menu around the row to VoiceOver, not the row, so both carry the actions.
   const rowAccessibility = (swipe?: ThreadSwipeAccessibility) => ({
     accessibilityActions: [
+      ...(owner && openOwner ? [{ name: "memberProfile", label: memberHandle(owner.name) }] : []),
       ...(variant === "card" || props.outline ? accessibilityActions : slimAccessibilityActions),
       ...(swipe?.accessibilityActions ?? []),
     ],
     onAccessibilityAction: (event: AccessibilityActionEvent) => {
+      if (event.nativeEvent.actionName === "memberProfile") openOwner?.();
       if (event.nativeEvent.actionName === "openPullRequests") handleOpenPullRequests();
       if (event.nativeEvent.actionName === "openIssues") handleOpenIssues();
       if (event.nativeEvent.actionName === "dismissWoke") handleAcknowledgeWoke();
@@ -2854,17 +2904,20 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
             </>
           )}
           <View className="min-w-0 flex-1">
-            <Text
-              className={cn(
-                "text-base",
-                inFolder && !recede && "font-t3-medium",
-                inFolder || selected ? titleColor : rowAppearance.mutedForegroundClassName,
-                (isRegeneratingTitle || (inFolder && fadeCard)) && "opacity-55",
-              )}
-              numberOfLines={1}
-            >
-              {displayTitle}
-            </Text>
+            {withOwnerPill(
+              ownerPill,
+              <Text
+                className={cn(
+                  "text-base",
+                  inFolder && !recede && "font-t3-medium",
+                  inFolder || selected ? titleColor : rowAppearance.mutedForegroundClassName,
+                  (isRegeneratingTitle || (inFolder && fadeCard)) && "opacity-55",
+                )}
+                numberOfLines={1}
+              >
+                {titleText}
+              </Text>,
+            )}
             {!inFolder && providerNameLabel ? (
               <Text
                 className={cn(
@@ -2912,6 +2965,9 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
             ? threadRowItemNode({ id: "issues", form: null, key: "issues" }, rowItemContent, m)
             : null}
           {props.hasQueuedMessages ? <QueuedMessageIcon selected={selected} /> : null}
+          {watching ? (
+            <SymbolView name="eye" size={14} tintColorClassName={rowItemContent.tone.icon} />
+          ) : null}
           {inFolder && statusNode ? (
             fadeCard ? (
               <View className="opacity-55">{statusNode}</View>
@@ -3102,6 +3158,7 @@ export function useThreadRowMetrics() {
 export interface ThreadRowItemContent {
   readonly environmentId: EnvironmentId;
   readonly title: string;
+  readonly ownerPill?: ReactNode;
   readonly titleClassName: string;
   readonly project:
     | (Pick<
@@ -3172,6 +3229,16 @@ function ThreadWorktreeSymbol(props: {
   );
 }
 
+function withOwnerPill(pill: ReactNode, title: ReactNode) {
+  if (!pill) return title;
+  return (
+    <View className="min-w-0 flex-row items-start gap-1.5">
+      {pill}
+      <View className="min-w-0 shrink">{title}</View>
+    </View>
+  );
+}
+
 /** Null when the thread has nothing to show for the item. */
 export function threadRowItemNode(
   token: SidebarRowToken,
@@ -3181,14 +3248,15 @@ export function threadRowItemNode(
   const { metrics, tone, project, pr, agents } = content;
   switch (token.id) {
     case "title":
-      return (
+      return withOwnerPill(
+        content.ownerPill,
         <Text
           className={content.titleClassName}
           numberOfLines={token.form === "truncate" ? 1 : 2}
           onTextLayout={metrics.onTitleTextLayout}
         >
           {content.title}
-        </Text>
+        </Text>,
       );
     case "projectIcon":
       return project ? (
@@ -3328,12 +3396,8 @@ export function threadRowItemNode(
       );
     }
     case "agents": {
-      const eye = content.watching ? (
-        <SymbolView name="eye" size={15} tintColorClassName={tone.icon} />
-      ) : null;
       return agents ? (
         <View className="flex-row items-center">
-          {eye ? <View className="mr-1.5">{eye}</View> : null}
           {agents.earlier?.map((provider) => (
             // Clipped, not covered: the next logo starts 6px in, and a clip holds on any row
             // background, including the hover one.
@@ -3361,9 +3425,7 @@ export function threadRowItemNode(
             </Text>
           ) : null}
         </View>
-      ) : (
-        eye
-      );
+      ) : null;
     }
     case "subagents":
       return content.subagents > 0 ? (
@@ -3407,6 +3469,15 @@ export function ThreadRowLines(props: {
   const { content, layout } = props;
   const { metrics } = content;
   const status = props.status ?? null;
+  const withWatch = (value: ReactNode) =>
+    content.watching ? (
+      <View className="flex-row items-center gap-1.5">
+        <SymbolView name="eye" size={14} tintColorClassName={content.tone.icon} />
+        {value}
+      </View>
+    ) : (
+      value
+    );
   const titleLine =
     VISIBLE_ROW_LINES.find((line) => layout[line].some((token) => token.id === "title")) ?? "top";
   const titleLineIndex = VISIBLE_ROW_LINES.indexOf(titleLine);
@@ -3414,8 +3485,8 @@ export function ThreadRowLines(props: {
   const itemNode = (token: SidebarRowToken) => {
     if (nodes.has(token)) return nodes.get(token);
     const node =
-      token.id === "time" && status !== null
-        ? status
+      token.id === "time"
+        ? withWatch(status ?? threadRowItemNode(token, content, m))
         : token.id === "projectIcon" &&
             props.projectIconReplacement !== undefined &&
             content.project
@@ -3445,7 +3516,7 @@ export function ThreadRowLines(props: {
   const timeShown = VISIBLE_ROW_LINES.some((line) =>
     layout[line].some((token) => token.id === "time"),
   );
-  const trailing = slotTime ? itemNode(slotTime) : timeShown ? null : status;
+  const trailing = slotTime ? itemNode(slotTime) : timeShown ? null : withWatch(status);
   const showsTopTrailing = trailing !== null || Boolean(props.topTrailing);
   // Lines under the title start where the title text does.
   const titleTextInset = layout[titleLine]

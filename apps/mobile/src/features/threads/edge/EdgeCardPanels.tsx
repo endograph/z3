@@ -1,4 +1,4 @@
-/** The card's three bodies, stacked Bots, Attention, Home. Changing target slides the stack. */
+/** The card's three bodies, stacked Bots, Attention, Workspaces. Changing target slides the stack. */
 import type { ReactNode } from "react";
 import { View } from "react-native";
 import Reanimated, {
@@ -12,12 +12,12 @@ import type { EdgeTarget } from "./edgeGeometry";
 export function EdgeCardPanels(props: {
   readonly page: SharedValue<number>;
   readonly target: EdgeTarget;
-  /** Body heights. Home has Attention's. */
+  /** Body heights. Workspaces has Attention's. */
   readonly attentionHeight: number;
   readonly botsHeight: number;
   readonly attention: ReactNode;
   readonly bots: ReactNode;
-  readonly home: ReactNode;
+  readonly workspaces: ReactNode;
 }) {
   const { page, target, attentionHeight, botsHeight } = props;
   const reduceMotion = useReducedMotion();
@@ -36,7 +36,7 @@ export function EdgeCardPanels(props: {
           transform: [{ translateY: at < 0 ? -at * botsHeight : -at * attentionHeight }],
         };
   });
-  const homeStyle = useAnimatedStyle(() => {
+  const workspacesStyle = useAnimatedStyle(() => {
     const shown = Math.max(0, page.get());
     return reduceMotion
       ? { opacity: shown, transform: [{ translateY: 0 }] }
@@ -61,7 +61,7 @@ export function EdgeCardPanels(props: {
     <View className="flex-1 overflow-hidden">
       {panel("attention", attentionHeight, attentionStyle, props.attention)}
       {panel("bots", botsHeight, botsStyle, props.bots)}
-      {panel("home", attentionHeight, homeStyle, props.home)}
+      {panel("workspaces", attentionHeight, workspacesStyle, props.workspaces)}
     </View>
   );
 }

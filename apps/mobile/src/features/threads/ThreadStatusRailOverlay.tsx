@@ -1,6 +1,6 @@
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useAtomValue } from "@effect/atom-react";
-import { StackActions } from "@react-navigation/native";
+
 import { botOrderTimeMs, sortBotThreads } from "@t3tools/client-runtime/state/bots";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
@@ -121,15 +121,9 @@ function readActiveThreadKeyFromRoot(): string | null {
   return scopedThreadKey(EnvironmentId.make(envRaw), ThreadId.make(threadRaw));
 }
 
-/** Back to the thread list, from however deep. */
-function goHome(): void {
-  if (!rootNavigationRef.isReady()) return;
-  const root = rootNavigationRef.getRootState();
-  if (!root || root.routes[root.index]?.name === "Home") return;
-  rootNavigationRef.dispatch({
-    ...StackActions.popTo("Home", undefined, { merge: true }),
-    target: root.key,
-  });
+function openWorkspaces() {
+  if (rootNavigationRef.isReady() && rootNavigationRef.getCurrentRoute()?.name !== "Workspaces")
+    rootNavigationRef.navigate("Workspaces");
 }
 
 function CardScrollList(props: { readonly bounces: boolean; readonly children: ReactNode }) {
@@ -288,7 +282,7 @@ export const GlobalStatusOrbHost = memo(function GlobalStatusOrbHost(props: {
   const deferredOpen = useDeferredValue(modalOpen);
   const botsMounted = target === "bots" || deferredOpen;
 
-  const shownRows = target === "bots" ? bots : target === "home" ? NO_THREADS : runningRows;
+  const shownRows = target === "bots" ? bots : target === "workspaces" ? NO_THREADS : runningRows;
   const isRefreshingSummaries = shownRows.some(
     (thread) => summariesByKey.get(scopedThreadKey(thread.environmentId, thread.id))?.loading,
   );
@@ -412,8 +406,8 @@ export const GlobalStatusOrbHost = memo(function GlobalStatusOrbHost(props: {
     onStart: useStableCallback(() => mountModal("attention")),
     onTarget: showTarget,
     onEnd: useStableCallback((open: boolean, released: EdgeTarget) => {
-      handleCardDragEnd(open && released !== "home");
-      if (open && released === "home") goHome();
+      handleCardDragEnd(open && released !== "workspaces");
+      if (open && released === "workspaces") openWorkspaces();
     }),
   });
   const openModal = (next: EdgeTarget) => {
@@ -512,18 +506,19 @@ export const GlobalStatusOrbHost = memo(function GlobalStatusOrbHost(props: {
       )}
     </CardScrollList>
   ) : null;
-  const homePanel = (
+  const workspacesPanel = (
     <View className="flex-1 items-center justify-center gap-1.5">
       <SymbolView
-        name={EDGE_TARGET_ICONS.home}
+        name={EDGE_TARGET_ICONS.workspaces}
         size={28}
         tintColorClassName="accent-foreground"
         type="monochrome"
       />
-      <Text className="font-t3-semibold text-sm text-foreground">{gt`Home`}</Text>
+      <Text className="font-t3-semibold text-sm text-foreground">{gt`Workspaces`}</Text>
     </View>
   );
-  const title = target === "bots" ? gt`Bots` : target === "home" ? gt`Home` : gt`Attention`;
+  const title =
+    target === "bots" ? gt`Bots` : target === "workspaces" ? gt`Workspaces` : gt`Attention`;
 
   const overlay = (
     <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { zIndex: 100 }]}>
@@ -551,11 +546,11 @@ export const GlobalStatusOrbHost = memo(function GlobalStatusOrbHost(props: {
         accessibilityHint={gt`Opens Attention. Swipe right to close.`}
         accessibilityActions={[
           { name: "bots", label: gt`Open Bots` },
-          { name: "home", label: gt`Go to Home` },
+          { name: "workspaces", label: gt`Workspaces` },
         ]}
         onAccessibilityAction={(name) => {
           if (name === "bots") openModal("bots");
-          else if (name === "home") goHome();
+          else if (name === "workspaces") openWorkspaces();
         }}
         onOpen={() => openModal("attention")}
         onCardDragEnd={handleCardDragEnd}
@@ -574,7 +569,7 @@ export const GlobalStatusOrbHost = memo(function GlobalStatusOrbHost(props: {
             <Text accessibilityRole="header" className="font-t3-semibold text-sm text-foreground">
               {title}
             </Text>
-            {target === "home" ? null : (
+            {target === "workspaces" ? null : (
               <Text className="text-xs tabular-nums text-adaptive-sky-600-400">
                 {shownRows.length}
               </Text>
@@ -641,7 +636,7 @@ export const GlobalStatusOrbHost = memo(function GlobalStatusOrbHost(props: {
           botsHeight={botsMetrics.maxCurtainHeight - MODAL_HEADER_HEIGHT}
           attention={attentionList}
           bots={botsList}
-          home={homePanel}
+          workspaces={workspacesPanel}
         />
       </EdgeStatusLayer>
     </View>

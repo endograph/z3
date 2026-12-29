@@ -14,6 +14,7 @@ import {
 import { threadWatches } from "~/state/threadWatches";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
+import { MemberPill } from "../multiplayer/MemberProfile";
 import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
 import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
 import { discardComposerDraft } from "../../lib/discardComposerDraft";
@@ -279,15 +280,28 @@ const LINE_BADGE_ROOM_CLASS_NAME = "-mr-0.75 pr-0.75";
 const DIMMED_PROJECT_ICON_CLASS_NAME =
   "opacity-40 grayscale group-focus-within/sidebar-row:opacity-100 group-focus-within/sidebar-row:grayscale-0 group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0";
 
+function WatchIndicator() {
+  return <EyeIcon aria-hidden className="size-3.5 shrink-0 text-secondary-label" />;
+}
+
 function useThreadByline(threadRef: ScopedThreadRef) {
   const messages = useMessages();
   const watch = useAtomValue(threadWatches.indicator(threadRef));
-  return threadByline(
-    useOtherPersonsThread(threadRef),
+  const owner = useOtherPersonsThread(threadRef);
+  const byline = threadByline(
+    owner,
     useIsInvited(threadRef.environmentId),
     watch,
     messages(msg("Read only")),
   );
+  const pill = owner?.name.trim() ? (
+    <MemberPill
+      member={{ environmentId: threadRef.environmentId, memberId: owner.id }}
+      name={owner.name}
+      unread={watch === "unread"}
+    />
+  ) : null;
+  return { ...byline, pill };
 }
 
 export function SidebarProviderStack(props: {
@@ -1100,7 +1114,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     variantAction,
   } = props;
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
-  const { readOnly, watching, prefix } = useThreadByline(threadRef);
+  const { readOnly, watching, prefix, pill } = useThreadByline(threadRef);
   const links = useAtomValue(followedThreadLines(props.preview ? null : threadRef));
   const linkedRows = links.length ? (
     <FollowedThreadLines lines={links} open={onThreadActivate} />
@@ -1443,7 +1457,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       props.layout[line].some((token) => token.id === "title" && token.form === "wrap"),
     );
   const resolvedAvatar = useThreadAvatar(threadKey, thread.title, thread.source?.tags);
-  const displayTitle = prefix + (resolvedAvatar ? resolvedAvatar.displayTitle : thread.title);
+  const displayTitle =
+    (pill ? "" : prefix) + (resolvedAvatar ? resolvedAvatar.displayTitle : thread.title);
   const effectiveRecede = props.statusDimmed !== undefined ? props.statusDimmed : shouldRecede;
   const title = isRenaming ? (
     <ThreadRenameInput
@@ -1459,49 +1474,52 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       )}
     />
   ) : (
-    <span
-      ref={isRegeneratingTitle ? observeVisibleAnimation : undefined}
-      className={cn(
-        "min-w-0 text-start text-sm transition-opacity motion-reduce:transition-none",
-        sidebarRowItemFlexClassName({ id: "title", form: null, key: "title" }, titleStretches),
-        effectiveRecede ? "font-normal" : "font-medium",
-        isRegeneratingTitle
-          ? "relative truncate text-muted-foreground"
-          : variant !== "slim"
-            ? cn(
-                titleWraps ? "line-clamp-2 break-words whitespace-normal" : "truncate",
-                props.statusDimmed === true
-                  ? "text-sidebar-foreground/60 group-hover/sidebar-row:text-sidebar-foreground group-focus-visible/sidebar-row:text-sidebar-foreground"
-                  : props.statusDimmed === false
-                    ? "text-sidebar-foreground"
-                    : shouldRecede
-                      ? "text-sidebar-foreground/75 group-hover/sidebar-row:text-sidebar-foreground group-focus-visible/sidebar-row:text-sidebar-foreground"
-                      : status === "failed" && !isUnread && !isWoke
-                        ? "text-sidebar-foreground/95"
-                        : "text-sidebar-foreground",
-              )
-            : cn(
-                "truncate group-focus-within/sidebar-row:text-foreground group-hover/sidebar-row:text-foreground",
-                shouldRecede
-                  ? "text-secondary-label"
-                  : props.isActive ||
-                      isWoke ||
-                      status === "input" ||
-                      status === "action" ||
-                      status === "request"
-                    ? "text-foreground"
-                    : isUnread
-                      ? "text-muted-foreground"
-                      : "text-secondary-label/70",
-              ),
-      )}
-      dir={textDirection(displayTitle)}
-    >
-      {displayTitle}
-      {isRegeneratingTitle ? (
-        <ActivityShimmerOverlay className="truncate">{displayTitle}</ActivityShimmerOverlay>
-      ) : null}
-    </span>
+    <>
+      {pill}
+      <span
+        ref={isRegeneratingTitle ? observeVisibleAnimation : undefined}
+        className={cn(
+          "min-w-0 text-start text-sm transition-opacity motion-reduce:transition-none",
+          sidebarRowItemFlexClassName({ id: "title", form: null, key: "title" }, titleStretches),
+          effectiveRecede ? "font-normal" : "font-medium",
+          isRegeneratingTitle
+            ? "relative truncate text-muted-foreground"
+            : variant !== "slim"
+              ? cn(
+                  titleWraps ? "line-clamp-2 break-words whitespace-normal" : "truncate",
+                  props.statusDimmed === true
+                    ? "text-sidebar-foreground/60 group-hover/sidebar-row:text-sidebar-foreground group-focus-visible/sidebar-row:text-sidebar-foreground"
+                    : props.statusDimmed === false
+                      ? "text-sidebar-foreground"
+                      : shouldRecede
+                        ? "text-sidebar-foreground/75 group-hover/sidebar-row:text-sidebar-foreground group-focus-visible/sidebar-row:text-sidebar-foreground"
+                        : status === "failed" && !isUnread && !isWoke
+                          ? "text-sidebar-foreground/95"
+                          : "text-sidebar-foreground",
+                )
+              : cn(
+                  "truncate group-focus-within/sidebar-row:text-foreground group-hover/sidebar-row:text-foreground",
+                  shouldRecede
+                    ? "text-secondary-label"
+                    : props.isActive ||
+                        isWoke ||
+                        status === "input" ||
+                        status === "action" ||
+                        status === "request"
+                      ? "text-foreground"
+                      : isUnread
+                        ? "text-muted-foreground"
+                        : "text-secondary-label/70",
+                ),
+        )}
+        dir={textDirection(displayTitle)}
+      >
+        {displayTitle}
+        {isRegeneratingTitle ? (
+          <ActivityShimmerOverlay className="truncate">{displayTitle}</ActivityShimmerOverlay>
+        ) : null}
+      </span>
+    </>
   );
 
   const prBadgeShape = useSharedThreadPullRequestBadge(
@@ -1792,7 +1810,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       case "agents":
         return (
           <span aria-hidden className="pointer-events-none inline-flex shrink-0 items-center gap-1">
-            {watching ? <EyeIcon className="size-3.5 text-secondary-label" /> : null}
             {providerIcon}
           </span>
         );
@@ -1809,8 +1826,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       case "time":
         return (
           // Inline, the status shrinks last rather than spilling, and its icon matches the line's text.
-          <span className="min-w-0 shrink-[0.01] truncate text-secondary-label text-xs tabular-nums [&_svg]:size-3.5">
-            {statusNode ?? activityTime}
+          <span className="inline-flex min-w-0 shrink-[0.01] items-center gap-1.5 text-secondary-label text-xs tabular-nums [&_svg]:size-3.5">
+            {watching ? <WatchIndicator /> : null}
+            <span className="truncate">{statusNode ?? activityTime}</span>
           </span>
         );
       case "title":
@@ -2149,7 +2167,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               >
                 <span
                   className={cn(
-                    "inline-flex justify-end tabular-nums text-secondary-label transition-opacity",
+                    "inline-flex items-center justify-end gap-1.5 tabular-nums text-secondary-label transition-opacity",
                     hoverControlRenders && "group-any-hover/sidebar-row:opacity-0",
                     // Snooze and Settle are wider than the time, so they take its place instead of
                     // covering the title. Hidden, it must not take their clicks.
@@ -2160,6 +2178,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     snoozeMenuOpen && "pointer-events-none absolute right-0 opacity-0",
                   )}
                 >
+                  {watching ? <WatchIndicator /> : null}
                   {pendingSync ? (
                     <span className="text-xs">
                       <PendingSyncLabel />
@@ -2382,9 +2401,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                           // put it.
                           snoozeMenuOpen && "absolute right-0 opacity-0",
                         ),
-                    "flex items-center self-center justify-self-end tabular-nums text-secondary-label",
+                    "flex items-center gap-1.5 self-center justify-self-end tabular-nums text-secondary-label",
                   )}
                 >
+                  {statusInSlot && watching ? <WatchIndicator /> : null}
                   {statusInSlot && statusNode !== null ? (
                     statusNode
                   ) : timeInStatusSlot ? (
@@ -2518,7 +2538,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
     useQuietThreadShell(scopeThreadRef(props.thread.environmentId, props.thread.id)) ??
     props.thread;
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
-  const { watching, prefix } = useThreadByline(threadRef);
+  const { watching, prefix, pill } = useThreadByline(threadRef);
   const accessibility = resolveSidebarRowAccessibility({
     title: (watching ? messages(watchingLabel) + ", " : "") + prefix + thread.title,
     statusLabel: null,
@@ -2584,7 +2604,8 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
     thread.title,
     thread.source?.tags,
   );
-  const searchDisplayTitle = prefix + (resolvedAvatar ? resolvedAvatar.displayTitle : thread.title);
+  const searchDisplayTitle =
+    (pill ? "" : prefix) + (resolvedAvatar ? resolvedAvatar.displayTitle : thread.title);
   const [isFileDragOver, setIsFileDragOver] = useState(false);
   const onFileDropThreads = props.onFileDropThreads;
   const fileDropHandlers = makeWorkspaceFileDropHandlers({
@@ -2621,10 +2642,9 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
           />
         }
         render={
-          <button
+          <div
             ref={rowRef}
             id={props.resultId}
-            type="button"
             role="option"
             tabIndex={-1}
             aria-selected={props.isHighlighted}
@@ -2639,6 +2659,15 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
             onPointerDown={(event) => {
               dragListeners?.onPointerDown?.(event);
               event.preventDefault();
+            }}
+            onKeyDown={(event) => {
+              if (
+                event.target !== event.currentTarget ||
+                (event.key !== "Enter" && event.key !== " ")
+              )
+                return;
+              event.preventDefault();
+              props.onSelect(props.thread);
             }}
             onClick={() => props.onSelect(props.thread)}
             onContextMenu={(event) => {
@@ -2694,6 +2723,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
         ) : null}
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="flex min-w-0 items-center gap-2.5">
+            {pill}
             <span
               ref={isRegeneratingTitle ? observeVisibleAnimation : undefined}
               className={cn(
@@ -2714,9 +2744,6 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
                 </ActivityShimmerOverlay>
               ) : null}
             </span>
-            {watching ? (
-              <EyeIcon aria-hidden className="size-3.5 shrink-0 text-secondary-label" />
-            ) : null}
             <span id={`${props.resultId}-pr`} className="contents">
               <ThreadSearchPullRequestNumber
                 thread={thread}
@@ -2725,7 +2752,8 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
                 settled={props.isSettled}
               />
             </span>
-            <span className="min-w-8 shrink-0 text-right text-xs text-muted-foreground/55 tabular-nums">
+            <span className="inline-flex min-w-8 shrink-0 items-center justify-end gap-1.5 text-xs text-muted-foreground/55 tabular-nums">
+              {watching ? <WatchIndicator /> : null}
               <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />
             </span>
           </span>

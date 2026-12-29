@@ -81,7 +81,7 @@ describe("resolveEdgeTarget", () => {
     ).toEqual(["attention", "attention", "attention"]);
   });
 
-  it("goes up to Bots, down to Home and straight across between them", () => {
+  it("goes up to Bots, down to Workspaces and straight across between them", () => {
     expect(
       pull([
         [-50, -20],
@@ -90,12 +90,12 @@ describe("resolveEdgeTarget", () => {
         [-60, 52],
         [-60, -52],
       ]),
-    ).toEqual(["attention", "bots", "attention", "home", "bots"]);
+    ).toEqual(["attention", "bots", "attention", "workspaces", "bots"]);
   });
 
   it("reaches both targets with the card fully out", () => {
     expect(pull([[-380, -92]])).toEqual(["bots"]);
-    expect(pull([[-380, 92]])).toEqual(["home"]);
+    expect(pull([[-380, 92]])).toEqual(["workspaces"]);
   });
 
   it("holds a target through jitter and a longer pull, until the finger is nearly level", () => {
@@ -115,7 +115,7 @@ describe("resolveEdgeTarget", () => {
     const nearTop = { above: 50, below: 700 };
     expect(pull([[-60, -31]], nearTop)).toEqual(["bots"]);
     expect(pull([[-60, 31]], nearTop)).toEqual(["attention"]);
-    expect(pull([[-60, 31]], { above: 700, below: 50 })).toEqual(["home"]);
+    expect(pull([[-60, 31]], { above: 700, below: 50 })).toEqual(["workspaces"]);
     const noRoom = { above: 0, below: 800 };
     expect(
       pull(

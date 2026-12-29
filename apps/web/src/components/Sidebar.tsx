@@ -202,6 +202,7 @@ import { canShareThreadAtom } from "../state/threadSharing";
 import { shareThreadDialog } from "./multiplayer/shareThreadDialogState";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { canMoveThreadWorkspace, openThreadWorkspaceDialog } from "../state/threadWorkspace";
+import { MemberProfileDialog } from "./multiplayer/MemberProfile";
 import { SharedWithYou } from "./multiplayer/Watching";
 import { withWatchedThreads } from "@t3tools/client-runtime/state/thread-watches";
 import { changeWatch, readWatching, threadWatches } from "../state/threadWatches";
@@ -4971,6 +4972,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ) : null}
         </SidebarGroup>
       </SidebarContent>
+      <MemberProfileDialog onOpen={navigateToThreadStable} />
       <SidebarChromeFooter isElectron={isElectron} />
     </SidebarFolderDrop>
   );

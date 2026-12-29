@@ -66,7 +66,7 @@ export function EdgeStatusLayer(props: {
   /** The pull that drags the card out, shared with `EdgeDragArea`. */
   readonly pull: EdgePull;
   readonly target: EdgeTarget;
-  /** The card's height on Attention, which Home shares, and on Bots. */
+  /** The card's height on Attention, which Workspaces shares, and on Bots. */
   readonly attentionHeight: number;
   readonly botsHeight: number;
   readonly accessibilityLabel: string;

@@ -1,4 +1,4 @@
-/** The pill by the left edge during a pull: Bots above, Attention level, Home below, the current one lit. */
+/** The pill by the left edge during a pull: Bots above, Attention level, Workspaces below, the current one lit. */
 import { useWindowDimensions, View } from "react-native";
 import Reanimated, { useAnimatedStyle, useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -15,10 +15,10 @@ import type { EdgePull } from "./useEdgePull";
 export const EDGE_TARGET_ICONS = {
   bots: "robot",
   attention: "circle.dashed",
-  home: "house",
+  workspaces: "square.grid.2x2",
 } as const satisfies Record<EdgeTarget, AppSymbolName>;
 
-const TARGETS = ["bots", "attention", "home"] as const satisfies ReadonlyArray<EdgeTarget>;
+const TARGETS = ["bots", "attention", "workspaces"] as const satisfies ReadonlyArray<EdgeTarget>;
 const HEIGHT = EDGE_GUIDE_SLOT * TARGETS.length;
 const SCREEN_MARGIN = 8;
 const LIT_INSET = 4;

@@ -1,4 +1,5 @@
-import { ThreadFiltersScreen } from "./features/home/WorkspacesScreen";
+import { MemberProfileScreen } from "./features/multiplayer/MemberProfileScreen";
+import { WorkspacesScreen, ThreadFiltersScreen } from "./features/home/WorkspacesScreen";
 import { isDraftThreadRoute } from "./features/threads/thread-route-state";
 import { ComponentCatalogScreen } from "./features/development/ComponentCatalogScreen";
 import { PullRequestGuideStopScreen } from "./features/pull-requests/guide/PullRequestGuideScreen";
@@ -796,6 +797,11 @@ const RootStackConfig = createWorkspaceStackNavigator({
       screen: IssueAssigneesScreen,
       options: SEARCH_SHEET_ROUTE,
     }),
+    Workspaces: createNativeStackScreen({
+      screen: WorkspacesScreen,
+      options: modalRoute({ header: "solid" }),
+    }),
+    MemberProfile: createNativeStackScreen({ screen: MemberProfileScreen, options: pageRoute() }),
     ThreadFilters: createNativeStackScreen({
       screen: ThreadFiltersScreen,
       options: modalRoute({ header: "solid" }),

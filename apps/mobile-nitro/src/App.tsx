@@ -12,7 +12,7 @@ import {
 import pullRequestIcon from "./assets/pull-request.png";
 import barChartFillIcon from "./ui/icons/pierre/bar-chart-fill.svg";
 import gridIcon from "./ui/icons/pierre-android/grid.svg";
-import { WorkspacesScreen } from "./features/home/WorkspacesScreen.tsx";
+import { WorkspacesTab, WorkspacesScreen } from "./features/home/WorkspacesScreen.tsx";
 import barChartIcon from "./ui/icons/pierre/bar-chart.svg";
 import commentFillIcon from "./ui/icons/pierre/comment-fill.svg";
 import commentIcon from "./ui/icons/pierre/comment.svg";
@@ -222,6 +222,11 @@ export function App() {
       >
         <RootStack.Navigator initialRouteName="Tabs">
           <RootStack.Screen name="Tabs" component={TabsScreen} options={{ headerShown: false }} />
+          <RootStack.Screen
+            name="Workspaces"
+            component={WorkspacesScreen}
+            options={{ presentation: "modal", headerShown: true }}
+          />
         </RootStack.Navigator>
       </NavigationContainer>
       <WelcomeCoordinator />
@@ -363,7 +368,7 @@ function TabsScreen() {
                 <Tabs.Screen
                   key="EnvironmentsTab"
                   name="EnvironmentsTab"
-                  component={WorkspacesScreen}
+                  component={WorkspacesTab}
                   options={{
                     title: m(NAVIGATION_TAB_LABELS.environments),
                     tabBarIcon: Platform.select({
