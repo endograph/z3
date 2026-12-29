@@ -1,10 +1,20 @@
 import { NormalizedEmail } from "@t3tools/contracts/multiplayer";
 import {
+  BETA_PASS_APP_AUDIENCE,
+  BETA_PASS_COMMONS_AUDIENCE,
+  BETA_PASS_LIFETIME_SECONDS,
+  BETA_PASS_REQUEST_TYP,
+  BETA_PASS_TYP,
+  verifyBetaPassRequest,
+} from "@t3tools/shared/betaPass";
+import { verifyDpopProof } from "@t3tools/shared/dpop";
+import {
   EMAIL_ATTESTATION_REQUEST_TYP,
   EMAIL_ATTESTATION_TYP,
 } from "@t3tools/shared/emailAttestation";
 import { memberPqcSigner } from "@t3tools/shared/memberPqc";
 import * as Base64Url from "effect/encoding/Base64Url";
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
@@ -15,7 +25,20 @@ interface Bindings {
   ATTESTER_SEED: string;
   /** Optional JSON array of additional trusted HTTPS callback URLs (e.g. a hosted web client). */
   CALLBACKS?: string;
+  /** The Access group of literal addresses that may sign in, and a token that can only read it. */
+  ACCESS_ACCOUNT_ID: string;
+  ACCESS_GROUP_ID: string;
+  ACCESS_GROUP_TOKEN: string;
+  /** 32 bytes as unpadded base64url. Encrypts renewal tokens; not the signing seed. */
+  RENEWAL_KEY?: string;
+  /** SHA-256 of the store reviewer's code as base64url, and the ISO date it stops working. */
+  REVIEWER_CODE_HASH?: string;
+  REVIEWER_CODE_EXPIRES?: string;
 }
+
+const DAY_SECONDS = 24 * 3600;
+const RENEWAL_IDLE_SECONDS = 30 * DAY_SECONDS;
+const RENEWAL_ABSOLUTE_SECONDS = 90 * DAY_SECONDS;
 
 const bytes = (value: string) => new TextEncoder().encode(value);
 const digest = async (value: string | Uint8Array<ArrayBuffer>) =>
@@ -31,7 +54,7 @@ const text = Schema.Trimmed.check(Schema.isNonEmpty());
 const Header = Schema.Struct({ alg: Schema.Literal("RS256"), kid: text });
 const RequestHeader = Schema.Struct({
   alg: Schema.Literal("EdDSA"),
-  typ: Schema.Literal(EMAIL_ATTESTATION_REQUEST_TYP),
+  typ: Schema.Literals([EMAIL_ATTESTATION_REQUEST_TYP, BETA_PASS_REQUEST_TYP]),
 });
 const RequestClaims = Schema.Struct({
   aud: text,
@@ -58,6 +81,30 @@ const Identity = Schema.Struct({
 const Jwks = Schema.Struct({
   keys: Schema.Array(Schema.Struct({ kid: text, kty: Schema.Literal("RSA"), n: text, e: text })),
 });
+const AccessGroup = Schema.Struct({
+  success: Schema.Literal(true),
+  result: Schema.Struct({
+    // Any other kind of rule fails to decode, which refuses everybody until it is corrected.
+    include: Schema.NonEmptyArray(
+      Schema.Struct({ email: Schema.Struct({ email: Schema.String }) }),
+    ),
+    exclude: Schema.optional(Schema.NullOr(Schema.Tuple([]))),
+    require: Schema.optional(Schema.NullOr(Schema.Tuple([]))),
+  }),
+});
+const decodeAccessGroup = Schema.decodeUnknownSync(AccessGroup);
+const Renewal = Schema.Struct({
+  email: NormalizedEmail,
+  jkt: text,
+  aud: text,
+  envKey: Schema.optionalKey(text),
+  issued: Schema.Int,
+  renewed: Schema.Int,
+});
+type Renewal = typeof Renewal.Type;
+const decodeRenewal = Schema.decodeUnknownSync(Schema.fromJsonString(Renewal));
+const RenewBody = Schema.fromJsonString(Schema.Struct({ token: text }));
+const decodeRenewBody = Schema.decodeUnknownOption(RenewBody);
 const decodeCallbacks = Schema.decodeSync(Schema.fromJsonString(Schema.Array(text)));
 const decodeJwks = Schema.decodeUnknownSync(Jwks);
 const headers = {
@@ -68,6 +115,18 @@ const headers = {
   "x-content-type-options": "nosniff",
 };
 const deny = (reason = "Access denied") => new Response(reason, { status: 403, headers });
+// A page of any environment renews here. No cookie is read, so any origin may ask.
+const apiHeaders = {
+  ...headers,
+  "access-control-allow-origin": "*",
+  "access-control-allow-methods": "POST",
+  "access-control-allow-headers": "content-type, dpop",
+  "access-control-max-age": "600",
+};
+const reply = (status: number, body: Record<string, string>) =>
+  Response.json(body, { status, headers: apiHeaders });
+/** For good. A client signs in again, whichever of the possible reasons it was. */
+const refused = () => reply(403, { error: "refused" });
 const escape = (value: string) =>
   value
     .replaceAll("&", "&amp;")
@@ -118,10 +177,67 @@ async function verifyAccess(request: Request, env: Bindings, now: number) {
   return { sub: claims.sub, email: NormalizedEmail.make(claims.email.trim().toLowerCase()) };
 }
 
-async function verifySignedRequest(raw: string, env: Bindings, now: number) {
+/** The one list. Undefined when it cannot be read exactly, which is never an answer. */
+async function isListed(email: string, env: Bindings) {
+  try {
+    // oxlint-disable-next-line effecttsgo/global-fetch -- Standalone Worker uses the Cloudflare Fetch API.
+    const response = await fetch(
+      `https://api.cloudflare.com/client/v4/accounts/${env.ACCESS_ACCOUNT_ID}/access/groups/${env.ACCESS_GROUP_ID}`,
+      {
+        headers: { authorization: `Bearer ${env.ACCESS_GROUP_TOKEN}` },
+        redirect: "error",
+        signal: AbortSignal.timeout(5000),
+      },
+    );
+    if (!response.ok) return undefined;
+    const { result } = decodeAccessGroup(await response.json());
+    return result.include.some((rule) => rule.email.email.trim().toLowerCase() === email);
+  } catch {
+    return undefined;
+  }
+}
+
+async function renewalCipher(env: Bindings) {
+  const raw = Result.getOrThrow(Base64Url.decode(env.RENEWAL_KEY ?? ""));
+  if (raw.length !== 32) throw new Error("Invalid renewal key");
+  const kid = (await digest(new Uint8Array(raw))).slice(0, 8);
+  const key = await crypto.subtle.importKey("raw", new Uint8Array(raw), "AES-GCM", false, [
+    "encrypt",
+    "decrypt",
+  ]);
+  const algorithm = (iv: Uint8Array<ArrayBuffer>) => ({
+    name: "AES-GCM",
+    iv,
+    additionalData: bytes("z3-beta-renewal." + kid),
+  });
+  return {
+    seal: async (renewal: Renewal) => {
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const sealed = await crypto.subtle.encrypt(
+        algorithm(iv),
+        key,
+        bytes(JSON.stringify(renewal)),
+      );
+      return [kid, Base64Url.encode(iv), Base64Url.encode(new Uint8Array(sealed))].join(".");
+    },
+    /** Undefined unless this key sealed it. */
+    open: async (token: string) => {
+      const [id, iv, sealed, extra] = token.split(".");
+      if (id !== kid || !iv || !sealed || extra !== undefined) return undefined;
+      const parts = Result.all([Base64Url.decode(iv), Base64Url.decode(sealed)]);
+      if (Result.isFailure(parts)) return undefined;
+      return crypto.subtle
+        .decrypt(algorithm(new Uint8Array(parts.success[0])), key, new Uint8Array(parts.success[1]))
+        .then((plain) => decodeRenewal(new TextDecoder().decode(plain)))
+        .catch(() => undefined);
+    },
+  };
+}
+
+async function verifySignedRequest(raw: string, typ: string, env: Bindings, now: number) {
   const parts = raw.split(".");
   if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) return;
-  parse(RequestHeader, parts[0]);
+  if (parse(RequestHeader, parts[0]).typ !== typ) return;
   const claims = parse(RequestClaims, parts[1]);
   if (
     claims.aud !== env.ATTESTER_ORIGIN ||
@@ -152,36 +268,47 @@ function isAllowedCallback(origin: string, callback: string, env: Bindings): boo
   return parsed.protocol === "https:" && parsed.href === callback && !parsed.hash;
 }
 
-async function handle(request: Request, env: Bindings) {
-  const url = new URL(request.url);
-  if (url.origin !== env.ATTESTER_ORIGIN || url.protocol !== "https:") return deny();
-  const mint = async (typ: string, payload: Record<string, unknown>) => {
-    const signer = memberPqcSigner(env.ATTESTER_SEED);
-    const kid = await digest(JSON.stringify(signer.jwk));
-    const key = { kid, alg: signer.jwk.alg, jwk: signer.jwk };
-    const data =
-      segment({ typ, alg: key.alg, kid }) +
-      "." +
-      segment({
-        iss: url.origin,
-        ...payload,
-        ...(typ === EMAIL_ATTESTATION_TYP ? {} : { gen: 1, keys: [key] }),
-      });
-    return { token: data + "." + signer.sign(bytes(data)), spki: Base64Url.encode(signer.spki) };
-  };
-  if (url.pathname === "/keys" && request.method === "GET")
-    return Response.json(await mint("t3-relay-key-manifest+jwt", {}), { headers });
-  if (url.pathname !== "/attest") return deny();
-  // oxlint-disable-next-line effecttsgo/global-date -- Worker clock sampled once for both assertion validation and issuance.
-  const now = Math.floor(Date.now() / 1000);
-  const identity = await verifyAccess(request, env, now);
-  if (!identity) return deny();
-  const signed = await verifySignedRequest(url.searchParams.get("req") ?? "", env, now);
-  if (!signed) return deny("This sign-in request is invalid or expired. Start again from the app.");
+/** Whom a confirmed sign-in is for: one environment, or the app on this device. */
+interface SignIn {
+  readonly to: string;
+  readonly device: string;
+  readonly callback: string;
+  readonly nonce: string;
+  readonly jkt: string;
+  readonly environment?: { readonly id: string; readonly keyThumbprint: string };
+}
+
+async function readSignIn(url: URL, env: Bindings, now: number): Promise<SignIn | Response> {
+  const invalid = () =>
+    deny("This sign-in request is invalid or expired. Start again from the app.");
+  const raw = url.searchParams.get("req") ?? "";
+  const proof = url.searchParams.get("proof");
+  if (url.pathname === "/pass" && proof !== null) {
+    const request = verifyBetaPassRequest({
+      issuer: env.ATTESTER_ORIGIN,
+      request: raw,
+      proof,
+      nowEpochSeconds: now,
+    });
+    return request === undefined ? invalid() : { ...request, to: "Z3" };
+  }
+  const isPass = url.pathname === "/pass";
+  const signed = await verifySignedRequest(
+    raw,
+    isPass ? BETA_PASS_REQUEST_TYP : EMAIL_ATTESTATION_REQUEST_TYP,
+    env,
+    now,
+  );
+  if (!signed) return invalid();
   const { envId, origin, nonce, jkt, device, callback, envKeyThumbprint } = signed;
   if (new URL(origin).origin !== origin || !["http:", "https:"].includes(new URL(origin).protocol))
     return deny();
-  if (!isAllowedCallback(origin, callback, env))
+  // A pass for a page goes to that page only. An installed app signs its own request.
+  if (
+    isPass
+      ? !origin.startsWith("https://") || callback !== `${origin}/pair`
+      : !isAllowedCallback(origin, callback, env)
+  )
     return deny(
       "The app or page that asked for this sign-in is not allowed to receive it. Ask the person who runs this machine.",
     );
@@ -191,13 +318,109 @@ async function handle(request: Request, env: Bindings) {
     !/^[\p{L}\p{N} ._()-]{1,64}$/u.test(device)
   )
     return deny();
+  return {
+    to: origin,
+    device,
+    callback,
+    nonce,
+    jkt,
+    environment: { id: envId, keyThumbprint: envKeyThumbprint },
+  };
+}
+
+async function handle(request: Request, env: Bindings) {
+  const url = new URL(request.url);
+  if (url.origin !== env.ATTESTER_ORIGIN || url.protocol !== "https:") return deny();
+  const mint = async (typ: string, payload: Record<string, unknown>, manifest = false) => {
+    const signer = memberPqcSigner(env.ATTESTER_SEED);
+    const kid = await digest(JSON.stringify(signer.jwk));
+    const key = { kid, alg: signer.jwk.alg, jwk: signer.jwk };
+    const data =
+      segment({ typ, alg: key.alg, kid }) +
+      "." +
+      segment({ iss: url.origin, ...payload, ...(manifest ? { gen: 1, keys: [key] } : {}) });
+    return { token: data + "." + signer.sign(bytes(data)), spki: Base64Url.encode(signer.spki) };
+  };
+  if (url.pathname === "/keys" && request.method === "GET")
+    return Response.json(await mint("t3-relay-key-manifest+jwt", {}, true), { headers });
+  // oxlint-disable-next-line effecttsgo/global-date -- Worker clock sampled once for both assertion validation and issuance.
+  const now = Math.floor(Date.now() / 1000);
+  const issuePass = async (renewal: Renewal) => ({
+    pass: (
+      await mint(BETA_PASS_TYP, {
+        aud: renewal.aud,
+        ...(renewal.envKey === undefined ? {} : { env_key: renewal.envKey }),
+        cnf: { jkt: renewal.jkt },
+        iat: now,
+        exp: now + BETA_PASS_LIFETIME_SECONDS,
+      })
+    ).token,
+    renewal: await (await renewalCipher(env)).seal(renewal),
+  });
+
+  if (url.pathname === "/renew" || url.pathname === "/reviewer") {
+    if (request.method === "OPTIONS")
+      return new Response(null, { status: 204, headers: apiHeaders });
+    if (request.method !== "POST" || Number(request.headers.get("content-length")) > 4096)
+      return refused();
+    const body = decodeRenewBody(await request.text());
+    if (Option.isNone(body)) return refused();
+    const { token } = body.value;
+    const proof = verifyDpopProof({
+      proof: request.headers.get("dpop"),
+      method: "POST",
+      url: url.origin + url.pathname,
+      nowEpochSeconds: now,
+      expectedAccessToken: token,
+    });
+    // Says nothing about the token, so a device whose clock is wrong stays signed in.
+    if (!proof.ok) return reply(401, { error: "invalid_proof" });
+    if (url.pathname === "/reviewer") {
+      const expires = Math.floor(Date.parse(env.REVIEWER_CODE_EXPIRES ?? "") / 1000);
+      if (token.length < 24 || !(expires > now) || (await digest(token)) !== env.REVIEWER_CODE_HASH)
+        return refused();
+      const { token: pass } = await mint(BETA_PASS_TYP, {
+        aud: BETA_PASS_APP_AUDIENCE,
+        cnf: { jkt: proof.thumbprint },
+        iat: now,
+        exp: expires,
+      });
+      return reply(200, { pass });
+    }
+    const renewal = await (await renewalCipher(env)).open(token);
+    if (
+      renewal === undefined ||
+      renewal.jkt !== proof.thumbprint ||
+      renewal.renewed + RENEWAL_IDLE_SECONDS <= now ||
+      renewal.issued + RENEWAL_ABSOLUTE_SECONDS <= now
+    )
+      return refused();
+    const listed = await isListed(renewal.email, env);
+    if (listed === undefined) return reply(503, { error: "unavailable" });
+    if (!listed) return refused();
+    return reply(200, await issuePass({ ...renewal, renewed: now }));
+  }
+
+  if (url.pathname !== "/attest" && url.pathname !== "/pass") return deny();
+  const identity = await verifyAccess(request, env, now);
+  if (!identity) return deny();
+  const listed = await isListed(identity.email, env);
+  if (listed === undefined)
+    return new Response("Sign-in is temporarily unavailable. Try again later.", {
+      status: 503,
+      headers,
+    });
+  if (!listed) return deny();
+  const signIn = await readSignIn(url, env, now);
+  if (signIn instanceof Response) return signIn;
+  const { environment, callback, nonce, jkt } = signIn;
   const cookieName = "__Host-z3-confirm";
   const binding = (csrf: string) =>
     digest(JSON.stringify([csrf, identity.sub, identity.email, url.href]));
   if (request.method === "GET") {
     const csrf = Base64Url.encode(crypto.getRandomValues(new Uint8Array(32)));
     return new Response(
-      `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Confirm Z3 sign-in</title><h1>Confirm Z3 sign-in</h1><p>Sign in as <b>${escape(identity.email)}</b> to <b>${escape(origin)}</b> on <b>${escape(device)}</b>.</p><p>Only continue if you requested this sign-in.</p><form method="post"><input type="hidden" name="csrf" value="${csrf}"><button>Confirm sign-in</button></form></html>`,
+      `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Confirm Z3 sign-in</title><h1>Confirm Z3 sign-in</h1><p>Sign in as <b>${escape(identity.email)}</b> to <b>${escape(signIn.to)}</b> on <b>${escape(signIn.device)}</b>.</p><p>Only continue if you requested this sign-in.</p><form method="post"><input type="hidden" name="csrf" value="${csrf}"><button>Confirm sign-in</button></form></html>`,
       {
         headers: {
           ...headers,
@@ -227,17 +450,32 @@ async function handle(request: Request, env: Bindings) {
       .includes(cookieName + "=" + (await binding(csrf)))
   )
     return deny();
-  const { token } = await mint(EMAIL_ATTESTATION_TYP, {
-    ...identity,
-    aud: "env:" + envId,
-    env_key: envKeyThumbprint,
-    nonce,
-    cnf: { jkt },
-    iat: now,
-    exp: now + 60,
-  });
+  const result =
+    url.pathname === "/pass"
+      ? await issuePass({
+          email: identity.email,
+          jkt,
+          ...(environment === undefined
+            ? { aud: BETA_PASS_COMMONS_AUDIENCE }
+            : { aud: "env:" + environment.id, envKey: environment.keyThumbprint }),
+          issued: now,
+          renewed: now,
+        })
+      : {
+          emailJwt: (
+            await mint(EMAIL_ATTESTATION_TYP, {
+              ...identity,
+              aud: "env:" + environment?.id,
+              env_key: environment?.keyThumbprint,
+              nonce,
+              cnf: { jkt },
+              iat: now,
+              exp: now + 60,
+            })
+          ).token,
+        };
   const target = new URL(callback);
-  target.hash = new URLSearchParams({ emailJwt: token, nonce }).toString();
+  target.hash = new URLSearchParams({ ...result, nonce }).toString();
   return new Response(null, {
     status: 303,
     headers: {
@@ -249,5 +487,11 @@ async function handle(request: Request, env: Bindings) {
 }
 
 export default {
-  fetch: (request: Request, env: Bindings) => handle(request, env).catch(() => deny()),
+  fetch: (request: Request, env: Bindings) =>
+    handle(request, env).catch(() =>
+      // A misconfigured Worker must not read as a refusal, which signs a device out for good.
+      ["/renew", "/reviewer"].includes(new URL(request.url).pathname)
+        ? reply(503, { error: "unavailable" })
+        : deny(),
+    ),
 };

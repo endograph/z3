@@ -23,3 +23,15 @@ export function memberPqcSigner(seed: string) {
       Base64Url.encode(ml_dsa65.sign(data, pair.secretKey, extraEntropy ? { extraEntropy } : {})),
   };
 }
+
+/** The same key as `memberPqcSigner(seed)`, from its public half. Throws unless it is ML-DSA-65. */
+export function memberPqcVerifier(spki: Uint8Array) {
+  if (spki.length !== header.length + 1952 || !header.every((byte, index) => spki[index] === byte))
+    throw new Error("Invalid ML-DSA-65 public key");
+  const publicKey = spki.subarray(header.length);
+  return {
+    jwk: { alg: "ML-DSA-65", kty: "AKP", pub: Base64Url.encode(publicKey) } as const,
+    verify: (data: Uint8Array, signature: Uint8Array) =>
+      signature.length === 3309 && ml_dsa65.verify(signature, data, publicKey),
+  };
+}
