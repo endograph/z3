@@ -1,4 +1,4 @@
-import { OWNER_MEMBER_ID } from "@t3tools/contracts/multiplayer";
+import { MemberId, OWNER_MEMBER_ID } from "@t3tools/contracts/multiplayer";
 import { AuthMcpTokenError } from "@t3tools/contracts/auth";
 import { PeerLinkError } from "@t3tools/contracts/peerLink";
 import * as Schema from "effect/Schema";
@@ -26,6 +26,7 @@ import {
 import {
   bindFollowSession,
   followerOf,
+  invitedId,
   invitedThreads,
   isInvited,
   isInvitedSession,
@@ -104,20 +105,31 @@ export const layerAuth = Layer.effect(
       ),
       authenticateMcpClient: Effect.fn("MemberLinks.authenticateMcpClient")(
         function* (request, beforeRenewal) {
-          const client = yield* base.authenticateMcpClient(request, beforeRenewal);
-          const follower = yield* followerOf(sql, client.sessionId).pipe(Effect.orDie);
+          const notFollowing = refuse("This link only follows threads its person was invited to.");
+          const notLinked = refuse("The session does not belong to anyone in this commons.");
+          let follower: MemberId | undefined;
+          // Use extends a link's session, so everything that may refuse it comes first.
+          const client = yield* base.authenticateMcpClient(
+            request,
+            Effect.fnUntraced(function* (sessionId) {
+              if (beforeRenewal) yield* beforeRenewal(sessionId);
+              follower = yield* followerOf(sql, sessionId).pipe(Effect.orDie);
+              if (follower !== undefined) {
+                const isLive = yield* isInvited(sql, follower).pipe(Effect.orDie);
+                if (!isLive || !(yield* isFollowerRequest(request))) return yield* notFollowing;
+              } else if (store.isShared()) {
+                const link = store.linkSession(sessionId);
+                if (!link || !(yield* store.isLinkActive(link))) return yield* notLinked;
+              }
+            }),
+          );
           if (follower !== undefined) {
-            const isLive = yield* isInvited(sql, follower).pipe(Effect.orDie);
-            if (!client.peerLink || !isLive || !(yield* isFollowerRequest(request))) {
-              return yield* refuse("This link only follows threads its person was invited to.");
-            }
+            if (!client.peerLink) return yield* notFollowing;
             const onlyThreads = yield* invitedThreads(sql, follower).pipe(Effect.orDie);
             return { ...client, onlyThreads };
           }
-          if (!store.isShared()) return client;
-          const link = store.linkSession(client.sessionId);
-          if (client.peerLink && link && (yield* store.isLinkActive(link))) return client;
-          return yield* refuse("The session does not belong to anyone in this commons.");
+          if (store.isShared() && !client.peerLink) return yield* notLinked;
+          return client;
         },
       ),
     });
@@ -156,6 +168,20 @@ export const layerOAuth = Layer.effect(
       }),
       approve: Effect.fn("MemberLinks.approve")(function* (input) {
         const { decision, authorization } = input;
+        if (decision._tag === "pairing-code") {
+          // Asked before the code is spent, so it still works once its person is admitted.
+          const codeHash = hashLinkCode(decision.code);
+          const [asker] = yield* sql<{ person_id: string | null; member_id: string | null }>`
+            SELECT person_id, NULL AS member_id FROM shared_thread_follow_codes
+              WHERE code_hash = ${codeHash}
+            UNION ALL SELECT NULL, member_id FROM shared_link_codes
+              WHERE code_hash = ${codeHash}`.pipe(Effect.orDie);
+          const { person_id: personId, member_id: memberId } = asker ?? {};
+          const principal = personId
+            ? invitedId(personId)
+            : memberId && memberSubject(MemberId.make(memberId));
+          if (principal && !(yield* gate.admits(principal))) return yield* refused;
+        }
         const follower =
           decision._tag === "pairing-code"
             ? yield* takeFollowCode(sql, hashLinkCode(decision.code)).pipe(Effect.orDie)

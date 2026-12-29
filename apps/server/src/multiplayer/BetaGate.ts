@@ -6,6 +6,7 @@
  * on the host open the database without this layer, which is why they need no pass.
  */
 import type { AuthSessionId } from "@t3tools/contracts/baseSchemas";
+import { MemberId } from "@t3tools/contracts/multiplayer";
 import {
   BETA_PASS_HEADER,
   BETA_PASS_PATH,
@@ -35,6 +36,7 @@ import * as HttpServerRespondable from "effect/http/HttpServerRespondable";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -51,7 +53,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { requestUrl } from "../requestUrl.ts";
 import { emailOrigins } from "./emailOrigins.ts";
 import * as MultiplayerStore from "./MultiplayerStore.ts";
-import { invitedId, isPersonSubject } from "./threadInvites.ts";
+import { invitedId, isInvited, isInvitedId, isPersonSubject } from "./threadInvites.ts";
 
 declare const __T3CODE_BUILD_BETA_PASS_ISSUER__: string | undefined;
 declare const __T3CODE_BUILD_BETA_PASS_PUBLIC_KEYS__: string | undefined;
@@ -289,19 +291,39 @@ const makeGate = Effect.gen(function* () {
     Effect.withSpan("BetaGate.requirePass"),
   );
 
+  /** A person who was removed has no sign-in left to show a pass for. */
+  const isStillHere = (principal: string) =>
+    isInvitedId(principal)
+      ? isInvited(sql, principal)
+      : principal.startsWith("member:")
+        ? store.isActive(MemberId.make(principal.slice("member:".length)))
+        : Effect.succeed(true);
+
+  const cleared = yield* PubSub.unbounded<string>();
   const service = BetaGate.of({
     isEnforced,
     requirePass,
     admits,
     admitSession: Effect.fn("BetaGate.admitSession")(function* (sessionId, pass) {
-      const principal = yield* principalOf(sessionId);
-      if (pass === undefined || principal === undefined) return;
-      yield* admit(sql, principal, pass.until, yield* Clock.currentTimeMillis).pipe(Effect.orDie);
+      if (pass === undefined) return;
+      // One transaction, so a removal, which clears the admission last, cannot be outrun.
+      yield* sql
+        .withTransaction(
+          Effect.gen(function* () {
+            const live = yield* sql`SELECT 1 FROM auth_sessions
+              WHERE session_id = ${sessionId} AND revoked_at IS NULL`;
+            const principal = live.length === 0 ? undefined : yield* principalOf(sessionId);
+            if (principal === undefined || !(yield* isStillHere(principal))) return;
+            yield* admit(sql, principal, pass.until, yield* Clock.currentTimeMillis);
+          }),
+        )
+        .pipe(Effect.orDie);
     }),
     clear: Effect.fn("BetaGate.clear")(function* (principal) {
       yield* sql`DELETE FROM shared_beta_admissions WHERE principal = ${principal}`.pipe(
         Effect.orDie,
       );
+      yield* PubSub.publish(cleared, principal);
     }),
     runAsSession: (sessionId) =>
       Effect.provideServiceEffect(
@@ -341,13 +363,14 @@ const makeGate = Effect.gen(function* () {
   /** Completes when the session's person has no pass left. A new pass in time moves it on. */
   const awaitLapse = Effect.fnUntraced(function* (sessionId: string) {
     if (!isEnforced) return yield* Effect.never;
+    const clears = yield* PubSub.subscribe(cleared);
     while (true) {
       const until = yield* admittedUntil(yield* principalOf(sessionId));
       const remaining = until - (yield* Clock.currentTimeMillis);
       if (remaining <= 0) return;
-      yield* Effect.sleep(Duration.millis(remaining));
+      yield* PubSub.take(clears).pipe(Effect.timeoutOption(Duration.millis(remaining)));
     }
-  });
+  }, Effect.scoped);
 
   return { service, principalOf, awaitLapse };
 });
@@ -403,17 +426,20 @@ export const layer = Layer.effectContext(
       ),
       renewAccessToken: Effect.fn("BetaGate.renewAccessToken")(
         function* (token, thumbprint, consumeProof) {
-          return yield* auth.renewAccessToken(
+          let admission: Parameters<typeof service.admitSession> | undefined;
+          const renewed = yield* auth.renewAccessToken(
             token,
             thumbprint,
             consumeProof,
             Effect.fnUntraced(function* (sessionId) {
               // Someone back from a week away has a new pass and only this request to show it in.
               if (!(yield* isAdmitted(sessionId))) {
-                yield* service.admitSession(sessionId, yield* service.requirePass);
+                admission = [sessionId, yield* service.requirePass];
               }
             }),
           );
+          if (admission !== undefined) yield* service.admitSession(...admission);
+          return renewed;
         },
       ),
       authenticateHttpRequest: Effect.fn("BetaGate.authenticateHttpRequest")(function* (request) {
@@ -455,7 +481,8 @@ export const layer = Layer.effectContext(
         return `${yield* signer.sign(`${payload}~${who}`)}~${who}`;
       }),
       verify: Effect.fnUntraced(function* (payload, signature) {
-        const [own, who] = signature.split("~");
+        const [own, who, extra] = signature.split("~");
+        if (extra !== undefined) return false;
         if (who === undefined) {
           if (!(yield* signer.verify(payload, signature))) return false;
           return yield* service.admits(undefined);

@@ -367,8 +367,8 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
   const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
   const runAsSession = yield* BetaGate.runAsSession;
   // Auth runs once per request, so a response that streams on ends when the outside client's
-  // session is revoked or expires. `events/stream` ends itself first with
-  // `notifications/events/terminated`, which cutting the body here would lose.
+  // session is revoked or expires. `events/stream` ends itself with a last notice, so a request
+  // that calls itself one gets a moment for it, but no more: that header is the client's word.
   const endWithSession = (
     response: HttpServerResponse.HttpServerResponse,
     request: HttpServerRequest.HttpServerRequest,
@@ -377,10 +377,10 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     const body = response.body;
     if (sessionId === undefined || Option.isNone(sessions) || body._tag !== "Stream")
       return response;
-    if (request.headers["mcp-method"] === "events/stream") return response;
+    const grace = request.headers["mcp-method"] === "events/stream" ? "5 seconds" : 0;
     const invalidated = sessions.value
       .awaitInvalidation(AuthSessionId.make(sessionId))
-      .pipe(Effect.ignore);
+      .pipe(Effect.ignore, Effect.andThen(Effect.sleep(grace)));
     return HttpServerResponse.setBody(
       response,
       HttpBody.stream(

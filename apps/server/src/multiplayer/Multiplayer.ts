@@ -61,6 +61,7 @@ import * as PersonalAccounts from "./PersonalAccounts.ts";
 import * as SharedThreads from "./SharedThreads.ts";
 import {
   beginFollowLink,
+  followSessions,
   invite,
   invitedThreads,
   inviteContacts,
@@ -543,15 +544,18 @@ export const layer = Layer.effect(
       }
     });
 
-    /** Ends the sessions and pairing links with this subject. Follow links are asked every time. */
+    /** Ends the sessions, follow links and pairing links of someone invited to threads. */
     const endSubject = Effect.fn("Multiplayer.endSubject")(function* (subject: string) {
+      const follows = yield* followSessions(sql, subject).pipe(Effect.orDie);
       yield* Effect.forEach(
         (yield* auth.listPairingLinks()).filter((link) => link.subject === subject),
         (link) => auth.revokePairingLink(link.id),
         { discard: true },
       );
       yield* Effect.forEach(
-        (yield* auth.listSessions()).filter((session) => session.subject === subject),
+        (yield* auth.listSessions()).filter(
+          (session) => session.subject === subject || follows.has(session.sessionId),
+        ),
         (session) => auth.revokeSession(session.sessionId),
         { discard: true },
       );

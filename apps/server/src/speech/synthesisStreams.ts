@@ -378,6 +378,11 @@ const make = Effect.gen(function* () {
         tracked.pipe(
           Effect.as(
             SubscriptionRef.changes(job.progress).pipe(
+              Stream.tap(() =>
+                Effect.flatMap(gate.admits(job.principal), (isAdmitted) =>
+                  isAdmitted ? Effect.void : Effect.die(new Error("The beta pass ended.")),
+                ),
+              ),
               Stream.takeUntil((progress) => progress.done),
               Stream.mapAccum(
                 () => served,

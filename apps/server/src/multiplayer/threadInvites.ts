@@ -285,3 +285,10 @@ export const followerOf = (sql: SqlClient.SqlClient, sessionId: string) =>
       WHERE session_id = ${sessionId}`,
     ([row]) => (row === undefined ? undefined : invitedId(row.person_id)),
   );
+
+export const followSessions = (sql: SqlClient.SqlClient, id: string) =>
+  Effect.map(
+    sql<{ session_id: string }>`SELECT session_id FROM shared_thread_follow_sessions
+      WHERE person_id = ${personIdOf(id)}`,
+    (rows) => new Set(rows.map((row) => row.session_id)),
+  );

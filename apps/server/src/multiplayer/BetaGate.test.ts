@@ -234,6 +234,7 @@ it.effect("a person's devices and links stop together 72 hours after their last 
     expect(yield* opens(unlabelled)).toBe(false);
     expect(yield* opens(signature.split("~")[0]!)).toBe(false);
     expect(yield* opens(`${signature.split("~")[0]}~${agents.split("~")[1]}`)).toBe(false);
+    expect(yield* opens(`${signature}~extra`)).toBe(false);
 
     const open = yield* Effect.forEach([deviceSession.sessionId, link.sessionId], (id) =>
       sessions.awaitInvalidation(id).pipe(Effect.forkChild),
@@ -266,17 +267,33 @@ it.effect("a person's devices and links stop together 72 hours after their last 
 
     // Back from a week away, the device shows a new pass in the request that renews its session.
     const back = yield* issuePass({}, current, key);
-    yield* renew.pipe(during(yield* showing(back, "POST", origin + "/oauth/token")));
+    const showBack = showing(back, "POST", origin + "/oauth/token");
+    const admissions = sql`SELECT principal FROM shared_beta_admissions`;
+    const unproven = auth.renewAccessToken(
+      device.access_token,
+      key.thumbprint,
+      Effect.fail(new EnvironmentAuth.ServerAuthInvalidCredentialError({})),
+    );
+    yield* Effect.flip(unproven.pipe(during(yield* showBack)));
+    expect(yield* Effect.flip(useLink)).toMatchObject(refused);
+    yield* renew.pipe(during(yield* showBack));
     yield* useLink;
 
-    const connection = yield* sessions
-      .awaitInvalidation(deviceSession.sessionId)
-      .pipe(Effect.forkChild);
-    yield* TestClock.adjust("1 second");
+    // Clearing an admission ends what is open at once, and nobody removed gets another.
+    const connection = yield* sessions.awaitInvalidation(link.sessionId).pipe(Effect.forkChild);
+    yield* TestClock.adjust("2 days");
     yield* store.saveMember({ id: alice, name: "Alice", removed: true });
-    yield* auth.revokeSession(deviceSession.sessionId);
+    const expiry = yield* expiryOf(link.sessionId);
+    yield* Effect.flip(useLink);
+    expect(yield* expiryOf(link.sessionId)).toEqual(expiry);
     yield* gate.clear(MultiplayerStore.memberSubject(alice));
     yield* Fiber.join(connection);
+    const until = { until: Number.MAX_SAFE_INTEGER };
+    yield* gate.admitSession(link.sessionId, until);
+    yield* store.saveMember({ id: alice, name: "Alice", removed: false });
+    yield* auth.revokeSession(deviceSession.sessionId);
+    yield* gate.admitSession(deviceSession.sessionId, until);
+    expect(yield* admissions).toEqual([]);
     expect(yield* Effect.flip(useLink)).toMatchObject(refused);
   }).pipe(Effect.scoped, Effect.provide(layerWith())),
 );
