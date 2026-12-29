@@ -40,6 +40,7 @@ import {
   pairingLinksAllowed,
 } from "./devAutoConnect";
 import { invitationUrl, serverPairingUrl } from "../multiplayer/pairingLinks";
+import { InvitationForm } from "./InvitationForm";
 import { JoinCommonsScreen } from "./JoinCommonsScreen";
 import { ThreadInviteScreen } from "./ThreadInviteScreen";
 import { linkedEnvironmentPrefillAtom } from "./linkedEnvironmentPrefill";
@@ -74,6 +75,7 @@ export function ConnectionsNewRouteScreen({
       key={`${routePairingUrl}:${linked?.environmentId ?? ""}`}
       cloud={hasCloudPublicConfig() && params.mode !== "direct"}
       isInvitation={invitedUrl !== null}
+      expectsInvitation={params.mode === "invitation"}
       routePairingUrl={routePairingUrl}
       routeFor={params.routeFor ?? linked?.environmentId}
       linked={linked}
@@ -85,31 +87,65 @@ export function ConnectionsNewRouteScreen({
 function Pairing({
   cloud,
   isInvitation,
+  expectsInvitation,
   ...props
 }: Omit<PairingFormProps, "onInvitation"> & {
   readonly cloud: boolean;
   readonly isInvitation: boolean;
+  /** They said they have an invitation, but its link has not been opened. */
+  readonly expectsInvitation: boolean;
 }) {
+  const [entering, setEntering] = useState(expectsInvitation);
   const [joining, setJoining] = useState(isInvitation);
   const [pairingUrl, setPairingUrl] = useState(props.routePairingUrl);
   if (joining) {
     return isThreadInviteUrl(pairingUrl) ? (
       <ThreadInviteScreen pairingUrl={pairingUrl} />
     ) : (
-      <JoinCommonsScreen pairingUrl={pairingUrl} onEnterDetails={() => setJoining(false)} />
+      <JoinCommonsScreen
+        pairingUrl={pairingUrl}
+        onEnterDetails={() => {
+          setEntering(false);
+          setJoining(false);
+        }}
+      />
+    );
+  }
+  const openInvitation = (url: string) => {
+    setPairingUrl(url);
+    setJoining(true);
+  };
+  if (entering) {
+    return (
+      <InvitationForm onInvitation={openInvitation} onEnterDetails={() => setEntering(false)} />
     );
   }
   const Form = cloud ? CloudPairingForm : PairingForm;
-  return (
-    <Form
-      {...props}
-      routePairingUrl={pairingUrl}
-      onInvitation={(scanned) => {
-        setPairingUrl(scanned);
-        setJoining(true);
-      }}
-    />
-  );
+  return <Form {...props} routePairingUrl={pairingUrl} onInvitation={openInvitation} />;
+}
+
+/** Access to the camera, asking for it, or sending the person to Settings once it was denied. */
+export function useCameraAccess() {
+  const gt = useGT();
+  const [permission, requestPermission] = useCameraPermissions();
+  return {
+    granted: permission?.granted === true,
+    request: async () => {
+      const answer = await requestPermission();
+      if (answer.granted) return true;
+      if (!answer.canAskAgain) {
+        Dialog.alert(
+          gt`Camera access needed`,
+          gt`Camera access was denied for this app. Open Settings to enable it.`,
+          [
+            { text: gt`Cancel`, style: "cancel" },
+            { text: gt`Open Settings`, onPress: () => void Linking.openSettings() },
+          ],
+        );
+      }
+      return false;
+    },
+  };
 }
 
 type PairingFormProps = {
@@ -157,7 +193,7 @@ function PairingForm({
   );
   const connecting = isSubmitting || autoConnect.connecting;
   const pairingConnectionError = submitError ?? autoConnect.error;
-  const [cameraPermission, requestCameraPermission] = useCameraPermissions();
+  const camera = useCameraAccess();
   const screenFocused = useIsFocused();
   const mountedRef = useRef(true);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records unmount so a pairing that settles after this form is gone does not update or navigate
@@ -172,7 +208,7 @@ function PairingForm({
   const signInFirst = showSignIn && !routeFor && !routePairingUrl;
   // Wait for a tap when sign-in comes first, and park the camera after a good scan.
   const [scannerPaused, setScannerPaused] = useState(signInFirst);
-  const cameraActive = cameraPermission?.granted === true && screenFocused && !scannerPaused;
+  const cameraActive = camera.granted && screenFocused && !scannerPaused;
 
   const headerIconColor = useUniwindTheme()["--color-icon"];
 
@@ -207,20 +243,7 @@ function PairingForm({
   };
 
   const handleScanPress = async () => {
-    const permission = await requestCameraPermission();
-    if (permission.granted) {
-      setScannerPaused(false);
-      return;
-    }
-    if (permission.canAskAgain) return;
-    Dialog.alert(
-      gt`Camera access needed`,
-      gt`Camera access was denied for this app. Open Settings to enable it.`,
-      [
-        { text: gt`Cancel`, style: "cancel" },
-        { text: gt`Open Settings`, onPress: () => void Linking.openSettings() },
-      ],
-    );
+    if (await camera.request()) setScannerPaused(false);
   };
 
   // A route to a saved environment is not something to join.
@@ -411,7 +434,8 @@ const SCAN_RETICLE_SIZE = 150;
 const SCAN_RETICLE_TOP = 36;
 const SCAN_RETICLE_RADIUS = 28;
 
-function PairingScanCard(props: {
+export function PairingScanCard(props: {
+  readonly hint?: string;
   readonly compact: boolean;
   readonly cameraActive: boolean;
   readonly onScan: (result: { readonly data: string }) => void;
@@ -419,7 +443,8 @@ function PairingScanCard(props: {
 }) {
   const gt = useGT();
   const light = useAppearancePreferences().themeAppearance === "light";
-  const hint = gt`On desktop, open Sharing & access or run ${{ command: "t3 pair" }}.`;
+  const hint =
+    props.hint ?? gt`On desktop, open Sharing & access or run ${{ command: "t3 pair" }}.`;
   if (props.compact && !props.cameraActive) {
     return (
       <View className="overflow-hidden rounded-[26px] border-continuous">

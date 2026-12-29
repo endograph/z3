@@ -91,6 +91,7 @@ import {
 import { useSidebarRowThreadKey } from "../threads/useSidebarRowThreadKey";
 import { useThreadListNow } from "../threads/use-thread-list-now";
 import { useSearchScrollRestoration } from "../layout/workspace/useSearchScrollRestoration";
+import { useScrollToTopOnReselect } from "../layout/workspace/useScrollToTopOnReselect";
 import { ThreadJumpHintBadge } from "../keyboard/ThreadJumpHintBadge";
 import { useThreadJumpShortcuts } from "../keyboard/threadKeyboardShortcuts";
 import { usePendingThreadOrder } from "../../state/thread-order";
@@ -142,6 +143,7 @@ import {
   useWorkspaceTabControls,
   useWorkspaceTabsSelector,
 } from "../layout/workspace/WorkspaceTabsContext";
+import { CommonsEmptyState, useEmptyCommons } from "../multiplayer/CommonsEmptyState";
 import { SharedWithYou, useNothingShared } from "../multiplayer/Watching";
 import { sharedWithYouAtom, useHasOnlyInvitations } from "../../state/invitations";
 import { deriveHomeEmptyState } from "./home-empty-state";
@@ -368,6 +370,12 @@ export function HomeScreen(props: HomeScreenProps) {
     void listRef.current?.scrollToOffset({
       offset: restoredOffset - listTopInsetRef.current,
       animated: false,
+    });
+  });
+  useScrollToTopOnReselect("threads", () => {
+    void listRef.current?.scrollToOffset({
+      offset: Platform.OS === "ios" ? -listTopInsetRef.current : 0,
+      animated: true,
     });
   });
   const swipeRowActivation = createSwipeRowActivation();
@@ -986,6 +994,15 @@ export function HomeScreen(props: HomeScreenProps) {
         props.projects.length,
         m,
       );
+  const emptyCommons = useEmptyCommons(props.environments);
+  const commonsEmptyState =
+    emptyCommons === null || hasSearchQuery || !props.catalogState.hasReadyEnvironment ? null : (
+      <CommonsEmptyState
+        environmentId={emptyCommons.environmentId}
+        label={emptyCommons.label}
+        onStartNewTask={props.onStartNewTask}
+      />
+    );
   const bottomNotice = (
     <ThreadUndoNotice
       visible={props.visible}
@@ -1030,24 +1047,28 @@ export function HomeScreen(props: HomeScreenProps) {
               }}
             >
               <View className="w-full max-w-[430px]">
-                <EmptyState
-                  title={emptyState.title}
-                  detail={emptyState.detail}
-                  actionLabel={emptyState.showsAddEnvironment ? gt`Add environment` : undefined}
-                  onAction={emptyState.showsAddEnvironment ? props.onAddConnection : undefined}
-                  action={
-                    Platform.OS === "android" && emptyState.showsAddEnvironment ? (
-                      <FloatingActionButton
-                        label={gt`Add environment`}
-                        icon="plus"
-                        variant="extended"
-                        tone="primary"
-                        onPress={props.onAddConnection}
-                      />
-                    ) : undefined
-                  }
-                  variant="plain"
-                />
+                {emptyState.loading || commonsEmptyState === null ? (
+                  <EmptyState
+                    title={emptyState.title}
+                    detail={emptyState.detail}
+                    actionLabel={emptyState.showsAddEnvironment ? gt`Add environment` : undefined}
+                    onAction={emptyState.showsAddEnvironment ? props.onAddConnection : undefined}
+                    action={
+                      Platform.OS === "android" && emptyState.showsAddEnvironment ? (
+                        <FloatingActionButton
+                          label={gt`Add environment`}
+                          icon="plus"
+                          variant="extended"
+                          tone="primary"
+                          onPress={props.onAddConnection}
+                        />
+                      ) : undefined
+                    }
+                    variant="plain"
+                  />
+                ) : (
+                  commonsEmptyState
+                )}
                 {emptyState.loading ? (
                   <View className="mt-4 items-center">
                     <AppActivityIndicator colorClassName="accent-icon-muted" />
@@ -1100,6 +1121,8 @@ export function HomeScreen(props: HomeScreenProps) {
         detail={gt`Choose another project or create a new task.`}
         variant={Platform.OS === "android" ? "plain" : undefined}
       />
+    ) : commonsEmptyState !== null ? (
+      commonsEmptyState
     ) : selectedEnvironmentLabel ? (
       <EmptyState
         title={gt`No threads in ${{ name: selectedEnvironmentLabel }}`}

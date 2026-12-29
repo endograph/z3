@@ -72,7 +72,7 @@ When you get such a link, open it. If the app doesn't open by itself, a page say
 - **Get the app** says how to get Z3 if you don't have it: ask the person who invited you. Then open the same link again. Looking at the page does not use it up.
 - **Use the browser instead** joins right there. On Windows, Linux and Android this is the way in.
 
-On a computer, the page also has a code to scan with your phone. You can paste the link into **Settings → Environments → Add environment** in your own T3 Code app too.
+On a computer, the page also has a code to scan with your phone. You can paste the link into **Settings → Environments → Add environment** in your own T3 Code app too. If you open the phone app before the link, choose **I have an invitation** and paste it there.
 
 After joining in a browser, choose **Add your phone** (on a phone, **Add another device**) to get a link for your next device. The offer appears once. Later, use **Add a device** in the People list.
 

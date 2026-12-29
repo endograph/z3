@@ -18,7 +18,7 @@ import { releaseLaunchSplashForWelcome } from "../../lib/launch-splash";
 import { resetRootStack } from "../../lib/root-stack-reset";
 import { rootNavigationRef, whenRootNavigationReady } from "../../lib/rootNavigation";
 import { environmentCatalog } from "../../connection/catalog";
-import { accountSheetPresentedAtom, openAccount } from "../layout/account-presentation";
+import { accountSheetPresentedAtom } from "../layout/account-presentation";
 
 // Backgrounds match the native splash and the edges of the welcome artwork.
 const palettes = {
@@ -42,8 +42,8 @@ export function WelcomeRouteScreen() {
   const gt = useGT();
   const navigation = useNavigation<NativeStackNavigationProp<ReactNavigation.RootParamList>>();
   const insets = useSafeAreaInsets();
-  const signIn = gt`Sign in to ${{ product: "T3 Connect" }}`;
-  const pair = gt`Connect locally instead`;
+  const invitation = gt`I have an invitation`;
+  const ownComputer = gt`Connect my own computer`;
   const focused = useIsFocused();
   const accountPresented = useAtomValue(accountSheetPresentedAtom);
   const colors = palettes[useControlTheme().colorScheme];
@@ -117,18 +117,18 @@ export function WelcomeRouteScreen() {
             className="text-center font-t3-bold"
             style={{ fontSize: 32, lineHeight: 39, letterSpacing: -1.25, color: colors.foreground }}
           >
-            {gt`Welcome to ${{ product: "T3 Code" }}`}
+            {gt`Welcome to ${{ product: "Z3" }}`}
           </Text>
           <Text
-            className="mt-3 max-w-[246px] text-center"
+            className="mt-3 max-w-[290px] text-center"
             style={{ fontSize: 17, lineHeight: 24, color: colors.muted }}
           >
-            {gt`Sign in once to connect to all your computers.`}
+            {gt`Work with AI agents, on your own computer or together with other people.`}
           </Text>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={signIn}
-            onPress={openAccount}
+            accessibilityLabel={invitation}
+            onPress={() => navigation.navigate("ConnectionsNew", { mode: "invitation" })}
             className="mt-9 min-h-[54px] w-full flex-row items-center justify-center gap-2.5 rounded-[18px] px-4 py-3 active:opacity-75"
             style={{ backgroundColor: colors.foreground }}
           >
@@ -136,7 +136,7 @@ export function WelcomeRouteScreen() {
               className="shrink text-center font-t3-bold"
               style={{ fontSize: 17, color: colors.background }}
             >
-              {signIn}
+              {invitation}
             </Text>
             <SymbolView
               name="arrow.right"
@@ -147,16 +147,16 @@ export function WelcomeRouteScreen() {
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={pair}
-            accessibilityHint={gt`Pair with a QR code or address`}
-            onPress={() => navigation.navigate("ConnectionsNew", { mode: "direct" })}
-            className="mt-1.5 min-h-[54px] w-full items-center justify-center px-4 py-3 active:opacity-70"
+            accessibilityLabel={ownComputer}
+            onPress={() => navigation.navigate("ConnectionsNew")}
+            className="mt-3 min-h-[54px] w-full items-center justify-center rounded-[18px] border px-4 py-3 active:opacity-70"
+            style={{ borderColor: colors.underline }}
           >
             <Text
-              className="text-center underline"
-              style={{ fontSize: 15, color: colors.muted, textDecorationColor: colors.underline }}
+              className="text-center font-t3-medium"
+              style={{ fontSize: 17, color: colors.foreground }}
             >
-              {pair}
+              {ownComputer}
             </Text>
           </Pressable>
         </WelcomeIntro>
