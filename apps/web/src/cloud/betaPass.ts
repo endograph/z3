@@ -66,7 +66,11 @@ export const betaPass = makeBetaPass({
       await readLocalApi()?.shell.openExternal(url);
       return;
     }
-    sessionStorage.setItem(RETURN_KEY, pageHref);
+    try {
+      sessionStorage.setItem(RETURN_KEY, pageHref);
+    } catch {
+      // Without it, the sign-in ends on the start page.
+    }
     window.location.assign(url);
   },
   fetch: (input, init) => globalThis.fetch(input, init),
@@ -85,15 +89,26 @@ let landed: Promise<void> | undefined;
 export const betaSignInLanded = () => landed;
 export const betaPageHref = () => pageHref;
 
+/** Null too where the browser blocks this storage. */
+function takeReturnHref() {
+  try {
+    const from = sessionStorage.getItem(RETURN_KEY);
+    sessionStorage.removeItem(RETURN_KEY);
+    return from;
+  } catch {
+    return null;
+  }
+}
+
 /** Takes in a sign-in that came back to this page, and goes back to where it started. */
 export function landBetaSignIn() {
   const { href, origin } = window.location;
+  pageHref = href;
+  if (betaPass.status() === "off") return;
   landed = betaSignIn.accept(href);
-  if (landed !== undefined) {
-    const from = sessionStorage.getItem(RETURN_KEY);
+  const from = takeReturnHref();
+  if (landed !== undefined)
     window.history.replaceState(null, "", from?.startsWith(`${origin}/`) ? from : "/");
-  }
-  sessionStorage.removeItem(RETURN_KEY);
   pageHref = window.location.href;
   betaSignIn.start();
 }
@@ -105,11 +120,19 @@ class BetaSignInRequired extends Schema.TaggedError<BetaSignInRequired>()(
 export const isBetaSignInRequired = Schema.is(BetaSignInRequired);
 
 /** The session state says when this page belongs to a commons that wants a pass. */
-export async function requireBetaSignIn(session: AuthSessionState) {
-  if (session.betaPassRequired !== true) return;
+export async function requireBetaSignIn(
+  session: AuthSessionState,
+  askAgain: () => Promise<AuthSessionState>,
+): Promise<AuthSessionState> {
+  if (session.betaPassRequired !== true) return session;
   await betaPass.refresh();
-  // Without a session there is nothing to admit yet: pairing shows the pass itself.
-  if (betaPass.status() === "signed-in" && !session.authenticated) return;
+  if (betaPass.status() === "signed-in") {
+    // Without a session there is nothing to admit yet: pairing shows the pass itself.
+    if (!session.authenticated) return session;
+    // Asking shows the pass, which the refresh may just have renewed.
+    const next = await askAgain();
+    if (next.betaPassRequired !== true) return next;
+  }
   throw new BetaSignInRequired();
 }
 

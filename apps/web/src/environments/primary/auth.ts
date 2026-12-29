@@ -219,9 +219,7 @@ async function requestSessionState(): Promise<AuthSessionState> {
 /** Throws `BetaSignInRequired` before anything is spent in a commons that wants a beta pass. */
 export async function fetchSessionState(): Promise<AuthSessionState> {
   await betaSignInLanded();
-  const session = await fetchOpenSessionState();
-  await requireBetaSignIn(session);
-  return session;
+  return requireBetaSignIn(await fetchOpenSessionState(), fetchOpenSessionState);
 }
 
 async function fetchOpenSessionState(): Promise<AuthSessionState> {
@@ -275,7 +273,9 @@ async function exchangeBootstrapCredential(credential: string): Promise<AuthBrow
       if (
         isEnvironmentHttpCommonError(error) &&
         error._tag === "EnvironmentAuthInvalidError" &&
-        error.reason === "invalid_credential"
+        error.reason === "invalid_credential" &&
+        // The beta gate refused before it looked at the credential, which still works.
+        error.credentialFailureReason !== "beta_pass_required"
       ) {
         throw new PrimaryEnvironmentPairingCredentialRejectedError({
           providedLength: credential.length,
