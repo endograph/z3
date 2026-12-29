@@ -1,3 +1,4 @@
+import { MenuOverlay } from "../../ui/MenuButton.tsx";
 import { useAtomValue } from "@effect/atom-react";
 import {
   activeFilter,
@@ -6,16 +7,23 @@ import {
   filterChoices,
   removeWorkspace,
   workspaceSaveState,
-  toggleChoice,
+  workspaceMenus,
   pageWorkspace,
   workspaceIndex,
   type ThreadFilter,
 } from "@t3tools/client-runtime/state/thread-workspaces";
 import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-i18n";
-import { useMemo, useState } from "react";
+import { useRef, type ReactNode, useMemo, useState } from "react";
 import { useNavigation } from "nitro-ui-navigation";
-import { View, Text, GestureRecognizerState, PanGestureRecognizer } from "nitro-ui-renderer";
+import {
+  AnimationCurve,
+  type ViewRef,
+  View,
+  Text,
+  GestureRecognizerState,
+  PanGestureRecognizer,
+} from "nitro-ui-renderer";
 import { useMessages } from "../../i18n/messages.ts";
 import { openAppLink } from "../../navigation/rootNavigation.ts";
 import { multiplayerEnvironment, invitations } from "../../state/multiplayer.ts";
@@ -26,7 +34,7 @@ import { GroupedSection, GroupedRow } from "../../ui/Grouped.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { Button } from "../../ui/Button.tsx";
 import { useTheme } from "../../ui/theme.ts";
-import { FieldRow, SettingsPage, Note } from "../settings/controls.tsx";
+import { FieldRow, SettingsPage, Note, ValueRow } from "../settings/controls.tsx";
 
 export const sharedPeople = Atom.make(
   (get) =>
@@ -38,7 +46,8 @@ export const sharedPeople = Atom.make(
     ),
 );
 const check = (selected: boolean) => (selected ? "checkmark.circle.fill" : "circle");
-export function WorkspaceTitle() {
+export function WorkspacePager({ children }: { children: ReactNode }) {
+  const page = useRef<ViewRef | null>(null);
   const m = useMessages();
   const theme = useTheme();
   const list = useAtomValue(preferencesAtom).threadListFilters;
@@ -46,33 +55,56 @@ export function WorkspaceTitle() {
   const gestures = useMemo(() => {
     const pan = new PanGestureRecognizer();
     pan.onPan = (g, view) => {
-      if (g.state !== GestureRecognizerState.Ended) return;
+      const node = page.current;
+      if (!node || !list.saved?.length) return;
       const { x, y } = g.translation(view);
-      const next = pageWorkspace(list, x, y);
-      if (next !== list) void savePreferences({ threadListFilters: next });
+      const width = node.getFrame().width;
+      if (g.state === GestureRecognizerState.Changed) {
+        node.setTranslation(
+          Math.abs(x) > Math.abs(y) ? Math.min(width, Math.max(-width, x)) : 0,
+          0,
+          0,
+        );
+        return;
+      }
+      if (g.state === GestureRecognizerState.Began) return;
+      const next = g.state === GestureRecognizerState.Ended ? pageWorkspace(list, x, y) : list;
+      if (next !== list) {
+        node.setTranslation(-Math.sign(x) * width, 0, 0);
+        void savePreferences({ threadListFilters: next });
+      }
+      node.animate(0.19, AnimationCurve.EaseOut, () => node.setTranslation(0, 0, 0));
     };
     return [pan];
   }, [list]);
-  if (!list.saved?.length && index === 0) return null;
   return (
-    <View
-      gestureRecognizers={gestures}
-      layout={{
-        paddingHorizontal: 20,
-        height: 44,
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 8,
-      }}
-    >
-      <Text numberOfLines={1} fontWeight="bold" fontSize={18} color={theme.foreground}>
-        {index === 0 ? m(msg("Default")) : (list.saved?.[index - 1]?.name ?? m(msg("Filters")))}
-      </Text>
-      {index >= 0 && list.saved?.length ? (
-        <Text color={theme.muted} fontSize={13}>
-          {index + 1 + "/" + (list.saved.length + 1)}
-        </Text>
-      ) : null}
+    <View layout={{ flex: 1, overflow: "hidden" }}>
+      <View ref={page} layout={{ flex: 1 }}>
+        {list.saved?.length || index !== 0 ? (
+          <View
+            gestureRecognizers={gestures}
+            layout={{
+              paddingHorizontal: 20,
+              height: 44,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
+            }}
+          >
+            <Text numberOfLines={1} fontWeight="bold" fontSize={18} color={theme.foreground}>
+              {index === 0
+                ? m(msg("Default"))
+                : (list.saved?.[index - 1]?.name ?? m(msg("Filters")))}
+            </Text>
+            {index >= 0 && list.saved?.length ? (
+              <Text color={theme.muted} fontSize={13}>
+                {index + 1 + "/" + (list.saved.length + 1)}
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
+        {children}
+      </View>
     </View>
   );
 }
@@ -132,8 +164,23 @@ export function ThreadFiltersScreen() {
     useAtomValue(environmentProjects.projectsAtom),
     useAtomValue(sharedPeople),
   );
-  const { nameTaken, canSave, canApply } = workspaceSaveState(list, draft, name);
-  const toggleUser = (key: string) => setDraft({ ...draft, users: toggleChoice(draft.users, key) });
+  const menus = workspaceMenus(draft, choices, {
+    me: m(msg("Me")),
+    everyone: m(msg("Everyone")),
+    allProjects: m(msg("All projects")),
+    allEnvironments: m(msg("All environments")),
+  });
+  const { nameTaken, canSave, canApply, suggestion, resolvedName } = workspaceSaveState(
+    list,
+    draft,
+    name,
+    menus,
+  );
+  const rows = [
+    [m(msg("Users")), menus.users],
+    [m(msg("Environments")), menus.environments],
+    [m(msg("Projects")), menus.projects],
+  ] as const;
   return (
     <>
       <NavigationBar
@@ -153,61 +200,23 @@ export function ThreadFiltersScreen() {
         }}
       />
       <SettingsPage>
-        <GroupedSection title={m(msg("Users"))}>
-          <GroupedRow
-            icon={check(draft.users.includes("me"))}
-            title={m(msg("Me"))}
-            subtitle={m(msg("Includes threads you watch"))}
-            onPress={() => toggleUser("me")}
-          />
-          <GroupedRow
-            icon={check(!draft.users.length)}
-            title={m(msg("Everyone"))}
-            onPress={() => setDraft({ ...draft, users: [] })}
-          />
-          {choices.users.map((u) => (
-            <GroupedRow
-              key={u.key}
-              title={u.label}
-              subtitle={u.detail}
-              icon={check(draft.users.includes(u.key))}
-              onPress={() => toggleUser(u.key)}
-            />
-          ))}
-        </GroupedSection>
-        <GroupedSection title={m(msg("Environments"))}>
-          <GroupedRow
-            icon={check(!draft.environments.length)}
-            title={m(msg("All environments"))}
-            onPress={() => setDraft({ ...draft, environments: [] })}
-          />
-          {choices.environments.map((e) => (
-            <GroupedRow
-              key={e.environmentId}
-              title={e.label}
-              icon={check(draft.environments.includes(e.environmentId))}
-              onPress={() =>
-                setDraft({
-                  ...draft,
-                  environments: toggleChoice(draft.environments, e.environmentId),
-                })
+        <GroupedSection
+          separated
+          footer={draft.users.includes("me") ? m(msg("Includes threads you watch")) : ""}
+        >
+          {rows.map(([label, menu]) => (
+            <ValueRow
+              key={label}
+              label={label}
+              value={menu.value}
+              chevron="down"
+              menu={
+                <MenuOverlay
+                  accessibilityTitle={label}
+                  items={menu.items.map((item) => ({ ...item, group: "" }))}
+                  onSelect={(id) => setDraft((current) => menu.select(id, current))}
+                />
               }
-            />
-          ))}
-        </GroupedSection>
-        <GroupedSection title={m(msg("Projects"))}>
-          <GroupedRow
-            icon={check(!draft.projects.length)}
-            title={m(msg("All projects"))}
-            onPress={() => setDraft({ ...draft, projects: [] })}
-          />
-          {choices.projects.map((p) => (
-            <GroupedRow
-              key={p.key}
-              title={p.label}
-              subtitle={p.detail ?? ""}
-              icon={check(draft.projects.includes(p.key))}
-              onPress={() => setDraft({ ...draft, projects: toggleChoice(draft.projects, p.key) })}
             />
           ))}
         </GroupedSection>
@@ -222,8 +231,8 @@ export function ThreadFiltersScreen() {
           <GroupedSection>
             <FieldRow
               defaultValue=""
-              autoFocus
-              placeholder={m(msg("Workspace name"))}
+              label={m(msg("Workspace name"))}
+              placeholder={suggestion}
               onRemove={() => setName(null)}
               onChange={setName}
             />
@@ -237,7 +246,7 @@ export function ThreadFiltersScreen() {
           disabled={!canApply}
           onPress={() => {
             void savePreferences({
-              threadListFilters: applyFilter(list, draft, name ?? undefined),
+              threadListFilters: applyFilter(list, draft, resolvedName),
             });
             navigation.goBack();
           }}

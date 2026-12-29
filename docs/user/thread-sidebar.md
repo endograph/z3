@@ -10,7 +10,7 @@ The app remembers your choices on this device. New environments appear by defaul
 
 On mobile, tap the filter beside Search. **Me** includes your threads and the ones you watch, across all projects and environments. Choose **Everyone** to include other people's threads, or select individual people. Choose projects and environments to narrow the list, then tap **Apply**.
 
-To keep a view on this device, choose **Save as workspace**, name it and tap **Apply**. Pick it again in **Workspaces** or swipe the title in Chats. **Default** restores the original view. Deleting a workspace leaves its threads and watches alone.
+To keep a view on this device, choose **Save as workspace**, accept or edit the suggested name and tap **Apply**. Pick it again in **Workspaces** or swipe the title in Chats. The bots row stays visible across workspaces. **Default** restores the original view. Deleting a workspace leaves its threads and watches alone.
 
 ## Start a thread
 

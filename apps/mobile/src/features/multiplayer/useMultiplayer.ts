@@ -1,7 +1,4 @@
-import {
-  workspaceThreads,
-  type ThreadFilter,
-} from "@t3tools/client-runtime/state/thread-workspaces";
+import { workspaceRows, type ThreadFilter } from "@t3tools/client-runtime/state/thread-workspaces";
 import { threadWatches } from "../../state/threadWatches";
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -64,7 +61,7 @@ export function useThreadsOfInterest(
   threads: readonly EnvironmentThreadShell[],
   filter: ThreadFilter,
 ) {
-  return workspaceThreads(
+  return workspaceRows(
     filter,
     useOwn(threads),
     useAtomValue(sharedEnvironmentsAtom),

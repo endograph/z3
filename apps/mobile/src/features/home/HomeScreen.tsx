@@ -1,3 +1,7 @@
+import { FixedBotsBar } from "./workspace-motion";
+import { filterOwnTasks } from "@t3tools/client-runtime/state/thread-workspaces";
+import { useThreadsOfInterest } from "../multiplayer/useMultiplayer";
+import { useThreadWorkspaces } from "./home-list-options";
 import {
   showInvitations,
   type ThreadFilter,
@@ -164,6 +168,7 @@ interface HomeScreenProps {
   readonly bulkActions: BulkThreadListHandlers;
   readonly onOpenThread: OpenThread;
   readonly filter: ThreadFilter;
+  readonly botCandidates: readonly EnvironmentThreadShell[];
   readonly projects: ReadonlyArray<EnvironmentProject>;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly pendingTasks: ReadonlyArray<PendingNewTask>;
@@ -271,7 +276,25 @@ function renderHomeScrollView(props: ScrollViewProps) {
   return <HomeScrollView {...props} />;
 }
 
-export function HomeScreen(props: HomeScreenProps) {
+export function HomeScreen(
+  input: Omit<
+    HomeScreenProps,
+    "filter" | "selectedEnvironmentId" | "selectedProjectKey" | "botCandidates"
+  >,
+) {
+  const { filter, list } = useThreadWorkspaces();
+  const rows = useThreadsOfInterest(input.threads, filter);
+  const props: HomeScreenProps = {
+    ...input,
+    ...rows,
+    filter,
+    selectedEnvironmentId: list.environmentId,
+    selectedProjectKey: list.projectKey,
+    pendingTasks: filterOwnTasks(filter, input.pendingTasks),
+  };
+  return <WorkspaceThreadList {...props} />;
+}
+function WorkspaceThreadList(props: HomeScreenProps) {
   const gt = useGT();
   const rowLayout = useThreadRowLayout();
   const threadSwipes = useThreadSwipes();
@@ -572,6 +595,7 @@ export function HomeScreen(props: HomeScreenProps) {
     olderSettledShelf,
     olderSettledFailed,
   } = useThreadList({
+    botCandidates: props.botCandidates,
     threads: props.threads,
     pendingTasks: props.pendingTasks,
     environmentId: props.selectedEnvironmentId,
@@ -636,6 +660,7 @@ export function HomeScreen(props: HomeScreenProps) {
   const hasOnlyInvitations = useHasOnlyInvitations();
   const nothingShared = useNothingShared();
   const hasAnyThreads =
+    botThreads.length > 0 ||
     hasSharedWithYou ||
     props.threads.some((thread) => thread.archivedAt === null) ||
     props.pendingTasks.length > 0 ||
@@ -1245,23 +1270,25 @@ export function HomeScreen(props: HomeScreenProps) {
           </SwipeableScrollGateProvider>
           {recentSearchesOverlay}
           {showPinnedBotsBar ? (
-            <PinnedBotsBar
-              bots={botThreads}
-              topInset={Platform.OS === "ios" ? contentTopInset : 0}
-              {...botsBarLayout}
-              pane={sidebarSurface ? "sidebar" : "screen"}
-              selectedThreadKey={selectedThreadKey}
-              projectByKey={projectByKey}
-              canOperateEnvironment={(environmentId) => {
-                const perms =
-                  rowPermissionsByEnvironmentId.get(environmentId) ??
-                  DEFAULT_THREAD_ROW_PERMISSIONS;
-                return perms.canOperateThread && !perms.triageOnly;
-              }}
-              autoSettleOptOutEnvironmentIds={autoSettleOptOutEnvironmentIds}
-              onSelectThread={selectThread}
-              onSetThreadAutoSettle={handleSetThreadAutoSettle}
-            />
+            <FixedBotsBar>
+              <PinnedBotsBar
+                bots={botThreads}
+                topInset={Platform.OS === "ios" ? contentTopInset : 0}
+                {...botsBarLayout}
+                pane={sidebarSurface ? "sidebar" : "screen"}
+                selectedThreadKey={selectedThreadKey}
+                projectByKey={projectByKey}
+                canOperateEnvironment={(environmentId) => {
+                  const perms =
+                    rowPermissionsByEnvironmentId.get(environmentId) ??
+                    DEFAULT_THREAD_ROW_PERMISSIONS;
+                  return perms.canOperateThread && !perms.triageOnly;
+                }}
+                autoSettleOptOutEnvironmentIds={autoSettleOptOutEnvironmentIds}
+                onSelectThread={selectThread}
+                onSetThreadAutoSettle={handleSetThreadAutoSettle}
+              />
+            </FixedBotsBar>
           ) : null}
         </View>
       </ScreenContent>

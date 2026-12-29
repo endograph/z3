@@ -1,3 +1,7 @@
+import { isBotThread } from "@t3tools/contracts/botThreads";
+import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { effectiveSnoozed } from "./threadSettled.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
 import { toSortableTimestamp } from "./threadSort.ts";
 import { resolveThreadListStatus, type ThreadListStatus } from "./threadStatus.ts";
@@ -90,4 +94,67 @@ export function layoutBotRow(total: number, maxSlots: number) {
   const slots = Math.max(1, Math.floor(maxSlots));
   const visibleCount = total <= slots ? total : slots - 1;
   return { visibleCount, overflowCount: total - visibleCount };
+}
+
+export interface BotThreadsPartition {
+  /** First-class bots shown in the pinned Bots bar and modal (sorted stably, oldest first). */
+  readonly bots: ReadonlyArray<EnvironmentThreadShell>;
+  /** All non-bot threads (plus explicitly Settled or live Pinned bots) for regular shelves. */
+  readonly nonBots: ReadonlyArray<EnvironmentThreadShell>;
+}
+
+function threadKey(thread: Pick<EnvironmentThreadShell, "environmentId" | "id">): string {
+  return `${thread.environmentId}:${thread.id}`;
+}
+
+/**
+ * Separates first-class bot threads (`bot` tag or legacy `group:bots`) out of the regular thread
+ * list. Settled and live Pinned threads stay on their shelves; otherwise bots live exclusively in
+ * the pinned Bots bar / modal across all workspaces.
+ * `bots` come unsorted: `now` may lag the clock, which their order depends on.
+ */
+export function partitionBotThreads(input: {
+  readonly threads: ReadonlyArray<EnvironmentThreadShell>;
+  readonly botCandidates?: ReadonlyArray<EnvironmentThreadShell> | undefined;
+  readonly now: string;
+  readonly environmentId: EnvironmentId | null;
+  readonly settlementEnvironmentIds?: ReadonlySet<EnvironmentId>;
+  readonly snoozeEnvironmentIds?: ReadonlySet<EnvironmentId>;
+  readonly queuedThreadKeys?: ReadonlySet<string>;
+}): BotThreadsPartition {
+  const bots: EnvironmentThreadShell[] = [];
+  const nonBots: EnvironmentThreadShell[] = [];
+  for (const thread of input.botCandidates ?? input.threads) {
+    if (!isBotThread(thread.source?.tags)) {
+      nonBots.push(thread);
+      continue;
+    }
+    const key = threadKey(thread);
+    const snoozed =
+      (input.snoozeEnvironmentIds?.has(thread.environmentId) ?? true) &&
+      effectiveSnoozed(thread, { now: input.now });
+    const settled =
+      (input.settlementEnvironmentIds?.has(thread.environmentId) ?? true) &&
+      thread.settledOverride === "settled" &&
+      input.queuedThreadKeys?.has(key) !== true;
+    if (!snoozed && (settled || thread.pinnedAt != null)) {
+      nonBots.push(thread);
+      continue;
+    }
+    const inScope =
+      thread.archivedAt === null &&
+      isListedThreadLineage(thread.lineage) &&
+      (input.botCandidates !== undefined ||
+        input.environmentId === null ||
+        thread.environmentId === input.environmentId);
+    if (inScope) bots.push(thread);
+  }
+  if (input.botCandidates) {
+    const keys = new Set(bots.map(threadKey));
+    return {
+      bots,
+      nonBots: keys.size ? input.threads.filter((t) => !keys.has(threadKey(t))) : input.threads,
+    };
+  }
+  return { bots, nonBots };
 }

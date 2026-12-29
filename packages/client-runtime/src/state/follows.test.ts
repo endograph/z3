@@ -8,6 +8,8 @@ import {
   removeWorkspace,
   workspaceIndex,
   workspaceThreads,
+  workspaceMenus,
+  workspaceSaveState,
 } from "./threadWorkspaces.ts";
 import type { AuthSessionState } from "@t3tools/contracts/auth";
 import { EnvironmentId, MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -131,6 +133,36 @@ it("keeps watches under Me, scoped to the selected projects and environments, wi
   expect(
     workspaceThreads({ ...defaultFilter, projects: ["other"] }, rows, shared, watched),
   ).toEqual([]);
+});
+
+it("suggests unique workspace names and combines consecutive menu picks", () => {
+  const second = EnvironmentId.make("second");
+  const choices = filterChoices(
+    [
+      { environmentId, label: "Team" },
+      { environmentId: second, label: "Studio" },
+    ],
+    [],
+    new Map(),
+  );
+  const menus = (filter: typeof defaultFilter) =>
+    workspaceMenus(filter, choices, {
+      me: "Me",
+      everyone: "Everyone",
+      allProjects: "All projects",
+      allEnvironments: "All environments",
+    });
+  const menu = menus(defaultFilter).environments;
+  const team = menu.select(environmentId);
+  const both = menu.select(second, team);
+  expect(both.environments).toEqual([environmentId, second]);
+  const existing = applyFilter(emptyList, both, "Team");
+  expect(workspaceSaveState(existing, team, "  ", menus(team))).toMatchObject({
+    resolvedName: "Team (2)",
+    canApply: true,
+  });
+  expect(workspaceSaveState(existing, team, "Custom", menus(team)).resolvedName).toBe("Custom");
+  expect(workspaceSaveState(existing, team, null, menus(team)).resolvedName).toBeUndefined();
 });
 
 it("pages through saved filters and returns to Me when the active workspace is removed", () => {

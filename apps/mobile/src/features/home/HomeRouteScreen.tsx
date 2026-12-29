@@ -1,4 +1,5 @@
-import { filterOwnTasks } from "@t3tools/client-runtime/state/thread-workspaces";
+import { WorkspacePages } from "./workspace-motion";
+
 import { useThreadWorkspaces, useHomeListOptions } from "./home-list-options";
 import { uuidv4 } from "../../lib/uuid";
 import { use, useEffect } from "react";
@@ -29,7 +30,7 @@ import {
   useWorkspacePaneState,
 } from "../layout/AdaptiveWorkspaceLayout";
 import { reviewPrompt } from "../app-store/reviewPrompt";
-import { useThreadsOfInterest } from "../multiplayer/useMultiplayer";
+
 import { HomeScreen } from "./HomeScreen";
 import { useHomeThreadFilters } from "./useHomeThreadFilters";
 import {
@@ -76,14 +77,11 @@ export function HomeRouteScreen() {
     visible && !searching && (!layout.usesSplitView || Boolean(nativePrimaryColumn)),
   );
   const { filter, index } = useThreadWorkspaces();
-  const threads = useThreadsOfInterest(
-    useLaunchingThreads(
-      useAtomValueWhileVisible(
-        searching ? searchThreadShellsAtom : steadyNavigationThreadShellsAtom,
-        visible,
-      ),
+  const threads = useLaunchingThreads(
+    useAtomValueWhileVisible(
+      searching ? searchThreadShellsAtom : steadyNavigationThreadShellsAtom,
+      visible,
     ),
-    filter,
   );
   const { state: catalogState } = useWorkspaceState();
   const navigation = useNavigation();
@@ -135,12 +133,12 @@ export function HomeRouteScreen() {
     regenerateThreadTitle,
     unsettleThread,
   } = threadListActions;
-  const pendingTasks = filterOwnTasks(filter, usePendingNewTasks());
+  const pendingTasks = usePendingNewTasks();
   const { openPendingTask, confirmDeletePendingTask } =
     usePendingTaskListActions(selectThreadRoute);
   const { projects, environments } = useHomeThreadFilters();
   const { options: listOptions } = useHomeListOptions();
-  const { selectedEnvironmentId, selectedProjectKey } = listOptions;
+
   const selectionResetKey = JSON.stringify([filter, searchQuery.trim()]);
   const [lastSelectionResetKey, setLastSelectionResetKey] = useState(selectionResetKey);
   const resetSelection = lastSelectionResetKey !== selectionResetKey;
@@ -178,66 +176,66 @@ export function HomeRouteScreen() {
         customized={index !== 0}
       />
 
-      <HomeScreen
-        filter={filter}
-        bulkActions={threadListActions}
-        catalogState={catalogState}
-        environments={environments}
-        onAddConnection={() => openSettings(navigation, "SettingsEnvironmentNew")}
-        onArchiveThread={archiveThread}
-        onDeleteThread={confirmDeleteThread}
-        onSettleThread={settleThread}
-        onSnoozeThread={snoozeThread}
-        onUnsnoozeThread={unsnoozeThread}
-        onUnsettleThread={unsettleThread}
-        onPinThread={pinThread}
-        onUnpinThread={unpinThread}
-        onSetThreadAutoSettle={setThreadAutoSettle}
-        onMoveThread={moveThread}
-        onRenameThread={renameThread}
-        onRegenerateThreadTitle={regenerateThreadTitle}
-        onOpenSettings={() => selectTab("settings")}
-        onOpenThread={selectThreadRoute}
-        onSearchQueryChange={setSearchQuery}
-        onSelectThread={handleSelectThread}
-        onSelectPendingTask={openPendingTask}
-        onDeletePendingTask={confirmDeletePendingTask}
-        onNewThreadOnBranch={handleNewThreadOnBranch}
-        onNewThreadInGroup={(group, projectRef) =>
-          selectThreadRoute({
-            draft: {
-              requestId: uuidv4(),
-              environmentId: String(projectRef.environmentId),
-              projectId: String(projectRef.projectId),
-              group,
-            },
-          })
-        }
-        onNewThreadInProject={(folderProject) => {
-          const project = readNewThreadProject(folderProject);
-          selectThreadRoute({
-            draft: {
-              requestId: uuidv4(),
-              environmentId: String(project.environmentId),
-              projectId: String(project.id),
-              title: project.title,
-            },
-          });
-        }}
-        onSelectionChange={setSelection}
-        onStartNewTask={startNewTask}
-        pendingTasks={pendingTasks}
-        projectGroupingMode={listOptions.projectGroupingMode}
-        projects={projects}
-        projectSortOrder={listOptions.projectSortOrder}
-        searchActive={searchActive}
-        searchQuery={searchQuery}
-        selectedEnvironmentId={selectedEnvironmentId}
-        selectedProjectKey={selectedProjectKey}
-        selection={effectiveSelection}
-        threads={threads}
-        visible={visible}
-      />
+      <WorkspacePages index={index}>
+        <HomeScreen
+          bulkActions={threadListActions}
+          catalogState={catalogState}
+          environments={environments}
+          onAddConnection={() => openSettings(navigation, "SettingsEnvironmentNew")}
+          onArchiveThread={archiveThread}
+          onDeleteThread={confirmDeleteThread}
+          onSettleThread={settleThread}
+          onSnoozeThread={snoozeThread}
+          onUnsnoozeThread={unsnoozeThread}
+          onUnsettleThread={unsettleThread}
+          onPinThread={pinThread}
+          onUnpinThread={unpinThread}
+          onSetThreadAutoSettle={setThreadAutoSettle}
+          onMoveThread={moveThread}
+          onRenameThread={renameThread}
+          onRegenerateThreadTitle={regenerateThreadTitle}
+          onOpenSettings={() => selectTab("settings")}
+          onOpenThread={selectThreadRoute}
+          onSearchQueryChange={setSearchQuery}
+          onSelectThread={handleSelectThread}
+          onSelectPendingTask={openPendingTask}
+          onDeletePendingTask={confirmDeletePendingTask}
+          onNewThreadOnBranch={handleNewThreadOnBranch}
+          onNewThreadInGroup={(group, projectRef) =>
+            selectThreadRoute({
+              draft: {
+                requestId: uuidv4(),
+                environmentId: String(projectRef.environmentId),
+                projectId: String(projectRef.projectId),
+                group,
+              },
+            })
+          }
+          onNewThreadInProject={(folderProject) => {
+            const project = readNewThreadProject(folderProject);
+            selectThreadRoute({
+              draft: {
+                requestId: uuidv4(),
+                environmentId: String(project.environmentId),
+                projectId: String(project.id),
+                title: project.title,
+              },
+            });
+          }}
+          onSelectionChange={setSelection}
+          onStartNewTask={startNewTask}
+          pendingTasks={pendingTasks}
+          projectGroupingMode={listOptions.projectGroupingMode}
+          projects={projects}
+          projectSortOrder={listOptions.projectSortOrder}
+          searchActive={searchActive}
+          searchQuery={searchQuery}
+
+          selection={effectiveSelection}
+          threads={threads}
+          visible={visible}
+        />
+      </WorkspacePages>
     </>
   );
 }

@@ -1,3 +1,4 @@
+import { isBotThread } from "@t3tools/contracts/botThreads";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Schema from "effect/Schema";
 import type { EnvironmentProject, EnvironmentThreadShell } from "./models.ts";
@@ -43,25 +44,94 @@ export function applyFilter(
 /** Everyone's threads of one environment, which is what "View environment" shows on a phone. */
 export const showEnvironment = (list: ThreadListFilters, environmentId: EnvironmentId) =>
   applyFilter(list, { environments: [environmentId], projects: [], users: [] });
-export function sameFilter(a: ThreadFilter, b: ThreadFilter) {
+function sameFilter(a: ThreadFilter, b: ThreadFilter) {
   return (["projects", "users", "environments"] as const).every(
     (k) => a[k].length === b[k].length && a[k].every((v) => b[k].some((x) => x === v)),
   );
+}
+export function workspaceMenus(
+  draft: ThreadFilter,
+  choices: ReturnType<typeof filterChoices>,
+  labels: { me: string; everyone: string; allProjects: string; allEnvironments: string },
+) {
+  function menu<T extends string>(
+    all: string,
+    getSelected: (filter: ThreadFilter) => readonly T[],
+    options: readonly { key: T; label: string; detail?: string | undefined }[],
+    patch: (values: readonly T[]) => Partial<ThreadFilter>,
+  ) {
+    const selected = getSelected(draft);
+    const names = options.filter((o) => selected.includes(o.key)).map((o) => o.label);
+    const items = [
+      { id: "all", title: all, on: !selected.length },
+      ...options.map((o) => ({
+        id: o.key,
+        title: o.detail ? o.label + " · " + o.detail : o.label,
+        on: selected.includes(o.key),
+      })),
+    ];
+    return {
+      value: selected.length ? names.join(", ") || String(selected.length) : all,
+      items,
+      select: (id: string, current = draft) => {
+        const option = options.find((o) => o.key === id);
+        return {
+          ...current,
+          ...patch(option ? toggleChoice(getSelected(current), option.key) : []),
+        };
+      },
+    };
+  }
+  return {
+    users: menu(
+      labels.everyone,
+      (f) => f.users,
+      [{ key: "me", label: labels.me }, ...choices.users],
+      (users) => ({ users }),
+    ),
+    environments: menu(
+      labels.allEnvironments,
+      (f) => f.environments,
+      choices.environments.map((e) => ({ key: e.environmentId, label: e.label })),
+      (environments) => ({ environments }),
+    ),
+    projects: menu(
+      labels.allProjects,
+      (f) => f.projects,
+      choices.projects,
+      (projects) => ({
+        projects,
+      }),
+    ),
+  };
 }
 export function workspaceSaveState(
   list: ThreadListFilters,
   draft: ThreadFilter,
   name: string | null,
+  menus: ReturnType<typeof workspaceMenus>,
 ) {
-  const nameTaken = Boolean(
-    name !== null && list.saved?.some((s) => s.name.toLowerCase() === name.trim().toLowerCase()),
-  );
+  const used = new Set(list.saved?.map((s) => s.name.toLowerCase()));
+  const base =
+    [
+      draft.projects.length && menus.projects.value,
+      draft.environments.length && menus.environments.value,
+      !sameFilter({ ...defaultFilter, users: draft.users }, defaultFilter) && menus.users.value,
+    ]
+      .filter(Boolean)
+      .join(" · ") || menus.users.value;
+  let suggestion = base;
+  for (let n = 2; used.has(suggestion.toLowerCase()); n++) suggestion = base + " (" + n + ")";
+  const resolvedName = name === null ? undefined : name.trim() || suggestion;
+  const nameTaken = resolvedName !== undefined && used.has(resolvedName.toLowerCase());
   const canSave =
     !sameFilter(defaultFilter, draft) && !list.saved?.some((s) => sameFilter(s.filter, draft));
   return {
+    suggestion,
+    resolvedName,
     nameTaken,
     canSave,
-    canApply: name === null || Boolean(canSave && name.trim() && !nameTaken),
+    canApply: name === null || (canSave && !nameTaken),
   };
 }
 export function workspaceIndex(list: ThreadListFilters) {
@@ -71,8 +141,12 @@ export function workspaceIndex(list: ThreadListFilters) {
   return index < 0 ? -1 : index + 1;
 }
 export function pageWorkspace(list: ThreadListFilters, dx: number, dy: number) {
+  if (Math.abs(dx) < 32 || Math.abs(dx) < Math.abs(dy) * 1.5) return list;
+  return adjacentWorkspace(list, dx);
+}
+export function adjacentWorkspace(list: ThreadListFilters, dx: number) {
   const saved = list.saved ?? [];
-  if (!saved.length || Math.abs(dx) < 32 || Math.abs(dx) < Math.abs(dy) * 1.5) return list;
+  if (!saved.length) return list;
   const index = Math.max(0, workspaceIndex(list));
   const next = (index + (dx < 0 ? 1 : -1) + saved.length + 1) % (saved.length + 1);
   return applyFilter(list, saved[next - 1]?.filter ?? defaultFilter);
@@ -81,7 +155,7 @@ export function removeWorkspace(list: ThreadListFilters, index: number) {
   const next = workspaceIndex(list) === index + 1 ? applyFilter(list, defaultFilter) : list;
   return { ...next, saved: list.saved?.filter((_, i) => i !== index) ?? [] };
 }
-export function toggleChoice<T extends string>(values: readonly T[], value: T) {
+function toggleChoice<T extends string>(values: readonly T[], value: T) {
   return values.includes(value) ? values.filter((v) => v !== value) : [...values, value];
 }
 type People = ReadonlyMap<EnvironmentId, MultiplayerState>;
@@ -174,4 +248,21 @@ export function workspaceThreads(
   return filter.projects.length || filter.environments.length
     ? rows.filter((t) => matchesLocation(filter, t))
     : rows;
+}
+
+/** Keep the bot shelf tied to the viewer, even when the list only shows another person. */
+export function workspaceRows(
+  filter: ThreadFilter,
+  threads: readonly EnvironmentThreadShell[],
+  shared: People,
+  watched: Parameters<typeof withWatchedThreads>[1],
+) {
+  const rows = workspaceThreads(filter, threads, shared, watched);
+  const botCandidates = workspaceThreads(
+    defaultFilter,
+    threads.filter((t) => isBotThread(t.source?.tags)),
+    shared,
+    watched.filter((w) => isBotThread(w.thread.source?.tags)),
+  );
+  return { threads: rows, botCandidates };
 }

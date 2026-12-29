@@ -3,8 +3,8 @@
  * Bots header / modal layer rather than Active/Working/Snoozed, while Settled and live Pinned
  * threads stay on their regular shelves.
  */
-import { isBotThread } from "@t3tools/contracts/botThreads";
-import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
+export { partitionBotThreads } from "@t3tools/client-runtime/state/bots";
+
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
@@ -44,57 +44,8 @@ export function resolveBotStatusDot(thread: EnvironmentThreadShell): BotStatusDo
   return null;
 }
 
-export interface BotThreadsPartition {
-  /** First-class bots shown in the pinned Bots bar and modal (sorted stably, oldest first). */
-  readonly bots: ReadonlyArray<EnvironmentThreadShell>;
-  /** All non-bot threads (plus explicitly Settled or live Pinned bots) for regular shelves. */
-  readonly nonBots: ReadonlyArray<EnvironmentThreadShell>;
-}
-
 function threadKey(thread: Pick<EnvironmentThreadShell, "environmentId" | "id">): string {
   return `${thread.environmentId}:${thread.id}`;
-}
-
-/**
- * Separates first-class bot threads (`bot` tag or legacy `group:bots`) out of the regular thread
- * list. Settled and live Pinned threads stay on their shelves; otherwise bots live exclusively in
- * the pinned Bots bar / modal and ignore Project filters while respecting Environment filters.
- * `bots` come unsorted: `now` may lag the clock, which their order depends on.
- */
-export function partitionBotThreads(input: {
-  readonly threads: ReadonlyArray<EnvironmentThreadShell>;
-  readonly now: string;
-  readonly environmentId: EnvironmentId | null;
-  readonly settlementEnvironmentIds?: ReadonlySet<EnvironmentId>;
-  readonly snoozeEnvironmentIds?: ReadonlySet<EnvironmentId>;
-  readonly queuedThreadKeys?: ReadonlySet<string>;
-}): BotThreadsPartition {
-  const bots: EnvironmentThreadShell[] = [];
-  const nonBots: EnvironmentThreadShell[] = [];
-  for (const thread of input.threads) {
-    if (!isBotThread(thread.source?.tags)) {
-      nonBots.push(thread);
-      continue;
-    }
-    const key = threadKey(thread);
-    const snoozed =
-      (input.snoozeEnvironmentIds?.has(thread.environmentId) ?? true) &&
-      effectiveSnoozed(thread, { now: input.now });
-    const settled =
-      (input.settlementEnvironmentIds?.has(thread.environmentId) ?? true) &&
-      thread.settledOverride === "settled" &&
-      input.queuedThreadKeys?.has(key) !== true;
-    if (!snoozed && (settled || thread.pinnedAt != null)) {
-      nonBots.push(thread);
-      continue;
-    }
-    const inScope =
-      thread.archivedAt === null &&
-      isListedThreadLineage(thread.lineage) &&
-      (input.environmentId === null || thread.environmentId === input.environmentId);
-    if (inScope) bots.push(thread);
-  }
-  return { bots, nonBots };
 }
 
 interface SelectThreadsInput {

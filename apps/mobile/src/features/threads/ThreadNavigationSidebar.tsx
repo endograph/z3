@@ -1,3 +1,5 @@
+import { FixedBotsBar, Preview, WorkspacePages } from "../home/workspace-motion";
+import { useContext } from "react";
 import { filterOwnTasks, showInvitations } from "@t3tools/client-runtime/state/thread-workspaces";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
@@ -159,10 +161,13 @@ interface ThreadNavigationSidebarProps {
 }
 
 export function ThreadNavigationSidebar(props: ThreadNavigationSidebarProps) {
+  const { index } = useThreadWorkspaces();
   return (
     <ThreadPrDemandProvider visible={props.visible}>
       <WorkspaceSidebarColumn width={props.width}>
-        <ThreadNavigationSidebarPane {...props} />
+        <WorkspacePages index={index}>
+          <ThreadNavigationSidebarPane {...props} />
+        </WorkspacePages>
       </WorkspaceSidebarColumn>
     </ThreadPrDemandProvider>
   );
@@ -196,7 +201,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   // list is off screen and catches up meanwhile.
   useThreadListOnScreen(tabActive && props.visible && !searching);
   const { filter, index: workspaceIndex } = useThreadWorkspaces();
-  const threads = useThreadsOfInterest(
+  const { threads, botCandidates } = useThreadsOfInterest(
     useLaunchingThreads(
       useAtomValueWhileVisible(
         searching ? searchThreadShellsAtom : steadyNavigationThreadShellsAtom,
@@ -392,6 +397,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     olderSettledShelf,
     olderSettledFailed,
   } = useThreadList({
+    botCandidates,
     threads,
     pendingTasks,
     environmentId: options.selectedEnvironmentId,
@@ -806,7 +812,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         );
     }
   };
-  const header = (
+  const header = useContext(Preview) ? null : (
     <WorkspaceListHeader
       accessibilityLabel={gt`${{ appName: "T3 Code" }}, Threads`}
       onOpenEnvironments={props.onOpenEnvironmentSettings}
@@ -884,6 +890,26 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     />
   );
 
+  const botsBar = showPinnedBotsBar ? (
+    <FixedBotsBar>
+      <PinnedBotsBar
+        bots={botThreads}
+        topInset={Platform.OS === "ios" ? barInset : 0}
+        {...botsBarLayout}
+        pane="sidebar"
+        selectedThreadKey={selectedThreadKey}
+        projectByKey={projectByKey}
+        canOperateEnvironment={(environmentId) => {
+          const perms =
+            rowPermissionsByEnvironmentId.get(environmentId) ?? DEFAULT_THREAD_ROW_PERMISSIONS;
+          return perms.canOperateThread && !perms.triageOnly;
+        }}
+        autoSettleOptOutEnvironmentIds={autoSettleOptOutEnvironmentIds}
+        onSelectThread={handleSelectThread}
+        onSetThreadAutoSettle={setThreadAutoSettle}
+      />
+    </FixedBotsBar>
+  ) : null;
   if (Platform.OS === "ios") {
     return (
       <>
@@ -931,25 +957,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             </GestureDetector>
           </SwipeableScrollGateProvider>
           {recentSearchesOverlay}
-          {showPinnedBotsBar ? (
-            <PinnedBotsBar
-              bots={botThreads}
-              topInset={barInset}
-              {...botsBarLayout}
-              pane="sidebar"
-              selectedThreadKey={selectedThreadKey}
-              projectByKey={projectByKey}
-              canOperateEnvironment={(environmentId) => {
-                const perms =
-                  rowPermissionsByEnvironmentId.get(environmentId) ??
-                  DEFAULT_THREAD_ROW_PERMISSIONS;
-                return perms.canOperateThread && !perms.triageOnly;
-              }}
-              autoSettleOptOutEnvironmentIds={autoSettleOptOutEnvironmentIds}
-              onSelectThread={handleSelectThread}
-              onSetThreadAutoSettle={setThreadAutoSettle}
-            />
-          ) : null}
+          {botsBar}
           <ThreadUndoNotice
             visible={props.visible}
             onOpenThread={props.onOpenThread}
@@ -966,6 +974,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     <View testID="thread-navigation-sidebar" className="flex-1 bg-header">
       <View
         ref={bindContainer}
+        onLayout={onBotsPaneLayout}
         className="flex-1"
         style={{
           marginHorizontal: 4,
@@ -1000,7 +1009,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 renderItem={renderListItem}
                 contentContainerStyle={{
                   paddingBottom: androidListPaddingBottom,
-                  paddingTop: 6,
+                  paddingTop: 6 + pinnedBotsBarHeight,
                 }}
                 keyboardDismissMode="on-drag"
                 keyboardShouldPersistTaps="handled"
@@ -1016,6 +1025,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
           </SwipeableScrollGateProvider>
         )}
         {recentSearchesOverlay}
+        {botsBar}
       </View>
       {header}
       <ThreadUndoNotice

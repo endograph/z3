@@ -3,10 +3,11 @@ import {
   applyFilter,
   showInvitations,
   filterOwnTasks,
-  workspaceThreads,
+  workspaceRows,
   workspaceIndex,
 } from "@t3tools/client-runtime/state/thread-workspaces";
-import { WorkspaceTitle, sharedPeople } from "./WorkspacesScreen.tsx";
+import { partitionBotThreads, sortBotThreads } from "@t3tools/client-runtime/state/bots";
+import { WorkspacePager, sharedPeople } from "./WorkspacesScreen.tsx";
 import { foldSearchText } from "@t3tools/shared/path";
 import { useAtomValue } from "@effect/atom-react";
 import type {
@@ -286,12 +287,7 @@ const SHELF_PREFERENCE = {
 
 const chatRenderers: ListRenderers<Rows> = {
   shelfGap: ({ item }) => <View layout={{ height: item.height }} />,
-  chips: ({ item }) => (
-    <>
-      <WorkspaceTitle />
-      {item.data.groups.length ? <MenuChips groups={item.data.groups} inset={20} /> : null}
-    </>
-  ),
+  chips: ({ item }) => <MenuChips groups={item.data.groups} inset={20} />,
   shared: ({ item }) => <SharedWithYou rows={item.data.rows} />,
   group: ({ item }) => <ThreadGroupHeader {...item.data} />,
   thread: ({ item }) => <ThreadListRow {...item.data} />,
@@ -692,9 +688,28 @@ function ChatsContent() {
   const preferences = useAtomValueWhileVisible(preferencesAtom, focused);
   const shared = useAtomValueWhileVisible(sharedPeople, focused);
   const filter = activeFilter(preferences.threadListFilters);
-  const threads = useMemo(
-    () => workspaceThreads(filter, withLaunchingThreads(shells, launching), shared, watched),
+  const workspaceData = useMemo(
+    () => workspaceRows(filter, withLaunchingThreads(shells, launching), shared, watched),
     [filter, shells, launching, shared, watched],
+  );
+  const now = useThreadListNow(workspaceData.threads, focused);
+  const { bots, nonBots: threads } = useMemo(
+    () =>
+      searching
+        ? { bots: [], nonBots: workspaceData.threads }
+        : partitionBotThreads({ ...workspaceData, now, environmentId: null }),
+    [workspaceData, now, searching],
+  );
+  const botChips = useMemo(
+    () =>
+      sortBotThreads(bots, Date.parse(now)).map((thread) => ({
+        id: JSON.stringify([thread.environmentId, thread.id]),
+        label: thread.title,
+        icon: "bolt.fill",
+        onPress: () =>
+          openAppLink({ kind: "thread", environmentId: thread.environmentId, threadId: thread.id }),
+      })),
+    [bots, now],
   );
   const activeDraftKey = useAtomValue(newChatDraftAtom, (draft) =>
     inSidebar && selectedSplitDetail?.name === "NewChat" && draft !== null
@@ -854,7 +869,6 @@ function ChatsContent() {
     setSettledVisibleCount(THREAD_LIST_SETTLED_INITIAL_COUNT);
   }
 
-  const now = useThreadListNow(threads, focused);
   const layoutTime = threadListLayoutTime({ threads, now, searchQuery: query });
   const workingShelfEnabled = preferences.workingShelfEnabled;
   const boringSidebarEnabled = preferences.boringSidebarEnabled;
@@ -1460,6 +1474,7 @@ function ChatsContent() {
 
   const hasAnyThreads =
     Boolean(savedFilters.saved?.length || savedFilters.active) ||
+    bots.length > 0 ||
     sharedRows.length > 0 ||
     threads.some((thread) => thread.archivedAt === null) ||
     allPendingTasks.length > 0 ||
@@ -1485,7 +1500,7 @@ function ChatsContent() {
   useLayoutEffect(() => {
     if (!focused || !hasAnyThreads) return;
     const chips =
-      rowChips.length > 0 || savedFilters.saved?.length || savedFilters.active
+      rowChips.length > 0
         ? [
             {
               type: "chips" as const,
@@ -1662,7 +1677,6 @@ function ChatsContent() {
     showsShared,
     environmentCount,
     rowChipsKey,
-    savedFilters,
     rowChips,
     gap,
     items,
@@ -1910,19 +1924,22 @@ function ChatsContent() {
           : {})}
         railCompose
       />
-      {hasAnyThreads ? (
-        chatsList
-      ) : (
-        <HomeEmptyState
-          title={emptyState.title}
-          detail={emptyState.detail}
-          loading={emptyState.loading}
-          sidebarPane={inSidebar}
-          {...(emptyState.showsAddEnvironment
-            ? { action: { label: m(msg("Add environment")), onPress: openAddEnvironment } }
-            : {})}
-        />
-      )}
+      {botChips.length ? <MenuChips groups={botChips} inset={20} /> : null}
+      <WorkspacePager>
+        {hasAnyThreads ? (
+          chatsList
+        ) : (
+          <HomeEmptyState
+            title={emptyState.title}
+            detail={emptyState.detail}
+            loading={emptyState.loading}
+            sidebarPane={inSidebar}
+            {...(emptyState.showsAddEnvironment
+              ? { action: { label: m(msg("Add environment")), onPress: openAddEnvironment } }
+              : {})}
+          />
+        )}
+      </WorkspacePager>
       {showSearchRecents ? (
         <View
           layout={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}

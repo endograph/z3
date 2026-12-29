@@ -1,3 +1,4 @@
+import { SettingsSelectRow } from "../settings/components/SettingsSelectRow";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import {
@@ -6,11 +7,11 @@ import {
   filterChoices,
   removeWorkspace,
   workspaceSaveState,
-  toggleChoice,
+  workspaceMenus,
   type ThreadFilter,
 } from "@t3tools/client-runtime/state/thread-workspaces";
 import { useGT } from "gt-react-native";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -55,14 +56,6 @@ function Option({
     </Pressable>
   );
 }
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <View className="gap-2">
-      <AppText className="px-3 text-sm font-semibold text-foreground-muted">{title}</AppText>
-      <View className="overflow-hidden rounded-2xl bg-card">{children}</View>
-    </View>
-  );
-}
 export function ThreadFiltersScreen() {
   const gt = useGT();
   const navigation = useNavigation();
@@ -72,10 +65,26 @@ export function ThreadFiltersScreen() {
   const [draft, setDraft] = useState(filter);
   const [name, setName] = useState<string | null>(null);
   const insets = useSafeAreaInsets();
-  const { nameTaken, canSave, canApply } = workspaceSaveState(list, draft, name);
-  const toggleUser = (key: string) => setDraft({ ...draft, users: toggleChoice(draft.users, key) });
+  const labels = {
+    me: gt`Me`,
+    everyone: gt`Everyone`,
+    allProjects: gt`All projects`,
+    allEnvironments: gt`All environments`,
+  };
+  const menus = workspaceMenus(draft, choices, labels);
+  const { nameTaken, canSave, canApply, suggestion, resolvedName } = workspaceSaveState(
+    list,
+    draft,
+    name,
+    menus,
+  );
+  const rows = [
+    [gt`Users`, menus.users],
+    [gt`Environments`, menus.environments],
+    [gt`Projects`, menus.projects],
+  ] as const;
   const apply = () => {
-    void update(applyFilter(list, draft, name ?? undefined));
+    void update(applyFilter(list, draft, resolvedName));
     navigation.goBack();
   };
   return (
@@ -100,64 +109,28 @@ export function ThreadFiltersScreen() {
         contentContainerClassName="gap-5 p-4"
         keyboardShouldPersistTaps="handled"
       >
-        <Section title={gt`Users`}>
-          <Option
-            label={gt`Me`}
-            detail={gt`Includes threads you watch`}
-            selected={draft.users.includes("me")}
-            onPress={() => toggleUser("me")}
-          />
-          <Option
-            label={gt`Everyone`}
-            selected={!draft.users.length}
-            onPress={() => setDraft({ ...draft, users: [] })}
-          />
-          {choices.users.map((u) => (
-            <Option
-              key={u.key}
-              label={u.label}
-              detail={u.detail}
-              selected={draft.users.includes(u.key)}
-              onPress={() => toggleUser(u.key)}
-            />
-          ))}
-        </Section>
-        <Section title={gt`Environments`}>
-          <Option
-            label={gt`All environments`}
-            selected={!draft.environments.length}
-            onPress={() => setDraft({ ...draft, environments: [] })}
-          />
-          {choices.environments.map((e) => (
-            <Option
-              key={e.environmentId}
-              label={e.label}
-              selected={draft.environments.includes(e.environmentId)}
-              onPress={() =>
-                setDraft({
-                  ...draft,
-                  environments: toggleChoice(draft.environments, e.environmentId),
-                })
-              }
-            />
-          ))}
-        </Section>
-        <Section title={gt`Projects`}>
-          <Option
-            label={gt`All projects`}
-            selected={!draft.projects.length}
-            onPress={() => setDraft({ ...draft, projects: [] })}
-          />
-          {choices.projects.map((p) => (
-            <Option
-              key={p.key}
-              label={p.label}
-              detail={p.detail}
-              selected={draft.projects.includes(p.key)}
-              onPress={() => setDraft({ ...draft, projects: toggleChoice(draft.projects, p.key) })}
-            />
-          ))}
-        </Section>
+        <View className="gap-2">
+          <View className="overflow-hidden rounded-2xl bg-card">
+            {rows.map(([label, menu], index) => (
+              <SettingsSelectRow
+                key={label}
+                label={label}
+                value={menu.value}
+                borderTop={index > 0}
+                actions={menu.items.map(({ id, title, on }) => ({
+                  id,
+                  title,
+                  state: on ? "on" : "off",
+                  attributes: { keepsMenuPresented: id !== "all" },
+                }))}
+                onSelect={(id) => setDraft((current) => menu.select(id, current))}
+              />
+            ))}
+          </View>
+          {draft.users.includes("me") ? (
+            <AppText className="px-3 text-sm text-foreground-muted">{gt`Includes threads you watch`}</AppText>
+          ) : null}
+        </View>
       </ScreenScrollView>
       <View
         className="gap-2 border-t border-border-subtle px-4 pt-2"
@@ -175,9 +148,8 @@ export function ThreadFiltersScreen() {
         ) : (
           <View className="flex-row items-center">
             <TextInput
-              autoFocus
               accessibilityLabel={gt`Workspace name`}
-              placeholder={gt`Workspace name`}
+              placeholder={suggestion}
               className="min-h-12 flex-1 rounded-xl bg-card px-3 text-base text-foreground"
               value={name}
               onChangeText={setName}
