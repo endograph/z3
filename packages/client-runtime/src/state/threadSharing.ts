@@ -88,21 +88,19 @@ export const createSharedWithYouAtom = (input: {
   Atom.make((get) => {
     const invited = get(input.invitations.environmentsAtom);
     if (invited.size === 0) return [];
-    const watched = get(input.watchedRowsAtom);
+    const watched = new Set(get(input.watchedRowsAtom).map(({ ref }) => threadKey(ref)));
     const { entries } = get(input.catalogValueAtom);
     return sharedWithMe(
       get(input.threadShellsAtom),
       (environmentId) =>
         invited.has(environmentId) && !get(input.invitations.accessEndedAtom(environmentId)),
-    ).map((thread) => ({
-      ref: { environmentId: thread.environmentId, threadId: thread.id },
-      thread,
-      environment: entries.get(thread.environmentId)?.target.label ?? "",
-      unread: watched.some(
-        ({ ref, unread }) =>
-          unread && ref.environmentId === thread.environmentId && ref.threadId === thread.id,
-      ),
-    }));
+    )
+      .filter(({ environmentId, id }) => !watched.has(threadKey({ environmentId, threadId: id })))
+      .map((thread) => ({
+        ref: { environmentId: thread.environmentId, threadId: thread.id },
+        thread,
+        environment: entries.get(thread.environmentId)?.target.label ?? "",
+      }));
   }).pipe(Atom.withLabel("shared-with-you"));
 
 /** Where someone else opens an environment, and whether nothing but its own machine can. */

@@ -1,5 +1,8 @@
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
+import { watchingLabel, watchPrefix } from "@t3tools/client-runtime/state/thread-watches";
+import { readCanOperateThread, useIsSomeoneElses, useCanOperateThread } from "~/state/multiplayer";
+import { threadWatches } from "~/state/threadWatches";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
 import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
@@ -84,11 +87,7 @@ import { useNowMinute } from "../../hooks/useNowMinute";
 import { vcsEnvironment, vcsBranchRevalidation } from "../../state/vcs";
 import { useEnvironmentQuery } from "../../state/query";
 import { threadEnvironment } from "../../state/threads";
-import {
-  readEnvironmentScope,
-  useEnvironmentScope,
-  useEnvironmentScopeDenied,
-} from "../../state/session";
+import { useEnvironmentScope, useEnvironmentScopeDenied } from "../../state/session";
 import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
 import { parseTimestampDate } from "../../timestampFormat";
 import type { SidebarThreadSummary } from "../../types";
@@ -636,9 +635,8 @@ export function SortableThreadRow(
   },
 ) {
   const { sortableId, sortableDisabled, contextDrag, ...rowProps } = props;
-  const canOperateThread = useEnvironmentScope(
-    rowProps.thread.environmentId,
-    AuthOrchestrationOperateScope,
+  const canOperateThread = useCanOperateThread(
+    scopeThreadRef(rowProps.thread.environmentId, rowProps.thread.id),
   );
   const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: sortableId,
@@ -1049,12 +1047,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     variantAction,
   } = props;
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
+  const watch = useAtomValue(threadWatches.indicator(threadRef));
+  const prefix = watchPrefix(watch, messages(watchingLabel));
   const threadKey = scopedThreadKey(threadRef);
-  const canOperateThread = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
-  const canTriageThread = !useEnvironmentScopeDenied(
-    thread.environmentId,
-    AuthOrchestrationOperateScope,
-  );
+  const readOnly = useIsSomeoneElses(threadRef);
+  const canOperateThread =
+    useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope) && !readOnly;
+  const canTriageThread =
+    !useEnvironmentScopeDenied(thread.environmentId, AuthOrchestrationOperateScope) && !readOnly;
   const pendingSync = useAtomValue(
     threadEnvironment.pendingSyncAtom(thread.environmentId),
     (threads) => threads.has(thread.id),
@@ -1195,11 +1195,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   };
   const handleKeyDown = (event: ReactKeyboardEvent) => {
     if (event.target !== event.currentTarget) return;
-    if (
-      event.key === "F2" &&
-      !isRenaming &&
-      readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope)
-    ) {
+    if (event.key === "F2" && !isRenaming && readCanOperateThread(threadRef)) {
       event.preventDefault();
       onStartRename(threadRef, thread.title);
       return;
@@ -1210,7 +1206,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   };
   const handleDoubleClick = (event: ReactMouseEvent) => {
     if (
-      !readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope) ||
+      !readCanOperateThread(threadRef) ||
       isRenaming ||
       event.metaKey ||
       event.ctrlKey ||
@@ -1370,7 +1366,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     ) : null;
 
   const accessibility = resolveSidebarRowAccessibility({
-    title: thread.title,
+    title: prefix + thread.title,
     statusLabel: pendingSync ? gt`Pending` : (topStatus?.label ?? null),
     projectDisplayName: props.projectDisplayName,
     isActive: props.isActive,
@@ -1391,7 +1387,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       props.layout[line].some((token) => token.id === "title" && token.form === "wrap"),
     );
   const resolvedAvatar = useThreadAvatar(threadKey, thread.title, thread.source?.tags);
-  const displayTitle = resolvedAvatar ? resolvedAvatar.displayTitle : thread.title;
+  const displayTitle = prefix + (resolvedAvatar ? resolvedAvatar.displayTitle : thread.title);
   const effectiveRecede = props.statusDimmed !== undefined ? props.statusDimmed : shouldRecede;
   const title = isRenaming ? (
     <ThreadRenameInput
@@ -2457,13 +2453,15 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
   const thread =
     useQuietThreadShell(scopeThreadRef(props.thread.environmentId, props.thread.id)) ??
     props.thread;
+  const threadRef = scopeThreadRef(thread.environmentId, thread.id);
+  const watch = useAtomValue(threadWatches.indicator(threadRef));
+  const prefix = watchPrefix(watch, messages(watchingLabel));
   const accessibility = resolveSidebarRowAccessibility({
-    title: thread.title,
+    title: prefix + thread.title,
     statusLabel: null,
     projectDisplayName: props.projectDisplayName,
     isActive: props.isRouteActive,
   });
-  const threadRef = scopeThreadRef(thread.environmentId, thread.id);
   // Results only drag out as chat context; the row keeps its own listbox attributes.
   const { listeners: dragListeners, setNodeRef: setDragNodeRef } = useDraggable({
     id: scopedThreadKey(threadRef),
@@ -2523,7 +2521,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
     thread.title,
     thread.source?.tags,
   );
-  const searchDisplayTitle = resolvedAvatar ? resolvedAvatar.displayTitle : thread.title;
+  const searchDisplayTitle = prefix + (resolvedAvatar ? resolvedAvatar.displayTitle : thread.title);
   const [isFileDragOver, setIsFileDragOver] = useState(false);
   const onFileDropThreads = props.onFileDropThreads;
   const fileDropHandlers = makeWorkspaceFileDropHandlers({

@@ -51,7 +51,8 @@ import { connectionAtomRuntime } from "../connection/runtime.ts";
 import { currentAppState, onAppStateChange } from "../platform/deviceSignals.ts";
 import { randomUUID } from "../platform/native.ts";
 import { environmentCatalog, environmentPresentations, environmentShell } from "./environments.ts";
-import { invitations, ownOnly } from "./multiplayer.ts";
+import { memberThreadOf } from "@t3tools/client-runtime/state/multiplayer";
+import { invitations, ownOnly, multiplayerEnvironment } from "./multiplayer.ts";
 import { readPreferences } from "./preferences.ts";
 import { appAtomRegistry } from "./registry.ts";
 import { serverEnvironment } from "./server.ts";
@@ -262,7 +263,7 @@ export function useSidebarRowThreadKey(openThreadKey: string | null): string | n
 }
 
 /** The threads that lists arrange; see `steadyShellsHoldingAtom`. Search reads the live rows. */
-export const steadyNavigationThreadShellsAtom = ownOnly(
+const navigationShells = ownOnly(
   createEnvironmentThreadShellAtoms({
     catalogValueAtom: environmentCatalog.catalogValueAtom,
     connectionPhaseAtom: shownConnectionPhaseAtom,
@@ -273,6 +274,20 @@ export const steadyNavigationThreadShellsAtom = ownOnly(
     threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
   }).navigationThreadShellsAtom,
 );
+export const steadyNavigationThreadShellsAtom = Atom.make((get) => {
+  const shells = get(navigationShells);
+  const shared = new Map(
+    get(invitations.ownEnvironmentIdsAtom).map((id) => [
+      id,
+      get(multiplayerEnvironment.stateAtom(id)),
+    ]),
+  );
+  if (![...shared.values()].some(Boolean)) return shells;
+  return shells.filter(({ environmentId, id }) => {
+    const state = shared.get(environmentId);
+    return !state || memberThreadOf(state, id).memberId === state.people.me;
+  });
+});
 /** The same threads as they are now, for search. */
 export const searchThreadShellsAtom = ownOnly(
   environmentThreadShells.liveNavigationThreadShellsAtom,

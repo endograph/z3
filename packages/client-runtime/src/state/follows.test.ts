@@ -29,7 +29,7 @@ import {
   rememberMultiplayer,
 } from "./multiplayer.ts";
 import { v2Projection, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
-import { createThreadWatches } from "./threadWatches.ts";
+import { createThreadWatches, withWatchedThreads } from "./threadWatches.ts";
 import { hasUnseenCompletion } from "./threadStatus.ts";
 
 const environmentId = EnvironmentId.make("shared");
@@ -355,7 +355,13 @@ it("keeps watches and unread marks private to the viewer and accessible environm
     [environmentId, true],
     [second, false],
   ]);
+  expect(withWatchedThreads([registry.get(source)], registry.get(watches.rowsAtom))).toEqual([
+    registry.get(source),
+    registry.get(otherSource),
+  ]);
+  expect(registry.get(watches.indicator(ref))).toBe("unread");
   registry.set(viewing, true);
+  expect(registry.get(watches.indicator(ref))).toBe("watching");
   expect(rows()).toEqual([
     [environmentId, false],
     [second, false],

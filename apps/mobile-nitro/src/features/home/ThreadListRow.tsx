@@ -1,3 +1,8 @@
+import { otherMemberOf } from "@t3tools/client-runtime/state/multiplayer";
+import { multiplayerEnvironment, useIsInvited } from "../../state/multiplayer.ts";
+import { useAtomValue } from "@effect/atom-react";
+import { watchingLabel, watchPrefix } from "@t3tools/client-runtime/state/thread-watches";
+import { threadWatches } from "../../state/threadWatches.ts";
 import { MACHINE_SYMBOLS } from "@t3tools/client-runtime/machine-symbols";
 import { ThreadGroupTint } from "./ThreadGroupEditSheet.tsx";
 import { toServerClock } from "@t3tools/client-runtime/clock";
@@ -739,6 +744,7 @@ interface ThreadCardLive {
 }
 
 interface ThreadCardProps {
+  readonly displayTitle?: string;
   readonly thread: EnvironmentThreadShell;
   readonly wokeAt: string | null;
   readonly pinned: boolean;
@@ -850,7 +856,7 @@ export function threadCardLines(props: ThreadCardProps, theme: Theme, m: Message
       content={{
         tone,
         environmentId: thread.environmentId,
-        title: thread.title,
+        title: props.displayTitle ?? thread.title,
         titleColor: card.muteTitle ? tone.muted : tone.foreground,
         titleDimmed: thread.titleRegeneration != null,
         searchQuery: context.titleQuery,
@@ -1029,7 +1035,7 @@ function defaultThreadCard(
 ) {
   const { thread, context, live } = props;
   const card = threadCardStatus(thread, props.wokeAt, context);
-  const cardTitleParts = searchTitleParts(thread.title, context.titleQuery);
+  const cardTitleParts = searchTitleParts(props.displayTitle ?? thread.title, context.titleQuery);
   const pr = threadPrBadge(thread);
   const provider = threadCardProvider(thread, context);
   const fadeOpacity = card.fade ? FADE_OPACITY : 1;
@@ -1070,7 +1076,7 @@ function defaultThreadCard(
               card.fade || thread.titleRegeneration != null ? OPACITY_DIM_STYLE : OPACITY_FULL_STYLE
             }
           >
-            {thread.title}
+            {props.displayTitle ?? thread.title}
           </Text>
         ) : (
           <View layout={FLEX_ONE_LAYOUT}>
@@ -1275,15 +1281,26 @@ function ThreadListRowView(props: ThreadRowData) {
   const splitRole = useSplitRole();
   const { item, context } = props;
   const { thread, variant } = item.item;
+  const watch = useAtomValue(
+    threadWatches.indicator({ environmentId: thread.environmentId, threadId: thread.id }),
+  );
+  const other = useAtomValue(
+    multiplayerEnvironment.stateAtom(thread.environmentId),
+    (state) => !!otherMemberOf(state, thread.id),
+  );
+  const readOnly = useIsInvited(thread.environmentId) || other;
+  const displayTitle =
+    (readOnly && !watch ? m(msg("Read only")) + " · " : watchPrefix(watch, m(watchingLabel))) +
+    thread.title;
   const snoozedRow = item.item.snoozed;
   const project = context.project;
-  const canOperate = context.canOperate;
-  const denied = context.operateDenied;
+  const canOperate = !readOnly && context.canOperate;
+  const denied = readOnly || context.operateDenied;
   // Until the host answers, only settle, snooze and their undo are offered: they can queue.
   const triageOnly = !denied && !canOperate;
 
   const regenerating = thread.titleRegeneration != null;
-  const folderTitleParts = searchTitleParts(thread.title, context.titleQuery);
+  const folderTitleParts = searchTitleParts(displayTitle, context.titleQuery);
 
   // The snooze gate only changes at the queued-turn grace expiry, so wake just past it.
   const snoozeGateExpiryMs = context.snoozeSupported
@@ -1697,6 +1714,7 @@ function ThreadListRowView(props: ThreadRowData) {
           {threadCardLines(
             {
               thread,
+              displayTitle,
               wokeAt: item.item.wokeAt,
               pinned: item.item.pinned,
               hasQueuedMessages: item.hasQueuedMessages,
@@ -1719,6 +1737,7 @@ function ThreadListRowView(props: ThreadRowData) {
         (usesCustomLayout ? threadCardLines : defaultThreadCard)(
           {
             thread,
+            displayTitle,
             wokeAt: item.item.wokeAt,
             pinned: item.item.pinned,
             hasQueuedMessages: item.hasQueuedMessages,
@@ -1779,7 +1798,7 @@ function ThreadListRowView(props: ThreadRowData) {
               iosRenderer="core-text"
               style={regenerating || folderCard?.fade ? OPACITY_DIM_STYLE : OPACITY_FULL_STYLE}
             >
-              {thread.title}
+              {displayTitle}
             </Text>
           ) : (
             <HighlightedTitle

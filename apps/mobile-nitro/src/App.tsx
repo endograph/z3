@@ -11,6 +11,8 @@ import {
 
 import pullRequestIcon from "./assets/pull-request.png";
 import barChartFillIcon from "./ui/icons/pierre/bar-chart-fill.svg";
+import serverIcon from "./ui/icons/pierre-android/server.svg";
+import { EnvironmentThreadsScreen } from "./features/multiplayer/EnvironmentThreadsScreen.tsx";
 import barChartIcon from "./ui/icons/pierre/bar-chart.svg";
 import commentFillIcon from "./ui/icons/pierre/comment-fill.svg";
 import commentIcon from "./ui/icons/pierre/comment.svg";
@@ -169,6 +171,7 @@ const ROUTE_FOR_TAB: Readonly<Record<NavigationTab, keyof TabRoutes>> = {
   threads: "Chats",
   pullRequests: "PullRequests",
   issues: "IssuesTab",
+  environments: "EnvironmentsTab",
   usage: "UsageTab",
 };
 
@@ -351,6 +354,21 @@ function TabsScreen() {
                     tabBarSelectedIcon: Platform.select({
                       ios: undefined,
                       android: squircleDotFillIcon,
+                    }),
+                  }}
+                />
+              );
+            case "environments":
+              return (
+                <Tabs.Screen
+                  key="EnvironmentsTab"
+                  name="EnvironmentsTab"
+                  component={EnvironmentThreadsScreen}
+                  options={{
+                    title: m(NAVIGATION_TAB_LABELS.environments),
+                    tabBarIcon: Platform.select({
+                      ios: { sfSymbol: "server.rack" },
+                      android: serverIcon,
                     }),
                   }}
                 />

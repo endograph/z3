@@ -138,11 +138,8 @@ import {
   useWorkspaceTabControls,
   useWorkspaceTabsSelector,
 } from "../layout/workspace/WorkspaceTabsContext";
-import { SharedWithYou, useNothingShared, Watching } from "../multiplayer/Watching";
+import { SharedWithYou, useNothingShared } from "../multiplayer/Watching";
 import { sharedWithYouAtom, useHasOnlyInvitations } from "../../state/invitations";
-import { threadWatches } from "../../state/threadWatches";
-import { ThreadsOfInterestToggle } from "../multiplayer/ThreadsOfInterestToggle";
-import { useHasSharedEnvironment } from "../multiplayer/useMultiplayer";
 import { deriveHomeEmptyState } from "./home-empty-state";
 import type { OpenThread } from "./HostPressurePill";
 import { ThreadUndoNotice } from "./ThreadUndoNotice";
@@ -630,15 +627,11 @@ export function HomeScreen(props: HomeScreenProps) {
       onBeforeEnterSelection: () => openSwipeableRef.current?.close(),
     });
   const homeListItems = insertThreadListShelfSpacer(threadListItems);
-  const shared = useHasSharedEnvironment();
-  const hasWatches = useAtomValue(threadWatches.rowsAtom, (rows) => rows.length > 0);
   const hasSharedWithYou = useAtomValue(sharedWithYouAtom, (rows) => rows.length > 0);
   const hasOnlyInvitations = useHasOnlyInvitations();
   const nothingShared = useNothingShared();
   const hasAnyThreads =
-    hasWatches ||
     hasSharedWithYou ||
-    shared ||
     props.threads.some((thread) => thread.archivedAt === null) ||
     props.pendingTasks.length > 0 ||
     threadListLayout.settledCount > 0 ||
@@ -1076,12 +1069,10 @@ export function HomeScreen(props: HomeScreenProps) {
   const topSpacer = Platform.OS === "ios" ? undefined : <HomeTopContentSpacer />;
 
   const listHeader =
-    (shared || hasWatches || hasSharedWithYou) && !hasSearchQuery ? (
+    hasSharedWithYou && !hasSearchQuery ? (
       <>
         {topSpacer}
-        {shared ? <ThreadsOfInterestToggle /> : null}
         <SharedWithYou onSelectThread={selectThread} />
-        <Watching onSelectThread={selectThread} />
       </>
     ) : (
       topSpacer
@@ -1121,11 +1112,7 @@ export function HomeScreen(props: HomeScreenProps) {
     ) : hasOnlyInvitations ? null : (
       <EmptyState
         title={gt`No threads yet`}
-        detail={
-          shared
-            ? gt`Threads you start or join appear here. All threads has everyone's.`
-            : gt`Create a task to start a new coding session.`
-        }
+        detail={gt`Create a task to start a new coding session.`}
         variant={Platform.OS === "android" ? "plain" : undefined}
       />
     );
@@ -1134,7 +1121,7 @@ export function HomeScreen(props: HomeScreenProps) {
     Platform.OS === "android" &&
     threadListItems.length === 0 &&
     !showPinnedBotsBar &&
-    !(shared || hasWatches || hasSharedWithYou)
+    !hasSharedWithYou
   ) {
     return (
       <View className={containerClassName}>

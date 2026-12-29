@@ -202,8 +202,9 @@ import { canShareThreadAtom } from "../state/threadSharing";
 import { shareThreadDialog } from "./multiplayer/shareThreadDialogState";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { canMoveThreadWorkspace, openThreadWorkspaceDialog } from "../state/threadWorkspace";
-import { SharedWithYou, Watching } from "./multiplayer/Watching";
-import { changeWatch, readWatching } from "../state/threadWatches";
+import { SharedWithYou } from "./multiplayer/Watching";
+import { withWatchedThreads } from "@t3tools/client-runtime/state/thread-watches";
+import { changeWatch, readWatching, threadWatches } from "../state/threadWatches";
 import { followThreadDialog, readCanFollow } from "../state/threadFollows";
 import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHandoff";
 import {
@@ -300,6 +301,8 @@ import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import {
   holdsOlderSettled,
+  readCanOperateThread,
+  readIsSomeoneElses,
   useHasOnlyInvitations,
   useMyThreads,
   useSharedEnvironmentIds,
@@ -1395,7 +1398,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const isSearchingThreads = threadSearchQuery.trim().length > 0;
   const showRecentSearches = searchFocused && !isSearchingThreads && recentSearches.length > 0;
   const showThreadList = !isSearchingThreads && !showRecentSearches;
-  const allThreads = useMyThreads(useQuietThreadShells(isSearchingThreads));
+  const ownThreads = useMyThreads(useQuietThreadShells(isSearchingThreads));
+  const watches = useAtomValue(threadWatches.rowsAtom);
+  const allThreads = withWatchedThreads(ownThreads, watches);
   const threads =
     excludedEnvironmentIds.size === 0
       ? allThreads
@@ -3736,11 +3741,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           api.contextMenu.show(
             buildSidebarThreadMenuItems(
               {
-                canOperate: readEnvironmentScope(
-                  threadRef.environmentId,
-                  AuthOrchestrationOperateScope,
-                ),
-                canTriage: threadTriagePermitted(threadRef.environmentId),
+                canOperate: readCanOperateThread(threadRef),
+                canTriage:
+                  !readIsSomeoneElses(threadRef) && threadTriagePermitted(threadRef.environmentId),
                 ...(readEnvironmentThreadGroupsEnabled(thread.environmentId)
                   ? { grouped: !!thread.group }
                   : {}),
@@ -4241,7 +4244,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           {!showRecentSearches && !isSearchingThreads ? (
             <>
               <SharedWithYou onOpen={navigateToThreadStable} />
-              <Watching onOpen={navigateToThreadStable} />
             </>
           ) : null}
           {showRecentSearches ? (

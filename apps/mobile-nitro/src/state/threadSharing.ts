@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { createEnvironmentPageAtoms } from "@t3tools/client-runtime/state/environment-page";
 import { minuteTick } from "@t3tools/client-runtime/clock";
 import { connectionCatalogDisplayUrl } from "@t3tools/client-runtime/connection";
 import {
@@ -53,6 +54,12 @@ const follows = createThreadFollowAtoms(connectionAtomRuntime, {
   ),
   threadStateAtom,
   multiplayerAtom: multiplayerEnvironment.stateAtom,
+});
+
+export const environmentRows = createEnvironmentPageAtoms({
+  multiplayerAtom: multiplayerEnvironment.stateAtom,
+  graphAtom: follows.graphAtom,
+  shells: environmentThreadShells,
 });
 
 export const joinedThreadAtom = createJoinedThreadAtom({

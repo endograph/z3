@@ -1,3 +1,5 @@
+import { withWatchedThreads } from "@t3tools/client-runtime/state/thread-watches";
+import { threadWatches } from "../../state/threadWatches";
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
@@ -48,12 +50,6 @@ export const sharedEnvironmentsAtom = Atom.make((get): SharedEnvironments => {
   return shared;
 }).pipe(Atom.withLabel("mobile-shared-environments"));
 
-/** Whether the thread list shows only this person's threads. */
-export const myThreadsOnlyAtom = Atom.make(true).pipe(
-  Atom.keepAlive,
-  Atom.withLabel("mobile-my-threads-only"),
-);
-
 const hasShared = (shared: SharedEnvironments) => shared.size > 0;
 export const useHasSharedEnvironment = () => useAtomValue(sharedEnvironmentsAtom, hasShared);
 
@@ -67,9 +63,9 @@ export function useThreadsOfInterest(
   showEverything: boolean,
 ) {
   const shared = useAtomValue(sharedEnvironmentsAtom);
-  const mineOnly = useAtomValue(myThreadsOnlyAtom);
+  const watched = useAtomValue(threadWatches.rowsAtom);
   const own = useOwn(threads);
-  return showEverything || !mineOnly ? own : myThreads(shared, own);
+  return withWatchedThreads(showEverything ? own : myThreads(shared, own), watched);
 }
 
 /** Only this person's own agents wait on them. */

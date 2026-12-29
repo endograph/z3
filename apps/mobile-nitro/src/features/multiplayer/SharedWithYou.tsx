@@ -18,8 +18,7 @@ export const sharedRowsEqual = (left: SharedWithYouRows, right: SharedWithYouRow
       row.ref.environmentId === other.ref.environmentId &&
       row.ref.threadId === other.ref.threadId &&
       row.thread.title === other.thread.title &&
-      row.environment === other.environment &&
-      row.unread === other.unread
+      row.environment === other.environment
     );
   });
 
@@ -37,13 +36,12 @@ export function SharedWithYou({ rows }: { readonly rows: SharedWithYouRows }) {
       >
         {m(msg("Shared with you"))}
       </Text>
-      {rows.map(({ ref, thread, environment, unread }) => (
+      {rows.map(({ ref, thread, environment }) => (
         <GroupedRow
           key={`${ref.environmentId}:${ref.threadId}`}
           icon="person.2"
           title={thread.title}
           subtitle={environment}
-          {...(unread ? { detail: m(msg("Unread")) } : {})}
           onPress={() =>
             openAppLink({
               kind: "thread",

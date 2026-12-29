@@ -150,3 +150,14 @@ export function createEnvironmentPageAtoms(input: {
     ).pipe(Atom.withLabel(`environment-page:${environmentId}`));
   });
 }
+
+export function filterEnvironmentRows(rows: readonly EnvironmentPageRow[], query: string) {
+  const search = query.trim().toLocaleLowerCase();
+  return search
+    ? rows.filter(({ member, thread }) =>
+        [member?.name, thread.title, thread.branch].some((value) =>
+          value?.toLocaleLowerCase().includes(search),
+        ),
+      )
+    : rows;
+}

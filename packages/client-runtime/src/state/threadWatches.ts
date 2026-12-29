@@ -23,6 +23,10 @@ export const watchLabel = (watching: boolean) =>
 export const watchingLabel = msg({ context: "list of threads watched by the viewer" })`Watching`;
 export const watchHint = msg("See new activity without involving your agent.");
 
+export function watchPrefix(status: "unread" | "watching" | null, label: string) {
+  return status ? (status === "unread" ? "● " : "") + label + " · " : "";
+}
+
 const Watch = Schema.Struct({
   environmentId: EnvironmentId,
   memberId: MemberId,
@@ -223,10 +227,39 @@ export function createThreadWatches(input: {
     return (ref: ScopedThreadRef | null) => (ref ? reader(threadKey(ref)) : idle);
   }
 
+  const indicators = Atom.make(
+    (get) =>
+      new Map(
+        get(rowsAtom).map(({ ref, unread }) => [
+          threadKey(ref),
+          unread ? ("unread" as const) : ("watching" as const),
+        ]),
+      ),
+  );
+  const indicator = Atom.family((key: string) =>
+    Atom.make((get) => get(indicators).get(key) ?? null),
+  );
   return {
+    indicator: (ref: ScopedThreadRef) => indicator(threadKey(ref)),
     rowsAtom,
     createReader,
     status: (ref: ScopedThreadRef) => status(threadKey(ref)),
     watching: (ref: ScopedThreadRef | null) => (ref ? status(threadKey(ref)) : unavailable),
   };
+}
+
+/** A watch can point outside the ordinary list, including a single-thread invitation. */
+export function withWatchedThreads(
+  threads: ReadonlyArray<EnvironmentThreadShell>,
+  watched: ReadonlyArray<{
+    readonly thread: EnvironmentThreadShell;
+    readonly ref: ScopedThreadRef;
+  }>,
+) {
+  if (!watched.length) return threads;
+  const listed = new Set(
+    threads.map(({ environmentId, id }) => threadKey({ environmentId, threadId: id })),
+  );
+  const extra = watched.filter(({ ref }) => !listed.has(threadKey(ref)));
+  return extra.length ? [...threads, ...extra.map((row) => row.thread)] : threads;
 }

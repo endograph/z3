@@ -1,3 +1,6 @@
+import { useIsSomeoneElses } from "../multiplayer/useMultiplayer";
+import { watchingLabel, watchPrefix } from "@t3tools/client-runtime/state/thread-watches";
+import { threadWatches } from "../../state/threadWatches";
 import {
   threadGroupRowLayout,
   type ThreadGroupDestination,
@@ -1583,6 +1586,12 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     onStartMultiSelect,
     onToggleMultiSelect,
   } = props;
+  const ref = { environmentId: thread.environmentId, threadId: thread.id };
+  const readOnly = useIsSomeoneElses(ref);
+  const watch = useAtomValue(threadWatches.indicator(ref));
+  const displayTitle =
+    (readOnly && !watch ? gt`Read only` + " · " : watchPrefix(watch, m(watchingLabel))) +
+    thread.title;
   const snoozedRow = props.snoozed === true;
   const pinnedRow = props.pinned === true;
   const selectionMode = props.selectionMode === true;
@@ -1683,7 +1692,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         : null;
   const baseAccessibilityLabel = threadListRowAccessibilityLabel(
     {
-      title: thread.title,
+      title: displayTitle,
       variant,
       woke: !pendingSync && showsWoke,
       statusLabel: pendingSync ? undefined : (statusLabel?.label ?? undefined),
@@ -1732,7 +1741,9 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
 
   const handleDelete = useCallback(() => onDeleteThread(thread), [onDeleteThread, thread]);
   const handleRename = useCallback(() => onRenameThread(thread), [onRenameThread, thread]);
-  const { canOperateThread, triageOnly, canShare } = props;
+  const canOperateThread = !readOnly && props.canOperateThread;
+  const triageOnly = !readOnly && props.triageOnly;
+  const canShare = props.canShare;
   const canContinueElsewhere = props.canMoveThreads && threadCanStartHandoff(thread.handoff);
   const canMoveWorkspace =
     useCanMoveThreadWorkspace(thread.environmentId) &&
@@ -2410,7 +2421,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       : rowAppearance.foregroundClassName;
   const rowItemContent: ThreadRowItemContent = {
     environmentId: thread.environmentId,
-    title: thread.title,
+    title: displayTitle,
     titleClassName: cn(
       "text-base",
       !recede && "font-t3-medium",
@@ -2804,7 +2815,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
               )}
               numberOfLines={1}
             >
-              {thread.title}
+              {displayTitle}
             </Text>
             {!inFolder && providerNameLabel ? (
               <Text
