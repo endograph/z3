@@ -655,7 +655,7 @@ function AdaptiveWorkspaceLayoutContent(
     );
     const filter = listFilters?.active;
     const selected =
-      filter?.projects.length === 1
+      filter?.projects.length === 1 && !filter.or?.length
         ? projects.find(
             (p) =>
               p.archivedAt == null &&

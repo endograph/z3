@@ -75,7 +75,10 @@ function WorkspaceRootTitle(props: {
   return (
     <View style={{ width: maxWidth, minHeight: 32, justifyContent: "center" }}>
       {!settingsOpen && state.selectedTab === "threads" ? (
-        <WorkspaceTitle onOpenEnvironments={props.onOpenEnvironments} />
+        <WorkspaceTitle
+          maxWidth={Math.max(0, maxWidth - 24)}
+          onOpenEnvironments={props.onOpenEnvironments}
+        />
       ) : (
         <WorkspaceConnectionTitle
           brand={

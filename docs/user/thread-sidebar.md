@@ -10,6 +10,8 @@ The app remembers your choices on this device. New environments appear by defaul
 
 On mobile, tap the filter beside Search. **Me** includes your threads and the ones you watch, across all projects and environments. Choose **Everyone** to include other people's threads, or select individual people. Choose projects and environments to narrow the list, then tap **Apply**.
 
+Choose **Add OR group** to include threads that match another set of filters. A thread must match all three fields in at least one group. For example, choose **Everyone** and a project in the first group, then choose **Everyone** and a commons under **Environments** in the second. Threads that match both appear once. **Remove group** drops one set of filters, and **Reset** returns to a single **Me** group.
+
 To keep a view on this device, choose **Save as workspace**, accept or edit the suggested name and tap **Apply**. Tap the workspace name next to **z3** to switch views. Unsaved filters appear as **Custom** until you change filters or switch workspaces. **Home** restores the original view. On iPhone and iPad, you can also pull the Attention handle inward and down to open Workspaces. The bots row stays visible across workspaces. Deleting a workspace leaves its threads and watches alone.
 
 On mobile, tap the **@name** on another person’s thread to see their threads you watch, follows between your threads and theirs, and threads you’ve shared with them in that commons. Anonymous links don’t identify a recipient. Tap the thread title to open the conversation.

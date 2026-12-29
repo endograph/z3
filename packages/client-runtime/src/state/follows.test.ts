@@ -8,12 +8,16 @@ import {
   removeWorkspace,
   workspaceThreads,
   workspaceMenus,
+  filterOwnTasks,
+  editableGroups,
+  ThreadListFilters,
   workspaceSaveState,
 } from "./threadWorkspaces.ts";
 import type { AuthSessionState } from "@t3tools/contracts/auth";
 import { EnvironmentId, MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { MemberId, OWNER_MEMBER_ID, type ThreadWatchAction } from "@t3tools/contracts/multiplayer";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import * as Schema from "effect/Schema";
 import * as DateTime from "effect/DateTime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -139,6 +143,41 @@ it("keeps watches under Me, scoped to the selected projects and environments, wi
   ).toEqual([]);
 });
 
+const isThreadListFilters = Schema.is(ThreadListFilters);
+
+it("unions project and commons groups without crossing user scopes or repeating watches", () => {
+  const second = EnvironmentId.make("second");
+  const [hers, mine] = present([shell(root), shell(bobs)]);
+  const otherCommons = presentThreadShell(second, shell(root));
+  const rows = [hers!, mine!, otherCommons];
+  const shared = new Map([
+    [environmentId, state],
+    [second, state],
+  ]);
+  const watched = [{ thread: hers!, ref: { environmentId, threadId: root } }];
+  const project = {
+    ...defaultFilter,
+    projects: [JSON.stringify([environmentId, mine!.projectId])],
+  };
+  const commons = { ...defaultFilter, users: [], environments: [second] };
+  const filter = { ...project, or: [commons] };
+  expect(workspaceThreads(filter, rows, shared, [])).toEqual([mine, otherCommons]);
+  expect(workspaceThreads(filter, rows, shared, watched)).toEqual([mine, otherCommons, hers]);
+  expect(
+    workspaceThreads({ ...filter, users: [], or: [commons, project] }, rows, shared, watched),
+  ).toEqual(rows);
+  expect(filterOwnTasks({ ...filter, users: ["someone"] }, rows)).toEqual([otherCommons]);
+  const saved = applyFilter(emptyList, filter, "Both");
+  expect(isThreadListFilters(JSON.parse(JSON.stringify(saved)))).toBe(true);
+  expect(editableGroups(activeFilter(saved)).map((entry) => entry.group)).toEqual([
+    project,
+    commons,
+  ]);
+  const reversed = applyFilter(saved, { ...commons, or: [project] });
+  expect(reversed.environmentId).toBeNull();
+  expect(workspaceLabel(reversed, { home: "Home", custom: "Custom" })).toBe("Both");
+});
+
 it("suggests unique workspace names and combines consecutive menu picks", () => {
   const second = EnvironmentId.make("second");
   const choices = filterChoices(
@@ -149,24 +188,27 @@ it("suggests unique workspace names and combines consecutive menu picks", () => 
     [],
     new Map(),
   );
-  const menus = (filter: typeof defaultFilter) =>
-    workspaceMenus(filter, choices, {
-      me: "Me",
-      everyone: "Everyone",
-      allProjects: "All projects",
-      allEnvironments: "All environments",
-    });
-  const menu = menus(defaultFilter).environments;
+  const labels = {
+    me: "Me",
+    everyone: "Everyone",
+    allProjects: "All projects",
+    allEnvironments: "All environments",
+  };
+  const menu = workspaceMenus(defaultFilter, choices, labels).environments;
   const team = menu.select(environmentId);
   const both = menu.select(second, team);
   expect(both.environments).toEqual([environmentId, second]);
   const existing = applyFilter(emptyList, both, "Team");
-  expect(workspaceSaveState(existing, team, "  ", menus(team))).toMatchObject({
+  expect(workspaceSaveState(existing, editableGroups(team), "  ", choices, labels)).toMatchObject({
     resolvedName: "Team (2)",
     canApply: true,
   });
-  expect(workspaceSaveState(existing, team, "Custom", menus(team)).resolvedName).toBe("Custom");
-  expect(workspaceSaveState(existing, team, null, menus(team)).resolvedName).toBeUndefined();
+  expect(
+    workspaceSaveState(existing, editableGroups(team), "Custom", choices, labels).resolvedName,
+  ).toBe("Custom");
+  expect(
+    workspaceSaveState(existing, editableGroups(team), null, choices, labels).resolvedName,
+  ).toBeUndefined();
 });
 
 it("labels unsaved filters and returns to Home when the active workspace is removed", () => {

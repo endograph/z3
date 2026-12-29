@@ -7,7 +7,8 @@ import {
   filterChoices,
   removeWorkspace,
   workspaceSaveState,
-  workspaceMenus,
+  editableGroups,
+  addFilterGroup,
   type ThreadFilter,
 } from "@t3tools/client-runtime/state/thread-workspaces";
 import * as Atom from "effect/reactivity/Atom";
@@ -87,7 +88,7 @@ export function ThreadFiltersScreen() {
   const m = useMessages();
   const navigation = useNavigation();
   const list = useAtomValue(preferencesAtom).threadListFilters;
-  const [draft, setDraft] = useState(activeFilter(list));
+  const [groups, setGroups] = useState(() => editableGroups(activeFilter(list)));
   const [name, setName] = useState<string | null>(null);
   const environments = useAtomValue(ownEnvironmentsAtom)
     .filter((e) => e.isEnabled)
@@ -97,23 +98,15 @@ export function ThreadFiltersScreen() {
     useAtomValue(environmentProjects.projectsAtom),
     useAtomValue(sharedPeople),
   );
-  const menus = workspaceMenus(draft, choices, {
+  const labels = {
     me: m(msg("Me")),
     everyone: m(msg("Everyone")),
     allProjects: m(msg("All projects")),
     allEnvironments: m(msg("All environments")),
-  });
-  const { nameTaken, canSave, canApply, suggestion, resolvedName } = workspaceSaveState(
-    list,
-    draft,
-    name,
-    menus,
-  );
-  const rows = [
-    [m(msg("Users")), menus.users],
-    [m(msg("Environments")), menus.environments],
-    [m(msg("Projects")), menus.projects],
-  ] as const;
+  };
+  const { draft, sections, nameTaken, canSave, canApply, suggestion, resolvedName } =
+    workspaceSaveState(list, groups, name, choices, labels);
+  const fields = [m(msg("Users")), m(msg("Environments")), m(msg("Projects"))] as const;
   return (
     <>
       <NavigationBar
@@ -128,33 +121,51 @@ export function ThreadFiltersScreen() {
             if (id === "close") navigation.goBack();
             else if (id === "workspaces") openWorkspaces();
             else {
-              setDraft(defaultFilter);
+              setGroups(editableGroups());
               setName(null);
             }
           },
         }}
       />
       <SettingsPage>
-        <GroupedSection
-          separated
-          footer={draft.users.includes("me") ? m(msg("Includes threads you watch")) : ""}
-        >
-          {rows.map(([label, menu]) => (
-            <ValueRow
-              key={label}
-              label={label}
-              value={menu.value}
-              chevron="down"
-              menu={
-                <MenuOverlay
-                  accessibilityTitle={label}
-                  items={menu.items.map((item) => ({ ...item, group: "" }))}
-                  onSelect={(id) => setDraft((current) => menu.select(id, current))}
-                />
-              }
-            />
-          ))}
-        </GroupedSection>
+        {sections.map(({ key, rows, includesMe, remove }, i) => (
+          <GroupedSection
+            key={key}
+            separated
+            {...(i > 0 ? { title: m(msg("OR")) } : {})}
+            footer={includesMe ? m(msg("Includes threads you watch")) : ""}
+          >
+            {rows.map((menu, j) => (
+              <ValueRow
+                key={fields[j]!}
+                label={fields[j]!}
+                value={menu.value}
+                chevron="down"
+                menu={
+                  <MenuOverlay
+                    accessibilityTitle={fields[j]!}
+                    items={menu.items.map((item) => ({ ...item, group: "" }))}
+                    onSelect={(id) => setGroups(menu.select(id))}
+                  />
+                }
+              />
+            ))}
+            {sections.length > 1 ? (
+              <Button
+                tone="text"
+                compact
+                label={m(msg("Remove group"))}
+                onPress={() => setGroups(remove)}
+              />
+            ) : null}
+          </GroupedSection>
+        ))}
+        <Button
+          tone="text"
+          icon="plus"
+          label={m(msg("Add OR group"))}
+          onPress={() => setGroups(addFilterGroup)}
+        />
         {name === null ? (
           <Button
             label={m(msg("Save as workspace"))}

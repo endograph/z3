@@ -5,11 +5,14 @@ import type { EnvironmentProject, EnvironmentThreadShell } from "./models.ts";
 import { memberThreadOf, type MultiplayerState } from "./multiplayer.ts";
 import { withWatchedThreads } from "./threadWatches.ts";
 
-const Filter = Schema.Struct({
+const Group = Schema.Struct({
   environments: Schema.Array(EnvironmentId),
   projects: Schema.Array(Schema.String),
   users: Schema.Array(Schema.String),
 });
+type FilterGroup = typeof Group.Type;
+// The first group keeps existing single-group workspace preferences readable.
+const Filter = Schema.Struct({ ...Group.fields, or: Schema.optional(Schema.Array(Group)) });
 export type ThreadFilter = typeof Filter.Type;
 export const defaultFilter: ThreadFilter = { environments: [], projects: [], users: ["me"] };
 export const ThreadListFilters = Schema.Struct({
@@ -27,13 +30,27 @@ export function activeFilter(list: ThreadListFilters) {
     (list.environmentId ? { ...defaultFilter, environments: [list.environmentId] } : defaultFilter)
   );
 }
+function filterGroups({ or, ...first }: ThreadFilter): readonly FilterGroup[] {
+  return [first, ...(or ?? [])];
+}
+function combineGroups(groups: readonly FilterGroup[]): ThreadFilter {
+  const [first = defaultFilter, ...or] = groups;
+  return or.length ? { ...first, or } : first;
+}
 export function applyFilter(
   list: ThreadListFilters,
   active: ThreadFilter,
   name?: string,
 ): ThreadListFilters {
   return {
-    environmentId: active.environments.length === 1 ? active.environments[0]! : null,
+    environmentId:
+      active.environments.length === 1 &&
+      (!active.or ||
+        active.or.every(
+          (g) => g.environments.length === 1 && g.environments[0] === active.environments[0],
+        ))
+        ? active.environments[0]!
+        : null,
     projectKey: null,
     active,
     saved: name?.trim()
@@ -45,20 +62,29 @@ export function applyFilter(
 export const showEnvironment = (list: ThreadListFilters, environmentId: EnvironmentId) =>
   applyFilter(list, { environments: [environmentId], projects: [], users: [] });
 function sameFilter(a: ThreadFilter, b: ThreadFilter) {
+  if (!a.or?.length && !b.or?.length) return sameGroup(a, b);
+  const left = filterGroups(a);
+  const right = filterGroups(b);
+  return (
+    left.every((g) => right.some((h) => sameGroup(g, h))) &&
+    right.every((g) => left.some((h) => sameGroup(g, h)))
+  );
+}
+function sameGroup(a: FilterGroup, b: FilterGroup) {
   return (["projects", "users", "environments"] as const).every(
     (k) => a[k].length === b[k].length && a[k].every((v) => b[k].some((x) => x === v)),
   );
 }
 export function workspaceMenus(
-  draft: ThreadFilter,
+  draft: FilterGroup,
   choices: ReturnType<typeof filterChoices>,
   labels: { me: string; everyone: string; allProjects: string; allEnvironments: string },
 ) {
   function menu<T extends string>(
     all: string,
-    getSelected: (filter: ThreadFilter) => readonly T[],
+    getSelected: (filter: FilterGroup) => readonly T[],
     options: readonly { key: T; label: string; detail?: string | undefined }[],
-    patch: (values: readonly T[]) => Partial<ThreadFilter>,
+    patch: (values: readonly T[]) => Partial<FilterGroup>,
   ) {
     const selected = getSelected(draft);
     const names = options.filter((o) => selected.includes(o.key)).map((o) => o.label);
@@ -105,21 +131,51 @@ export function workspaceMenus(
     ),
   };
 }
+export function editableGroups(filter: ThreadFilter = defaultFilter) {
+  return filterGroups(filter).map((group, key) => ({ key, group }));
+}
+type EditableGroups = ReturnType<typeof editableGroups>;
+export function addFilterGroup(current: EditableGroups) {
+  return [...current, { key: (current.at(-1)?.key ?? -1) + 1, group: defaultFilter }];
+}
 export function workspaceSaveState(
   list: ThreadListFilters,
-  draft: ThreadFilter,
+  entries: EditableGroups,
   name: string | null,
-  menus: ReturnType<typeof workspaceMenus>,
+  choices: ReturnType<typeof filterChoices>,
+  labels: Parameters<typeof workspaceMenus>[2],
 ) {
   const used = new Set(list.saved?.map((s) => s.name.toLowerCase()));
-  const base =
-    [
-      draft.projects.length && menus.projects.value,
-      draft.environments.length && menus.environments.value,
-      !sameFilter({ ...defaultFilter, users: draft.users }, defaultFilter) && menus.users.value,
-    ]
-      .filter(Boolean)
-      .join(" · ") || menus.users.value;
+  const groups = entries.map((entry) => entry.group);
+  const draft = combineGroups(
+    groups.filter((g, i) => groups.findIndex((other) => sameGroup(g, other)) === i),
+  );
+  const sections = entries.map(({ group, key }) => {
+    const menus = workspaceMenus(group, choices, labels);
+    const summary =
+      [
+        group.projects.length && menus.projects.value,
+        group.environments.length && menus.environments.value,
+        !sameGroup({ ...defaultFilter, users: group.users }, defaultFilter) && menus.users.value,
+      ]
+        .filter(Boolean)
+        .join(" · ") || menus.users.value;
+    const rows = [menus.users, menus.environments, menus.projects].map((menu) => ({
+      ...menu,
+      select: (id: string) => (current: EditableGroups) =>
+        current.map((entry) =>
+          entry.key === key ? { key, group: menu.select(id, entry.group) } : entry,
+        ),
+    }));
+    return {
+      key,
+      remove: (current: EditableGroups) => current.filter((entry) => entry.key !== key),
+      rows,
+      summary,
+      includesMe: group.users.includes("me"),
+    };
+  });
+  const base = sections.map((section) => section.summary).join(" + ");
   let suggestion = base;
   for (let n = 2; used.has(suggestion.toLowerCase()); n++) suggestion = base + " (" + n + ")";
   const resolvedName = name === null ? undefined : name.trim() || suggestion;
@@ -127,6 +183,8 @@ export function workspaceSaveState(
   const canSave =
     !sameFilter(defaultFilter, draft) && !list.saved?.some((s) => sameFilter(s.filter, draft));
   return {
+    draft,
+    sections,
     suggestion,
     resolvedName,
     nameTaken,
@@ -197,13 +255,14 @@ export function filterChoices(
   };
 }
 export function showInvitations(filter: ThreadFilter) {
-  return (
-    !filter.projects.length &&
-    !filter.environments.length &&
-    (!filter.users.length || filter.users.includes("me"))
+  return filterGroups(filter).some(
+    (group) => !group.projects.length && !group.environments.length && includesMe(group),
   );
 }
-export function matchesLocation(filter: ThreadFilter, item: Location) {
+function includesMe(group: FilterGroup) {
+  return !group.users.length || group.users.includes("me");
+}
+export function matchesLocation(filter: FilterGroup, item: Location) {
   return (
     (!filter.environments.length || filter.environments.includes(item.environmentId)) &&
     (!filter.projects.length ||
@@ -211,10 +270,9 @@ export function matchesLocation(filter: ThreadFilter, item: Location) {
   );
 }
 export function filterOwnTasks<T extends Location>(filter: ThreadFilter, tasks: readonly T[]) {
-  if (filter.users.length && !filter.users.includes("me")) return [];
-  return filter.projects.length || filter.environments.length
-    ? tasks.filter((t) => matchesLocation(filter, t))
-    : tasks;
+  const groups = filterGroups(filter).filter(includesMe);
+  if (groups.some((g) => !g.projects.length && !g.environments.length)) return tasks;
+  return tasks.filter((t) => groups.some((g) => matchesLocation(g, t)));
 }
 export function workspaceThreads(
   filter: ThreadFilter,
@@ -222,25 +280,32 @@ export function workspaceThreads(
   shared: People,
   watched: Parameters<typeof withWatchedThreads>[1],
 ) {
-  const everyone = !filter.users.length;
-  const me = everyone || filter.users.includes("me");
-  const visible =
-    everyone || (!shared.size && me)
-      ? threads
-      : threads.filter((thread) => {
-          const state = shared.get(thread.environmentId);
-          if (!state) return me;
-          const owner =
-            state.threads.get(thread.id)?.memberId ??
-            memberThreadOf(state, thread.lineage.parentThreadId ?? thread.id).memberId;
-          return owner === state.people.me
-            ? me
-            : filter.users.includes(scoped(thread.environmentId, owner));
-        });
-  const rows = me ? withWatchedThreads(visible, watched) : visible;
-  return filter.projects.length || filter.environments.length
-    ? rows.filter((t) => matchesLocation(filter, t))
-    : rows;
+  const groups = filterGroups(filter);
+  const mine = groups.filter(includesMe);
+  const allLocations = (g: FilterGroup) => !g.projects.length && !g.environments.length;
+  const visible = groups.some(
+    (g) => allLocations(g) && (!g.users.length || (!shared.size && includesMe(g))),
+  )
+    ? threads
+    : threads.filter((thread) => {
+        const state = shared.get(thread.environmentId);
+        if (!state) return mine.some((g) => matchesLocation(g, thread));
+        const owner =
+          state.threads.get(thread.id)?.memberId ??
+          memberThreadOf(state, thread.lineage.parentThreadId ?? thread.id).memberId;
+        if (owner === state.people.me) return mine.some((g) => matchesLocation(g, thread));
+        const user = scoped(thread.environmentId, owner);
+        return groups.some(
+          (g) => (!g.users.length || g.users.includes(user)) && matchesLocation(g, thread),
+        );
+      });
+  if (!mine.length || !watched.length) return visible;
+  return withWatchedThreads(
+    visible,
+    mine.some(allLocations)
+      ? watched
+      : watched.filter(({ thread }) => mine.some((g) => matchesLocation(g, thread))),
+  );
 }
 
 /** Keep the bot shelf tied to the viewer, even when the list only shows another person. */

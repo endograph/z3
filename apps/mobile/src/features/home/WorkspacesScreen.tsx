@@ -3,10 +3,10 @@ import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import {
   applyFilter,
-  defaultFilter,
   filterChoices,
   workspaceSaveState,
-  workspaceMenus,
+  editableGroups,
+  addFilterGroup,
 } from "@t3tools/client-runtime/state/thread-workspaces";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
@@ -29,7 +29,7 @@ export function ThreadFiltersScreen() {
   const { list, filter, update } = useThreadWorkspaces();
   const { projects, environments } = useHomeThreadFilters();
   const choices = filterChoices(environments, projects, useAtomValue(sharedEnvironmentsAtom));
-  const [draft, setDraft] = useState(filter);
+  const [groups, setGroups] = useState(() => editableGroups(filter));
   const [name, setName] = useState<string | null>(null);
   const insets = useSafeAreaInsets();
   const labels = {
@@ -38,18 +38,9 @@ export function ThreadFiltersScreen() {
     allProjects: gt`All projects`,
     allEnvironments: gt`All environments`,
   };
-  const menus = workspaceMenus(draft, choices, labels);
-  const { nameTaken, canSave, canApply, suggestion, resolvedName } = workspaceSaveState(
-    list,
-    draft,
-    name,
-    menus,
-  );
-  const rows = [
-    [gt`Users`, menus.users],
-    [gt`Environments`, menus.environments],
-    [gt`Projects`, menus.projects],
-  ] as const;
+  const { draft, sections, nameTaken, canSave, canApply, suggestion, resolvedName } =
+    workspaceSaveState(list, groups, name, choices, labels);
+  const fields = [gt`Users`, gt`Environments`, gt`Projects`] as const;
   const apply = () => {
     void update(applyFilter(list, draft, resolvedName));
     navigation.goBack();
@@ -74,7 +65,7 @@ export function ThreadFiltersScreen() {
             accessibilityLabel: gt`Reset`,
             icon: "arrow.clockwise",
             onPress: () => {
-              setDraft(defaultFilter);
+              setGroups(editableGroups());
               setName(null);
             },
           },
@@ -86,28 +77,55 @@ export function ThreadFiltersScreen() {
         contentContainerClassName="gap-5 p-4"
         keyboardShouldPersistTaps="handled"
       >
-        <View className="gap-2">
-          <View className="overflow-hidden rounded-2xl bg-card">
-            {rows.map(([label, menu], index) => (
-              <SettingsSelectRow
-                key={label}
-                label={label}
-                value={menu.value}
-                borderTop={index > 0}
-                actions={menu.items.map(({ id, title, on }) => ({
-                  id,
-                  title,
-                  state: on ? "on" : "off",
-                  attributes: { keepsMenuPresented: id !== "all" },
-                }))}
-                onSelect={(id) => setDraft((current) => menu.select(id, current))}
-              />
-            ))}
+        {sections.map(({ key, rows, includesMe, remove }, i) => (
+          <View key={key} className="gap-2">
+            {i > 0 ? (
+              <View className="flex-row items-center gap-3 px-3">
+                <View className="h-px flex-1 bg-border-subtle" />
+                <AppText className="text-sm font-semibold text-foreground-muted">{gt`OR`}</AppText>
+                <View className="h-px flex-1 bg-border-subtle" />
+              </View>
+            ) : null}
+            <View className="overflow-hidden rounded-2xl bg-card">
+              {rows.map((menu, index) => (
+                <SettingsSelectRow
+                  key={fields[index]!}
+                  label={fields[index]!}
+                  value={menu.value}
+                  borderTop={index > 0}
+                  actions={menu.items.map(({ id, title, on }) => ({
+                    id,
+                    title,
+                    state: on ? "on" : "off",
+                    attributes: { keepsMenuPresented: id !== "all" },
+                  }))}
+                  onSelect={(id) => setGroups(menu.select(id))}
+                />
+              ))}
+            </View>
+            <View className="flex-row items-center px-3">
+              <View className="flex-1">
+                {includesMe ? (
+                  <AppText className="text-sm text-foreground-muted">{gt`Includes threads you watch`}</AppText>
+                ) : null}
+              </View>
+              {sections.length > 1 ? (
+                <Button
+                  label={gt`Remove group`}
+                  size="compact"
+                  tone="text"
+                  onPress={() => setGroups(remove)}
+                />
+              ) : null}
+            </View>
           </View>
-          {draft.users.includes("me") ? (
-            <AppText className="px-3 text-sm text-foreground-muted">{gt`Includes threads you watch`}</AppText>
-          ) : null}
-        </View>
+        ))}
+        <Button
+          label={gt`Add OR group`}
+          icon="plus"
+          tone="text"
+          onPress={() => setGroups(addFilterGroup)}
+        />
       </ScreenScrollView>
       <View
         className="gap-2 border-t border-border-subtle px-4 pt-2"
@@ -140,7 +158,6 @@ export function ThreadFiltersScreen() {
     </KeyboardAvoidingView>
   );
 }
-/** Android only, from Filter threads; iOS lists workspaces in Tide's card. */
 export function WorkspacesScreen() {
   const gt = useGT();
   const navigation = useNavigation();

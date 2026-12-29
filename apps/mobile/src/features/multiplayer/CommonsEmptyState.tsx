@@ -19,6 +19,7 @@ export function useEmptyCommons(
 ) {
   const { filter } = useThreadWorkspaces();
   const shared = useAtomValue(sharedEnvironmentsAtom);
+  if (filter.or?.length) return null;
   const listed = filter.environments.length
     ? environments.filter((entry) => filter.environments.includes(entry.environmentId))
     : environments;

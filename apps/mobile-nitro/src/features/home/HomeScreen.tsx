@@ -1795,7 +1795,7 @@ function ChatsContent() {
     if (next === null) return false;
     void savePreferences({
       threadListFilters: applyFilter(savedFilters, {
-        ...filter,
+        users: filter.users,
         environments: [next],
         projects: [],
       }),
