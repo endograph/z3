@@ -1,8 +1,8 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomValue } from "@effect/atom-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { ACCESS_ENDED, ACCESS_ENDED_DETAIL } from "@t3tools/client-runtime/state/thread-access";
+import * as Atom from "effect/reactivity/Atom";
 import { useGT, useMessages } from "gt-react-native";
-import { useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -15,18 +15,22 @@ import {
   useHasOnlyInvitations,
 } from "../../state/invitations";
 
+// Search unmounts the section, which should come back as it was.
+const sharedWithYouOpenAtom = Atom.make(true).pipe(Atom.keepAlive);
+
 type OpenThread = (thread: EnvironmentThreadShell) => void;
 
 /** The threads other people let this person into, which stand in none of their own lists. */
 export function SharedWithYou({ onSelectThread }: { readonly onSelectThread: OpenThread }) {
   const gt = useGT();
   const rows = useAtomValue(sharedWithYouAtom);
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useAtom(sharedWithYouOpenAtom);
   if (!rows.length) return null;
   return (
     <View className="px-4">
       <Pressable
         accessibilityRole="button"
+        accessibilityLabel={gt`Shared with you`}
         accessibilityState={{ expanded: open }}
         onPress={() => setOpen(!open)}
         className="min-h-11 flex-row items-center gap-2 active:opacity-60"
