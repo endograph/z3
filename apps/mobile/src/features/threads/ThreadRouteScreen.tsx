@@ -215,7 +215,9 @@ const UNREACHABLE_WAIT_SETTLE_MS = 1_000;
 // The inspector pane's bar belongs to ThreadInspectorHeader; the fallback must not draw its own.
 const InspectorHeaderShownContext = createContext(false);
 
-function ThreadRouteFallbackLayout(props: {
+export function ThreadRouteFallbackLayout(props: {
+  /** What the bar says instead of "Thread". */
+  readonly title?: string;
   readonly children: ReactNode;
   readonly subtitle?: string;
 }) {
@@ -227,7 +229,7 @@ function ThreadRouteFallbackLayout(props: {
       header={
         inspectorHeaderShown ? undefined : (
           <AppBar
-            title={gt`Thread`}
+            title={props.title ?? gt`Thread`}
             {...(props.subtitle === undefined ? {} : { subtitle: props.subtitle })}
             onBackToList={goBack}
             hideBottomBorder
@@ -264,7 +266,9 @@ interface ThreadRouteScreenProps extends ThreadRouteScreenRouteProps {
 }
 
 /** A centered message column for the thread route, the same width on every screen. */
-function ThreadRouteMessage(props: {
+export function ThreadRouteMessage(props: {
+  /** What the bar says instead of "Thread". */
+  readonly header?: string;
   readonly title: string;
   readonly detail: string;
   readonly subtitle?: string;
@@ -276,6 +280,7 @@ function ThreadRouteMessage(props: {
   const inset = Platform.OS === "ios" ? headerInset : 0;
   return (
     <ThreadRouteFallbackLayout
+      {...(props.header === undefined ? {} : { title: props.header })}
       {...(props.subtitle === undefined ? {} : { subtitle: props.subtitle })}
     >
       <ScreenScrollView
@@ -304,7 +309,7 @@ function ThreadRouteMessage(props: {
 }
 
 /** One of the thread route's pill buttons; they split the message column's width evenly. */
-function ThreadRouteButton(props: {
+export function ThreadRouteButton(props: {
   readonly label: string;
   readonly onPress: () => void;
   readonly tone: "primary" | "secondary";

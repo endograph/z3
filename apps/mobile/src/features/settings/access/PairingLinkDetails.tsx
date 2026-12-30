@@ -181,7 +181,9 @@ export function PairingLinkDetails(props: {
         <PermissionTable environments={[{ ...environment, online: true, scopes: link.scopes }]} />
       ) : null}
       <SettingsSection separated>
-        {option === null ? null : <SendLinkRows url={option.url} />}
+        {option === null ? null : (
+          <SendLinkRows url={option.url} copyLabel={gt`Copy pairing link`} />
+        )}
         {credential === null && environment.online && environment.canCreateLink ? (
           <ListActionRow
             icon="plus"
@@ -212,13 +214,20 @@ export function PairingLinkDetails(props: {
 }
 
 /** Copies a pairing link or opens the share sheet for it. The link is a secret: never log it. */
-export function SendLinkRows({ url }: { readonly url: string }) {
+export function SendLinkRows({
+  url,
+  copyLabel,
+}: {
+  readonly url: string;
+  /** Names what the link does: a plain "Copy link" is one that lets nobody in. */
+  readonly copyLabel: string;
+}) {
   const gt = useGT();
   return (
     <>
       <ListActionRow
         icon="doc.on.doc"
-        label={gt`Copy link`}
+        label={copyLabel}
         onPress={() => copyTextWithHaptic(url, { target: "pairing link" })}
       />
       <ListActionRow

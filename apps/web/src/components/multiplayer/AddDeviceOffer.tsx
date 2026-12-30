@@ -142,6 +142,7 @@ function DeviceLink({
   readonly used: boolean;
   readonly handheld: boolean;
 }) {
+  const gt = useGT();
   const pairingUrl = memberPairingUrl(window.location.origin, link.token);
   const url = sharedPairingUrl(pairingUrl);
   const appLink = commonsAppLink(pairingUrl, readClientOs());
@@ -156,6 +157,7 @@ function DeviceLink({
           <MemberLinkCode
             url={url}
             scannable={!handheld}
+            copyLabel={gt`Copy device link`}
             note={
               isSignInLink(link.token) ? (
                 <T>Sign in there with the email or key you were invited with.</T>

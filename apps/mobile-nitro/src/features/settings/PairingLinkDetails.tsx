@@ -180,7 +180,7 @@ export function PairingLinkDetails(props: {
         {option === null ? null : (
           <ActionRow
             icon="doc.on.doc"
-            title={m(msg("Copy link"))}
+            title={m(msg("Copy pairing link"))}
             onPress={() => copyText(option.url)}
           />
         )}

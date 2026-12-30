@@ -5,6 +5,7 @@ import {
   JOIN_UNREACHABLE,
 } from "@t3tools/client-runtime/member-join";
 import type { ClientOs } from "@t3tools/contracts/baseSchemas";
+import { destinationPath } from "@t3tools/shared/destinationLinks";
 import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { type ReactNode, useState } from "react";
@@ -28,6 +29,7 @@ import {
   COMMONS_MAC_DOWNLOAD,
   COMMONS_TESTFLIGHT_URL,
   commonsAppLink,
+  destinationAppLink,
   isHandheld,
   readClientOs,
   whenAppStaysClosed,
@@ -53,7 +55,14 @@ export function SharedPairing({
   const [failure, setFailure] = useState<string | null>(null);
   const { copyToClipboard, isCopied } = useCopyToClipboard();
   const code = resume?.code ?? commons.token;
-  const appLink = resume ? null : commonsAppLink(commons.url, os);
+  const { destination } = commons;
+  const appLink = resume
+    ? null
+    : destination
+      ? destinationAppLink(destination, os)
+      : commonsAppLink(commons.url, os);
+  // A plain link needs no joining first, so a signed-out visitor most likely wants this browser.
+  const browserFirst = appLink === null || destination !== undefined;
   const showsQrCode =
     !resume && !isHandheld(os) && !isLocalLoopbackHost(new URL(commons.url).hostname);
 
@@ -80,13 +89,15 @@ export function SharedPairing({
   };
   const browserButton = (
     <Button
-      size={appLink === null ? "xl" : "lg"}
-      variant={appLink === null ? "default" : "ghost-muted"}
+      size={browserFirst ? "xl" : "lg"}
+      variant={browserFirst ? "default" : "ghost-muted"}
       disabled={busy}
       onClick={joinInBrowser}
     >
       {resume ? (
         gt`Continue`
+      ) : destination ? (
+        <T>Continue in browser</T>
       ) : appLink === null ? (
         <T>Use the browser</T>
       ) : (
@@ -112,6 +123,8 @@ export function SharedPairing({
         description={
           resume ? (
             <T>Your email is confirmed. One more step and you're in.</T>
+          ) : destination ? (
+            <T>Sign in to open this link. It opens only for people who already have access.</T>
           ) : (
             <>
               <T>
@@ -130,18 +143,20 @@ export function SharedPairing({
       />
       <div className="mt-6 flex flex-col gap-6 sm:flex-row sm:items-start">
         <div className="flex min-w-0 flex-1 flex-col gap-2">
+          {destination ? browserButton : null}
           {appLink === null ? null : (
             <>
               <Button
-                size="xl"
+                size={browserFirst ? "lg" : "xl"}
+                variant={browserFirst ? "outline" : "default"}
                 render={<a href={appLink} rel="noreferrer" />}
                 onClick={() => whenAppStaysClosed(() => setHelp("stuck"))}
               >
-                <T>Open the app</T>
+                {destination ? <T>Open in Z3</T> : <T>Open the app</T>}
               </Button>
               <Button
                 size="lg"
-                variant="outline"
+                variant={browserFirst ? "ghost-muted" : "outline"}
                 aria-expanded={help !== null}
                 onClick={() => setHelp(help === "get" ? null : "get")}
               >
@@ -150,11 +165,15 @@ export function SharedPairing({
               <div aria-live="polite">
                 {help === null ? null : (
                   <GetTheApp os={os} stuck={help === "stuck"}>
-                    <T>
-                      Then open this same link again. Looking at this page does not use it up. If it
-                      has expired by then, ask for a new one.
-                    </T>
-                    {help === "stuck" ? null : (
+                    {destination ? (
+                      <T>Then open this same link again.</T>
+                    ) : (
+                      <T>
+                        Then open this same link again. Looking at this page does not use it up. If
+                        it has expired by then, ask for a new one.
+                      </T>
+                    )}
+                    {help === "stuck" || destination ? null : (
                       <span className="mt-2 block">
                         <T>Already have it? Choose “Open the app”.</T>
                       </span>
@@ -164,7 +183,7 @@ export function SharedPairing({
               </div>
             </>
           )}
-          {browserButton}
+          {destination ? null : browserButton}
           {failure === null ? null : (
             <Alert variant="error">
               <AlertDescription>{failure}</AlertDescription>
@@ -174,7 +193,11 @@ export function SharedPairing({
         {showsQrCode ? (
           <div className="flex items-center gap-4 sm:w-40 sm:flex-col sm:gap-2 sm:text-center">
             <QRCodeSvg
-              value={sharedPairingUrl(commons.url)}
+              value={
+                destination
+                  ? new URL(commons.url).origin + destinationPath(destination)
+                  : sharedPairingUrl(commons.url)
+              }
               size={128}
               marginSize={2}
               level="M"
