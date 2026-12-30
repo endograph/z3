@@ -116,6 +116,15 @@ export class CloudManagedEndpointRuntime extends Context.Service<
   }
 >()("t3/cloud/ManagedEndpointRuntime/CloudManagedEndpointRuntime") {}
 
+/**
+ * The local address a tunnel configured by this host leads to. T3 Connect's tunnels are configured
+ * by the relay and leave it out.
+ */
+export const LocalOrigin = Context.Reference<string | undefined>(
+  "t3/cloud/ManagedEndpointRuntime/LocalOrigin",
+  { defaultValue: () => undefined },
+);
+
 interface ActiveConnector {
   readonly child: ChildProcessSpawner.ChildProcessHandle;
   readonly executable: RelayClient.AvailableRelayClient;
@@ -192,6 +201,7 @@ const encodeHttp2Fallback = Schema.encodeSync(Http2Fallback);
 // on every reconcile.
 const RELAY_CLIENT_INSTALL_RETRY_INTERVAL_MS = 10 * 60_000;
 export const RELAY_CLIENT_LOG_FILE = "relay-client.ndjson";
+const COMMONS_CLIENT_LOG_FILE = "commons-address.ndjson";
 
 /** Preserve user-chosen PATH binaries and overrides; CLI downloads require consent. */
 function needsPinnedRelayClient(executable: RelayClient.RelayClientStatus): boolean {
@@ -331,6 +341,7 @@ export const make = Effect.gen(function* () {
   const httpClient = HttpClient.withScope(yield* HttpClient.HttpClient);
   // Without T3 Connect no connector ever runs, whoever asks for one.
   const connectAllowed = ManagedLimits.allowsConnect(yield* ManagedPolicy.ManagedPolicy);
+  const configuredOrigin = yield* LocalOrigin;
   const activeRef = yield* Ref.make<ActiveConnector | null>(null);
   const desiredConfigRef = yield* Ref.make<RelayManagedEndpointRuntimeConfig | null>(null);
   const connectedOrConfiguredAtRef = yield* Ref.make(0);
@@ -425,7 +436,10 @@ export const make = Effect.gen(function* () {
 
   const { logsDir } = yield* ServerConfig.ServerConfig;
   const path = yield* Path.Path;
-  const relayClientLogPath = path.join(logsDir, RELAY_CLIENT_LOG_FILE);
+  const relayClientLogPath = path.join(
+    logsDir,
+    configuredOrigin === undefined ? RELAY_CLIENT_LOG_FILE : COMMONS_CLIENT_LOG_FILE,
+  );
   // Synchronous appends avoid a flush timer for this low-volume log.
   const fallbackLoggers = yield* Effect.service(Logger.CurrentLoggers);
   let writeFailureReported = false;
@@ -1241,6 +1255,8 @@ export const make = Effect.gen(function* () {
               executable.executablePath,
               [
                 "tunnel",
+                // The ingress rules in someone's own cloudflared configuration would win over --url.
+                ...(configuredOrigin === undefined ? [] : ["--config", "/dev/null"]),
                 "--no-autoupdate",
                 "--loglevel",
                 "info",
@@ -1250,6 +1266,7 @@ export const make = Effect.gen(function* () {
                 "127.0.0.1:0",
                 ...(http2 ? ["--protocol", "http2"] : []),
                 "run",
+                ...(configuredOrigin === undefined ? [] : ["--url", configuredOrigin]),
               ],
               {
                 detached: false,
