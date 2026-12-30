@@ -4,6 +4,7 @@ import {
   createSharingGate,
   type MultiplayerMemory,
 } from "@t3tools/client-runtime/state/multiplayer";
+import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import { createInvitationAtoms } from "@t3tools/client-runtime/state/thread-sharing";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -60,6 +61,13 @@ export const invitations = createInvitationAtoms({
   connectionStateAtom: environmentCatalog.stateAtom,
   invitedThreadsAtom: multiplayerEnvironment.invitedThreadsAtom,
 });
+
+/** The commons this person is in. */
+export const sharedEnvironmentIdsAtom = Atom.make((get) =>
+  [...enabledEnvironmentIds(get(environmentCatalog.catalogValueAtom))].filter(
+    (environmentId) => get(multiplayerEnvironment.stateAtom(environmentId)) !== null,
+  ),
+).pipe(Atom.withLabel("nitro-shared-environment-ids"));
 
 /** Whether there is nothing to work in or read any more: the owners took back every invitation. */
 export const everythingEndedAtom = Atom.make((get) =>

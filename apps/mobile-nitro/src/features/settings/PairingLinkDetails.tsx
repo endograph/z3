@@ -215,7 +215,7 @@ export function PairingLinkDetails(props: {
 
 const QR_SIZE = 232;
 
-function PairingQrCode({ url }: { readonly url: string }) {
+export function PairingQrCode({ url }: { readonly url: string }) {
   // Its own uncached loader: the app's shared SVG loaders keep their source, and this one is a
   // credential.
   const loader = useMemo(() => {

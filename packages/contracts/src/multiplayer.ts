@@ -117,6 +117,8 @@ export const Member = Schema.Struct({
   /** None for someone who has not used their link yet. */
   devices: NonNegativeInt,
   removableKeys: Schema.optionalKey(Schema.Array(MemberKeyId)),
+  /** What they sign in with, while that still lets them in. Only for the environment's owner. */
+  email: Schema.optionalKey(NormalizedEmail),
 });
 export type Member = typeof Member.Type;
 

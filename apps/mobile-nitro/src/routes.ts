@@ -255,6 +255,9 @@ export type DetailRoutes = AddProjectRoutes & {
   ThreadBackgroundWork: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
   ThreadPullRequests: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
   InviteToThread: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
+  /** apps/mobile's ShareCommonsSheet and its step that adds people. */
+  ShareCommons: { readonly environmentId: EnvironmentId };
+  AddToCommons: { readonly environmentId: EnvironmentId; readonly withoutEmail: boolean };
   ShareThread: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
   ThreadHandoff: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
   ThreadWorkspace: {

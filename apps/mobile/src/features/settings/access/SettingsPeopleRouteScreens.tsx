@@ -4,34 +4,22 @@ import {
   memberLinkDescription,
   deviceSignOutWarning,
   deviceActivity,
+  listedMembers,
   unlinkWarning,
 } from "@t3tools/client-runtime/member-people";
-import { useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { type StaticScreenProps, useNavigation } from "@react-navigation/native";
-import { memberInvitation } from "@t3tools/client-runtime/member-enrollment";
-import { memberPairingUrl } from "@t3tools/client-runtime/member-link";
-import {
-  invitationNeedsLink,
-  isMemberLinkUsed,
-  isSignInLink,
-  listedMembers,
-  memberActions,
-  newMemberLink,
-  type NewMemberLink,
-} from "@t3tools/client-runtime/member-people";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   ENVIRONMENT_INSTRUCTIONS_MAX_LENGTH,
   ENVIRONMENT_PURPOSE_MAX_LENGTH,
-  type Member,
   type MemberId,
   type MultiplayerAction,
   type MultiplayerPeople,
 } from "@t3tools/contracts/multiplayer";
-import { part, plural, useGT } from "gt-react-native";
 import { type ReactNode, useState } from "react";
-import { Keyboard, View } from "react-native";
+import { Keyboard } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { AppBarProps } from "../../../components/ui/AppBar.types";
@@ -41,28 +29,15 @@ import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListInputRow } from "../../../components/ui/ListInputRow";
 import { ListRow } from "../../../components/ui/ListRow";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
-import { ListToggleRow } from "../../../components/ui/ListToggleRow";
 import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
 import { tryCopyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
-import { useEnvironmentPresentation } from "../../../state/presentation";
-import { multiplayerEnvironment } from "../../../state/threads";
 import { OwnerJoinSection } from "../../multiplayer/BetaGate";
-import { MemberAvatar } from "../../multiplayer/MemberAvatar";
+import { MemberRow, PersonDetails, useCommons } from "../../multiplayer/CommonsPeople";
 import { memberIdentity } from "../../multiplayer/memberDevice";
-import { sharedPairingUrl } from "../../multiplayer/pairingLinks";
-import {
-  sharedEnvironmentsAtom,
-  useMultiplayer,
-  useMultiplayerAction,
-} from "../../multiplayer/useMultiplayer";
+import { sharedEnvironmentsAtom, useMultiplayerAction } from "../../multiplayer/useMultiplayer";
 import { SettingsScreen } from "../components/SettingsScreen";
 import { SettingsSection } from "../components/SettingsSection";
-import { SettingsSelectRow } from "../components/SettingsSelectRow";
 import { pushSettingsPage } from "../settings-navigation";
-import { PairingQrCode, SendLinkRows } from "./PairingLinkDetails";
-import { usePairingEndpoints } from "./useEnvironmentAccess";
-
-const NAME_MAX_LENGTH = 40;
 
 /** Who works in a commons: in the one the page was opened for, or in each that is connected. */
 export function SettingsPeopleRouteScreen({
@@ -106,19 +81,19 @@ function CommonsPeople({ environmentId }: { readonly environmentId: EnvironmentI
         {listedMembers(people).map((member) => (
           <MemberRow
             key={member.id}
-            environmentId={environmentId}
             people={people}
             member={member}
+            onOpen={() =>
+              pushSettingsPage(navigation, "SettingsPerson", { environmentId, memberId: member.id })
+            }
           />
         ))}
-        {people.canManage ? (
-          <ListActionRow
-            icon="plus"
-            label={gt`Add person`}
-            disabled={!connected}
-            onPress={() => pushSettingsPage(navigation, "SettingsAddPerson", { environmentId })}
-          />
-        ) : null}
+        <ListActionRow
+          icon="person.badge.plus"
+          label={gt({ context: "verb, lets people into a commons" })`Share`}
+          disabled={!connected}
+          onPress={() => navigation.navigate("ShareCommons", { environmentId })}
+        />
       </SettingsSection>
       {people.apps.map((app) => (
         <SettingsSection
@@ -206,34 +181,6 @@ function CommonsPeople({ environmentId }: { readonly environmentId: EnvironmentI
       <OwnerJoinSection environmentId={environmentId} people={people} />
       <CommonsTexts environmentId={environmentId} people={people} />
     </>
-  );
-}
-
-function MemberRow(props: {
-  readonly environmentId: EnvironmentId;
-  readonly people: MultiplayerPeople;
-  readonly member: Member;
-}) {
-  const gt = useGT();
-  const navigation = useNavigation();
-  const devices = useDevicesText();
-  const { environmentId, people, member } = props;
-  const { isMe, canLinkDevice } = memberActions(people, member);
-  const row = {
-    leading: <MemberAvatar name={member.name} />,
-    label: member.name,
-    description: devices(member),
-    ...(isMe ? { detail: gt({ context: "marks yourself in a list of people" })`You` } : {}),
-  };
-  // A page about someone else has nothing for people who can't manage them.
-  if (!canLinkDevice) return <ListRowLayout {...row} />;
-  return (
-    <ListRow
-      {...row}
-      onPress={() =>
-        pushSettingsPage(navigation, "SettingsPerson", { environmentId, memberId: member.id })
-      }
-    />
   );
 }
 
@@ -423,18 +370,13 @@ function MyPublicKey() {
   );
 }
 
-/** What this person may do with one person of a commons, themselves included. */
 export function SettingsPersonRouteScreen({
   route,
 }: StaticScreenProps<{ readonly environmentId: EnvironmentId; readonly memberId: MemberId }>) {
   const { environmentId, memberId } = route.params;
   const gt = useGT();
   const navigation = useNavigation();
-  const devices = useDevicesText();
   const { people, label, connected } = useCommons(environmentId);
-  const run = useMultiplayerAction(environmentId);
-  const [link, setLink] = useState<NewMemberLink | null>(null);
-  const [busy, setBusy] = useState<"link" | "name" | "key" | "remove" | null>(null);
   const member = people && listedMembers(people).find(({ id }) => id === memberId);
   if (!people || !member) {
     return (
@@ -447,348 +389,19 @@ export function SettingsPersonRouteScreen({
       </PeoplePage>
     );
   }
-  const { canRename, canLinkDevice, canRemove, removableKeys } = memberActions(people, member);
-  const during = async (what: NonNullable<typeof busy>, action: () => Promise<unknown>) => {
-    setBusy(what);
-    await action();
-    setBusy(null);
-  };
-  const createLink = () =>
-    during("link", async () => {
-      const action = { type: "device.link", memberId } as const;
-      const result = await run(action);
-      if (result) setLink(newMemberLink(people, member.name, action, result));
-    });
-  const rename = (value: string) => {
-    const name = value.trim().slice(0, NAME_MAX_LENGTH);
-    if (name === "" || name === member.name) return;
-    void during("name", () => run({ type: "name.set", name }));
-  };
-  const remove = () =>
-    during("remove", async () => {
-      if ((await run({ type: "member.remove", memberId })) && navigation.isFocused())
-        navigation.goBack();
-    });
-  const disabled = !connected || busy !== null;
-  const shownLink = link !== null && !isMemberLinkUsed(people, link) ? link : null;
   return (
     <PeoplePage title={member.name} subtitle={label} disconnected={!connected}>
-      {shownLink === null ? null : (
-        <MemberLink
-          key={shownLink.token}
-          environmentId={environmentId}
-          link={shownLink}
-          isMine={memberId === people.me}
-        />
-      )}
-      <SettingsSection
-        separated
-        footer={
-          member.devices === 0
-            ? gt`A new link replaces the one they have not used.`
-            : gt`A link signs in one more browser or phone as ${{ name: member.name }}.`
-        }
-      >
-        <ListRowLayout
-          leading={<MemberAvatar name={member.name} />}
-          label={member.name}
-          description={devices(member)}
-        />
-        {canRename ? (
-          <ListActionRow
-            icon="pencil"
-            label={gt`Change name`}
-            disabled={disabled}
-            loading={busy === "name"}
-            onPress={() =>
-              void Dialog.prompt({
-                title: gt`Your name`,
-                message: gt`Others in the commons see it.`,
-                initialValue: member.name,
-                confirmText: gt({ context: "verb, save a form" })`Save`,
-                onConfirm: rename,
-              })
-            }
-          />
-        ) : null}
-        {canLinkDevice ? (
-          <ListActionRow
-            icon="link"
-            label={member.devices === 0 ? gt`New link` : gt`Add a device`}
-            disabled={disabled}
-            loading={busy === "link"}
-            onPress={() => void createLink()}
-          />
-        ) : null}
-      </SettingsSection>
-      {removableKeys.map((keyId) => (
-        <SettingsSection key={keyId}>
-          <Text selectable textRole="footnote" className="px-4 py-3 font-mono text-foreground">
-            {keyId}
-          </Text>
-          <ListActionRow
-            icon="xmark.circle"
-            tone="danger"
-            label={gt`Remove key`}
-            disabled={disabled}
-            onPress={() =>
-              void Dialog.confirm({
-                title: gt`Remove this key and sign out its devices?`,
-                confirmText: gt`Remove key`,
-                destructive: true,
-                onConfirm: () =>
-                  void during("key", () => run({ type: "member.key.remove", memberId, keyId })),
-              })
-            }
-          />
-        </SettingsSection>
-      ))}
-      {canRemove ? (
-        <SettingsSection>
-          <ListActionRow
-            icon="xmark.circle"
-            tone="danger"
-            label={gt`Remove from the commons`}
-            disabled={disabled}
-            loading={busy === "remove"}
-            onPress={() =>
-              void Dialog.confirm({
-                title: gt`Remove ${{ name: member.name }}?`,
-                message: gt`Their devices are signed out, their agents stop, and their coding agent accounts are signed out here. Their messages stay, and so do other logins they added.`,
-                confirmText: gt({ context: "verb, remove a person" })`Remove`,
-                destructive: true,
-                onConfirm: () => void remove(),
-              })
-            }
-          />
-        </SettingsSection>
-      ) : null}
+      <PersonDetails
+        environmentId={environmentId}
+        people={people}
+        member={member}
+        connected={connected}
+        onRemoved={() => {
+          if (navigation.isFocused()) navigation.goBack();
+        }}
+      />
     </PeoplePage>
   );
-}
-
-export function SettingsAddPersonRouteScreen({
-  route,
-}: StaticScreenProps<{ readonly environmentId: EnvironmentId }>) {
-  const { environmentId } = route.params;
-  const gt = useGT();
-  const { people, label, connected } = useCommons(environmentId);
-  const access = useAtomValue(multiplayerEnvironment.accessAtom(environmentId));
-  const canInviteByEmail = access?.canInvite === true;
-  const run = useMultiplayerAction(environmentId);
-  const [name, setName] = useState("");
-  const [inviteMode, setInviteMode] = useState<"email" | "link" | null>(null);
-  const [showAdvanced, setShowAdvanced] = useState(false);
-  const [email, setEmail] = useState("");
-  const [keys, setKeys] = useState("");
-  const [secret, setSecret] = useState(false);
-  const [problem, setProblem] = useState(false);
-  const [adding, setAdding] = useState(false);
-  const [link, setLink] = useState<NewMemberLink | null>(null);
-  const activeMode = inviteMode ?? (canInviteByEmail ? "email" : "link");
-  const effectiveEmail = activeMode === "email" ? email : "";
-  const needsLink = invitationNeedsLink(effectiveEmail, keys);
-  if (people === null || !people.canManage) return <UnavailablePage people={people} />;
-  if (link !== null) {
-    return (
-      <PeoplePage title={link.name} subtitle={label}>
-        {isMemberLinkUsed(people, link) ? (
-          <Text
-            accessibilityLiveRegion="polite"
-            className="px-2 text-base text-foreground-muted"
-          >{gt`${{ name: link.name }} is in. The link no longer works.`}</Text>
-        ) : (
-          <MemberLink environmentId={environmentId} link={link} />
-        )}
-      </PeoplePage>
-    );
-  }
-  const add = async () => {
-    const trimmed = name.trim();
-    const action =
-      activeMode === "email" && !effectiveEmail.trim()
-        ? null
-        : memberInvitation(trimmed, effectiveEmail, keys, secret || needsLink);
-    setProblem(action === null);
-    if (action === null) return;
-    Keyboard.dismiss();
-    setAdding(true);
-    const result = await run(action);
-    setAdding(false);
-    if (result) setLink(newMemberLink(people, trimmed, action, result));
-  };
-  return (
-    <PeoplePage
-      title={gt`Add person`}
-      subtitle={label}
-      disconnected={!connected}
-      confirm={{
-        label: gt`Add person`,
-        disabled: !connected || name.trim() === "",
-        loading: adding,
-        onPress: () => void add(),
-      }}
-    >
-      <SettingsSection
-        footer={gt`A commons is a separate machine you share with people who were invited. Everyone in it can see and change everything there. Each person signs in to their own coding agents. All other logins saved there, such as GitHub, are for everyone.`}
-      >
-        <ListInputRow
-          label={gt`Name`}
-          value={name}
-          onChangeText={(next) => setName(next.slice(0, NAME_MAX_LENGTH))}
-          autoFocus
-          disabled={adding}
-          returnKeyType="done"
-        />
-        {access?.emailOriginMissing ? (
-          <Text
-            textRole="footnote"
-            className="px-4 py-3"
-          >{gt`Set T3CODE_EMAIL_ORIGINS on the server to enable email sign-in.`}</Text>
-        ) : null}
-        {canInviteByEmail ? (
-          <SettingsSelectRow
-            label={gt`Sign-in`}
-            value={activeMode === "email" ? gt`Email` : gt`Invite link`}
-            actions={[
-              {
-                id: "email",
-                title: gt`Email`,
-                state: activeMode === "email" ? ("on" as const) : ("off" as const),
-              },
-              {
-                id: "link",
-                title: gt`Invite link`,
-                state: activeMode === "link" ? ("on" as const) : ("off" as const),
-              },
-            ]}
-            onSelect={(id) => setInviteMode(id === "email" ? "email" : "link")}
-          />
-        ) : null}
-        {activeMode === "email" ? (
-          <ListInputRow
-            label={gt`Email`}
-            accessibilityLabel={gt`Required email`}
-            placeholder={gt`name@example.com`}
-            keyboard="verbatim"
-            value={email}
-            onChangeText={setEmail}
-            disabled={adding}
-            returnKeyType="done"
-          />
-        ) : null}
-      </SettingsSection>
-      <SettingsSection problem={problem ? gt`Check the email address and public keys.` : undefined}>
-        <ListActionRow
-          icon={showAdvanced ? "chevron.up" : "chevron.down"}
-          label={showAdvanced ? gt`Less options` : gt`More options`}
-          onPress={() => setShowAdvanced((open) => !open)}
-        />
-        {showAdvanced ? (
-          <>
-            <ListInputRow
-              label={gt`Public keys`}
-              accessibilityLabel={gt`Allowed public keys, separated by commas`}
-              placeholder={gt`Optional`}
-              keyboard="verbatim"
-              value={keys}
-              onChangeText={setKeys}
-              disabled={adding}
-              returnKeyType="done"
-            />
-            {!needsLink ? (
-              <ListToggleRow
-                label={gt`Also require a one-time invite link`}
-                value={secret}
-                disabled={adding}
-                onValueChange={setSecret}
-              />
-            ) : null}
-          </>
-        ) : null}
-      </SettingsSection>
-    </PeoplePage>
-  );
-}
-
-/** The link that lets a person or their next device in. Only the screen that made it has it. */
-function MemberLink(props: {
-  readonly environmentId: EnvironmentId;
-  readonly link: NewMemberLink;
-  readonly isMine?: boolean;
-}) {
-  const gt = useGT();
-  const { link } = props;
-  const endpoints = usePairingEndpoints(props.environmentId);
-  const [endpointId, setEndpointId] = useState<string | null>(null);
-  const endpoint = endpoints.find(({ id }) => id === endpointId) ?? endpoints[0];
-  const title = gt`Link for ${{ name: link.name }}`;
-  if (endpoint === undefined) {
-    return (
-      <SettingsSection title={title}>
-        <Text textRole="body" className="px-4 py-3 text-foreground-muted">
-          {gt`No address to share. Connect to the commons through an address that others can reach, then make a new link.`}
-        </Text>
-      </SettingsSection>
-    );
-  }
-  const url = sharedPairingUrl(memberPairingUrl(endpoint.httpBaseUrl, link.token));
-  return (
-    <>
-      <View className="items-center">
-        <PairingQrCode url={url} />
-      </View>
-      <SettingsSection
-        title={title}
-        footer={
-          isSignInLink(link.token)
-            ? gt`Sign in with the invited email or public key.`
-            : props.isMine
-              ? gt`Works once, for one device.`
-              : gt`It pairs one device, once. Send it to that person only.`
-        }
-      >
-        <SendLinkRows url={url} />
-        {endpoints.length > 1 ? (
-          <SettingsSelectRow
-            label={gt`Address`}
-            value={endpoint.label}
-            actions={endpoints.map((candidate) => ({
-              id: candidate.id,
-              title: candidate.label,
-              subtitle: candidate.httpBaseUrl,
-              state: candidate.id === endpoint.id ? ("on" as const) : ("off" as const),
-            }))}
-            onSelect={setEndpointId}
-          />
-        ) : null}
-      </SettingsSection>
-    </>
-  );
-}
-
-function useCommons(environmentId: EnvironmentId) {
-  const people = useMultiplayer(environmentId)?.people ?? null;
-  const { presentation } = useEnvironmentPresentation(environmentId);
-  return {
-    people,
-    label: presentation?.entry.target.label ?? "",
-    connected: presentation?.connection.phase === "connected",
-  };
-}
-
-function useDevicesText() {
-  const gt = useGT();
-  return (member: Member) =>
-    member.devices === 0
-      ? gt`Not connected yet`
-      : gt`${plural(
-          { count: member.devices },
-          {
-            one: part`${{ count: member.devices }} device`,
-            other: part`${{ count: member.devices }} devices`,
-          },
-        )}`;
 }
 
 function PeoplePage(

@@ -6,6 +6,10 @@ import { LocalPreviewScreen } from "../features/browser/LocalPreviewScreen.tsx";
 import { DevicePreviewScreen } from "../features/devices/DevicePreviewScreen.tsx";
 import { ThreadGroupEditSheet } from "../features/home/ThreadGroupEditSheet.tsx";
 import { MemberProfileScreen } from "../features/multiplayer/MemberProfileScreen.tsx";
+import {
+  AddToCommonsScreen,
+  ShareCommonsScreen,
+} from "../features/multiplayer/ShareCommonsScreen.tsx";
 import { ThreadFiltersScreen } from "../features/home/WorkspacesScreen.tsx";
 import { ThreadArrangementSheet } from "../features/home/ThreadArrangementSheet.tsx";
 import { ThreadAttachmentScreen } from "../features/files/AttachmentScreen.tsx";
@@ -307,6 +311,12 @@ export function detailScreens(m: MessageResolver) {
         component={ThreadPullRequestsScreen}
         options={{ title: m(msg("Linked pull requests")) }}
       />
+      <DetailStack.Screen
+        name="AddToCommons"
+        component={AddToCommonsScreen}
+        options={{ title: m(msg("Add people")) }}
+      />
+      <DetailStack.Screen name="ShareCommons" component={ShareCommonsScreen} />
       <DetailStack.Screen
         name="InviteToThread"
         component={ShareThreadScreen}

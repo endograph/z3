@@ -156,7 +156,7 @@ import {
   useEnvironmentProviders,
   usePrimaryEnvironmentId,
 } from "../state/environments";
-import { useOwnEnvironments } from "../state/multiplayer";
+import { sharedEnvironmentsAtom, useOwnEnvironments } from "../state/multiplayer";
 import {
   readVisibleThreadShells,
   useAnyEnvironmentHiding,
@@ -293,6 +293,7 @@ import { Checkbox } from "./ui/checkbox";
 import { ProjectFilePicker } from "./files/ProjectFilePicker";
 import { openLinkPullRequestDialog } from "./pullRequest/LinkPullRequestDialog";
 import { canShareThreadAtom } from "../state/threadSharing";
+import { shareCommonsDialog } from "./multiplayer/shareCommonsDialogState";
 import { shareThreadDialog } from "./multiplayer/shareThreadDialogState";
 import { openUseInAnotherApp } from "./mcp/useInAnotherAppDialogStore";
 import { ProjectContentSearchDialog } from "./search/ProjectContentSearchDialog";
@@ -568,6 +569,7 @@ function OpenCommandPaletteDialog(props: {
   const activeThreadServerConfig = serverConfigs.get(
     activeThread?.environmentId ?? ("" as EnvironmentId),
   );
+  const commons = useAtomValue(sharedEnvironmentsAtom);
   const canShareActiveThread = useAtomValue(
     canShareThreadAtom(activeThread?.environmentId ?? null),
   );
@@ -1821,6 +1823,19 @@ function OpenCommandPaletteDialog(props: {
       icon: <UserPlusIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         shareThreadDialog.open(threadRef);
+      },
+    });
+  }
+
+  for (const environmentId of commons.keys()) {
+    actionItems.push({
+      kind: "action",
+      value: `action:share-commons:${environmentId}`,
+      searchTerms: ["share", "commons", "people", "invite", "add", "email", "link"],
+      title: gt`Share ${{ environment: environmentLabelById.get(environmentId) ?? "" }}…`,
+      icon: <UserPlusIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        shareCommonsDialog.open(environmentId);
       },
     });
   }
