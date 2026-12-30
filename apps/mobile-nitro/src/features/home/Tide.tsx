@@ -43,6 +43,7 @@ import { ThreadFace } from "../../ui/ThreadFace.tsx";
 import { useSafeArea } from "../../ui/safeArea.ts";
 import { useTheme } from "../../ui/theme.ts";
 import { useScreenSize } from "../thread/embedWidth.ts";
+import { botOrder } from "./botOrder.ts";
 import { sharedPeople } from "./WorkspacesScreen.tsx";
 
 const summarize = createEnvironmentRpcCommand(connectionAtomRuntime, {
@@ -182,13 +183,15 @@ export function Tide() {
       }),
     [data, now, environments],
   );
+  const botOrderKeyOf = useAtomValue(botOrder.orderKeyOfAtom);
   const bots = useMemo(
     () =>
       sortBotThreads(
         partitionBotThreads({ ...data, now, environmentId: null }).bots,
         Date.parse(now),
+        botOrderKeyOf,
       ),
-    [data, now],
+    [data, now, botOrderKeyOf],
   );
   const waiting = activity.statuses.filter(isNeedsYouStatus).length;
   const gestures = useMemo(() => {

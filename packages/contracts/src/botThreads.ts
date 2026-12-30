@@ -1,7 +1,8 @@
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { ThreadId } from "./baseSchemas.ts";
-import type { ThreadTag } from "./threadTags.ts";
+import { ThreadTag } from "./threadTags.ts";
 
 /**
  * foxnet first-class bots: threads tagged `bot` (or legacy unmigrated `group:bots`) appear in the
@@ -35,9 +36,59 @@ export function isBotThread(tags: ReadonlyArray<string> | null | undefined): boo
 }
 
 /**
+ * Hidden tag with a bot's fractional order key (see `@t3tools/shared/pinOrderKey`). Not
+ * `activeOrderKey`: that would place the thread in the main list once it is no longer a bot.
+ */
+const BOT_ORDER_TAG_PREFIX = "bot-order:";
+/** What the 64-character tag limit leaves for the key. */
+export const BOT_ORDER_KEY_MAX_LENGTH = 64 - BOT_ORDER_TAG_PREFIX.length;
+
+const decodeThreadTag = Schema.decodeUnknownOption(ThreadTag);
+
+/** Digits a-z, never ending in the lowest one: nothing would fit before such a key. */
+export function isBotOrderKey(key: string): boolean {
+  return key.length <= BOT_ORDER_KEY_MAX_LENGTH && /^[a-z]*[b-z]$/.test(key);
+}
+
+/**
+ * The bot's saved order key. The last valid tag wins: servers append, so while a move has written
+ * its new tag and not yet removed the old one, the bot already has its new place.
+ */
+export function botOrderKey(tags: ReadonlyArray<string> | null | undefined): string | null {
+  for (const tag of [...(tags ?? [])].reverse()) {
+    if (!tag.startsWith(BOT_ORDER_TAG_PREFIX)) continue;
+    const key = tag.slice(BOT_ORDER_TAG_PREFIX.length);
+    if (isBotOrderKey(key)) return key;
+  }
+  return null;
+}
+
+/**
+ * Tag writes that leave `orderKey` as the bot's only order tag, or none for null. The new tag goes
+ * first, so the bot never loses its place between two writes.
+ */
+export function planBotOrderTagChanges(
+  tags: ReadonlyArray<string> | null | undefined,
+  orderKey: string | null,
+): BotTagChange[] {
+  const wanted = orderKey === null ? null : `${BOT_ORDER_TAG_PREFIX}${orderKey}`;
+  const changes: BotTagChange[] = [];
+  if (wanted !== null && !tags?.includes(wanted)) {
+    changes.push({ tag: wanted as ThreadTag, tagged: true });
+  }
+  for (const stored of tags ?? []) {
+    if (!stored.startsWith(BOT_ORDER_TAG_PREFIX) || stored === wanted) continue;
+    // A stored tag can break a later tag rule; the server would refuse to remove it.
+    const tag = decodeThreadTag(stored);
+    if (Option.isSome(tag)) changes.push({ tag: tag.value, tagged: false });
+  }
+  return changes;
+}
+
+/**
  * Tag writes to mark or unmark a thread as a bot.
  * Marking adds `bot` first (so the thread never flickers out of Bots mid-write) and clears legacy
- * `group:bots` if present. Unmarking clears `bot` and legacy `group:bots`.
+ * `group:bots` if present. Unmarking clears `bot`, legacy `group:bots` and the bot's saved place.
  */
 export function planBotTagChanges(
   tags: ReadonlyArray<string> | null | undefined,
@@ -59,7 +110,7 @@ export function planBotTagChanges(
   if (hasLegacyBotsGroupTag(tags)) {
     changes.push({ tag: LEGACY_BOTS_GROUP_TAG, tagged: false });
   }
-  return changes;
+  return [...changes, ...planBotOrderTagChanges(tags, null)];
 }
 
 export const ThreadSummarizeStatusInput = Schema.Struct({
