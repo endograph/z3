@@ -239,6 +239,9 @@ import * as PersonalAccounts from "./multiplayer/PersonalAccounts.ts";
 import * as GuestHttp from "./guest/http.ts";
 import * as PeerGitBridge from "./peer/gitBridge/PeerGitBridge.ts";
 import * as LinkGitHttp from "./peer/gitBridge/linkGitHttp.ts";
+import * as PersonalTools from "./personalTools/PersonalTools.ts";
+import * as PersonalToolsHttp from "./personalTools/PersonalToolsHttp.ts";
+import * as PersonalToolsRelay from "./personalTools/PersonalToolsRelay.ts";
 import * as CommonsGitHubs from "./peer/gitBridge/CommonsGitHubs.ts";
 import * as LinkThreadHttp from "./peer/linkThreadHttp.ts";
 import * as CloudLink from "./cloud/CloudLink.ts";
@@ -1109,6 +1112,7 @@ const layerMakeRoutes = Layer.mergeAll(
     MultiplayerHttp.layer,
     LinkThreadHttp.layer,
     LinkGitHttp.layer.pipe(HttpRouter.provideRequest(CommonsGitHubs.layer)),
+    PersonalToolsHttp.layer.pipe(HttpRouter.provideRequest(ProjectionStoreV2.layer)),
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,
     PreviewTunnel.routeLayer,
@@ -1146,6 +1150,8 @@ const layerMakeRoutes = Layer.mergeAll(
     Layer.provide(FollowTurns.layer),
     Layer.provide(ProjectionStoreV2.layer),
   ),
+  // Lets people's own project MCP servers work in their threads in a commons they linked.
+  Layer.effectDiscard(PersonalTools.PersonalTools.pipe(Effect.flatMap((tools) => tools.start))),
   // Runs moves that waited for a turn to end, and settles any a restart cut short.
   Layer.effectDiscard(
     ThreadHandoff.ThreadHandoff.pipe(Effect.flatMap((handoff) => handoff.start_())),
@@ -1193,6 +1199,7 @@ const layerMakeRoutes = Layer.mergeAll(
       PeerGitBridge.layer,
       PeerClientPairing.layer,
       LinkedFollows.layer,
+      PersonalTools.layer,
     ).pipe(Layer.provideMerge(PeerMcpClient.layer), Layer.provideMerge(MemberLinks.layerPeerLinks)),
   ),
   // Grouped because `.pipe` is only typed up to 20 steps.
@@ -1593,6 +1600,7 @@ export const layerApplication = Layer.unwrap(
       Layer.provideMerge(
         CommandRelay.layer.pipe(
           Layer.provideMerge(McpGateway.layer),
+          Layer.provideMerge(PersonalToolsRelay.layer),
           Layer.provideMerge(McpClientOAuth.layer.pipe(Layer.provide(ServerSecretStore.layer))),
         ),
       ),
