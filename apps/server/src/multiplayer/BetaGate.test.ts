@@ -20,6 +20,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as AssetSigner from "../assets/AssetSigner.ts";
 import { makeDpopKey } from "../auth/dpop.testkit.ts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as McpOAuth from "../auth/McpOAuth.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import * as EnvironmentKeys from "../cloud/environmentKeys.ts";
@@ -28,6 +29,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as BetaGate from "./BetaGate.ts";
 import {
   betaBuildValues,
@@ -183,6 +185,81 @@ it.effect("a pass is checked before a code is spent, and admits the session it w
     expect(yield* Effect.flip(browser())).toMatchObject(refused);
     yield* browser(pass);
   }).pipe(Effect.provide(layerWith())),
+);
+
+it.effect("an app needs an owner with a pass to let it in, and none of its own after that", () =>
+  Effect.gen(function* () {
+    const auth = yield* EnvironmentAuth.EnvironmentAuth;
+    const oauth = yield* McpOAuth.McpOAuth;
+    const gate = yield* BetaGate.BetaGate;
+    const redirectUri = "https://claude.ai/api/mcp/auth_callback";
+    const urls = { issuer: origin, resource: `${origin}/mcp` };
+    const client = yield* oauth.register({ client_name: "Claude", redirect_uris: [redirectUri] });
+    const authorization = yield* oauth.validateAuthorization({
+      urls,
+      request: {
+        response_type: "code",
+        client_id: client.clientId,
+        redirect_uri: redirectUri,
+        code_challenge: "DeB41nTVkPwpbbYecrnqtVq7VXLezustdHAK4SWt13c",
+        code_challenge_method: "S256",
+      },
+    });
+    const path = "/api/auth/browser-session";
+    const shown = yield* showing(yield* issuePass(), "POST", origin + path);
+    const { sessionToken } = yield* auth
+      .createBrowserSession(yield* ownerCode, { deviceType: "desktop" })
+      .pipe(during(shown, "POST", path));
+    const sessions = yield* SessionStore.SessionStore;
+    const owner = `session:${(yield* sessions.verify(sessionToken)).sessionId}`;
+    const cookie = { cookie: `${sessions.cookieName}=${sessionToken}` };
+    const request = requestWith("/oauth/mcp/decision", cookie, "POST");
+    const connect = Effect.gen(function* () {
+      const approving = yield* oauth.approvingSession(request, authorization);
+      const approved = yield* oauth.approve({
+        request,
+        authorization,
+        decision: {
+          _tag: "browser-session",
+          access: "read-only",
+          csrfToken: approving?.csrfToken ?? "",
+        },
+      });
+      const issued = yield* oauth.exchangeCode({
+        request: requestWith("/oauth/token", {}, "POST"),
+        urls,
+        token: {
+          grant_type: "authorization_code",
+          code: Redacted.make(new URL(approved).searchParams.get("code") ?? ""),
+          redirect_uri: redirectUri,
+          client_id: client.clientId,
+          code_verifier: Redacted.make("a".repeat(43) + "-verifier-for-tests"),
+        },
+      });
+      return auth.authenticateMcpClient(requestWith("/mcp", bearer(issued.access_token), "POST"));
+    });
+    const first = yield* connect;
+    const second = yield* connect;
+    const { sessionId } = yield* first;
+    // The owner's pass runs out. The app stays until it is disconnected or its token expires.
+    yield* gate.clear(owner);
+    expect(yield* oauth.approvingSession(request, authorization)).toBeUndefined();
+    expect(yield* first).toMatchObject({ commonsApp: "Claude", access: "read-only" });
+    yield* gate.clear(`session:${sessionId}`);
+    expect(yield* Effect.flip(first)).toMatchObject(refused);
+    yield* TestClock.adjust("29 days");
+    yield* second;
+    yield* TestClock.adjust("2 days");
+    yield* Effect.flip(second);
+  }).pipe(
+    Effect.provide(
+      MemberLinks.layerOAuth.pipe(
+        Layer.provide(McpOAuth.layer.pipe(Layer.provide(ManagedPolicy.layerTest()))),
+        Layer.provide(ServerSettings.layerTest()),
+        Layer.provideMerge(layerWith()),
+      ),
+    ),
+  ),
 );
 
 it.effect("a person's devices and links stop together 72 hours after their last pass", () =>

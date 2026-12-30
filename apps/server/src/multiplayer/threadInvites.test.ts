@@ -46,6 +46,7 @@ import { makeTestAnalytics } from "../../testkit/AnalyticsFixtures.ts";
 import { makeMcpTestBaseLayer } from "../../testkit/McpToolkitSupport.ts";
 import * as AssetSigner from "../assets/AssetSigner.ts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as SessionStore from "../auth/SessionStore.ts";
 import * as McpOAuth from "../auth/McpOAuth.ts";
 import * as RpcAuthorization from "../auth/RpcAuthorization.ts";
 import { CloudManagedEndpointRuntime } from "../cloud/ManagedEndpointRuntime.ts";
@@ -683,6 +684,40 @@ it.live("a member of a commons who was also invited signs in as the one their li
     yield* multiplayer.run(owner, { type: "member.remove", memberId: member.memberId });
     yield* multiplayer.run(owner, invite);
     expect((yield* joinCommons).memberId).not.toBe(member.memberId);
+  }).pipe(Effect.scoped, Effect.provide(layerCommons)),
+);
+
+it.live("only the owner disconnects an app, and nothing else goes that way", () =>
+  Effect.gen(function* () {
+    const { multiplayer } = yield* setUp;
+    const store = yield* MultiplayerStore.MultiplayerStore;
+    const auth = yield* EnvironmentAuth.EnvironmentAuth;
+    const issue = auth.issueMcpClientSession({
+      label: "Claude",
+      access: "read-only",
+      peerLink: false,
+      client: { deviceType: "bot" },
+    });
+    const app = yield* issue;
+    const other = yield* issue;
+    yield* store.bindAppSession(app.sessionId, "Claude");
+    const sam = MemberId.make("sam");
+    yield* store.saveMember({ id: sam, name: "Sam", removed: false });
+    const member = { memberId: sam, scopes: Multiplayer.MEMBER_SCOPES };
+    for (const person of [owner, member]) {
+      expect((yield* multiplayer.people(person)).apps).toMatchObject([
+        { sessionId: app.sessionId, name: "Claude" },
+      ]);
+    }
+    const disconnect = { type: "app.disconnect", sessionId: app.sessionId } as const;
+    yield* Effect.flip(multiplayer.run(member, disconnect));
+    yield* Effect.flip(multiplayer.run(owner, { ...disconnect, sessionId: other.sessionId }));
+    const sessions = yield* SessionStore.SessionStore;
+    yield* sessions.verify(app.token);
+    yield* multiplayer.run(owner, disconnect);
+    yield* Effect.flip(sessions.verify(app.token));
+    yield* sessions.verify(other.token);
+    expect((yield* multiplayer.people(owner)).apps).toEqual([]);
   }).pipe(Effect.scoped, Effect.provide(layerCommons)),
 );
 
