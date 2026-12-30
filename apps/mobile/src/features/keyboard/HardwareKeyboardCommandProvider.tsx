@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { msg, useMessages } from "gt-react-native";
 import { Platform } from "react-native";
@@ -6,7 +7,6 @@ import {
   createContext,
   use,
   useCallback,
-  useEffect,
   useMemo,
   useRef,
   useState,
@@ -15,6 +15,12 @@ import {
   type ReactNode,
 } from "react";
 
+import {
+  copyFeedbackAtom,
+  dismissCopyFeedback,
+  showCopyFeedback,
+  showLinkCopied,
+} from "../../lib/copyFeedback";
 import { copyThreadReference } from "../../lib/copyThreadReference";
 
 import {
@@ -23,9 +29,9 @@ import {
 } from "../layout/workspace/workspace-selection-store";
 import { T3KeyboardCommands } from "../../native/T3KeyboardCommands";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { writeCopyLink } from "../../state/copyLinks";
 import { useQuietThreadShell } from "../../state/entities";
 import { threadArrangementOpenAtom } from "../../state/thread-order";
-import type { GitActionProgress } from "../../state/use-vcs-action-state";
 import { GitActionProgressOverlay } from "../threads/GitActionProgressOverlay";
 import { CommandPalette } from "./CommandPalette";
 import {
@@ -37,13 +43,6 @@ import {
 } from "./hardwareKeyboardCommands";
 import { threadJumpHints } from "./threadKeyboardShortcuts";
 import { selectWorkspaceDetail } from "../layout/workspace/workspace-detail-selection";
-
-const EMPTY_COPY_FEEDBACK: GitActionProgress = {
-  phase: "idle",
-  label: null,
-  description: null,
-};
-const COPY_FEEDBACK_DISMISS_MS = 3_000;
 
 const CommandPaletteContext = createContext<ReactNode>(null);
 
@@ -74,40 +73,14 @@ export function HardwareKeyboardCommandProvider({
               pullRequests: activeThread?.pullRequests,
               linkedPullRequestUrl:
                 (activeThread?.linkedPullRequest ?? activeThread?.branchPullRequest)?.url ?? null,
+              link: writeCopyLink,
             },
             messages,
           ),
     [activeThread, activeThreadRef, messages],
   );
-  const [copyFeedback, setCopyFeedback] = useState<GitActionProgress>(EMPTY_COPY_FEEDBACK);
+  const copyFeedback = useAtomValue(copyFeedbackAtom);
   const copyRequestIdRef = useRef(0);
-  const copyFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const dismissCopyFeedback = useCallback(() => {
-    if (copyFeedbackTimerRef.current !== null) {
-      clearTimeout(copyFeedbackTimerRef.current);
-      copyFeedbackTimerRef.current = null;
-    }
-    setCopyFeedback(EMPTY_COPY_FEEDBACK);
-  }, []);
-  const showCopyFeedback = useCallback((feedback: GitActionProgress) => {
-    if (copyFeedbackTimerRef.current !== null) {
-      clearTimeout(copyFeedbackTimerRef.current);
-    }
-    setCopyFeedback(feedback);
-    copyFeedbackTimerRef.current = setTimeout(() => {
-      copyFeedbackTimerRef.current = null;
-      setCopyFeedback(EMPTY_COPY_FEEDBACK);
-    }, COPY_FEEDBACK_DISMISS_MS);
-  }, []);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the copy feedback timer on unmount
-  useEffect(
-    () => () => {
-      if (copyFeedbackTimerRef.current !== null) {
-        clearTimeout(copyFeedbackTimerRef.current);
-      }
-    },
-    [],
-  );
   const registeredCommands = useSyncExternalStore(
     subscribeToHardwareKeyboardCommandRegistrations,
     getRegisteredHardwareKeyboardCommands,
@@ -151,6 +124,10 @@ export function HardwareKeyboardCommandProvider({
         const requestId = ++copyRequestIdRef.current;
         void copyThreadReference(copyTarget).then((didCopy) => {
           if (requestId !== copyRequestIdRef.current) return;
+          if (copyTarget.kind === "thread") {
+            showLinkCopied(didCopy, messages);
+            return;
+          }
           showCopyFeedback(
             didCopy
               ? {
@@ -203,7 +180,7 @@ export function HardwareKeyboardCommandProvider({
         navigation.navigate("ThreadReview", thread);
       }
     },
-    [messages, copyTarget, navigation, pathname, showCopyFeedback],
+    [messages, copyTarget, navigation, pathname],
   );
 
   const palette = useMemo(
@@ -219,7 +196,13 @@ export function HardwareKeyboardCommandProvider({
       <T3KeyboardCommands enabledCommands={enabledCommands} onCommand={onCommand}>
         {children}
       </T3KeyboardCommands>
-      <GitActionProgressOverlay progress={copyFeedback} onDismiss={dismissCopyFeedback} />
+      {copyFeedback === null ? null : (
+        <GitActionProgressOverlay
+          progress={copyFeedback}
+          singleLine={copyFeedback.wraps !== true}
+          onDismiss={dismissCopyFeedback}
+        />
+      )}
     </CommandPaletteContext>
   );
 }

@@ -19,11 +19,14 @@ import { QRCodeSvg } from "../ui/qr-code";
 export function MemberLinkCode({
   url,
   scannable = true,
+  copyLabel,
   children,
   note,
 }: {
   readonly url: string;
   readonly scannable?: boolean;
+  /** Names what the link does: a plain "Copy link" is one that lets nobody in. */
+  readonly copyLabel: string;
   readonly children?: ReactNode;
   readonly note: ReactNode;
 }) {
@@ -43,7 +46,7 @@ export function MemberLinkCode({
       <div className="flex flex-wrap justify-center gap-2">
         {children}
         <Button variant="outline" onClick={() => copyToClipboard(url)}>
-          {isCopied ? gt`Copied` : gt`Copy link`}
+          {isCopied ? gt`Copied` : copyLabel}
         </Button>
       </div>
       <p className="text-center text-xs text-muted-foreground">{note}</p>
@@ -82,6 +85,7 @@ export function MemberLinkDialog({
           <div className="flex flex-col items-center gap-4">
             <MemberLinkCode
               url={url}
+              copyLabel={mine ? gt`Copy device link` : gt`Copy invitation link`}
               note={
                 isSignInLink(link.token) ? (
                   <T>Sign in with the invited email or public key.</T>

@@ -57,7 +57,7 @@ import {
   AuthSourceControlWriteScope,
   AuthFilesystemReadScope,
 } from "@t3tools/contracts/auth";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import type { FilesystemBrowseResult } from "@t3tools/contracts/filesystem";
 import { type DesktopWslState, PRIMARY_LOCAL_ENVIRONMENT_ID } from "@t3tools/contracts/ipc";
@@ -65,7 +65,7 @@ import type { Project } from "@t3tools/contracts/project";
 import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
+import { useLocation, useNavigate, useParams, useRouter } from "@tanstack/react-router";
 import {
   AppWindowIcon,
   ArrowLeftIcon,
@@ -121,7 +121,8 @@ import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
 import { useDesktopLocalBootstraps } from "../connection/useDesktopLocalBootstraps";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useActiveCopyReferenceTarget } from "../hooks/useActiveCopyReferenceTarget";
-import { configuredHostedAppUrl } from "../hostedPairing";
+import { copyEnvironmentLink } from "../lib/copyEnvironmentLink";
+import { writeCopyLink } from "../state/copyLinks";
 import { copyActiveReference, resolveActiveReferenceCopyTarget } from "../lib/copyThreadReference";
 import { moveDraftToProject } from "../lib/moveDraftToProject";
 import {
@@ -436,6 +437,13 @@ function OpenCommandPaletteDialog(props: {
   const router = useRouter();
   const navigate = useNavigate();
   const pathname = useLocation({ select: (location) => location.pathname });
+  const pageEnvironmentId = useParams({
+    strict: false,
+    select: (params) =>
+      pathname.startsWith("/environments/") && params.environmentId
+        ? EnvironmentId.make(params.environmentId)
+        : null,
+  });
   const { openChildSearch, setOpen } = props;
   const { environments } = useOwnEnvironments();
   const setEnvironmentPinned = useSetEnvironmentPinned();
@@ -602,7 +610,7 @@ function OpenCommandPaletteDialog(props: {
             threadRef: scopeThreadRef(activeThread.environmentId, activeThread.id),
             title: activeThread.title,
           },
-          hostedAppUrl: configuredHostedAppUrl(),
+          link: writeCopyLink,
         },
         messages,
       )
@@ -1731,6 +1739,21 @@ function OpenCommandPaletteDialog(props: {
           });
           if (contextLink !== null) await copyPromptLink(contextLink);
         },
+      });
+    }
+  }
+
+  if (pageEnvironmentId !== null) {
+    const environment = environments.find((item) => item.environmentId === pageEnvironmentId);
+    if (environment !== undefined) {
+      actionItems.push({
+        kind: "action",
+        value: "action:copy-environment-link",
+        searchTerms: ["copy", "environment", "link", "url"],
+        title: gt`Copy link`,
+        description: environment.label,
+        icon: <LinkIcon className={ITEM_ICON_CLASS} />,
+        run: () => copyEnvironmentLink(pageEnvironmentId),
       });
     }
   }

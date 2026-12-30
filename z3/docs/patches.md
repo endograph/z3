@@ -138,6 +138,17 @@ A commons prints its own links as `/join#token=…&shared=1` too, on its own add
 server doesn't know the link host. For a link that opens the iPhone app when tapped, mint it with
 `t3 auth pairing create --base-url https://<join host>`.
 
+**Copy link** on a thread or an environment writes a link without a secret. In a commons with an
+https address it is that address and the page's path; a tailnet address is used only when the
+commons has no other. Everything else, personal machines included, goes through the launcher at
+`https://<join host>/open#/threads/<environment>/<thread>` or
+`…/open#/environments/<environment>`, so a personal machine's address never gets into a link. The launcher
+page opens the same path as `z3://`. For the iPhone app to take these links, the association file of
+the join host lists `/open`, and that of the shared host `/threads/*` and `/environments/*`. The
+Nitro app gets both hosts when it is bundled, through `bundler/linkHostValues.ts`; its iOS
+entitlements don't list them. Without a join host, threads are linked at `app.t3.codes` and
+environments as `z3://`. The formats are in `packages/shared/src/destinationLinks.ts`.
+
 `/pair` never joins a commons by itself. It asks the server, whose public
 `/.well-known/t3/environment` says `commons: true`, so links without `shared=1` wait too. Clients
 newer than their server still go by `shared=1`. **Open the app** is only offered on iPhone, iPad and
