@@ -1,3 +1,10 @@
+import { filterOwnTasks } from "@t3tools/client-runtime/state/thread-workspaces";
+import { useThreadsOfInterest } from "../multiplayer/useMultiplayer";
+import { useThreadWorkspaces } from "./home-list-options";
+import {
+  showInvitations,
+  type ThreadFilter,
+} from "@t3tools/client-runtime/state/thread-workspaces";
 import {
   createListedThreadGroupsCache,
   createThreadGroupDestinationsCache,
@@ -129,7 +136,6 @@ import {
   homeProjectIconFallbacksByKey,
   findHomeProjectScope,
   type HomeProjectSortOrder,
-  sortHomeProjectScopes,
 } from "./homeThreadList";
 import { createSwipeRowActivation } from "./swipe-row-activation";
 import { SwipeableScrollGateProvider, useSwipeableScrollGate } from "./thread-swipe-actions";
@@ -140,6 +146,7 @@ import {
   useWorkspaceTabControls,
   useWorkspaceTabsSelector,
 } from "../layout/workspace/WorkspaceTabsContext";
+import { CommonsEmptyState, useEmptyCommons } from "../multiplayer/CommonsEmptyState";
 import { SharedWithYou, useNothingShared } from "../multiplayer/Watching";
 import { sharedWithYouAtom, useHasOnlyInvitations } from "../../state/invitations";
 import { deriveHomeEmptyState } from "./home-empty-state";
@@ -157,9 +164,10 @@ interface HomeScreenProps {
   readonly onSelectionChange: (
     next: ThreadSelectionState | ((current: ThreadSelectionState) => ThreadSelectionState),
   ) => void;
-  readonly onHasSelectableThreadsChange?: (hasSelectableThreads: boolean) => void;
   readonly bulkActions: BulkThreadListHandlers;
   readonly onOpenThread: OpenThread;
+  readonly filter: ThreadFilter;
+  readonly botCandidates: readonly EnvironmentThreadShell[];
   readonly projects: ReadonlyArray<EnvironmentProject>;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly pendingTasks: ReadonlyArray<PendingNewTask>;
@@ -174,8 +182,6 @@ interface HomeScreenProps {
   readonly projectSortOrder: HomeProjectSortOrder;
   readonly projectGroupingMode: SidebarProjectGroupingMode;
   readonly onSearchQueryChange: (query: string) => void;
-  readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
-  readonly onProjectChange: (projectKey: string | null) => void;
   readonly onAddConnection: () => void;
   readonly onOpenSettings: () => void;
   readonly onStartNewTask: () => void;
@@ -269,7 +275,25 @@ function renderHomeScrollView(props: ScrollViewProps) {
   return <HomeScrollView {...props} />;
 }
 
-export function HomeScreen(props: HomeScreenProps) {
+export function HomeScreen(
+  input: Omit<
+    HomeScreenProps,
+    "filter" | "selectedEnvironmentId" | "selectedProjectKey" | "botCandidates"
+  >,
+) {
+  const { filter, list } = useThreadWorkspaces();
+  const rows = useThreadsOfInterest(input.threads, filter);
+  const props: HomeScreenProps = {
+    ...input,
+    ...rows,
+    filter,
+    selectedEnvironmentId: list.environmentId,
+    selectedProjectKey: list.projectKey,
+    pendingTasks: filterOwnTasks(filter, input.pendingTasks),
+  };
+  return <WorkspaceThreadList {...props} />;
+}
+function WorkspaceThreadList(props: HomeScreenProps) {
   const gt = useGT();
   const rowLayout = useThreadRowLayout();
   const threadSwipes = useThreadSwipes();
@@ -482,7 +506,7 @@ export function HomeScreen(props: HomeScreenProps) {
   const handleUnsettleThread = props.onUnsettleThread;
   const [noticeClearance, setNoticeClearance] = useState(0);
   const [settledVisibleCount, setSettledVisibleCount] = useState(THREAD_LIST_SETTLED_INITIAL_COUNT);
-  const settledResetKey = `${props.selectedEnvironmentId ?? "all"}:${projectScopeKey ?? "all"}:${props.searchQuery.trim()}`;
+  const settledResetKey = JSON.stringify([props.filter, projectScopeKey, props.searchQuery.trim()]);
   const [lastSettledResetKey, setLastSettledResetKey] = useState(settledResetKey);
   if (lastSettledResetKey !== settledResetKey) {
     setLastSettledResetKey(settledResetKey);
@@ -570,6 +594,7 @@ export function HomeScreen(props: HomeScreenProps) {
     olderSettledShelf,
     olderSettledFailed,
   } = useThreadList({
+    botCandidates: props.botCandidates,
     threads: props.threads,
     pendingTasks: props.pendingTasks,
     environmentId: props.selectedEnvironmentId,
@@ -614,35 +639,23 @@ export function HomeScreen(props: HomeScreenProps) {
   const visibleThreads = threadListItems.flatMap((item) =>
     item.type === "list-thread" ? [item.item.thread] : [],
   );
-  const hasVisibleThreads = visibleThreads.length > 0;
-  const { onHasSelectableThreadsChange } = props;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mirrors filtered visible thread availability up to HomeRouteScreen's Android header filter menu
-  useEffect(() => {
-    onHasSelectableThreadsChange?.(hasVisibleThreads);
-  }, [hasVisibleThreads, onHasSelectableThreadsChange]);
-  const {
-    selectionMode,
-    selectedThreadKeys,
-    startSelection,
-    toggleSelection,
-    cancelSelection,
-    selectionBar,
-  } = useThreadListSelection({
-    selection: props.selection,
-    onSelectionChange: props.onSelectionChange,
-    visibleThreads,
-    active: props.visible,
-    now,
-    listEnvironments,
-    rowPermissionsByEnvironmentId,
-    resolvedSnoozePresets,
-    queuedThreadKeys,
-    actions: props.bulkActions,
-    onBeforeEnterSelection: () => openSwipeableRef.current?.close(),
-  });
+  const { selectionMode, selectedThreadKeys, startSelection, toggleSelection, selectionBar } =
+    useThreadListSelection({
+      selection: props.selection,
+      onSelectionChange: props.onSelectionChange,
+      visibleThreads,
+      active: props.visible,
+      now,
+      listEnvironments,
+      rowPermissionsByEnvironmentId,
+      resolvedSnoozePresets,
+      queuedThreadKeys,
+      actions: props.bulkActions,
+      onBeforeEnterSelection: () => openSwipeableRef.current?.close(),
+    });
   const homeListItems = insertThreadListShelfSpacer(threadListItems);
   const hasSharedWithYou =
-    useAtomValue(sharedWithYouAtom, (rows) => rows.length > 0);
+    useAtomValue(sharedWithYouAtom, (rows) => rows.length > 0) && showInvitations(props.filter);
   const hasOnlyInvitations = useHasOnlyInvitations();
   const nothingShared = useNothingShared();
   const hasAnyThreads =
@@ -1005,6 +1018,15 @@ export function HomeScreen(props: HomeScreenProps) {
         props.projects.length,
         m,
       );
+  const emptyCommons = useEmptyCommons(props.environments);
+  const commonsEmptyState =
+    emptyCommons === null || hasSearchQuery || !props.catalogState.hasReadyEnvironment ? null : (
+      <CommonsEmptyState
+        environmentId={emptyCommons.environmentId}
+        label={emptyCommons.label}
+        onStartNewTask={props.onStartNewTask}
+      />
+    );
   const bottomNotice = (
     <ThreadUndoNotice
       visible={props.visible}
@@ -1049,6 +1071,7 @@ export function HomeScreen(props: HomeScreenProps) {
               }}
             >
               <View className="w-full max-w-[430px]">
+                {emptyState.loading || commonsEmptyState === null ? (
                   <EmptyState
                     title={emptyState.title}
                     detail={emptyState.detail}
@@ -1067,6 +1090,9 @@ export function HomeScreen(props: HomeScreenProps) {
                     }
                     variant="plain"
                   />
+                ) : (
+                  commonsEmptyState
+                )}
                 {emptyState.loading ? (
                   <View className="mt-4 items-center">
                     <AppActivityIndicator colorClassName="accent-icon-muted" />
@@ -1084,11 +1110,15 @@ export function HomeScreen(props: HomeScreenProps) {
 
   const topSpacer = Platform.OS === "ios" ? undefined : <HomeTopContentSpacer />;
 
-  const listHeader = (
-    <>
-      {topSpacer}
-    </>
-  );
+  const listHeader =
+    hasSharedWithYou && !hasSearchQuery ? (
+      <>
+        {topSpacer}
+        <SharedWithYou onSelectThread={selectThread} />
+      </>
+    ) : (
+      topSpacer
+    );
 
   const listEmpty =
     hasSearchQuery && threadSearch.isPending ? (
@@ -1115,6 +1145,8 @@ export function HomeScreen(props: HomeScreenProps) {
         detail={gt`Choose another project or create a new task.`}
         variant={Platform.OS === "android" ? "plain" : undefined}
       />
+    ) : commonsEmptyState !== null ? (
+      commonsEmptyState
     ) : selectedEnvironmentLabel ? (
       <EmptyState
         title={gt`No threads in ${{ name: selectedEnvironmentLabel }}`}
@@ -1189,8 +1221,6 @@ export function HomeScreen(props: HomeScreenProps) {
                 recycleItems
                 extraData={extraData}
                 ListHeaderComponent={listHeader}
-                // Lifted above the rows so an iOS filter menu's dismissal morph is not covered.
-                ListHeaderComponentStyle={{ zIndex: 1 }}
                 ListFooterComponent={
                   settledShelfExpanded && threadListLayout.hiddenSettledCount > 0 ? (
                     <ThreadListShowMoreRow

@@ -11,6 +11,7 @@ import {
 
 import pullRequestIcon from "./assets/pull-request.png";
 import barChartFillIcon from "./ui/icons/pierre/bar-chart-fill.svg";
+import { WorkspacesScreen } from "./features/home/WorkspacesScreen.tsx";
 import barChartIcon from "./ui/icons/pierre/bar-chart.svg";
 import commentFillIcon from "./ui/icons/pierre/comment-fill.svg";
 import commentIcon from "./ui/icons/pierre/comment.svg";
@@ -29,7 +30,7 @@ import { HardwareKeyboardCommandProvider } from "./features/keyboard/HardwareKey
 import { ForgeListScreen } from "./features/forge/forgeList.tsx";
 import { SettingsTab } from "./features/settings/SettingsTab.tsx";
 import { installIncomingShareRuntime } from "./features/sharing/incomingShareRuntime.ts";
-import { installAgentThreadRowLayout } from "./features/home/agentThreadRowLayout.ts";
+import { installAgentPreferences } from "./features/home/agentPreferences.ts";
 import { installAppShortcuts } from "./features/shortcuts/appShortcutsRuntime.ts";
 import { installAppIntents } from "./features/intents/intentsRuntime.ts";
 import { GlobalVoiceInputControl } from "./features/voice/GlobalVoiceInputControl.tsx";
@@ -186,7 +187,7 @@ export function App() {
     const stopIntents = installAppIntents();
     const stopShares = installIncomingShareRuntime();
     const stopSplitSync = subscribeTabSplitLayout(syncComposeTabVisibility);
-    const stopAgentRowLayout = installAgentThreadRowLayout();
+    const stopAgentPreferences = installAgentPreferences();
     const stopMovedThreadDrafts = installMovedThreadDrafts();
     const stopIdleThreadPages = installIdleThreadPages();
     const stopStoreUpdateChecks = installStoreUpdateChecks();
@@ -195,7 +196,7 @@ export function App() {
       stopIdleThreadPages();
       stopStoreUpdateChecks();
       stopDraftFlush();
-      stopAgentRowLayout();
+      stopAgentPreferences();
       stopShortcuts();
       stopIntents();
       stopShares();
@@ -219,6 +220,11 @@ export function App() {
       >
         <RootStack.Navigator initialRouteName="Tabs">
           <RootStack.Screen name="Tabs" component={TabsScreen} options={{ headerShown: false }} />
+          <RootStack.Screen
+            name="Workspaces"
+            component={WorkspacesScreen}
+            options={{ presentation: "modal", headerShown: true }}
+          />
         </RootStack.Navigator>
       </NavigationContainer>
       <WelcomeCoordinator />
