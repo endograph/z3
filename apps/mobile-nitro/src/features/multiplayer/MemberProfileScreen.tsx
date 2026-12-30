@@ -20,7 +20,7 @@ const profileAtom = createMemberProfile({
   connectedEnvironmentIdsAtom,
   ...multiplayerEnvironment,
   graphAtom: follows.graphAtom,
-  shellAtom: environmentThreadShells.quietThreadShellAtom,
+  shellAtom: environmentThreadShells.visibleThreadShellAtom,
   watches: threadWatches.rowsAtom,
 });
 export function MemberProfileScreen() {

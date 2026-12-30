@@ -52,7 +52,8 @@ const { invitation } = memberLinkHosts();
 
 /** The form, or for an invitation a plain question. Behind one into a commons is the form. */
 export function AddEnvironmentScreen() {
-  const linked = (useRoute().params as SettingsRoutes["AddEnvironment"])?.pairingUrl ?? "";
+  const params = useRoute().params as SettingsRoutes["AddEnvironment"];
+  const linked = params?.routeFor === undefined ? (params?.pairingUrl ?? "") : "";
   const [asked, setAsked] = useState(linked);
   const [joining, setJoining] = useState(() => invitation(linked));
   // A second link over the open screen replaces its params; ask about that one.
@@ -144,7 +145,7 @@ function AddEnvironmentForm({
   // refilling remounts the fields, which would end typing mid-link.
   const fillFromPastedLink = (value: string, previous: string): boolean => {
     if (value.length - previous.length <= 1) return false;
-    const invitationUrl = invitation(value);
+    const invitationUrl = routeFor === undefined ? invitation(value) : null;
     if (invitationUrl !== null) {
       onInvitation(invitationUrl);
       return true;
@@ -182,7 +183,7 @@ function AddEnvironmentForm({
 
   const onScan = (data: string) => {
     if (scannerPaused) return;
-    const invitationUrl = invitation(data);
+    const invitationUrl = routeFor === undefined ? invitation(data) : null;
     if (invitationUrl !== null) {
       onInvitation(invitationUrl);
       return;
@@ -204,7 +205,7 @@ function AddEnvironmentForm({
 
   const submit = () => {
     if (connectDisabled) return;
-    const invite = invitation(host.trim());
+    const invite = routeFor === undefined ? invitation(host.trim()) : null;
     if (invite) {
       onInvitation(invite);
       return;

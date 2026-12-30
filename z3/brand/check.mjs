@@ -56,7 +56,10 @@ function keptCopy(source) {
   const kept = new Set();
   const collect = (value) => {
     if (typeof value === "string") {
-      if (/T3(?:[ -]Code|$)/u.test(value)) kept.add(value);
+      if (/T3(?:[ -]Code|$)/u.test(value)) {
+        kept.add(value);
+        kept.add(JSON.stringify(value).slice(1, -1));
+      }
     } else if (value && typeof value === "object") Object.values(value).forEach(collect);
   };
   for (const app of ["web", "desktop", "mobile"]) {

@@ -149,7 +149,7 @@ export function ThreadFiltersScreen() {
                 key={fields[j]!}
                 label={fields[j]!}
                 value={menu.value}
-                chevron="down"
+                chevron="menu"
                 menu={
                   <MenuOverlay
                     accessibilityTitle={fields[j]!}

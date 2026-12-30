@@ -1,3 +1,5 @@
+import { needsPersonalSignIn } from "@t3tools/client-runtime/provider-instance-settings";
+import { providerNames } from "@t3tools/client-runtime/provider-sign-in";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
@@ -37,6 +39,7 @@ import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
+import { serverEnvironment } from "../../state/server";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useIsInvited } from "../../state/invitations";
 import { useMultiplayer } from "../multiplayer/useMultiplayer";
@@ -177,6 +180,7 @@ function Environment({ presentation }: { readonly presentation: EnvironmentPrese
   const offersLinks = canReadLinks && offersLinkedEnvironments(serverConfig);
   // For someone invited to a thread here, only the connection is theirs to manage.
   const isInvited = useIsInvited(environmentId);
+  const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
   const isCommons = useMultiplayer(environmentId) !== null;
   const offer = isInvited ? null : update.offer;
   const pressOffer = () => {
@@ -324,13 +328,27 @@ function Environment({ presentation }: { readonly presentation: EnvironmentPrese
           />
         </SettingsSection>
         {isCommons && !isInvited ? (
-          <SettingsSection>
+          <SettingsSection separated>
             <ListRow
               icon="person.badge.plus"
               label={gt`People`}
               description={gt`Who works in this commons`}
               onPress={() => pushSettingsPage(navigation, "SettingsPeople", { environmentId })}
             />
+            {providers?.filter(needsPersonalSignIn).map((provider) => (
+              <ListRow
+                key={provider.instanceId}
+                icon="person.crop.circle"
+                label={gt`Sign in to ${{ provider: providerNames(provider).name }}`}
+                disabled={!connected}
+                onPress={() =>
+                  pushSettingsPage(navigation, "SettingsProvider", {
+                    environmentId,
+                    instanceId: provider.instanceId,
+                  })
+                }
+              />
+            ))}
           </SettingsSection>
         ) : null}
         {isInvited ? null : (

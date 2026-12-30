@@ -321,6 +321,7 @@ const layerAgentSessionScannerProvided = PersonalAccounts.perPerson(
   { over: PersonalAccounts.overOwnHome },
 ).pipe(Layer.provide(layerPersonalAccounts), Layer.provide(ProviderSessionRuntime.layer));
 const layerAgentSessionImporterProvided = AgentSessionImporter.layer.pipe(
+  Layer.provide(MultiplayerStore.layer),
   Layer.provide(
     Layer.mergeAll(
       layerAgentSessionScannerProvided,

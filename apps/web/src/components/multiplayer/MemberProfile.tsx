@@ -21,7 +21,7 @@ const profileAtom = createMemberProfile({
   connectedEnvironmentIdsAtom: environmentSummaries.connectedEnvironmentIdsAtom,
   ...multiplayerEnvironment,
   graphAtom: threadFollows.graphAtom,
-  shellAtom: environmentThreadShells.quietThreadShellAtom,
+  shellAtom: environmentThreadShells.visibleThreadShellAtom,
   watches: threadWatches.rowsAtom,
 });
 

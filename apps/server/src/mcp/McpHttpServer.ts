@@ -621,6 +621,8 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
             )?.requestId;
             if (id === undefined) return Effect.void;
             pending.add(id);
+            // The HTTP scope closes outside the tool's beta session and commons identity.
+            const acknowledge = work.pipe(Effect.provideContext(fiber.context));
             return Scope.addFinalizerExit(requestScope, (exit) => {
               if (exit._tag === "Failure" || pending.has(id)) return Effect.void;
               const response = NodeHttpServerRequest.toServerResponse(request);
@@ -628,10 +630,10 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
                 return Effect.void;
               }
               // Node can still be flushing a small response when the HTTP request scope closes.
-              if (response.writableFinished) return work;
+              if (response.writableFinished) return acknowledge;
               if (response.destroyed) return Effect.void;
               return Effect.callback<void>((resume) => {
-                response.once("finish", () => resume(work));
+                response.once("finish", () => resume(acknowledge));
                 response.once("close", () => resume(Effect.void));
               });
             });

@@ -1008,17 +1008,44 @@ export function createEnvironmentThreadShellAtoms(input: {
     }).pipe(Atom.withLabel(`environment-quiet-thread-shell:${key}`));
   });
 
+  const visibleThreadShellAtom = Atom.family((key: string) =>
+    Atom.make((get) =>
+      get(hiddenThreadKeysAtom).has(key) || get(movedCopyKeysAtom).has(key)
+        ? null
+        : get(quietThreadShellAtomFamily(key)),
+    ),
+  );
+  const liveKeysAtom = Atom.make((get) => new Set(get(threadRefsAtom).map(threadKey)));
+
   // A fresh device may have a watch for an older settled thread omitted from its shell.
   // Read just the family summary without adding the thread to the ordinary sidebar.
   const watchedThreadShellAtom = Atom.family((key: string) => {
     const { environmentId, threadId } = parseThreadKey(key);
     return Atom.make((get) => {
+      const hidden = get(hiddenThreadKeysAtom);
+      if (hidden.has(key) || get(movedCopyKeysAtom).has(key)) return null;
       const listed = get(quietThreadShellAtomFamily(key));
       if (listed !== null) return listed;
       const shell = get(input.shellStateAtom(environmentId));
       if (shell.status !== "live" || shell.removedAt.has(threadId)) return null;
       const family = get(input.threadFamilyAtom(environmentId, threadId));
       if (!AsyncResult.isSuccess(family)) return null;
+      if (
+        get(anyEnvironmentHidingAtom) &&
+        hiddenThreadKeys(
+          [
+            {
+              environmentId,
+              threads: family.value.threads,
+              hiddenTags: get(input.hiddenThreadTagsAtom(environmentId)),
+            },
+          ],
+          hidden,
+          get(liveKeysAtom),
+          true,
+        ).has(key)
+      )
+        return null;
       const thread = family.value.threads.find((row) => row.id === threadId);
       return thread ? presentThreadShell(environmentId, thread) : null;
     });
@@ -1501,6 +1528,7 @@ export function createEnvironmentThreadShellAtoms(input: {
     threadShellsForProjectRefsAtom: (refs: ReadonlyArray<ScopedProjectRef>) =>
       threadShellsForProjectRefsAtomFamily(projectRefCollectionKey(refs)),
     threadShellAtom: (ref: ScopedThreadRef) => threadShellAtomFamily(threadKey(ref)),
+    visibleThreadShellAtom: (ref: ScopedThreadRef) => visibleThreadShellAtom(threadKey(ref)),
     watchedThreadShellAtom: (ref: ScopedThreadRef) => watchedThreadShellAtom(threadKey(ref)),
     quietThreadShellAtom: (ref: ScopedThreadRef) => quietThreadShellAtomFamily(threadKey(ref)),
     threadWorkspaceAtom: (ref: ScopedThreadRef) => threadWorkspaceAtomFamily(threadKey(ref)),

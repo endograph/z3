@@ -1,3 +1,5 @@
+import { needsPersonalSignIn } from "@t3tools/client-runtime/provider-instance-settings";
+import { providerNames } from "@t3tools/client-runtime/provider-sign-in";
 import { useAtomValue } from "@effect/atom-react";
 import {
   environmentDraftAtom,
@@ -35,13 +37,13 @@ import { type ReactNode, useRef, useState } from "react";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { copyText, openUrl } from "../../platform/native.ts";
-import type { SettingsRoutes } from "../../routes.ts";
+import type { DetailRoutes, SettingsRoutes } from "../../routes.ts";
 import { relayEnvironmentDiscovery } from "../../state/cloud.ts";
 import { environmentCatalog, environmentPresentations } from "../../state/environments.ts";
 import { multiplayerEnvironment, useIsInvited } from "../../state/multiplayer.ts";
 import { peerLinkEnvironment } from "../../state/peerLinks.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
-import { useEnvironmentScope } from "../../state/server.ts";
+import { serverEnvironment, useEnvironmentScope } from "../../state/server.ts";
 import { ActivityIndicator } from "../../ui/ActivityIndicator.tsx";
 import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
@@ -358,16 +360,53 @@ function UseBlock() {
 
 /** What a commons is for and this person's devices and computers in it. Empty anywhere else. */
 function CommonsBlock() {
-  const { environmentId } = useEnvironmentPage().presentation.entry.target;
-  const isCommons = useAtomValue(multiplayerEnvironment.stateAtom(environmentId)) !== null;
-  return isCommons ? (
+  const m = useMessages();
+  const navigation = useNavigation<StackNavigationProp<SettingsRoutes & DetailRoutes>>();
+  const { presentation, access } = useEnvironmentPage();
+  const { environmentId } = presentation.entry.target;
+  const commons = useAtomValue(multiplayerEnvironment.stateAtom(environmentId));
+  const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
+  if (!commons) return null;
+  const signIns = providers?.filter(needsPersonalSignIn) ?? [];
+  return (
     <OptionalBlock>
       <View layout={{ gap: SETTINGS_SECTION_GAP }}>
-        <CommonsLinksSection environmentId={environmentId} />
         <CommonsPurposeSection environmentId={environmentId} />
+        <GroupedSection separated title={m(msg("People"))}>
+          {commons.people.members
+            .filter((member) => !member.removed)
+            .map((member) => (
+              <GroupedRow
+                key={member.id}
+                icon="person"
+                title={member.name}
+                chevron
+                onPress={() =>
+                  navigation.push("MemberProfile", { environmentId, memberId: member.id })
+                }
+              />
+            ))}
+        </GroupedSection>
+        {signIns.length > 0 ? (
+          <GroupedSection separated>
+            {signIns.map((provider) => (
+              <GroupedRow
+                key={provider.instanceId}
+                icon="person.crop.circle"
+                title={m(msg`Sign in to ${{ provider: providerNames(provider).name }}`)}
+                disabled={!access.connected}
+                chevron
+                onPress={() =>
+                  navigation.push("Provider", { environmentId, instanceId: provider.instanceId })
+                }
+              />
+            ))}
+          </GroupedSection>
+        ) : null}
+        <CommonsLinksSection environmentId={environmentId} />
       </View>
     </OptionalBlock>
-  ) : null;
+  );
 }
 
 function RoutesTitle() {
