@@ -10,8 +10,6 @@ export interface AppBarAction {
   readonly loading?: boolean;
   readonly selected?: boolean;
   readonly tintColor?: ColorValue;
-  /** Shown beside the icon, unless it is 0. */
-  readonly count?: number;
   /** Overflow menu: the row's second line. */
   readonly subtitle?: string;
   readonly destructive?: boolean;
