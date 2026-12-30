@@ -3,11 +3,12 @@
 This public repository tracks T3 Code. Develop on `main` or feature branches
 off it. Land each feature or fix as one commit. End its message with
 `Z3-Feature: <name>` from `z3/features.json`. Add new features there in the same
-commit. Between rewrites, merge upstream releases in an isolated worktree.
-Only on the maintainer's explicit request, rewrite the stack onto upstream
-`main` following [the release guide](z3/docs/patches.md). Tag the old tip,
-fold fixes into their features, verify identical files and replace `main`
-with `--force-with-lease`. Keep the unrelated
+commit. Add commits to `main` day to day and push them normally. Until Z3 is
+stable and has a few users, fold fixes into their features and move the stack
+onto the new upstream release, but only right before a tagged release or as
+part of an upstream update, and with no other work open. Follow
+[the release guide](z3/docs/patches.md): tag the old tip, verify identical
+files and replace `main` with `--force-with-lease`. Keep the unrelated
 `archive/tools-main` history separate. Never push to upstream.
 
 Keep credentials, account and device IDs, machine names, addresses and private
