@@ -294,6 +294,7 @@ describe("applyGitStatusStreamEvent", () => {
       },
       hasPrimaryRemote: true,
       hasOnlyOriginRemote: true,
+      pushesToHub: true,
       isDefaultRef: false,
       refName: "feature/demo",
       hasWorkingTreeChanges: true,

@@ -97,8 +97,15 @@ const ProjectListTool = Tool.make("t3_project_list", {
   description: "List projects. Pages can shift.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
+    query: Schema.optional(
+      TrimmedNonEmptyString.annotate({
+        description: "Words in the title, folder or repository (owner/name).",
+      }),
+    ),
     cursor: Schema.optional(NonNegativeInt),
-    limit: Schema.optional(clampedPositiveInt(100)),
+    limit: Schema.optional(
+      clampedPositiveInt(100).annotate({ description: "Default 20, max 100." }),
+    ),
   }),
   success: Schema.Struct({
     projects: Schema.Array(ProjectListRow),

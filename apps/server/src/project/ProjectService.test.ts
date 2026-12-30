@@ -200,6 +200,16 @@ it.effect("resolves only the requested active project page in creation order", (
       );
       assert.isNull(last.nextCursor);
       assert.isFalse((yield* Ref.get(inspected)).has("/work/page-1"));
+      // Every word must match, in the title, folder or repository. Pages count matches only.
+      const query = "work PROJECT";
+      assert.deepEqual(yield* service.listPage({ cursor: 2, limit: 2, query }), second);
+      assert.deepEqual(
+        yield* service.listPage({ cursor: 0, limit: 2, query: "test/work/page-5" }),
+        {
+          projects: last.projects,
+          nextCursor: null,
+        },
+      );
       // A later page must not decode scripts from projects before its cursor.
       yield* sql`UPDATE projection_projects SET scripts_json = '{}' WHERE project_id = 'page:0'`;
       assert.deepEqual(yield* service.listPage({ cursor: 4, limit: 1 }), last);
