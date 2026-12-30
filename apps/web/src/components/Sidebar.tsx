@@ -156,18 +156,10 @@ import { readNewThreadProjectRef } from "../lib/newThreadProject";
 import { useClientSettings } from "../hooks/useSettings";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { useLocalStorage } from "../hooks/useLocalStorage";
-import {
-  botsStatusRetentionEqual,
-  isBotActiveInStatusMode,
-  partitionBotStatusThreads,
-  resolveRetainedBotThreads,
-  type BotsStatusRetentionState,
-} from "../sidebarBots";
-import { botOrderTimeMs, sortBotThreads } from "@t3tools/client-runtime/state/bots";
+import { useSidebarBotStatus } from "./sidebar/useSidebarBotStatus";
 import { useSidebarBots } from "../sidebarBotsStore";
 import { SidebarBotsHeader } from "./sidebar/SidebarBotsHeader";
 import { SidebarTide } from "./sidebar/StatusRailPopover";
-import { useNowMinute } from "../hooks/useNowMinute";
 import {
   useEnvironmentIdentities,
   useConnectedEnvironmentIds,
@@ -251,7 +243,6 @@ import {
   resolveSidebarDropTarget,
   resolveSidebarDropVerb,
   resolveSidebarReorderableThreadKeys,
-  resolveThreadLastVisitedAt,
   shouldCreateNewThreadInCurrentProject,
   resolveScopedNewThreadProjectRef,
   shouldNavigateAfterThreadPark,
@@ -455,7 +446,6 @@ function SidebarSortableContext({
 
 const EMPTY_PROVIDER_ENTRIES: ReadonlyMap<string, SidebarProviderEntry> = new Map();
 const EMPTY_THREADS: readonly EnvironmentThreadShell[] = [];
-const EMPTY_BOT_RETENTION: ReadonlyMap<string, number> = new Map();
 const EMPTY_DRAFT_IDS: readonly DraftId[] = [];
 
 const REVEAL_ROW_CLASS_NAME =
@@ -615,8 +605,6 @@ function useSidebarThreads(input: {
     inboxReturns.subscribe,
     inboxReturns.getSnapshot,
   );
-  // Bots retention and dismissal follow the minute clock.
-  const nowMinute = useNowMinute();
   // Minute-quantized clocks would delay second-precise snooze wakes by up to a minute.
   const snoozeWakeClock = useSnoozeWakeClock(threads);
   const [settledShelfExpanded, setSettledShelfExpanded] = useLocalStorage(
@@ -637,23 +625,7 @@ function useSidebarThreads(input: {
   // Shared with the old per-project sidebar, so folders keep their open state.
   const projectExpandedById = useUiStateStore((store) => store.projectExpandedById);
   const setProjectExpanded = useUiStateStore((store) => store.setProjectExpanded);
-  const localLastVisitedAtById = useUiStateStore((store) => store.threadLastVisitedAtById);
   const [showAllFolderKeys, setShowAllFolderKeys] = useState<ReadonlySet<string>>(() => new Set());
-  const [botsRetention, setBotsRetention] = useState<BotsStatusRetentionState>({
-    activeListKey: "",
-    retainedUntilByKey: EMPTY_BOT_RETENTION,
-  });
-  const [botsDismissed, setBotsDismissed] = useState<{
-    readonly atMs: number;
-    readonly routeThreadKey: string | null;
-  } | null>(null);
-  if (
-    botsDismissed !== null &&
-    botsDismissed.routeThreadKey !== null &&
-    botsDismissed.routeThreadKey !== routeRowThreadKey
-  ) {
-    setBotsDismissed({ ...botsDismissed, routeThreadKey: null });
-  }
   const [settledTail, setSettledTail] = useState({
     scopeKey: projectScopeKey,
     count: THREAD_LIST_SETTLED_INITIAL_COUNT,
@@ -720,49 +692,8 @@ function useSidebarThreads(input: {
     visibleSnoozedThreads,
     visibleWorkingThreads,
   } = shelves;
-  const parsedNowMinuteMs = Date.parse(`${nowMinute}:00.000Z`);
-  const nowMinuteMs = Number.isNaN(parsedNowMinuteMs) ? 0 : parsedNowMinuteMs;
-  const botThreads = sortBotThreads(
-    partition.unsortedBotThreads,
-    botOrderTimeMs(partition.unsortedBotThreads, nowMinuteMs),
-  );
-  const activeListKey = activeThreads.map(threadShellKey).join("\n");
-  const botsStatusPartition = partitionBotStatusThreads({
-    members: botThreads,
-    getKey: threadShellKey,
-    routeThreadKey: routeRowThreadKey,
-    expanded: !botsCollapsed,
-    nowMs: nowMinuteMs,
-    retainedUntilByKey: resolveRetainedBotThreads({
-      retention: botsRetention,
-      activeListKey,
-      nowMs: nowMinuteMs,
-    }),
-    dismissedAtMs: botsDismissed?.atMs,
-    dismissedRouteThreadKey: botsDismissed?.routeThreadKey,
-    getLastVisitedAt: (thread, key) =>
-      resolveThreadLastVisitedAt(thread.lastVisitedAt, localLastVisitedAtById[key]),
-  });
-  const visibleBotThreads = botsStatusPartition.visibleThreads;
-  const statusDimmedBotKeys = new Set<string>();
-  for (const thread of visibleBotThreads) {
-    const key = threadShellKey(thread);
-    if (key === routeRowThreadKey) continue;
-    const effectiveThread = {
-      ...thread,
-      lastVisitedAt: resolveThreadLastVisitedAt(thread.lastVisitedAt, localLastVisitedAtById[key]),
-    };
-    if (!isBotActiveInStatusMode(effectiveThread)) {
-      statusDimmedBotKeys.add(key);
-    }
-  }
-  const nextBotsRetention: BotsStatusRetentionState = {
-    activeListKey,
-    retainedUntilByKey: botsStatusPartition.nextRetainedUntilByKey,
-  };
-  if (!botsStatusRetentionEqual(botsRetention, nextBotsRetention)) {
-    setBotsRetention(nextBotsRetention);
-  }
+  const bots = useSidebarBotStatus(partition, routeRowThreadKey, botsCollapsed);
+  const { botThreads, visibleBotThreads } = bots;
   const projectFolders =
     folderGroups === null
       ? null
@@ -814,7 +745,7 @@ function useSidebarThreads(input: {
     ...partition,
     workingShelfEnabled,
     threads,
-    botThreads,
+    ...bots,
     // Bots sit between Snoozed and Settled in search, as in the sidebar.
     searchableThreads:
       optimisticDrop === null && botThreads.length === 0
@@ -827,21 +758,6 @@ function useSidebarThreads(input: {
             ...botThreads,
             ...settledThreads,
           ],
-    visibleBotThreads,
-    statusDimmedBotKeys,
-    dismissBotsStatus: () => {
-      setBotsRetention((current) =>
-        current.retainedUntilByKey.size === 0
-          ? current
-          : { ...current, retainedUntilByKey: EMPTY_BOT_RETENTION },
-      );
-      setBotsDismissed({ atMs: Date.now(), routeThreadKey: routeRowThreadKey });
-    },
-    revealBotsRouteThread: (threadKey: string) => {
-      setBotsDismissed((current) =>
-        current?.routeThreadKey === threadKey ? { ...current, routeThreadKey: null } : current,
-      );
-    },
     settledVisibleCount,
     settledCount,
     olderSettledShelf,
