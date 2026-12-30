@@ -99,6 +99,8 @@ import { Icon, preloadIcons } from "../../ui/Icon.tsx";
 import { MenuOverlay } from "../../ui/MenuButton.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { type SwipeActionSpec, SwipeActions } from "../../ui/SwipeActions.tsx";
+import { resolveThreadAvatarFromTags } from "@t3tools/contracts/threadAvatarTag";
+import { ThreadFace } from "../../ui/ThreadFace.tsx";
 import { ProjectFavicon } from "../../ui/ProjectFavicon.tsx";
 import { type Theme, useTheme } from "../../ui/theme.ts";
 import { alert, chooseOption, copyText } from "../../ui/uikit.ts";
@@ -108,6 +110,7 @@ import {
   type ThreadHostPressureNote,
   useThreadHostPressureNote,
 } from "../thread/ThreadHostPressureIcon.tsx";
+import { BotFace } from "./BotFace.tsx";
 import * as Actions from "./threadListActions.ts";
 import {
   addThreadToNewGroup,
@@ -152,6 +155,14 @@ const SLIM_CONTAINER_LAYOUT = {
   paddingRight: 20,
   paddingTop: 8,
   paddingBottom: 8,
+};
+/** Every bot row has this height, so the bots area knows how far it opens before it draws them. */
+export const BOT_ROW_HEIGHT = Platform.OS === "android" ? 48 : 44;
+const COMPACT_ROW_LAYOUT = {
+  ...SLIM_CONTAINER_LAYOUT,
+  height: BOT_ROW_HEIGHT,
+  paddingTop: 0,
+  paddingBottom: 0,
 };
 // apps/mobile's sidebar pane (thread-list-row-appearance): rows are rounded cards inset 8 pt
 // from the column edges with 12 pt of their own padding, and no dividers.
@@ -219,6 +230,11 @@ const GROUP_RAIL_ELBOW_INNER_LAYOUT = {
 // apps/mobile pads slim rows and shelf headers there by 0.75 rem, which is 10.5 pt.
 const SIDEBAR_SLIM_CONTAINER_LAYOUT = {
   ...SLIM_CONTAINER_LAYOUT,
+  paddingLeft: 10.5,
+  paddingRight: 10.5,
+};
+const SIDEBAR_COMPACT_ROW_LAYOUT = {
+  ...COMPACT_ROW_LAYOUT,
   paddingLeft: 10.5,
   paddingRight: 10.5,
 };
@@ -1789,10 +1805,14 @@ function ThreadListRowView(props: ThreadRowData) {
       : rowStyles.sidebarTone;
   preloadRowIcons(theme, tone);
   const inFolder = variant === "folder";
-  const folderCard = inFolder ? threadCardStatus(thread, item.item.wokeAt, context) : null;
+  const isCompact = variant === "compact";
+  /** One line that shows live status, as opposed to slim's settled look. */
+  const showsLiveStatus = inFolder || isCompact;
+  const lineCard = showsLiveStatus ? threadCardStatus(thread, item.item.wokeAt, context) : null;
+  const fadesLine = inFolder && lineCard?.fade === true;
   const syncDimmed =
     context.syncing === true &&
-    (folderCard?.syncDimmed ?? resolveThreadListRowStatus(thread) === "ready");
+    (lineCard?.syncDimmed ?? resolveThreadListRowStatus(thread) === "ready");
   const syncStyle = syncDimmed ? OPACITY_SYNC_STYLE : OPACITY_FULL_STYLE;
   const usesCustomLayout =
     variant === "card" &&
@@ -1805,6 +1825,22 @@ function ThreadListRowView(props: ThreadRowData) {
     (token) => token.id === "projectIcon",
   );
   const grouped = outline !== undefined;
+  const threadFace = isCompact ? (
+    <BotFace
+      key={rowKey}
+      thread={thread}
+      project={project ?? undefined}
+      size={PROJECT_ICON_SIZE}
+      background={sidebarPane ? theme.drawer : theme.screen}
+    />
+  ) : resolveThreadAvatarFromTags(thread.source?.tags) ? (
+    <ThreadFace
+      key={rowKey}
+      thread={thread}
+      project={project ?? undefined}
+      size={PROJECT_ICON_SIZE}
+    />
+  ) : undefined;
   const replacesProjectIcon =
     selectionMode &&
     !grouped &&
@@ -1852,10 +1888,7 @@ function ThreadListRowView(props: ThreadRowData) {
     </Pressable>
   ) : null;
   const sharedMark = isShared ? (
-    <SharedThreadMark
-      color={tone.status ?? theme.request}
-      opacity={folderCard?.fade ? FADE_OPACITY : 1}
-    />
+    <SharedThreadMark color={tone.status ?? theme.request} opacity={fadesLine ? FADE_OPACITY : 1} />
   ) : null;
   const body =
     cardLayout !== null ? (
@@ -1901,7 +1934,7 @@ function ThreadListRowView(props: ThreadRowData) {
             context,
             tone,
             live,
-            ...(replacesProjectIcon ? { projectIconReplacement: selectionCheckbox } : {}),
+            projectIconReplacement: replacesProjectIcon ? selectionCheckbox : threadFace,
           },
           theme,
           m,
@@ -1914,9 +1947,13 @@ function ThreadListRowView(props: ThreadRowData) {
             ? sidebarPane
               ? SIDEBAR_FOLDER_ROW_LAYOUT
               : FOLDER_ROW_LAYOUT
-            : sidebarPane
-              ? SIDEBAR_SLIM_CONTAINER_LAYOUT
-              : SLIM_CONTAINER_LAYOUT
+            : isCompact
+              ? sidebarPane
+                ? SIDEBAR_COMPACT_ROW_LAYOUT
+                : COMPACT_ROW_LAYOUT
+              : sidebarPane
+                ? SIDEBAR_SLIM_CONTAINER_LAYOUT
+                : SLIM_CONTAINER_LAYOUT
         }
         style={syncStyle}
       >
@@ -1925,7 +1962,13 @@ function ThreadListRowView(props: ThreadRowData) {
         ) : (
           <>
             {selectionCheckbox}
-            {inFolder || project === null || !showsSlimProjectIcon ? null : (
+            {isCompact ? (
+              threadFace
+            ) : inFolder || project === null || !showsSlimProjectIcon ? null : threadFace ? (
+              <View style={{ opacity: context.selected && snoozedRow ? 1 : SLIM_ICON_OPACITY }}>
+                {threadFace}
+              </View>
+            ) : (
               <ProjectFavicon
                 environmentId={thread.environmentId}
                 projectTitle={projectTitle}
@@ -1949,11 +1992,12 @@ function ThreadListRowView(props: ThreadRowData) {
                 fontSize={16}
                 lineHeight={TITLE_LINE_HEIGHT}
                 color={
-                  tone.status ?? (inFolder && !folderCard?.muteTitle ? tone.foreground : tone.muted)
+                  tone.status ??
+                  (showsLiveStatus && !lineCard?.muteTitle ? tone.foreground : tone.muted)
                 }
                 numberOfLines={1}
                 iosRenderer="core-text"
-                style={regenerating || folderCard?.fade ? OPACITY_DIM_STYLE : OPACITY_FULL_STYLE}
+                style={regenerating || fadesLine ? OPACITY_DIM_STYLE : OPACITY_FULL_STYLE}
               >
                 {displayTitle}
               </Text>
@@ -1961,9 +2005,10 @@ function ThreadListRowView(props: ThreadRowData) {
               <HighlightedTitle
                 parts={folderTitleParts}
                 color={
-                  tone.status ?? (inFolder && !folderCard?.muteTitle ? tone.foreground : tone.muted)
+                  tone.status ??
+                  (showsLiveStatus && !lineCard?.muteTitle ? tone.foreground : tone.muted)
                 }
-                style={regenerating || folderCard?.fade ? OPACITY_DIM_STYLE : OPACITY_FULL_STYLE}
+                style={regenerating || fadesLine ? OPACITY_DIM_STYLE : OPACITY_FULL_STYLE}
               />
             ),
           )}
@@ -1994,11 +2039,11 @@ function ThreadListRowView(props: ThreadRowData) {
         ) : null}
         {sharedMark}
         {watching ? (
-          <Icon name="eye" size={14} color={folderCard ? tone.time : tone.tertiary} />
+          <Icon name="eye" size={14} color={lineCard ? tone.time : tone.tertiary} />
         ) : null}
-        {folderCard !== null ? (
+        {lineCard !== null ? (
           renderStatusControl({
-            card: folderCard,
+            card: lineCard,
             environmentId: thread.environmentId,
             timeLabel: item.timeLabel,
             tone,
@@ -2116,7 +2161,7 @@ function ThreadListRowView(props: ThreadRowData) {
           {row}
         </ContextMenu>
       </SwipeActions>
-      <FollowedThreadLines thread={thread} />
+      {isCompact ? null : <FollowedThreadLines thread={thread} />}
       {((variant === "card" && !grouped) || item.item.groupEnd === true) &&
       item.showTrailingDivider &&
       !sidebarPane ? (

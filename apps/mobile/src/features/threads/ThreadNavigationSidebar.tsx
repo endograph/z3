@@ -36,7 +36,7 @@ import { AnimatedLegendList } from "@legendapp/list/reanimated";
 import { THREAD_LIST_ROW_LAYOUT } from "./threadListAnimations";
 import { useAtomValue } from "@effect/atom-react";
 import { use, useMemo, useRef, useState } from "react";
-import { Platform, StyleSheet, View } from "react-native";
+import { Platform, type ScrollViewProps, StyleSheet, View } from "react-native";
 import { GestureDetector, useNativeGesture } from "react-native-gesture-handler";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 import { FLOATING_TABS } from "../layout/workspace/floating-workspace-tabs";
@@ -100,12 +100,15 @@ import {
   renderThreadListProjectFolderRow,
   ThreadListGroupHeader,
   ThreadListPendingRow,
+  botRowHeight,
   ThreadListRow,
+  useThreadRowMetrics,
   ThreadListSettledShelfHeader,
   ThreadListShowMoreRow,
   ThreadListSnoozedShelfHeader,
   ThreadListWorkingShelfHeader,
 } from "./thread-list-items";
+import { BotsAreaContext, BotsAreaListSpacer, BotsAreaScrollView, useBotsArea } from "./botsArea";
 import { PinnedBotsBar, usePinnedBotsBarLayout } from "./PinnedBotsBar";
 import { useThreadRowProviderInstanceResolver } from "./thread-provider-instance";
 import type { ThreadPrPresentation } from "../../state/thread-pr-presentation";
@@ -120,7 +123,7 @@ import {
 } from "./thread-list-shelf-anchor";
 import { useThreadListScrollAnchor } from "./thread-list-scroll-anchor";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
-import { NativeScrollView } from "../../native/NativeScrollViewMarker";
+import { NativeScrollViewMarker } from "../../native/NativeScrollViewMarker";
 import { RecentSearchList } from "../home/RecentSearchList";
 import { useRememberThreadSearch } from "../home/useThreadSearchHistory";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
@@ -159,6 +162,19 @@ interface ThreadNavigationSidebarProps {
   readonly searchQuery: string;
 }
 
+function SidebarScrollView(props: ScrollViewProps) {
+  const scrollView = <BotsAreaScrollView {...props} />;
+  return Platform.OS === "ios" ? (
+    <NativeScrollViewMarker style={{ flex: 1 }}>{scrollView}</NativeScrollViewMarker>
+  ) : (
+    scrollView
+  );
+}
+
+function renderSidebarScrollView(props: ScrollViewProps) {
+  return <SidebarScrollView {...props} />;
+}
+
 export function ThreadNavigationSidebar(props: ThreadNavigationSidebarProps) {
   const { index } = useThreadWorkspaces();
   return (
@@ -188,8 +204,9 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const { fabSize } = useAndroidControlSizing();
   const workspace = useWorkspaceTabControls();
   const listRef = useRef<LegendListRef>(null);
+  const botsArea = useBotsArea();
   useScrollToTopOnReselect("threads", () => {
-    // Under UIKit's automatic inset, offset 0 would leave the first row behind the bar.
+    // On iOS, offset 0 would leave the first row behind the bar.
     if (Platform.OS === "ios") return;
     void listRef.current?.scrollToOffset({ offset: 0, animated: true });
   });
@@ -393,11 +410,14 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     layout: threadListLayout,
     items: threadListItems,
     botThreads,
+    botItems,
+    activeBotCount,
     contentOnlyThreadKeys,
     olderSettledShelf,
     olderSettledFailed,
   } = useThreadList({
     botCandidates,
+    botsAreaInset: botsArea.listInset,
     threads,
     pendingTasks,
     environmentId: options.selectedEnvironmentId,
@@ -425,7 +445,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     selectedThreadKey,
     toggledGroupKeys,
   });
-  const visibleThreads = threadListItems.flatMap((item) =>
+  const shownItems = [...botItems.slice(0, activeBotCount), ...threadListItems];
+  const visibleThreads = shownItems.flatMap((item) =>
     item.type === "list-thread" ? [item.item.thread] : [],
   );
   const { selectionMode, selectedThreadKeys, startSelection, toggleSelection, selectionBar } =
@@ -468,16 +489,19 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
           insets.bottom + FLOATING_TABS.bottom + FLOATING_TABS.edge + fabSize) - insets.bottom
       : 16,
   );
+  const botRowsHeight = botRowHeight(useThreadRowMetrics());
   const { onLayout: onBotsPaneLayout, ...botsBarLayout } = usePinnedBotsBarLayout(
     botThreads.length,
+    activeBotCount * botRowsHeight,
   );
   const showPinnedBotsBar = !searching && botThreads.length > 0;
-  const pinnedBotsBarHeight = showPinnedBotsBar ? botsBarLayout.barHeight : 0;
+  const botsAreaHeight = showPinnedBotsBar ? botsBarLayout.closedHeight : 0;
+  const botsAreaContext = { ...botsArea, closedHeight: botsAreaHeight };
   const shelfAnchor = useThreadListShelfAnchor({
     listRef,
     listMounted: Platform.OS === "ios" || listItems.length > 0,
     estimatedItemSize: 64,
-    nativeTopInset: Platform.OS === "ios" ? barInset + pinnedBotsBarHeight : 0,
+    nativeTopInset: Platform.OS === "ios" ? barInset + botsAreaHeight : 0,
     paddingBottom: Platform.OS === "ios" ? iosListPaddingBottom : androidListPaddingBottom,
     hasShelves: listItems !== baseListItems,
   });
@@ -521,10 +545,14 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     onSelectThread(thread);
     openSwipeableRef.current?.close();
   };
-  const listHeader =
-    !searching && showInvitations(filter) ? (
-      <SharedWithYou onSelectThread={handleSelectThread} />
-    ) : undefined;
+  const listHeader = (
+    <>
+      {Platform.OS === "ios" ? null : <BotsAreaListSpacer />}
+      {!searching && showInvitations(filter) ? (
+        <SharedWithYou onSelectThread={handleSelectThread} />
+      ) : null}
+    </>
+  );
   const handleOpenThreadPullRequests = (
     thread: EnvironmentThreadShell,
     pr: ThreadPrPresentation,
@@ -541,7 +569,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     onScrollBeginDrag: handleScrollBeginDrag,
   });
   const jumpHintByKey = useThreadJumpShortcuts(
-    threadListItems,
+    shownItems,
     listActive,
     handleSelectThread,
     props.onOpenPendingTask,
@@ -586,18 +614,19 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     }
     return false;
   };
-  const renderListItem = ({ item }: { readonly item: SidebarListItem }) => {
+  const renderListItem = ({ item }: { readonly item: SidebarListItem }) => renderHintedRow(item);
+  const renderHintedRow = (item: SidebarListItem, inBotsArea = false) => {
     // Pending rows place their own hint, below the section divider they may start with.
     const jumpHint = item.type === "list-pending" ? undefined : jumpHintByKey?.get(item.key);
     // Always a fragment, so the hint coming and going never remounts the row under it.
     return (
       <>
-        {renderListRow(item)}
+        {renderListRow(item, inBotsArea)}
         {jumpHint ? <ThreadJumpHintBadge label={jumpHint} /> : null}
       </>
     );
   };
-  const renderListRow = (item: SidebarListItem) => {
+  const renderListRow = (item: SidebarListItem, inBotsArea: boolean) => {
     switch (item.type) {
       case "list-shelf-spacer":
         return <ThreadListShelfSpacer store={shelfAnchor.store} />;
@@ -726,7 +755,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             onMoveThread={moveThread}
             onSwipeableClose={handleSwipeableClose}
             onSwipeableWillOpen={handleSwipeableWillOpen}
-            simultaneousSwipeGesture={sidebarScrollGesture}
+            simultaneousSwipeGesture={inBotsArea ? undefined : sidebarScrollGesture}
           />
         );
       }
@@ -894,20 +923,19 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const botsBar = showPinnedBotsBar ? (
     <View pointerEvents="box-none" className="absolute inset-0">
       <PinnedBotsBar
+        area={botsArea}
         bots={botThreads}
+        rows={botItems}
+        activeCount={activeBotCount}
+        renderRow={(item) => renderHintedRow(item, true)}
+        rowHeight={botRowsHeight}
+        rowsStyle={Platform.OS === "ios" ? styles.threadListContent : undefined}
         topInset={Platform.OS === "ios" ? barInset : 0}
+        bottomInset={Platform.OS === "ios" ? insets.bottom : androidListPaddingBottom}
         {...botsBarLayout}
         pane="sidebar"
-        selectedThreadKey={selectedThreadKey}
         projectByKey={projectByKey}
-        canOperateEnvironment={(environmentId) => {
-          const perms =
-            rowPermissionsByEnvironmentId.get(environmentId) ?? DEFAULT_THREAD_ROW_PERMISSIONS;
-          return perms.canOperateThread && !perms.triageOnly;
-        }}
-        autoSettleOptOutEnvironmentIds={autoSettleOptOutEnvironmentIds}
         onSelectThread={handleSelectThread}
-        onSetThreadAutoSettle={setThreadAutoSettle}
       />
     </View>
   ) : null;
@@ -915,58 +943,62 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     return (
       <>
         {header}
-        <View ref={bindContainer} onLayout={onBotsPaneLayout} className="flex-1">
-          <SwipeableScrollGateProvider enabled={swipeEnabled}>
-            <GestureDetector gesture={sidebarScrollGesture}>
-              <AnimatedLegendList
-                ref={listRef}
-                onLayout={shelfAnchor.sync}
-                onLoad={shelfAnchor.sync}
-                onTouchStart={threadSearch.holdOrder}
-                renderScrollComponent={NativeScrollView}
-                itemLayoutAnimation={THREAD_LIST_ROW_LAYOUT}
-                data={listItems}
-                drawDistance={500}
-                estimatedItemSize={64}
-                maintainVisibleContentPosition={maintainVisibleContentPosition}
-                extraData={listExtraData}
-                getItemType={(item) =>
-                  item.type === "list-thread" ? `list-thread:${item.item.variant}` : item.type
-                }
-                itemsAreEqual={sidebarItemsAreEqual}
-                keyExtractor={(item) => item.key}
-                renderItem={renderListItem}
-                automaticallyAdjustsScrollIndicatorInsets
-                // The column lays the list under its bar, glass or solid; UIKit insets it past both.
-                contentInsetAdjustmentBehavior="automatic"
-                contentContainerStyle={[
-                  styles.threadListContent,
-                  {
-                    paddingBottom: iosListPaddingBottom,
-                    paddingTop: 6 + pinnedBotsBarHeight,
-                  },
-                ]}
-                keyboardDismissMode="on-drag"
-                keyboardShouldPersistTaps="handled"
-                {...scrollGateHandlers}
-                recycleItems
-                scrollEventThrottle={16}
-                showsVerticalScrollIndicator={false}
-                style={styles.threadList}
-                ListHeaderComponent={listHeader}
-                ListEmptyComponent={listEmpty}
-              />
-            </GestureDetector>
-          </SwipeableScrollGateProvider>
-          {recentSearchesOverlay}
-          {botsBar}
-          <ThreadUndoNotice
-            visible={props.visible}
-            onOpenThread={props.onOpenThread}
-            onClearanceChange={setNoticeClearance}
-            selectionBar={selectionBar}
-          />
-        </View>
+        <BotsAreaContext value={botsAreaContext}>
+          <View ref={bindContainer} onLayout={onBotsPaneLayout} className="flex-1">
+            <SwipeableScrollGateProvider enabled={swipeEnabled}>
+              <GestureDetector gesture={sidebarScrollGesture}>
+                <AnimatedLegendList
+                  ref={listRef}
+                  onLayout={shelfAnchor.sync}
+                  onLoad={shelfAnchor.sync}
+                  onTouchStart={threadSearch.holdOrder}
+                  renderScrollComponent={renderSidebarScrollView}
+                  itemLayoutAnimation={THREAD_LIST_ROW_LAYOUT}
+                  data={listItems}
+                  drawDistance={500}
+                  estimatedItemSize={64}
+                  maintainVisibleContentPosition={maintainVisibleContentPosition}
+                  extraData={listExtraData}
+                  getItemType={(item) =>
+                    item.type === "list-thread" ? `list-thread:${item.item.variant}` : item.type
+                  }
+                  itemsAreEqual={sidebarItemsAreEqual}
+                  keyExtractor={(item) => item.key}
+                  renderItem={renderListItem}
+                  automaticallyAdjustsScrollIndicatorInsets
+                  // The column lays the list under its bar. UIKit's automatic inset would leave
+                  // the list out of place when the bots area changes its height.
+                  contentInsetAdjustmentBehavior="never"
+                  contentInset={{ top: barInset + botsAreaHeight, bottom: insets.bottom }}
+                  contentContainerStyle={[
+                    styles.threadListContent,
+                    {
+                      paddingBottom: iosListPaddingBottom,
+                      paddingTop: 6,
+                    },
+                  ]}
+                  keyboardDismissMode="on-drag"
+                  keyboardShouldPersistTaps="handled"
+                  {...scrollGateHandlers}
+                  recycleItems
+                  scrollEventThrottle={16}
+                  showsVerticalScrollIndicator={false}
+                  style={styles.threadList}
+                  ListHeaderComponent={listHeader}
+                  ListEmptyComponent={listEmpty}
+                />
+              </GestureDetector>
+            </SwipeableScrollGateProvider>
+            {recentSearchesOverlay}
+            {botsBar}
+            <ThreadUndoNotice
+              visible={props.visible}
+              onOpenThread={props.onOpenThread}
+              onClearanceChange={setNoticeClearance}
+              selectionBar={selectionBar}
+            />
+          </View>
+        </BotsAreaContext>
       </>
     );
   }
@@ -974,62 +1006,64 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   // Android: the bar floats below the list.
   return (
     <View testID="thread-navigation-sidebar" className="flex-1 bg-header">
-      <View
-        ref={bindContainer}
-        onLayout={onBotsPaneLayout}
-        className="flex-1"
-        style={{
-          marginHorizontal: 4,
-          paddingBottom: insets.bottom,
-          backgroundColor: drawerColor,
-          borderTopLeftRadius: 28,
-          borderTopRightRadius: 28,
-          overflow: "hidden",
-        }}
-      >
-        {listItems.length === 0 ? (
-          <View className="flex-1 items-center justify-center">{listEmpty}</View>
-        ) : (
-          <SwipeableScrollGateProvider enabled={swipeEnabled}>
-            <GestureDetector gesture={sidebarScrollGesture}>
-              {/* oxlint-disable-next-line t3code/require-registered-list-scroll -- The Android sidebar has no native header to register with. */}
-              <AnimatedLegendList
-                ref={listRef}
-                onLayout={shelfAnchor.sync}
-                onLoad={shelfAnchor.sync}
-                onTouchStart={threadSearch.holdOrder}
-                itemLayoutAnimation={THREAD_LIST_ROW_LAYOUT}
-                data={listItems}
-                drawDistance={500}
-                estimatedItemSize={64}
-                maintainVisibleContentPosition={maintainVisibleContentPosition}
-                extraData={listExtraData}
-                getItemType={(item) =>
-                  item.type === "list-thread" ? `list-thread:${item.item.variant}` : item.type
-                }
-                itemsAreEqual={sidebarItemsAreEqual}
-                keyExtractor={(item) => item.key}
-                renderItem={renderListItem}
-                contentContainerStyle={{
-                  paddingBottom: androidListPaddingBottom,
-                  paddingTop: 6 + pinnedBotsBarHeight,
-                }}
-                keyboardDismissMode="on-drag"
-                keyboardShouldPersistTaps="handled"
-                {...scrollGateHandlers}
-                recycleItems
-                scrollEventThrottle={16}
-                showsVerticalScrollIndicator={false}
-                style={styles.threadList}
-                ListHeaderComponent={listHeader}
-                ListEmptyComponent={listEmpty}
-              />
-            </GestureDetector>
-          </SwipeableScrollGateProvider>
-        )}
-        {recentSearchesOverlay}
-        {botsBar}
-      </View>
+      <BotsAreaContext value={botsAreaContext}>
+        <View
+          ref={bindContainer}
+          onLayout={onBotsPaneLayout}
+          className="flex-1"
+          style={{
+            marginHorizontal: 4,
+            paddingBottom: insets.bottom,
+            backgroundColor: drawerColor,
+            borderTopLeftRadius: 28,
+            borderTopRightRadius: 28,
+            overflow: "hidden",
+          }}
+        >
+          {listItems.length === 0 ? (
+            <View className="flex-1 items-center justify-center">{listEmpty}</View>
+          ) : (
+            <SwipeableScrollGateProvider enabled={swipeEnabled}>
+              <GestureDetector gesture={sidebarScrollGesture}>
+                <AnimatedLegendList
+                  ref={listRef}
+                  onTouchStart={threadSearch.holdOrder}
+                  renderScrollComponent={renderSidebarScrollView}
+                  onLayout={shelfAnchor.sync}
+                  onLoad={shelfAnchor.sync}
+                  itemLayoutAnimation={THREAD_LIST_ROW_LAYOUT}
+                  data={listItems}
+                  drawDistance={500}
+                  estimatedItemSize={64}
+                  maintainVisibleContentPosition={maintainVisibleContentPosition}
+                  extraData={listExtraData}
+                  getItemType={(item) =>
+                    item.type === "list-thread" ? `list-thread:${item.item.variant}` : item.type
+                  }
+                  itemsAreEqual={sidebarItemsAreEqual}
+                  keyExtractor={(item) => item.key}
+                  renderItem={renderListItem}
+                  contentContainerStyle={{
+                    paddingBottom: androidListPaddingBottom,
+                    paddingTop: 6,
+                  }}
+                  keyboardDismissMode="on-drag"
+                  keyboardShouldPersistTaps="handled"
+                  {...scrollGateHandlers}
+                  recycleItems
+                  scrollEventThrottle={16}
+                  showsVerticalScrollIndicator={false}
+                  style={styles.threadList}
+                  ListHeaderComponent={listHeader}
+                  ListEmptyComponent={listEmpty}
+                />
+              </GestureDetector>
+            </SwipeableScrollGateProvider>
+          )}
+          {recentSearchesOverlay}
+          {botsBar}
+        </View>
+      </BotsAreaContext>
       {header}
       <ThreadUndoNotice
         visible={props.visible}

@@ -1,12 +1,7 @@
-/**
- * foxnet unified frosted header bots row & shared-element Liquid Glass modal:
- * extends the title bar's frosted scroll-edge mist seamlessly through the bots row (no separate
- * pill box below the header), and lifts avatars straight out of the header into a glass modal on pull.
- */
 import { type AttentionBranch, resolveTideStatus } from "@t3tools/client-runtime/state/bots";
 import { threadFamilies } from "../../state/threads";
 import { threadFamilyRead } from "@t3tools/client-runtime/state/threads";
-import { useAtomMount, useAtomValue } from "@effect/atom-react";
+import { useAtomMount, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { isBotThread } from "@t3tools/contracts/botThreads";
 import { secondTick, toServerClock } from "@t3tools/client-runtime/clock";
 import {
@@ -21,13 +16,17 @@ import {
 } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { layoutBotRow } from "@t3tools/client-runtime/state/bots";
+import {
+  botsAreaExtent,
+  botsAreaOpensOnRelease,
+  botsAreaStretch,
+} from "@t3tools/client-runtime/state/bots-area";
 import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
 import {
   providerInstanceNameLabel,
   resolveThreadProviderInstance,
 } from "@t3tools/client-runtime/state/thread-provider-instance";
 import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
-import { BOT_ROW_DOT } from "@t3tools/shared/statusSizing";
 import { BlurView } from "expo-blur";
 import { part, plural, useGT, useMessages } from "gt-react-native";
 import {
@@ -35,12 +34,13 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useState,
   useSyncExternalStore,
+  type ReactNode,
 } from "react";
 import {
-  Keyboard,
   Platform,
   Pressable,
   ScrollView,
@@ -48,24 +48,32 @@ import {
   useWindowDimensions,
   View,
   type LayoutChangeEvent,
-  type NativeScrollEvent,
-  type NativeSyntheticEvent,
+  type ScrollViewInstance,
+  type StyleProp,
+  type ViewStyle,
 } from "react-native";
-import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import {
+  GestureDetector,
+  type PanGestureConfig,
+  usePanGesture,
+} from "react-native-gesture-handler";
 import Reanimated, {
-  Extrapolation,
-  interpolate,
+  cancelAnimation,
   runOnJS,
+  scrollTo,
+  type SharedValue,
+  useAnimatedReaction,
+  useAnimatedRef,
   useAnimatedStyle,
+  useScrollOffset,
   useSharedValue,
   withSpring,
-  type SharedValue,
 } from "react-native-reanimated";
+import { scheduleOnUI } from "react-native-worklets";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
-import { GlassSurface } from "../../components/ui/GlassSurface";
 import { Menu } from "../../components/ui/Menu";
 import { useAppActive } from "../../lib/appState";
 import { cn } from "../../lib/cn";
@@ -73,32 +81,28 @@ import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
 import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
 import {
   extractInstantThreadPreview,
-  requestThreadStatusSummaries,
-  useThreadStatusSummaries,
   type ThreadStatusSummaryEntry,
 } from "../../state/threadStatusSummary";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
 import { useSavedEnvironmentLabels } from "../../state/use-remote-environment-registry";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { ThreadFace } from "./ThreadFace";
-import { type BotStatusDot, resolveBotStatusDot } from "./botThreads";
+import { BOT_DOT_CLASS_NAME, BOT_ROW_DOT_STYLE } from "./botStatusDot";
+import { resolveBotStatusDot } from "./botThreads";
+import type { BotsArea } from "./botsArea";
 import {
   BAR_FACE_GAP,
+  BOTS_AREA_FOOT,
   BOTS_AREA_LEFT_PADDING,
   BOTS_AREA_RIGHT_PADDING,
-  computeBotFlightSlots,
+  computeBotsAreaClosedHeight,
+  computeBotsAreaRowsTop,
   computeHeaderRowAvatarOffsetY,
   computePinnedBotsBarHeight,
   computeStatusRailCurtainMetrics,
   HEADER_FROST_FEATHER,
-  MODAL_HANDLE_HEIGHT,
-  MODAL_HEADER_HEIGHT,
   MODAL_ROW_MIN_HEIGHT,
   pinnedBotsBarSlotCapacity,
-  STATUS_MODAL_DROP_Y,
-  STATUS_MODAL_MARGIN_X,
-  STATUS_MODAL_RADIUS,
-  type BotFlightSlot,
 } from "./statusRailMorph";
 import {
   threadRowItemNode,
@@ -107,47 +111,13 @@ import {
 } from "./thread-list-items";
 import { useBotMenu } from "./use-bot-menu";
 
-export {
-  computePinnedBotsBarHeight,
-  computeStatusRailCurtainMetrics,
-  pinnedBotsBarSlotCapacity,
-  STATUS_MODAL_DROP_Y,
-  STATUS_MODAL_MARGIN_X,
-};
-
-export type MorphPhase = "collapsed" | "morphing" | "expanded";
+export { computePinnedBotsBarHeight, computeStatusRailCurtainMetrics, pinnedBotsBarSlotCapacity };
 
 export const CURTAIN_SPRING = {
   damping: 24,
   stiffness: 290,
   mass: 0.85,
 } as const;
-
-export function createPanGesture() {
-  return Gesture.Pan();
-}
-
-export type StatusRailPanGesture = ReturnType<typeof createPanGesture>;
-
-const AnimatedGlassSurface = Reanimated.createAnimatedComponent(GlassSurface);
-
-// React Native draws a border inside the box, so the box holds the dot and its ring.
-const BOT_ROW_DOT_STYLE = {
-  width: BOT_ROW_DOT.size + BOT_ROW_DOT.ring * 2,
-  height: BOT_ROW_DOT.size + BOT_ROW_DOT.ring * 2,
-  right: -BOT_ROW_DOT.ring,
-  bottom: -BOT_ROW_DOT.ring,
-  borderWidth: BOT_ROW_DOT.ring,
-} as const;
-
-export const BOT_DOT_CLASS_NAME: Record<BotStatusDot, string> = {
-  input: "bg-adaptive-violet-600-400",
-  attention: "bg-warning-foreground",
-  failed: "bg-danger-foreground",
-  unread: "bg-adaptive-emerald-600-400",
-  working: "bg-adaptive-sky-600-400",
-  waiting: "bg-foreground-muted",
-};
 
 interface ModalStatusPill {
   readonly label: string;
@@ -234,97 +204,117 @@ function resolveModalStatusPill(
   return null;
 }
 
-/** The bar's size for its pane, which lists need for their top inset. Put `onLayout` on the pane. */
-export function usePinnedBotsBarLayout(botCount: number) {
-  const { fontScale, width: windowWidth } = useWindowDimensions();
+/**
+ * The closed area's size for its pane, which lists need for their top inset: the faces and
+ * `activeRowsHeight` of rows. Put `onLayout` on the pane.
+ */
+export function usePinnedBotsBarLayout(botCount: number, activeRowsHeight: number) {
+  const { fontScale, width: windowWidth, height: windowHeight } = useWindowDimensions();
   const [paneWidth, setPaneWidth] = useState(windowWidth);
-  const onLayout = useCallback(
-    (event: LayoutChangeEvent) => setPaneWidth(event.nativeEvent.layout.width),
-    [],
-  );
+  const [paneHeight, setPaneHeight] = useState(windowHeight);
+  const onLayout = useCallback((event: LayoutChangeEvent) => {
+    setPaneWidth(event.nativeEvent.layout.width);
+    setPaneHeight(event.nativeEvent.layout.height);
+  }, []);
   const faceSize = Math.round(30 * Math.min(Math.max(fontScale, 1), 1.25));
-  const slotsPerRow = pinnedBotsBarSlotCapacity(paneWidth, faceSize);
+  const slotsPerRow = pinnedBotsBarSlotCapacity(paneWidth - 26, faceSize);
   return {
+    paneHeight,
     faceSize,
     slotsPerRow,
-    barHeight: botCount > 0 ? computePinnedBotsBarHeight(faceSize) : 0,
+    closedHeight: botCount > 0 ? computeBotsAreaClosedHeight(faceSize, activeRowsHeight) : 0,
     onLayout,
   };
 }
 
-/**
- * Full-width frosted header mist spanning from `y = 0` past the title row and the bots row,
- * with a soft feathered gradient fade into the scrollable list below (no hard box or seam).
- */
-export const HeaderFrostBackdrop = memo(function HeaderFrostBackdrop(props: {
-  readonly topInset: number;
-  readonly rowHeight: number;
-  readonly pane: "screen" | "sidebar";
+/** The tint over the blur. Android has no blur here, so its surface is opaque. */
+const FROST_OPACITY = Platform.OS === "ios" ? 0.4 : 1;
+const EDGE_STOPS = [
+  [0, FROST_OPACITY],
+  [BOTS_AREA_FOOT / (BOTS_AREA_FOOT + HEADER_FROST_FEATHER), Platform.OS === "ios" ? 0.3 : 0.7],
+  [1, 0],
+] as const;
+/** What to lay over the area's own tint so that the two add up to `opacity`. */
+const overFrost = (opacity: number) => 1 - (1 - opacity) / (1 - FROST_OPACITY);
+const TITLE_STOPS = [
+  [0, overFrost(0.92)],
+  [0.8, overFrost(0.84)],
+  [1, 0],
+] as const;
+
+function useFrostColor(pane: "screen" | "sidebar"): string {
+  const { themeVariables } = useAppearancePreferences();
+  return String(themeVariables[pane === "sidebar" ? "--color-drawer" : "--color-screen"]);
+}
+
+function FrostGradient(props: {
+  readonly height: number;
+  readonly color: string;
+  readonly stops: ReadonlyArray<readonly [offset: number, opacity: number]>;
 }) {
   const gradientId = useId();
-  const { themeAppearance, themeVariables } = useAppearancePreferences();
-  const isDarkMode = themeAppearance === "dark";
-  const surfaceColor = String(
-    props.pane === "sidebar" ? themeVariables["--color-drawer"] : themeVariables["--color-screen"],
+  return (
+    <Svg width="100%" height={props.height}>
+      <Defs>
+        <LinearGradient id={gradientId} x1="0%" x2="0%" y1="0%" y2="100%">
+          {props.stops.map(([offset, opacity]) => (
+            <Stop key={offset} offset={offset} stopColor={props.color} stopOpacity={opacity} />
+          ))}
+        </LinearGradient>
+      </Defs>
+      <Rect width="100%" height="100%" fill={`url(#${gradientId})`} />
+    </Svg>
   );
-  const totalHeight = props.topInset + props.rowHeight + HEADER_FROST_FEATHER;
-  const blurHeight = Math.max(0, props.topInset + props.rowHeight - 2);
+}
 
+/** The bots area's frosted glass: one clear tint down to its foot, then a soft fade into the list. */
+const BotsAreaFrost = memo(function BotsAreaFrost(props: {
+  /** Without the fade below the area's edge. */
+  readonly height: number;
+  readonly pane: "screen" | "sidebar";
+}) {
+  const color = useFrostColor(props.pane);
+  const isDarkMode = useAppearancePreferences().themeAppearance === "dark";
   return (
     <View
       pointerEvents="none"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      style={{
-        position: "absolute",
-        top: 0,
-        left: 0,
-        right: 0,
-        height: totalHeight,
-      }}
+      className="absolute inset-x-0 top-0"
     >
       {Platform.OS === "ios" ? (
         <BlurView
           pointerEvents="none"
           intensity={42}
           tint={isDarkMode ? "dark" : "light"}
-          style={{
-            position: "absolute",
-            top: 0,
-            left: 0,
-            right: 0,
-            height: blurHeight,
-          }}
+          style={{ position: "absolute", top: 0, left: 0, right: 0, height: props.height - 2 }}
         />
       ) : null}
-      <Svg width="100%" height="100%">
-        <Defs>
-          <LinearGradient id={gradientId} x1="0%" x2="0%" y1="0%" y2="100%">
-            <Stop
-              offset="0%"
-              stopColor={surfaceColor}
-              stopOpacity={Platform.OS === "ios" ? 0.92 : 1}
-            />
-            <Stop
-              offset="58%"
-              stopColor={surfaceColor}
-              stopOpacity={Platform.OS === "ios" ? 0.84 : 1}
-            />
-            <Stop
-              offset="80%"
-              stopColor={surfaceColor}
-              stopOpacity={Platform.OS === "ios" ? 0.76 : 1}
-            />
-            <Stop
-              offset="92%"
-              stopColor={surfaceColor}
-              stopOpacity={Platform.OS === "ios" ? 0.36 : 0.7}
-            />
-            <Stop offset="100%" stopColor={surfaceColor} stopOpacity={0} />
-          </LinearGradient>
-        </Defs>
-        <Rect width="100%" height="100%" fill={`url(#${gradientId})`} />
-      </Svg>
+      <View
+        style={{
+          height: props.height - BOTS_AREA_FOOT,
+          backgroundColor: color,
+          opacity: FROST_OPACITY,
+        }}
+      />
+      <FrostGradient
+        height={BOTS_AREA_FOOT + HEADER_FROST_FEATHER}
+        color={color}
+        stops={EDGE_STOPS}
+      />
+    </View>
+  );
+});
+
+/** Keeps the title row denser than the area, whose surface slides behind it. */
+const TitleFrost = memo(function TitleFrost(props: {
+  readonly height: number;
+  readonly pane: "screen" | "sidebar";
+}) {
+  const color = useFrostColor(props.pane);
+  return (
+    <View pointerEvents="none" className="absolute inset-x-0 top-0">
+      <FrostGradient height={props.height} color={color} stops={TITLE_STOPS} />
     </View>
   );
 });
@@ -751,60 +741,6 @@ export const BotCurtainRow = memo(function BotCurtainRow(props: {
   );
 });
 
-/** Screen-space shared-element bot avatar flying from its header slot into its glass modal row. */
-const FlyingBotAvatar = memo(function FlyingBotAvatar(props: {
-  readonly bot: EnvironmentThreadShell;
-  readonly project: EnvironmentProject | null;
-  readonly faceSize: number;
-  readonly slot: BotFlightSlot;
-  readonly morphProgress: SharedValue<number>;
-}) {
-  const { bot, project, faceSize, slot, morphProgress } = props;
-  const dot = resolveBotStatusDot(bot);
-
-  const animatedStyle = useAnimatedStyle(() => {
-    const p = Math.max(0, Math.min(1, morphProgress.get()));
-    const span = Math.max(0.01, 1 - slot.staggerDelay);
-    const t = Math.max(0, Math.min(1, (p - slot.staggerDelay) / span));
-    const xEase = 1 - (1 - t) * (1 - t) * (1 - t);
-    const translateX = slot.fromX + (slot.toX - slot.fromX) * xEase;
-    const translateY = slot.fromY + (slot.toY - slot.fromY) * t;
-    const startScale = slot.isOverflow ? 0.55 : 1;
-    const scale = startScale + (slot.toScale - startScale) * t;
-    const opacity = slot.isOverflow ? interpolate(t, [0, 0.45], [0, 1], Extrapolation.CLAMP) : 1;
-    return {
-      opacity,
-      transform: [{ translateX }, { translateY }, { scale }],
-    };
-  });
-
-  return (
-    <Reanimated.View
-      pointerEvents="none"
-      style={[
-        {
-          position: "absolute",
-          top: 0,
-          left: 0,
-          width: faceSize,
-          height: faceSize,
-          alignItems: "center",
-          justifyContent: "center",
-        },
-        animatedStyle,
-      ]}
-    >
-      <ThreadFace thread={bot} project={project} size={faceSize} />
-      {dot ? (
-        <View
-          className={cn("absolute rounded-full border-screen", BOT_DOT_CLASS_NAME[dot])}
-          style={BOT_ROW_DOT_STYLE}
-        />
-      ) : null}
-    </Reanimated.View>
-  );
-});
-
 /** Softly blurred & dimmed ambient backdrop behind the floating Liquid Glass modal. */
 export const StatusGlassBackdrop = memo(function StatusGlassBackdrop(props: {
   readonly active: boolean;
@@ -844,661 +780,409 @@ export const StatusGlassBackdrop = memo(function StatusGlassBackdrop(props: {
   );
 });
 
-/**
- * Unified frosted header bots row + shared-element morphing Liquid Glass modal.
- * At rest, renders edge-to-edge inside the frosted header mist; pulling down blooms a floating
- * Liquid Glass modal while lifting the avatars straight out of the header into the modal rows.
- */
-const BotsModal = memo(function BotsModal(props: {
+const SETTLE_SPRING = { stiffness: 320, damping: 32, mass: 1 } as const;
+/** The finger's travel before a touch on the area counts as a pull and stops being a tap. */
+const PULL_SLOP = 4;
+/** Surface above the pane, so a pull past the open height never shows its upper end. */
+const SURFACE_SLACK = 48;
+
+/** Drags the area's edge. The faces, the rows and the grabber each have one. */
+function useBotsAreaPan(input: {
+  readonly area: BotsArea;
+  readonly extent: number;
+  readonly open: SharedValue<boolean>;
+  readonly enabled: boolean;
+  readonly onPull: () => void;
+  readonly onSettle: (open: boolean) => void;
+  readonly onClosed: () => void;
+}) {
+  const { enabled, extent, open, onPull, onSettle, onClosed } = input;
+  const { stretch } = input.area;
+  const start = useSharedValue({ y: 0, stretch: 0 });
+  const caught = useSharedValue(false);
+  const pulling = useSharedValue(false);
+  // A new config resets the recognizer, and the pull that mounts the rows renders this again.
+  const config = useMemo<PanGestureConfig>(() => {
+    const follow = (y: number) => {
+      "worklet";
+      const from = start.get();
+      stretch.set(botsAreaStretch(from.stretch + y - from.y, extent));
+    };
+    return {
+      enabled,
+      maxPointers: 1,
+      activeOffsetY: [-PULL_SLOP, PULL_SLOP],
+      failOffsetX: [-12, 12],
+      onBegin: (event) => {
+        "worklet";
+        pulling.set(false);
+        const moving = stretch.get() !== (open.get() ? extent : 0);
+        caught.set(moving);
+        if (moving) cancelAnimation(stretch);
+        // The window's coordinates: the grabber moves along with the finger.
+        start.set({ y: event.absoluteY, stretch: stretch.get() });
+      },
+      onActivate: (event) => {
+        "worklet";
+        pulling.set(true);
+        follow(event.absoluteY);
+        runOnJS(onPull)();
+      },
+      onUpdate: (event) => {
+        "worklet";
+        follow(event.absoluteY);
+      },
+      onDeactivate: (event) => {
+        "worklet";
+        const next = botsAreaOpensOnRelease({
+          stretch: stretch.get(),
+          startStretch: start.get().stretch,
+          extent,
+          velocity: event.velocityY,
+          wasOpen: open.get(),
+        });
+        open.set(next);
+        settleBotsArea(stretch, next ? extent : 0, event.velocityY, onClosed);
+        runOnJS(onSettle)(next);
+      },
+      onFinalize: () => {
+        "worklet";
+        // A touch that stopped the area but never pulled it lets it finish.
+        if (caught.get() && !pulling.get()) {
+          settleBotsArea(stretch, open.get() ? extent : 0, 0, onClosed);
+        }
+      },
+    };
+  }, [enabled, extent, open, stretch, start, caught, pulling, onPull, onSettle, onClosed]);
+  return usePanGesture(config);
+}
+
+function settleBotsArea(
+  stretch: SharedValue<number>,
+  to: number,
+  velocity: number,
+  onClosed: () => void,
+) {
+  "worklet";
+  stretch.set(
+    withSpring(to, { ...SETTLE_SPRING, velocity, overshootClamping: to === 0 }, (finished) => {
+      if (finished && to === 0) runOnJS(onClosed)();
+    }),
+  );
+}
+
+interface PinnedBotsBarProps<Row> {
+  readonly area: BotsArea;
   readonly bots: ReadonlyArray<EnvironmentThreadShell>;
-  readonly summariesByKey: ReadonlyMap<string, ThreadStatusSummaryEntry>;
-  readonly isRefreshingSummaries: boolean;
-  readonly onRefreshSummaries: () => void;
+  /** A row for every bot. The closed area shows the first `activeCount`. */
+  readonly rows: ReadonlyArray<Row>;
+  readonly activeCount: number;
+  /** Draws a row that is `rowHeight` tall. */
+  readonly renderRow: (row: Row) => ReactNode;
+  readonly rowHeight: number;
+  readonly rowsStyle?: StyleProp<ViewStyle>;
   readonly topInset: number;
+  /** What the area must stay clear of below: the safe area and the tab bar. */
+  readonly bottomInset: number;
+  readonly paneHeight: number;
   readonly faceSize: number;
   readonly slotsPerRow: number;
-  readonly barHeight: number;
-  readonly maxModalHeight: number;
-  readonly bodyHeight: number;
-  readonly scrollViewportHeight: number;
-  readonly pane: "screen" | "sidebar";
-  readonly phase: MorphPhase;
-  readonly morphProgress: SharedValue<number>;
-  readonly onScrollOffsetChange: (offsetY: number) => void;
-  readonly flightScrollOffset: number;
-  readonly selectedThreadKey: string | null;
+  readonly closedHeight: number;
+  readonly pane?: "screen" | "sidebar";
   readonly projectByKey: ReadonlyMap<string, EnvironmentProject>;
-  readonly canOperateEnvironment: (
-    environmentId: EnvironmentThreadShell["environmentId"],
-  ) => boolean;
-  readonly autoSettleOptOutEnvironmentIds: ReadonlySet<EnvironmentThreadShell["environmentId"]>;
-  readonly botsGesture: StatusRailPanGesture;
-  readonly dismissGesture: StatusRailPanGesture;
-  readonly onOpenModal: () => void;
-  readonly onCloseModal: () => void;
-  readonly onSelectFromRail: (bot: EnvironmentThreadShell) => void;
-  readonly onSelectFromModal: (thread: EnvironmentThreadShell) => void;
-  readonly onSetThreadAutoSettle?:
-    | ((thread: EnvironmentThreadShell, enabled: boolean) => void)
-    | undefined;
-  readonly headerPointerEvents?: "auto" | "none";
-  readonly headerSlideStyle?: ReturnType<typeof useAnimatedStyle>;
-}) {
+  readonly onSelectThread: (thread: EnvironmentThreadShell) => void;
+}
+
+export const PinnedBotsBar = memo(function PinnedBotsBar<Row extends { readonly key: string }>(
+  props: PinnedBotsBarProps<Row>,
+) {
   const gt = useGT();
-  const { themeAppearance } = useAppearancePreferences();
-  const isDarkMode = themeAppearance === "dark";
   const {
+    area,
     bots,
-    summariesByKey,
-    isRefreshingSummaries,
-    onRefreshSummaries,
+    rows,
+    activeCount,
+    rowHeight,
     topInset,
     faceSize,
     slotsPerRow,
-    barHeight,
-    maxModalHeight,
-    bodyHeight,
-    scrollViewportHeight,
-    pane,
-    phase,
-    morphProgress,
-    onScrollOffsetChange,
+    closedHeight,
     projectByKey,
-    onOpenModal,
-    onCloseModal,
-    onSelectFromRail,
-    onSelectFromModal,
+    onSelectThread,
+    pane = "screen",
   } = props;
-
-  const barHeightValue = useSharedValue(barHeight);
-  const modalHeightValue = useSharedValue(maxModalHeight);
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps worklet modal heights aligned with live viewport and item counts
-  useEffect(() => {
-    barHeightValue.set(barHeight);
-    modalHeightValue.set(maxModalHeight);
-  }, [barHeight, barHeightValue, maxModalHeight, modalHeightValue]);
-
-  const { visibleCount, overflowCount } = layoutBotRow(bots.length, slotsPerRow);
+  const { stretch } = area;
   const avatarTopPad = computeHeaderRowAvatarOffsetY(faceSize);
-  const hitSlop = { top: 8, bottom: 8, left: BAR_FACE_GAP / 2, right: BAR_FACE_GAP / 2 };
+  const rowsTop = computeBotsAreaRowsTop(faceSize);
+  const { extent, rowsScroll } = botsAreaExtent({
+    rowCount: rows.length,
+    rowHeight,
+    chrome: rowsTop + BOTS_AREA_FOOT - closedHeight,
+    available: props.paneHeight - topInset - closedHeight - props.bottomInset,
+  });
+  // With only active bots, the closed area already shows them all.
+  const canOpen = extent > 0;
 
-  const botFlightActive = phase === "morphing" && bots.length > 0;
+  const [expanded, setExpanded] = useState(false);
+  // The other rows exist from the start of a pull until the area has closed.
+  const [showsAll, setShowsAll] = useState(false);
+  const open = useSharedValue(false);
+  const handlePull = useCallback(() => setShowsAll(true), []);
+  const handleClosed = useCallback(() => {
+    // An open area also closes when the bots only its open state showed are gone.
+    open.set(false);
+    setExpanded(false);
+    setShowsAll(false);
+  }, [open]);
+  const toggle = () => {
+    const next = !expanded;
+    setExpanded(next);
+    if (next) setShowsAll(true);
+    open.set(next);
+    scheduleOnUI(settleBotsArea, stretch, next ? extent : 0, 0, handleClosed);
+  };
+  const pan = {
+    area,
+    extent,
+    open,
+    onPull: handlePull,
+    onSettle: setExpanded,
+    onClosed: handleClosed,
+  };
+  const scrollsRows = rowsScroll && expanded;
+  const facesPan = useBotsAreaPan({ ...pan, enabled: canOpen });
+  const rowsPan = useBotsAreaPan({ ...pan, enabled: canOpen && !scrollsRows });
+  const grabberPan = useBotsAreaPan({ ...pan, enabled: canOpen });
 
-  const flightSlots = botFlightActive
-    ? computeBotFlightSlots({
-        botCount: bots.length,
-        visibleCount,
-        faceSize,
-        topInset,
-        scrollOffsetY: props.flightScrollOffset,
-        scrollViewportHeight,
-      })
-    : [];
-
-  const handleModalScroll = useCallback(
-    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      onScrollOffsetChange(Math.max(0, event.nativeEvent.contentOffset.y));
+  const setListInset = useAtomSet(area.listInset);
+  const listInset = showsAll ? extent : 0;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands the list its scroll room without rendering the screen that holds both
+  useLayoutEffect(() => {
+    setListInset(listInset);
+  }, [listInset, setListInset]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an open area grows and shrinks with its bots and its pane
+  useEffect(() => {
+    if (open.get()) scheduleOnUI(settleBotsArea, stretch, extent, 0, handleClosed);
+  }, [extent, handleClosed, open, stretch]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the list outlives the area, which a search hides
+  useEffect(
+    () => () => {
+      stretch.set(0);
+      setListInset(0);
     },
-    [onScrollOffsetChange],
+    [setListInset, stretch],
   );
 
-  const headerFadeStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(morphProgress.get(), [0, 0.28], [1, 0], Extrapolation.CLAMP),
-  }));
+  // Rows that were scrolled come back to their top as the area closes, where the active bots are.
+  const rowsRef = useAnimatedRef<ScrollViewInstance>();
+  const rowsOffset = useScrollOffset(rowsRef);
+  useAnimatedReaction(
+    () => Math.min(stretch.get(), extent),
+    (shown, previous) => {
+      if (previous === null || shown >= previous || rowsOffset.get() <= 0) return;
+      const offset = (rowsOffset.get() * shown) / previous;
+      rowsOffset.set(offset);
+      scrollTo(rowsRef, 0, offset, false);
+    },
+  );
 
-  const modalCardStyle = useAnimatedStyle(() => {
-    const p = morphProgress.get();
-    const clamped = Math.max(0, Math.min(1, p));
-    const startH = barHeightValue.get();
-    const endH = modalHeightValue.get();
-    const height = interpolate(p, [0, 1, 1.06], [startH, endH, endH + 10], Extrapolation.CLAMP);
-    const translateY = interpolate(
-      p,
-      [0, 1, 1.06],
-      [0, STATUS_MODAL_DROP_Y, STATUS_MODAL_DROP_Y + 8],
-      Extrapolation.CLAMP,
-    );
-    const scale = interpolate(clamped, [0, 1], [0.96, 1], Extrapolation.CLAMP);
-    const opacity = interpolate(clamped, [0, 0.16], [0, 1], Extrapolation.CLAMP);
-    return {
-      height,
-      opacity,
-      transform: [{ translateY }, { scale }],
-    };
-  });
+  // The surface keeps its size and slides, and what it holds slides back by as much. Its lower
+  // edge follows the finger that way without a layout, or a resized blur, per frame.
+  const surfaceStyle = useAnimatedStyle(() => ({ transform: [{ translateY: stretch.get() }] }));
+  const contentStyle = useAnimatedStyle(() => ({ transform: [{ translateY: -stretch.get() }] }));
+  const hiddenHeight = extent + SURFACE_SLACK;
+  const surfaceHeight = hiddenHeight + topInset + closedHeight;
+  const rowsHeight = extent + closedHeight - rowsTop - BOTS_AREA_FOOT;
 
-  const modalHeaderStyle = useAnimatedStyle(() => {
-    const p = morphProgress.get();
-    return {
-      opacity: interpolate(p, [0.22, 0.8], [0, 1], Extrapolation.CLAMP),
-      transform: [{ translateY: interpolate(p, [0.22, 0.85], [-6, 0], Extrapolation.CLAMP) }],
-    };
-  });
-
-  const modalBodyStyle = useAnimatedStyle(() => {
-    const p = morphProgress.get();
-    return {
-      opacity: interpolate(p, [0.28, 0.85], [0, 1], Extrapolation.CLAMP),
-      transform: [{ translateX: interpolate(p, [0.28, 0.9], [16, 0], Extrapolation.CLAMP) }],
-    };
-  });
-
-  const modalHandleStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(morphProgress.get(), [0.45, 0.92], [0, 1], Extrapolation.CLAMP),
-  }));
-
-  const isCollapsed = phase === "collapsed";
-  const isExpanded = phase === "expanded";
-  const railActive = isCollapsed && (props.headerPointerEvents ?? "auto") === "auto";
+  const { visibleCount, overflowCount } = layoutBotRow(bots.length, slotsPerRow);
+  const hitSlop = { top: 8, bottom: 8, left: BAR_FACE_GAP / 2, right: BAR_FACE_GAP / 2 };
   const dotBorderClass = pane === "sidebar" ? "border-drawer" : "border-screen";
-
   return (
-    <>
-      {/* Unified frosted header surface + edge-to-edge bots row (no separate pill below header) */}
+    <View
+      pointerEvents="box-none"
+      style={[StyleSheet.absoluteFill, { zIndex: 30, overflow: "hidden" }]}
+    >
       <Reanimated.View
         pointerEvents="box-none"
         style={[
           {
             position: "absolute",
+            top: -hiddenHeight,
+            left: 0,
+            right: 0,
+            height: surfaceHeight + HEADER_FROST_FEATHER,
+          },
+          surfaceStyle,
+        ]}
+      >
+        <BotsAreaFrost height={surfaceHeight} pane={pane} />
+        <View
+          pointerEvents="box-none"
+          style={{
+            position: "absolute",
             top: 0,
             left: 0,
             right: 0,
-            height: topInset + barHeight + HEADER_FROST_FEATHER,
-          },
-          props.headerSlideStyle,
-        ]}
-      >
-        <Reanimated.View pointerEvents="none" style={[StyleSheet.absoluteFill, headerFadeStyle]}>
-          <HeaderFrostBackdrop topInset={topInset} rowHeight={barHeight} pane={pane} />
-        </Reanimated.View>
-
-        <View
-          pointerEvents={railActive ? "auto" : "none"}
-          style={{
-            position: "absolute",
-            top: topInset,
-            left: 0,
-            right: 0,
-            height: barHeight,
+            // The rows end above the grabber, where the surface starts to fade.
+            bottom: HEADER_FROST_FEATHER + BOTS_AREA_FOOT,
+            overflow: "hidden",
           }}
         >
-          <GestureDetector gesture={props.botsGesture}>
-            <View className="min-w-0 flex-1">
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={gt`Expand Bots (${{ count: bots.length }})`}
-                onPress={onOpenModal}
-                className="flex-1 justify-between"
-                style={{
-                  paddingLeft: BOTS_AREA_LEFT_PADDING,
-                  paddingRight: BOTS_AREA_RIGHT_PADDING,
-                  paddingTop: avatarTopPad,
-                  paddingBottom: 3,
-                }}
+          <GestureDetector gesture={rowsPan}>
+            <Reanimated.View
+              collapsable={false}
+              style={[
+                {
+                  position: "absolute",
+                  top: hiddenHeight + topInset + rowsTop,
+                  left: 0,
+                  right: 0,
+                  height: rowsHeight,
+                },
+                contentStyle,
+              ]}
+            >
+              <ScrollView
+                ref={rowsRef}
+                scrollEnabled={scrollsRows}
+                scrollEventThrottle={16}
+                alwaysBounceVertical={false}
+                scrollsToTop={false}
+                contentInsetAdjustmentBehavior="never"
+                contentContainerStyle={props.rowsStyle}
+                showsVerticalScrollIndicator={scrollsRows}
               >
-                <View className="flex-row items-center" style={{ gap: BAR_FACE_GAP }}>
-                  {bots.slice(0, visibleCount).map((bot) => {
-                    const title = bot.title.trim() || gt`Untitled`;
-                    const dot = resolveBotStatusDot(bot);
-                    const project =
-                      projectByKey.get(scopedProjectKey(bot.environmentId, bot.projectId)) ?? null;
-                    return (
-                      <Reanimated.View
-                        key={scopedThreadKey(bot.environmentId, bot.id)}
-                        style={[
-                          { width: faceSize, height: faceSize },
-                          botFlightActive ? { opacity: 0 } : headerFadeStyle,
-                        ]}
-                      >
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel={gt`Open ${{ title }}`}
-                          hitSlop={hitSlop}
-                          onPress={() => onSelectFromRail(bot)}
-                          className="relative items-center justify-center"
-                          style={({ pressed }) => ({
-                            width: faceSize,
-                            height: faceSize,
-                            opacity: pressed ? 0.5 : dot !== null ? 1 : 0.86,
-                          })}
-                        >
-                          <ThreadFace thread={bot} project={project} size={faceSize} />
-                          {dot ? (
-                            <View
-                              className={cn(
-                                "absolute rounded-full",
-                                dotBorderClass,
-                                BOT_DOT_CLASS_NAME[dot],
-                              )}
-                              style={BOT_ROW_DOT_STYLE}
-                            />
-                          ) : null}
-                        </Pressable>
-                      </Reanimated.View>
-                    );
-                  })}
-                  {overflowCount > 0 ? (
-                    <Reanimated.View style={headerFadeStyle}>
+                {(showsAll ? rows : rows.slice(0, activeCount)).map((row) => (
+                  <View key={row.key}>{props.renderRow(row)}</View>
+                ))}
+              </ScrollView>
+            </Reanimated.View>
+          </GestureDetector>
+        </View>
+        <GestureDetector gesture={facesPan}>
+          <Reanimated.View
+            collapsable={false}
+            style={[
+              {
+                position: "absolute",
+                top: hiddenHeight + topInset,
+                left: 0,
+                right: 0,
+                height: activeCount > 0 ? rowsTop : closedHeight,
+              },
+              contentStyle,
+            ]}
+          >
+            <Pressable
+              // Without anything to open, a screen reader goes to the faces inside.
+              accessible={canOpen}
+              disabled={!canOpen}
+              accessibilityRole="button"
+              accessibilityState={{ expanded }}
+              accessibilityLabel={
+                expanded ? gt`Close Bots` : gt`Expand Bots (${{ count: bots.length }})`
+              }
+              onPress={toggle}
+              className="flex-1 justify-between"
+              style={{
+                paddingLeft: BOTS_AREA_LEFT_PADDING,
+                paddingRight: BOTS_AREA_RIGHT_PADDING,
+                paddingTop: avatarTopPad,
+                paddingBottom: 3,
+              }}
+            >
+              <View className="flex-row items-center" style={{ gap: BAR_FACE_GAP }}>
+                {bots.slice(0, visibleCount).map((bot) => {
+                  const title = bot.title.trim() || gt`Untitled`;
+                  const dot = resolveBotStatusDot(bot);
+                  const project =
+                    projectByKey.get(scopedProjectKey(bot.environmentId, bot.projectId)) ?? null;
+                  return (
+                    <View
+                      key={scopedThreadKey(bot.environmentId, bot.id)}
+                      style={{ width: faceSize, height: faceSize }}
+                    >
                       <Pressable
                         accessibilityRole="button"
-                        accessibilityLabel={gt`Show ${{ overflowCount }} more bots`}
+                        accessibilityLabel={gt`Open ${{ title }}`}
                         hitSlop={hitSlop}
-                        onPress={onOpenModal}
-                        className="items-center justify-center rounded-full bg-foreground/12"
+                        onPress={() => onSelectThread(bot)}
+                        className="relative items-center justify-center"
                         style={({ pressed }) => ({
                           width: faceSize,
                           height: faceSize,
-                          opacity: pressed ? 0.5 : 1,
+                          opacity: pressed ? 0.5 : dot !== null ? 1 : 0.86,
                         })}
                       >
-                        <Text
-                          allowFontScaling={false}
-                          style={{ fontSize: Math.round(faceSize * 0.44) }}
-                          className="font-t3-medium tabular-nums text-foreground-secondary"
-                        >
-                          +{overflowCount}
-                        </Text>
+                        <ThreadFace thread={bot} project={project} size={faceSize} />
+                        {dot ? (
+                          <View
+                            className={cn(
+                              "absolute rounded-full",
+                              dotBorderClass,
+                              BOT_DOT_CLASS_NAME[dot],
+                            )}
+                            style={BOT_ROW_DOT_STYLE}
+                          />
+                        ) : null}
                       </Pressable>
-                    </Reanimated.View>
-                  ) : null}
-                </View>
-              </Pressable>
-            </View>
-          </GestureDetector>
-
-          {/* Subtle pull-down drag indicator centered along the bottom edge of the header */}
-          <Reanimated.View
-            pointerEvents="none"
-            className="absolute right-0 bottom-0.5 left-0 items-center"
-            style={headerFadeStyle}
-          >
-            <View className="h-[3px] w-8 rounded-full bg-foreground/15" />
-          </Reanimated.View>
-        </View>
-      </Reanimated.View>
-
-      {/* Floating Liquid Glass Modal that blooms below the header during pull-down */}
-      {phase !== "collapsed" ? (
-        <Reanimated.View
-          pointerEvents={isExpanded ? "auto" : "none"}
-          style={[
-            {
-              position: "absolute",
-              top: topInset,
-              left: STATUS_MODAL_MARGIN_X,
-              right: STATUS_MODAL_MARGIN_X,
-              borderRadius: STATUS_MODAL_RADIUS,
-              borderCurve: "continuous",
-              overflow: "hidden",
-              ...(Platform.OS === "ios"
-                ? {
-                    shadowColor: "#000000",
-                    shadowOffset: { width: 0, height: 14 },
-                    shadowOpacity: isDarkMode ? 0.38 : 0.16,
-                    shadowRadius: 28,
-                  }
-                : { elevation: 12 }),
-            },
-            modalCardStyle,
-          ]}
-        >
-          <AnimatedGlassSurface
-            chrome="none"
-            glassEffectStyle="regular"
-            tintColor={null}
-            fallbackClassName="border border-border/70"
-            pointerEvents="none"
-            style={{
-              position: "absolute",
-              inset: 0,
-              borderRadius: STATUS_MODAL_RADIUS,
-              borderCurve: "continuous",
-            }}
-          >
-            {null}
-          </AnimatedGlassSurface>
-
-          <GestureDetector gesture={props.dismissGesture}>
-            <Reanimated.View
-              className="flex-row items-center justify-between border-b border-foreground/10 px-4"
-              style={[{ height: MODAL_HEADER_HEIGHT }, modalHeaderStyle]}
-            >
-              <View className="flex-row items-center gap-2">
-                <Text
-                  accessibilityRole="header"
-                  className="font-t3-semibold text-sm text-foreground"
-                >{gt`Bots`}</Text>
-                <Text className="text-xs tabular-nums text-foreground-muted">{bots.length}</Text>
-              </View>
-              <View className="flex-row items-center gap-1.5">
-                {bots.length > 0 ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={gt`Refresh status summaries`}
-                    hitSlop={10}
-                    onPress={onRefreshSummaries}
-                    className="items-center justify-center rounded-full bg-foreground/8 p-1.5"
-                    style={({ pressed }) => ({ opacity: pressed ? 0.5 : 1 })}
-                  >
-                    <SymbolView
-                      name="arrow.clockwise"
-                      size={12}
-                      tintColorClassName={
-                        isRefreshingSummaries
-                          ? "accent-adaptive-sky-600-400"
-                          : "accent-foreground-secondary"
+                    </View>
+                  );
+                })}
+                {overflowCount > 0 ? (
+                  <View>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        expanded ? gt`Close Bots` : gt`Show ${{ overflowCount }} more bots`
                       }
+                      hitSlop={hitSlop}
+                      onPress={toggle}
+                      disabled={!canOpen}
+                      className="items-center justify-center rounded-full bg-foreground/12"
+                      style={({ pressed }) => ({
+                        width: faceSize,
+                        height: faceSize,
+                        opacity: pressed ? 0.5 : 1,
+                      })}
+                    >
+                      <Text
+                        allowFontScaling={false}
+                        style={{ fontSize: Math.round(faceSize * 0.44) }}
+                        className="font-t3-medium tabular-nums text-foreground-secondary"
+                      >
+                        {expanded ? "−" : `+${overflowCount}`}
+                      </Text>
+                    </Pressable>
+                  </View>
+                ) : null}
+                {canOpen ? (
+                  <View className="ml-auto">
+                    <SymbolView
+                      name={expanded ? "chevron.up" : "chevron.down"}
+                      size={12}
+                      tintColorClassName="accent-foreground-secondary"
                       type="monochrome"
                     />
-                  </Pressable>
+                  </View>
                 ) : null}
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={gt`Collapse`}
-                  hitSlop={10}
-                  onPress={onCloseModal}
-                  className="items-center justify-center rounded-full bg-foreground/8 p-1.5"
-                  style={({ pressed }) => ({ opacity: pressed ? 0.5 : 1 })}
-                >
-                  <SymbolView
-                    name="chevron.up"
-                    size={12}
-                    tintColorClassName="accent-foreground-secondary"
-                    type="monochrome"
-                  />
-                </Pressable>
               </View>
-            </Reanimated.View>
-          </GestureDetector>
-
-          <Reanimated.View style={[{ flex: 1 }, modalBodyStyle]}>
-            <ScrollView
-              bounces={bodyHeight > scrollViewportHeight}
-              showsVerticalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
-              contentInsetAdjustmentBehavior="never"
-              automaticallyAdjustContentInsets={false}
-              scrollEventThrottle={16}
-              onScroll={handleModalScroll}
-              style={{ flex: 1 }}
-            >
-              {bots.map((bot, index) => {
-                const threadKey = scopedThreadKey(bot.environmentId, bot.id);
-                const project =
-                  projectByKey.get(scopedProjectKey(bot.environmentId, bot.projectId)) ?? null;
-                return (
-                  <BotCurtainRow
-                    key={threadKey}
-                    thread={bot}
-                    project={project}
-                    selected={threadKey === props.selectedThreadKey}
-                    canOperate={props.canOperateEnvironment(bot.environmentId)}
-                    autoSettleOptOutSupported={props.autoSettleOptOutEnvironmentIds.has(
-                      bot.environmentId,
-                    )}
-                    showDivider={index < bots.length - 1}
-                    hideAvatar={botFlightActive}
-                    activeClock={isExpanded}
-                    summaryEntry={summariesByKey.get(threadKey) ?? null}
-                    onSelect={onSelectFromModal}
-                    onSetAutoSettle={props.onSetThreadAutoSettle}
-                  />
-                );
-              })}
-            </ScrollView>
+            </Pressable>
           </Reanimated.View>
-
-          <GestureDetector gesture={props.dismissGesture}>
-            <Reanimated.View style={modalHandleStyle}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={gt`Collapse`}
-                onPress={onCloseModal}
-                className="items-center justify-center"
-                style={{ height: MODAL_HANDLE_HEIGHT }}
-              >
-                <View className="h-1 w-10 rounded-full bg-foreground/20" />
-              </Pressable>
-            </Reanimated.View>
-          </GestureDetector>
-        </Reanimated.View>
-      ) : null}
-
-      {/* Screen-space 120fps Shared-Element Flight layer (unclipped across header -> glass modal) */}
-      {botFlightActive ? (
-        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-          {flightSlots.map((slot) => {
-            if (!slot.visibleInModal) return null;
-            const bot = bots[slot.index];
-            if (!bot) return null;
-            const project =
-              projectByKey.get(scopedProjectKey(bot.environmentId, bot.projectId)) ?? null;
-            return (
-              <FlyingBotAvatar
-                key={scopedThreadKey(bot.environmentId, bot.id)}
-                bot={bot}
-                project={project}
-                faceSize={faceSize}
-                slot={slot}
-                morphProgress={morphProgress}
-              />
-            );
-          })}
-        </View>
-      ) : null}
-    </>
-  );
-});
-
-export const PinnedBotsBar = memo(function PinnedBotsBar(props: {
-  readonly bots: ReadonlyArray<EnvironmentThreadShell>;
-  readonly topInset: number;
-  readonly faceSize: number;
-  readonly slotsPerRow: number;
-  readonly barHeight: number;
-  readonly pane?: "screen" | "sidebar";
-  readonly selectedThreadKey: string | null;
-  readonly projectByKey: ReadonlyMap<string, EnvironmentProject>;
-  readonly canOperateEnvironment: (
-    environmentId: EnvironmentThreadShell["environmentId"],
-  ) => boolean;
-  readonly autoSettleOptOutEnvironmentIds: ReadonlySet<EnvironmentThreadShell["environmentId"]>;
-  readonly onSelectThread: (thread: EnvironmentThreadShell) => void;
-  readonly onSetThreadAutoSettle?:
-    | ((thread: EnvironmentThreadShell, enabled: boolean) => void)
-    | undefined;
-}) {
-  const gt = useGT();
-  const { height: windowHeight } = useWindowDimensions();
-  const { bots, topInset, faceSize, slotsPerRow, barHeight, projectByKey, onSelectThread } = props;
-  const pane = props.pane ?? "screen";
-  const summariesByKey = useThreadStatusSummaries();
-  const [phase, setPhase] = useState<MorphPhase>("collapsed");
-  const [flightScrollOffset, setFlightScrollOffset] = useState(0);
-  const modalScrollOffset = useSharedValue(0);
-
-  const modalOpen = phase !== "collapsed";
-  const isRefreshingSummaries = bots.some(
-    (thread) => summariesByKey.get(scopedThreadKey(thread.environmentId, thread.id))?.loading,
-  );
-  const { bodyHeight, maxCurtainHeight, scrollViewportHeight } = computeStatusRailCurtainMetrics(
-    windowHeight,
-    bots.length,
-  );
-
-  const morphProgress = useSharedValue(0);
-  const modalHeightValue = useSharedValue(maxCurtainHeight);
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps worklet drag distance scaled to the live modal height
-  useEffect(() => {
-    modalHeightValue.set(maxCurtainHeight);
-  }, [maxCurtainHeight, modalHeightValue]);
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetches cached + LLM summaries for visible modal rows while open
-  useEffect(() => {
-    if (!modalOpen || bots.length === 0) return;
-    requestThreadStatusSummaries(bots);
-  }, [modalOpen, bots]);
-
-  const handleRefreshSummaries = useCallback(() => {
-    if (bots.length === 0) return;
-    requestThreadStatusSummaries(bots, { force: true });
-  }, [bots]);
-
-  const finishCollapse = useCallback(() => {
-    setPhase("collapsed");
-  }, []);
-
-  const handleScrollOffsetChange = useCallback(
-    (offsetY: number) => {
-      modalScrollOffset.set(offsetY);
-    },
-    [modalScrollOffset],
-  );
-
-  const beginMorphOpen = useCallback(() => {
-    Keyboard.dismiss();
-    modalScrollOffset.set(0);
-    setFlightScrollOffset(0);
-    setPhase("morphing");
-  }, [modalScrollOffset]);
-
-  const beginMorphClose = useCallback(() => {
-    setFlightScrollOffset(modalScrollOffset.get());
-    setPhase("morphing");
-  }, [modalScrollOffset]);
-
-  const openModal = useCallback(() => {
-    beginMorphOpen();
-    morphProgress.set(
-      withSpring(1, CURTAIN_SPRING, (finished) => {
-        if (finished) runOnJS(setPhase)("expanded");
-      }),
-    );
-  }, [beginMorphOpen, morphProgress]);
-
-  const closeModal = useCallback(() => {
-    beginMorphClose();
-    morphProgress.set(
-      withSpring(0, CURTAIN_SPRING, (finished) => {
-        if (finished) runOnJS(finishCollapse)();
-      }),
-    );
-  }, [beginMorphClose, finishCollapse, morphProgress]);
-
-  const handleSelectFromModal = useCallback(
-    (thread: EnvironmentThreadShell) => {
-      closeModal();
-      onSelectThread(thread);
-    },
-    [closeModal, onSelectThread],
-  );
-
-  const botsPanGesture = useMemo(
-    () =>
-      createPanGesture()
-        .activeOffsetY(8)
-        .failOffsetX([-16, 16])
-        .onStart(() => {
-          runOnJS(beginMorphOpen)();
-        })
-        .onUpdate((event) => {
-          const span = Math.max(120, modalHeightValue.get() - barHeight);
-          morphProgress.set(Math.max(0, Math.min(1.06, event.translationY / span)));
-        })
-        .onEnd((event) => {
-          if (morphProgress.get() > 0.22 || event.velocityY > 420) {
-            morphProgress.set(
-              withSpring(1, CURTAIN_SPRING, (finished) => {
-                if (finished) runOnJS(setPhase)("expanded");
-              }),
-            );
-          } else {
-            morphProgress.set(
-              withSpring(0, CURTAIN_SPRING, (finished) => {
-                if (finished) runOnJS(finishCollapse)();
-              }),
-            );
-          }
-        }),
-    [barHeight, beginMorphOpen, finishCollapse, modalHeightValue, morphProgress],
-  );
-
-  const dismissPanGesture = useMemo(
-    () =>
-      createPanGesture()
-        .activeOffsetY([-8, 8])
-        .failOffsetX([-20, 20])
-        .onStart(() => {
-          runOnJS(beginMorphClose)();
-        })
-        .onUpdate((event) => {
-          const span = Math.max(120, modalHeightValue.get() - barHeight);
-          morphProgress.set(Math.max(0, Math.min(1.05, 1 + event.translationY / span)));
-        })
-        .onEnd((event) => {
-          if (morphProgress.get() < 0.78 || event.velocityY < -420) {
-            morphProgress.set(
-              withSpring(0, CURTAIN_SPRING, (finished) => {
-                if (finished) runOnJS(finishCollapse)();
-              }),
-            );
-          } else {
-            morphProgress.set(
-              withSpring(1, CURTAIN_SPRING, (finished) => {
-                if (finished) runOnJS(setPhase)("expanded");
-              }),
-            );
-          }
-        }),
-    [barHeight, beginMorphClose, finishCollapse, modalHeightValue, morphProgress],
-  );
-
-  const backdropStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(morphProgress.get(), [0, 1], [0, 1], Extrapolation.CLAMP),
-  }));
-
-  if (!modalOpen && bots.length === 0) return null;
-
-  return (
-    <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { zIndex: 30 }]}>
-      <StatusGlassBackdrop
-        active={phase !== "collapsed"}
-        opacityStyle={backdropStyle}
-        accessibilityLabel={gt`Close Bots`}
-        onPress={closeModal}
-      />
-
-      <BotsModal
-        bots={bots}
-        summariesByKey={summariesByKey}
-        isRefreshingSummaries={isRefreshingSummaries}
-        onRefreshSummaries={handleRefreshSummaries}
-        topInset={topInset}
-        faceSize={faceSize}
-        slotsPerRow={slotsPerRow}
-        barHeight={barHeight}
-        maxModalHeight={maxCurtainHeight}
-        bodyHeight={bodyHeight}
-        scrollViewportHeight={scrollViewportHeight}
-        pane={pane}
-        phase={phase}
-        morphProgress={morphProgress}
-        onScrollOffsetChange={handleScrollOffsetChange}
-        flightScrollOffset={flightScrollOffset}
-        selectedThreadKey={props.selectedThreadKey}
-        projectByKey={projectByKey}
-        canOperateEnvironment={props.canOperateEnvironment}
-        autoSettleOptOutEnvironmentIds={props.autoSettleOptOutEnvironmentIds}
-        botsGesture={botsPanGesture}
-        dismissGesture={dismissPanGesture}
-        onOpenModal={openModal}
-        onCloseModal={closeModal}
-        onSelectFromRail={onSelectThread}
-        onSelectFromModal={handleSelectFromModal}
-        onSetThreadAutoSettle={props.onSetThreadAutoSettle}
-      />
+        </GestureDetector>
+        <GestureDetector gesture={grabberPan}>
+          <View
+            collapsable={false}
+            // Below the faces alone it would cover their lower end.
+            pointerEvents={canOpen && (showsAll || activeCount > 0) ? "auto" : "none"}
+            className="absolute right-0 left-0 items-center justify-end pb-0.5"
+            style={{ bottom: HEADER_FROST_FEATHER, height: BOTS_AREA_FOOT }}
+          >
+            {canOpen ? <View className="h-[3px] w-8 rounded-full bg-foreground/15" /> : null}
+          </View>
+        </GestureDetector>
+      </Reanimated.View>
+      {Platform.OS === "ios" ? <TitleFrost height={topInset} pane={pane} /> : null}
     </View>
   );
-});
+}) as <Row extends { readonly key: string }>(props: PinnedBotsBarProps<Row>) => ReactNode;
