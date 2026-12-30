@@ -1,4 +1,5 @@
-import type { ColorValue } from "react-native";
+import { distribution } from "@t3tools/shared/distribution";
+import { Image, type ColorValue } from "react-native";
 import Svg, { Path } from "react-native-svg";
 import { withUniwind } from "uniwind";
 
@@ -9,6 +10,18 @@ export function T3Wordmark(props: {
   readonly color?: ColorValue;
   readonly colorClassName?: string;
 }) {
+  if (distribution) {
+    // The art leaves room for its glow, so it takes the space of an icon rather than of text.
+    const size = props.height * 1.6;
+    return (
+      <Image
+        accessibilityLabel={distribution.name}
+        resizeMode="contain"
+        source={require("../../assets/z3-mark-small.png")}
+        style={{ width: size, height: size }}
+      />
+    );
+  }
   const aspectRatio = 94.3941 / 56.96;
   return (
     <Svg

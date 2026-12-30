@@ -3,6 +3,7 @@ import {
   fetchAppStoreUpdate,
   storePageUrl,
 } from "@t3tools/client-runtime/app-store";
+import { hasStoreListing } from "@t3tools/shared/distribution";
 import * as Atom from "effect/reactivity/Atom";
 import { requireNativeModule } from "expo";
 import * as Application from "expo-application";
@@ -40,6 +41,7 @@ async function readStoreUpdate(): Promise<string | null> {
 }
 
 export function installStoreUpdateChecks(): () => void {
+  if (!hasStoreListing(storePlatform)) return () => undefined;
   const check = createHourlyCheck(async () => {
     appAtomRegistry.set(storeUpdateAtom, await readStoreUpdate());
   });
