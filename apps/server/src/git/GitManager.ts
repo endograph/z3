@@ -94,6 +94,8 @@ import {
 } from "../textGeneration/TextGenerationPresets.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as ServerConfig from "../config.ts";
+import { hubsRoot } from "../peer/gitBridge/hubPath.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import type { ProviderChangeRequestActivity } from "@t3tools/source-control-core/server/PullRequestProvider";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
@@ -1645,6 +1647,28 @@ export const make = Effect.gen(function* () {
     behindCount: 0,
     aheadOfDefaultCount: 0,
   };
+  const bridgeHubs = hubsRoot(path, (yield* ServerConfig.ServerConfig).stateDir);
+  /** Whether a push only reaches a hub that a commons keeps for Z3's git bridge, though its URL names a forge. */
+  const pushesToHub = Effect.fn("pushesToHub")(
+    function* (
+      cwd: string,
+      { branch, hasUpstream }: { readonly branch: string | null; readonly hasUpstream: boolean },
+    ) {
+      // Only a commons that received a project has hubs, so other environments start no process.
+      if (branch === null || !(yield* fileSystem.exists(bridgeHubs))) return false;
+      const target = yield* gitCore.resolvePushTarget(cwd, { branch, hasUpstream });
+      if (target === null) return false;
+      const { stdout } = yield* gitCore.execute({
+        operation: "GitManager.pushesToHub",
+        cwd,
+        args: ["remote", "get-url", "--push", "--all", "--", target.remoteName],
+        allowNonZeroExit: true,
+      });
+      const urls = stdout.split("\n").filter(Boolean);
+      return urls.length > 0 && urls.every((url) => url.startsWith(bridgeHubs + path.sep));
+    },
+    Effect.orElseSucceed(() => false),
+  );
   const readLocalStatus = Effect.fn("readLocalStatus")(function* (
     cwd: string,
     includeBranchChanges: boolean,
@@ -1662,6 +1686,9 @@ export const make = Effect.gen(function* () {
       isRepo: details.isRepo,
       ...(hostingProvider ? { sourceControlProvider: hostingProvider } : {}),
       hasPrimaryRemote: details.hasOriginRemote,
+      ...(details.hasOriginRemote && (yield* pushesToHub(cwd, details))
+        ? { pushesToHub: true }
+        : {}),
       isDefaultRef: details.isDefaultBranch,
       refName: details.branch,
       ...(details.headSha ? { headSha: details.headSha } : {}),
@@ -2011,7 +2038,10 @@ export const make = Effect.gen(function* () {
     }
 
     const { pr, headSha } =
-      details.branch !== null && details.hasPrimaryRemote
+      details.branch !== null &&
+      details.hasPrimaryRemote &&
+      // A commons has no forge login, and its hub has no pull requests.
+      !(yield* pushesToHub(cwd, details))
         ? yield* lookupStatusPr(
             cwd,
             {

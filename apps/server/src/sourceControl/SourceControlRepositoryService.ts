@@ -259,6 +259,64 @@ function selectRemoteUrl(
   }
 }
 
+const normalizeDestinationPath = Effect.fn("SourceControlRepositoryService.normalizeDestination")(
+  function* (destinationPath: string) {
+    const path = yield* Path.Path;
+    const trimmed = destinationPath.trim();
+    if (trimmed.length === 0) {
+      return yield* new SourceControlRepositoryError({
+        operation: "cloneRepository",
+        provider: SourceControlProviderKind.make("unknown"),
+        detail: "Choose a destination path before cloning.",
+      });
+    }
+
+    return path.resolve(expandHomePath(trimmed, yield* HostProcess.HomeDirectory));
+  },
+);
+
+export const prepareDestination = Effect.fn("SourceControlRepositoryService.prepareDestination")(
+  function* (destinationPath: string) {
+    const path = yield* Path.Path;
+    const fileSystem = yield* FileSystem.FileSystem;
+    const normalizedDestination = yield* normalizeDestinationPath(destinationPath);
+    if (yield* fileSystem.exists(normalizedDestination)) {
+      const entries = yield* fileSystem
+        .readDirectory(normalizedDestination, { recursive: false })
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new SourceControlRepositoryError({
+                operation: "cloneRepository",
+                provider: SourceControlProviderKind.make("unknown"),
+                detail: "Destination path already exists and is not a directory.",
+                cause,
+              }),
+          ),
+        );
+      if (entries.length > 0) {
+        return yield* new SourceControlRepositoryError({
+          operation: "cloneRepository",
+          provider: SourceControlProviderKind.make("unknown"),
+          detail: "Destination path already exists and is not empty.",
+        });
+      }
+    } else {
+      // Skip existing parents: recursive mkdir on a Windows drive root fails with EPERM.
+      const parentPath = path.dirname(normalizedDestination);
+      if (!(yield* fileSystem.exists(parentPath))) {
+        yield* fileSystem.makeDirectory(parentPath, { recursive: true });
+      }
+    }
+
+    return {
+      destinationPath: normalizedDestination,
+      parentPath: path.dirname(normalizedDestination),
+      directoryName: path.basename(normalizedDestination),
+    };
+  },
+);
+
 /** @public */
 export const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
@@ -302,65 +360,13 @@ export const make = Effect.gen(function* () {
     Effect.provideService(SourceControlRateLimit.Interactive, true),
   );
 
-  const normalizeDestinationPath = Effect.fn("SourceControlRepositoryService.normalizeDestination")(
-    function* (destinationPath: string) {
-      const trimmed = destinationPath.trim();
-      if (trimmed.length === 0) {
-        return yield* new SourceControlRepositoryError({
-          operation: "cloneRepository",
-          provider: SourceControlProviderKind.make("unknown"),
-          detail: "Choose a destination path before cloning.",
-        });
-      }
-
-      return path.resolve(expandHomePath(trimmed, yield* HostProcess.HomeDirectory));
-    },
-  );
-
-  const prepareDestination = Effect.fn("SourceControlRepositoryService.prepareDestination")(
-    function* (destinationPath: string) {
-      const normalizedDestination = yield* normalizeDestinationPath(destinationPath);
-      if (yield* fileSystem.exists(normalizedDestination)) {
-        const entries = yield* fileSystem
-          .readDirectory(normalizedDestination, { recursive: false })
-          .pipe(
-            Effect.mapError(
-              (cause) =>
-                new SourceControlRepositoryError({
-                  operation: "cloneRepository",
-                  provider: SourceControlProviderKind.make("unknown"),
-                  detail: "Destination path already exists and is not a directory.",
-                  cause,
-                }),
-            ),
-          );
-        if (entries.length > 0) {
-          return yield* new SourceControlRepositoryError({
-            operation: "cloneRepository",
-            provider: SourceControlProviderKind.make("unknown"),
-            detail: "Destination path already exists and is not empty.",
-          });
-        }
-      } else {
-        // Skip existing parents: recursive mkdir on a Windows drive root fails with EPERM.
-        const parentPath = path.dirname(normalizedDestination);
-        if (!(yield* fileSystem.exists(parentPath))) {
-          yield* fileSystem.makeDirectory(parentPath, { recursive: true });
-        }
-      }
-
-      return {
-        destinationPath: normalizedDestination,
-        parentPath: path.dirname(normalizedDestination),
-        directoryName: path.basename(normalizedDestination),
-      };
-    },
-  );
-
   const prepareClone = Effect.fn("SourceControlRepositoryService.prepareClone")(function* (
     input: SourceControlCloneRepositoryInput,
   ) {
-    const preparedDestination = yield* prepareDestination(input.destinationPath);
+    const preparedDestination = yield* prepareDestination(input.destinationPath).pipe(
+      Effect.provideService(Path.Path, path),
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+    );
     let repository: SourceControlRepositoryInfo | null = null;
     let remoteUrl = input.remoteUrl?.trim() ?? null;
     let provider: SourceControlProviderKind =
@@ -551,7 +557,9 @@ export const make = Effect.gen(function* () {
   const discardClone = Effect.fn("SourceControlRepositoryService.discardClone")(function* (
     destinationPath: string,
   ) {
-    const normalized = yield* normalizeDestinationPath(destinationPath);
+    const normalized = yield* normalizeDestinationPath(destinationPath).pipe(
+      Effect.provideService(Path.Path, path),
+    );
     // Only .git-bearing partial clones may be deleted; other files arrived after the empty-directory check.
     // Missing destinations are already discarded; other read failures must refuse removal.
     const entries = yield* fileSystem.readDirectory(normalized).pipe(

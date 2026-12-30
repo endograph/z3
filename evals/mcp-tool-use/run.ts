@@ -97,6 +97,7 @@ import {
 import { scrubFeedback } from "@t3tools/shared/telemetryScrub";
 import { EnvironmentToolkit } from "../../apps/server/src/mcp/toolkits/environment/tools.ts";
 import { FollowToolkit } from "../../apps/server/src/mcp/toolkits/follow/tools.ts";
+import { GitBridgeToolkit } from "../../apps/server/src/mcp/toolkits/gitBridge/tools.ts";
 import { HtmlToolkit } from "../../apps/server/src/mcp/toolkits/html/tools.ts";
 import { IssuesToolkit } from "../../apps/server/src/mcp/toolkits/issues/tools.ts";
 import { MessageToolkit } from "../../apps/server/src/mcp/toolkits/message/tools.ts";
@@ -623,6 +624,7 @@ const t3SourceTools: ReadonlyArray<Tool.Any> = [
   OrchestratorToolkit,
   ThreadToolkit,
   FollowToolkit,
+  GitBridgeToolkit,
   AttachmentToolkit,
   ProjectToolkit,
   EnvironmentToolkit,
@@ -1580,8 +1582,7 @@ export const buildMessages = (sample: Sample) => {
       ? task
       : withMessageSenderNote({ createdBy: "agent", creationSource: "mcp", linkedSender }, task);
   };
-  if (userText !== "")
-    push("user", text(role === "delegated-child" ? childPrompt() : prompt));
+  if (userText !== "") push("user", text(role === "delegated-child" ? childPrompt() : prompt));
   // Claude Code gives a subagent its SubagentStart hooks' context as a reminder after the task.
   if (native && base.subagentContext) {
     push("user", reminder(`SubagentStart hook additional context: ${base.subagentContext}`));
