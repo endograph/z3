@@ -1,6 +1,5 @@
 import * as NodeUtil from "node:util";
 
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -13,7 +12,6 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
-import { MemberId, OWNER_MEMBER_ID } from "@t3tools/contracts/multiplayer";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   reportedScheduledRunStatus,
@@ -35,6 +33,11 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
 
+import { MemberId, OWNER_MEMBER_ID } from "@t3tools/contracts/multiplayer";
+import { runAs } from "../multiplayer/CurrentPerson.ts";
+import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
+import { memberStoreLayer } from "../../testkit/memberStore.ts";
+
 import {
   type CapturedTurn,
   makeCapturingCodexAdapter,
@@ -44,12 +47,9 @@ import {
   makeScheduledTaskServiceLayer,
   makeStubLaunchResult,
 } from "../../testkit/ScheduledTaskHarness.ts";
-import { runAs } from "../multiplayer/CurrentPerson.ts";
-import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
 import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
-import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ScheduledTaskService from "./ScheduledTaskService.ts";
@@ -1143,11 +1143,7 @@ it.effect(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* MultiplayerStore.recordShared(sql);
-      const members = MultiplayerStore.layer.pipe(
-        Layer.provide(ProjectionStore.layer),
-        Layer.provide(NodeCrypto.layerDigest),
-        Layer.provide(Layer.succeed(SqlClient.SqlClient, sql)),
-      );
+      const members = memberStoreLayer(sql);
       const layer = makeScheduledTaskServiceLayer({ sql }).pipe(Layer.provideMerge(members));
       yield* Effect.gen(function* () {
         const service = yield* ScheduledTaskService.ScheduledTaskService;
@@ -1212,11 +1208,7 @@ it.effect("runs nothing for a member who was removed, not even a check script", 
     const sql = yield* SqlClient.SqlClient;
     yield* MultiplayerStore.recordShared(sql);
     const scriptRan = yield* Deferred.make<void>();
-    const members = MultiplayerStore.layer.pipe(
-      Layer.provide(ProjectionStore.layer),
-      Layer.provide(NodeCrypto.layerDigest),
-      Layer.provide(Layer.succeed(SqlClient.SqlClient, sql)),
-    );
+    const members = memberStoreLayer(sql);
     const layer = makeScheduledTaskServiceLayer({
       sql,
       processRunner: {

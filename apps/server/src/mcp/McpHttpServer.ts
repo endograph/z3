@@ -365,8 +365,8 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
   );
   const pullRequests = yield* Effect.serviceOption(PullRequestService.PullRequestService);
   const projections = yield* Effect.serviceOption(ProjectionStore.ProjectionStoreV2);
-  const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
   const runAsSession = yield* BetaGate.runAsSession;
+  const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
   // Auth runs once per request, so a response that streams on ends when the outside client's
   // session is revoked or expires. `events/stream` ends itself with a last notice, so a request
   // that calls itself one gets a moment for it, but no more: that header is the client's word.

@@ -270,6 +270,28 @@ const make = Effect.gen(function* () {
   const requireEnabled =
     links.disabled === undefined ? Effect.void : Effect.fail(linkedEnvironmentsOff);
 
+  /** What a listed commons is for: asked now if it answers, and otherwise what it last said. */
+  const purposeOf = (link: PeerLinks.ListedPeerLink, limits: PeerMcpClient.PeerCallLimits) =>
+    link.status !== "reachable" || link.isCommons !== true
+      ? Effect.succeed(link.purpose ?? null)
+      : peers
+          .call({
+            environmentId: link.environmentId,
+            tool: "t3_sharing_read",
+            arguments: {},
+            limits,
+            success: SharingPurpose,
+          })
+          .pipe(
+            Effect.timeout(PURPOSE_TIMEOUT),
+            Effect.flatMap(({ purpose = "" }) =>
+              purpose === (link.purpose ?? "")
+                ? Effect.succeed(link.purpose ?? null)
+                : links.recordPurpose(link.environmentId, purpose),
+            ),
+            Effect.orElseSucceed(() => link.purpose ?? null),
+          );
+
   // Older peers page some cursorless reads forward; ask for the newest page, as a read here gets.
   const newestPage = (toolName: string, params: unknown) => {
     if (toolName !== "t3_thread_read") return undefined;
@@ -309,28 +331,6 @@ const make = Effect.gen(function* () {
    */
   const NOT_LISTED =
     "Not listed: not linked yet. Call t3_environment_link with a hint from the user's words.";
-
-  /** What a listed commons is for: asked now if it answers, and otherwise what it last said. */
-  const purposeOf = (link: PeerLinks.ListedPeerLink, limits: PeerMcpClient.PeerCallLimits) =>
-    link.status !== "reachable" || link.isCommons !== true
-      ? Effect.succeed(link.purpose ?? null)
-      : peers
-          .call({
-            environmentId: link.environmentId,
-            tool: "t3_sharing_read",
-            arguments: {},
-            limits,
-            success: SharingPurpose,
-          })
-          .pipe(
-            Effect.timeout(PURPOSE_TIMEOUT),
-            Effect.flatMap(({ purpose = "" }) =>
-              purpose === (link.purpose ?? "")
-                ? Effect.succeed(link.purpose ?? null)
-                : links.recordPurpose(link.environmentId, purpose),
-            ),
-            Effect.orElseSucceed(() => link.purpose ?? null),
-          );
 
   const listLinks: PeerForwarding["Service"]["links"] = Effect.fn("PeerForwarding.listLinks")(
     function* (scope) {
