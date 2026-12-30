@@ -1,5 +1,27 @@
 # Working with threads
 
+Use a separate thread for each task. Choose **New worktree** when a task needs its own Git branch and working directory; threads sharing a checkout share its branch, so T3 Code blocks branch switches while one is running.
+
+## Filter the thread list
+
+On web and desktop, click the workspace name at the left of the search row or press **⌘⌥J** on Mac or **Ctrl+Alt+J** on Windows and Linux. You can also search for a saved workspace by name in the command palette. Switching workspaces keeps the current thread open and updates the sidebar and its search results. Choose **Home** to clear the filters. Bots and Attention stay global.
+
+Choose a project in the workspace picker for a quick **Custom** view, or click **Custom filters** between Search and New thread to combine people, projects and environments. If you have multiple environments, expand **All environments** and uncheck the ones you want to hide. This also hides their drafts and search results. Check **All environments** to show everything again.
+
+The app remembers your choices on this device. New environments appear by default. If you hide the last environment that contains your selected project, the filter switches to **All projects**. If you uncheck every environment, the app remembers the project and restores it when you select an environment that contains it.
+
+On mobile, tap the filter beside Search.
+
+**Me** includes your threads and the ones you watch, across all projects and environments. Choose **Everyone** to include other people's threads, or select individual people. Choose projects and environments to narrow the list, then tap **Apply**.
+
+Choose **Add OR group** to include threads that match another set of filters. A thread must match all three fields in at least one group. For example, choose **Everyone** and a project in the first group, then choose **Everyone** and a commons under **Environments** in the second. Threads that match both appear once. **Remove group** drops one set of filters, and **Reset** returns to a single **Me** group.
+
+On mobile, to keep a view on this device, choose **Save as workspace**, accept or edit the suggested name and tap **Apply**. Tap the workspace name next to **z3** to switch views. Unsaved filters appear as **Custom** until you change filters or switch workspaces. **Home** restores the original view. On iPhone and iPad, you can also pull the Attention handle inward and down to open Workspaces. The bots row stays visible across workspaces. Deleting a workspace leaves its threads and watches alone.
+
+You can also ask an agent on your server to create, list, rename, change or delete saved chat workspaces. For example, “Save a chat workspace called Launch with everyone’s threads in the Storefront project or the Design commons.” The server where you ask owns the workspace. Server workspaces appear on desktop, web and mobile. When you have multiple servers, the picker shows which one owns each workspace. Ask an agent on that server to change it. Your phone can be offline while the agent works.
+
+Selecting a workspace affects only that device. If the agent changes the selected workspace, its filters update when the device syncs. Deleting it returns that device to **Home**. The agent can’t see or change workspaces you saved only on your device.
+
 ## Start a thread
 
 Choose **New thread** and a project. On web or desktop, Shift-click to use the current project. Mobile reuses the last project unless you turn off **Settings → General → Use last project**.
@@ -20,7 +42,7 @@ For a missing workspace, restore it and choose **Check again**, **Choose folder*
 
 ## Find and organize work
 
-- Search by title, branch, PR, project or message with `Cmd/Ctrl+K` or mobile thread search. Quote an exact phrase. Missing results? On web or desktop check **Projects → All environments** beside Search. Drag the left window edge to restore a hidden sidebar.
+- Search by title, branch, PR, project or message with `Cmd/Ctrl+K` or mobile thread search. Quote an exact phrase. Missing results? On web or desktop check the workspace filters beside Search. Drag the left window edge to restore a hidden sidebar.
 - **Copy reference** prefers the PR. Use **Copy link** (**Copy thread** on mobile) for the conversation or **Copy other → Thread ID** for scripts.
 - Pin or drag threads to reorder them. On mobile use **Arrange threads**. **Settings → General → Working section** moves busy threads out of Active until they finish or need you. **Boring sidebar (group by project)** disables this and manual thread ordering.
 - Enable **Settings → Labs → Thread groups** on each machine. From the thread menu choose **Add to group**, **Move to group** or **Remove from group** (long-press → **More** on mobile). Use the group menu to start a thread, edit or ungroup. Reopen a settled member to find a fully settled group. Joining an entirely snoozed group can snooze the new member too.

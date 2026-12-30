@@ -1,25 +1,21 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useThreadWorkspaces, useHomeListOptions } from "./home-list-options";
 import { uuidv4 } from "../../lib/uuid";
 import { use, useEffect } from "react";
 import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
 import { useNavigation } from "@react-navigation/native";
-import { useMemo, useState } from "react";
-import { Platform } from "react-native";
-import { useGT, useMessages } from "gt-react-native";
+import { useState } from "react";
+import { Platform, View } from "react-native";
+import { useGT } from "gt-react-native";
 
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
 import {
-  enterThreadSelection,
   exitThreadSelection,
   IDLE_THREAD_SELECTION,
   type ThreadSelectionState,
 } from "@t3tools/client-runtime/state/thread-selection";
 import { useRememberThreadSearch } from "./useThreadSearchHistory";
 
-import { useProjects } from "../../state/entities";
 import { readNewThreadProject } from "../../state/new-thread-project";
-import { threadListEnvironmentsAtom } from "../../state/presentation";
 import {
   searchThreadShellsAtom,
   steadyNavigationThreadShellsAtom,
@@ -32,18 +28,14 @@ import {
   useWorkspacePaneState,
 } from "../layout/AdaptiveWorkspaceLayout";
 import { reviewPrompt } from "../app-store/reviewPrompt";
+
 import { HomeScreen } from "./HomeScreen";
-import { useHomeListOptions } from "./home-list-options";
+import { useHomeThreadFilters } from "./useHomeThreadFilters";
 import {
   runWhenHomeCovered,
   useAtomValueWhileVisible,
   useHomeRouteVisible,
 } from "./home-route-visibility";
-import {
-  buildHomeProjectScopes,
-  resolveHomeProjectFilterScope,
-  sortHomeProjectScopes,
-} from "./homeThreadList";
 import { usePendingTaskListActions } from "./usePendingTaskListActions";
 import { useThreadListActions } from "./useThreadListActions";
 import {
@@ -55,16 +47,14 @@ import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { WorkspaceListEmptyDetail } from "../layout/workspace/WorkspaceListEmptyDetail";
 import { WorkspaceListHeader } from "../layout/workspace/WorkspaceListHeader";
-import { buildHomeListFilterMenuItems, homeListFilterEnvironments } from "./home-list-filter-menu";
 
 export function HomeRouteScreen() {
   const gt = useGT();
-  const m = useMessages();
+
   const nativePrimaryColumn = use(NativePrimaryColumnContext);
   const { layout, setPrimarySidebarSearchQuery, startNewTask } = useAdaptiveWorkspaceLayout();
   const { primarySidebarSearchQuery } = useWorkspacePaneState();
   const selectDetail = useSelectWorkspaceDetail();
-  const projects = useProjects();
   // Stop rebuilding the streaming thread list while Thread covers Home.
   const visible = useHomeRouteVisible();
   // Split views keep the thread open beside the list, so nothing marks the end of reading it.
@@ -84,18 +74,19 @@ export function HomeRouteScreen() {
   useThreadListOnScreen(
     visible && !searching && (!layout.usesSplitView || Boolean(nativePrimaryColumn)),
   );
+  const { filter, index } = useThreadWorkspaces();
   const threads = useLaunchingThreads(
     useAtomValueWhileVisible(
       searching ? searchThreadShellsAtom : steadyNavigationThreadShellsAtom,
       visible,
     ),
   );
-  const { environments: workspaceEnvironments, state: catalogState } = useWorkspaceState();
+  const { state: catalogState } = useWorkspaceState();
   const navigation = useNavigation();
   const selectTab = useSelectWorkspaceTab();
   const workspace = useWorkspaceTabControls();
   const [selection, setSelection] = useState<ThreadSelectionState>(IDLE_THREAD_SELECTION);
-  const [hasSelectableThreads, setHasSelectableThreads] = useState(false);
+
   const setSearchQuery = (query: string) => {
     if (Platform.OS === "android") setPrimarySidebarSearchQuery(query);
     else if (workspace) workspace.dispatch({ type: "query", query, tab: "threads" });
@@ -143,51 +134,10 @@ export function HomeRouteScreen() {
   const pendingTasks = usePendingNewTasks();
   const { openPendingTask, confirmDeletePendingTask } =
     usePendingTaskListActions(selectThreadRoute);
-  const machines = useAtomValue(
-    threadListEnvironmentsAtom,
-    (state) => state.machineByEnvironmentId,
-  );
-  const environments = homeListFilterEnvironments(workspaceEnvironments, machines);
-  const availableEnvironmentIds = useMemo(
-    () => new Set(environments.map((environment) => environment.environmentId)),
-    [environments],
-  );
-  const {
-    options: listOptions,
-    setSelectedEnvironmentId,
-    setSelectedProjectKey,
-  } = useHomeListOptions(availableEnvironmentIds);
-  const selectedEnvironmentId = listOptions.selectedEnvironmentId;
-  const projectScopes = useMemo(
-    () =>
-      buildHomeProjectScopes(
-        {
-          projects,
-          environmentId: selectedEnvironmentId,
-          projectGroupingMode: listOptions.projectGroupingMode,
-        },
-        m,
-      ),
-    [listOptions.projectGroupingMode, projects, selectedEnvironmentId, m],
-  );
-  const projectFilterOptions = useMemo(
-    () =>
-      pickableProjectGroups(
-        sortHomeProjectScopes({
-          scopes: projectScopes,
-          threads,
-          pendingTasks: [],
-          projectSortOrder: "updated_at",
-        }),
-      ).map((scope) => ({
-        key: scope.key,
-        label: scope.title,
-      })),
-    [projectScopes, threads],
-  );
-  const selectedProjectKey =
-    resolveHomeProjectFilterScope(projectScopes, projects, listOptions)?.key ?? null;
-  const selectionResetKey = `${selectedEnvironmentId ?? "all"}:${selectedProjectKey ?? "all"}:${searchQuery.trim()}`;
+  const { projects, environments } = useHomeThreadFilters();
+  const { options: listOptions } = useHomeListOptions();
+
+  const selectionResetKey = JSON.stringify([filter, searchQuery.trim()]);
   const [lastSelectionResetKey, setLastSelectionResetKey] = useState(selectionResetKey);
   const resetSelection = lastSelectionResetKey !== selectionResetKey;
   if (resetSelection) {
@@ -221,87 +171,69 @@ export function HomeRouteScreen() {
           placeholder: gt({ context: "search field placeholder" })`Search`,
           accessibilityLabel: gt`Search threads`,
         }}
-        filter={{
-          customized: selectedEnvironmentId !== null || selectedProjectKey !== null,
-          items: buildHomeListFilterMenuItems(
-            {
-              environments,
-              projects: projectFilterOptions,
-              selectedEnvironmentId,
-              selectedProjectKey,
-              onEnvironmentChange: setSelectedEnvironmentId,
-              onProjectChange: setSelectedProjectKey,
-              ...(hasSelectableThreads && !effectiveSelection.active
-                ? { onSelectThreads: () => setSelection(enterThreadSelection()) }
-                : {}),
-            },
-            m,
-          ),
-        }}
+        customized={index !== 0}
       />
 
-      <HomeScreen
-        bulkActions={threadListActions}
-        catalogState={catalogState}
-        environments={environments}
-        onAddConnection={() => openSettings(navigation, "SettingsEnvironmentNew")}
-        onArchiveThread={archiveThread}
-        onDeleteThread={confirmDeleteThread}
-        onSettleThread={settleThread}
-        onSnoozeThread={snoozeThread}
-        onUnsnoozeThread={unsnoozeThread}
-        onUnsettleThread={unsettleThread}
-        onPinThread={pinThread}
-        onUnpinThread={unpinThread}
-        onSetThreadAutoSettle={setThreadAutoSettle}
-        onMoveThread={moveThread}
-        onRenameThread={renameThread}
-        onRegenerateThreadTitle={regenerateThreadTitle}
-        onEnvironmentChange={setSelectedEnvironmentId}
-        onProjectChange={setSelectedProjectKey}
-        onOpenSettings={() => selectTab("settings")}
-        onOpenThread={selectThreadRoute}
-        onSearchQueryChange={setSearchQuery}
-        onSelectThread={handleSelectThread}
-        onSelectPendingTask={openPendingTask}
-        onDeletePendingTask={confirmDeletePendingTask}
-        onNewThreadOnBranch={handleNewThreadOnBranch}
-        onNewThreadInGroup={(group, projectRef) =>
-          selectThreadRoute({
-            draft: {
-              requestId: uuidv4(),
-              environmentId: String(projectRef.environmentId),
-              projectId: String(projectRef.projectId),
-              group,
-            },
-          })
-        }
-        onNewThreadInProject={(folderProject) => {
-          const project = readNewThreadProject(folderProject);
-          selectThreadRoute({
-            draft: {
-              requestId: uuidv4(),
-              environmentId: String(project.environmentId),
-              projectId: String(project.id),
-              title: project.title,
-            },
-          });
-        }}
-        onSelectionChange={setSelection}
-        onHasSelectableThreadsChange={setHasSelectableThreads}
-        onStartNewTask={startNewTask}
-        pendingTasks={pendingTasks}
-        projectGroupingMode={listOptions.projectGroupingMode}
-        projects={projects}
-        projectSortOrder={listOptions.projectSortOrder}
-        searchActive={searchActive}
-        searchQuery={searchQuery}
-        selectedEnvironmentId={selectedEnvironmentId}
-        selectedProjectKey={selectedProjectKey}
-        selection={effectiveSelection}
-        threads={threads}
-        visible={visible}
-      />
+      <View key={index} className="flex-1 overflow-hidden">
+        <HomeScreen
+          bulkActions={threadListActions}
+          catalogState={catalogState}
+          environments={environments}
+          onAddConnection={() => openSettings(navigation, "SettingsEnvironmentNew")}
+          onArchiveThread={archiveThread}
+          onDeleteThread={confirmDeleteThread}
+          onSettleThread={settleThread}
+          onSnoozeThread={snoozeThread}
+          onUnsnoozeThread={unsnoozeThread}
+          onUnsettleThread={unsettleThread}
+          onPinThread={pinThread}
+          onUnpinThread={unpinThread}
+          onSetThreadAutoSettle={setThreadAutoSettle}
+          onMoveThread={moveThread}
+          onRenameThread={renameThread}
+          onRegenerateThreadTitle={regenerateThreadTitle}
+          onOpenSettings={() => selectTab("settings")}
+          onOpenThread={selectThreadRoute}
+          onSearchQueryChange={setSearchQuery}
+          onSelectThread={handleSelectThread}
+          onSelectPendingTask={openPendingTask}
+          onDeletePendingTask={confirmDeletePendingTask}
+          onNewThreadOnBranch={handleNewThreadOnBranch}
+          onNewThreadInGroup={(group, projectRef) =>
+            selectThreadRoute({
+              draft: {
+                requestId: uuidv4(),
+                environmentId: String(projectRef.environmentId),
+                projectId: String(projectRef.projectId),
+                group,
+              },
+            })
+          }
+          onNewThreadInProject={(folderProject) => {
+            const project = readNewThreadProject(folderProject);
+            selectThreadRoute({
+              draft: {
+                requestId: uuidv4(),
+                environmentId: String(project.environmentId),
+                projectId: String(project.id),
+                title: project.title,
+              },
+            });
+          }}
+          onSelectionChange={setSelection}
+          onStartNewTask={startNewTask}
+          pendingTasks={pendingTasks}
+          projectGroupingMode={listOptions.projectGroupingMode}
+          projects={projects}
+          projectSortOrder={listOptions.projectSortOrder}
+          searchActive={searchActive}
+          searchQuery={searchQuery}
+
+          selection={effectiveSelection}
+          threads={threads}
+          visible={visible}
+        />
+      </View>
     </>
   );
 }

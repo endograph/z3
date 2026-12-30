@@ -1,3 +1,4 @@
+import { ThreadListFilters } from "@t3tools/client-runtime/state/thread-workspaces";
 import {
   DEFAULT_THREAD_SWIPES,
   ThreadSwipePreferences,
@@ -234,10 +235,6 @@ export const IssueSavedView = Schema.Struct({
 export type IssueSavedView = typeof IssueSavedView.Type;
 
 /** The Chats list's environment and project filters, as apps/mobile saves them. */
-const ThreadListFilters = Schema.Struct({
-  environmentId: Schema.NullOr(EnvironmentId),
-  projectKey: Schema.NullOr(Schema.String),
-});
 
 const ThreadProjectRef = Schema.Struct({
   environmentId: Schema.NonEmptyString,

@@ -1,3 +1,4 @@
+import { workspaceRows, defaultFilter } from "@t3tools/client-runtime/state/thread-workspaces";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { describe, expect, it } from "vite-plus/test";
@@ -92,6 +93,17 @@ describe("mobile bots", () => {
       now: NOW,
       environmentId: ENV,
     });
+    for (const empty of [false, true]) {
+      const rows = workspaceRows(
+        { ...defaultFilter, environments: [ENV], projects: empty ? ["missing"] : [] },
+        [botA, otherEnvBot, settledBot, regular],
+        new Map(),
+        [],
+      );
+      const partition = partitionBotThreads({ ...rows, now: NOW, environmentId: ENV });
+      expect(partition.bots).toEqual([botA, otherEnvBot]);
+      expect(partition.nonBots).toEqual(empty ? [] : [settledBot, regular]);
+    }
     expect(result.bots.map((t) => t.id)).toEqual(["bot-a", "bot-legacy"]);
     expect(result.nonBots.map((t) => t.id)).toEqual(["bot-pinned", "bot-settled", "regular"]);
   });

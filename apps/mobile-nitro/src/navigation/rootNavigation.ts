@@ -261,7 +261,21 @@ export function openScheduledTask(environmentId: EnvironmentId, taskId: Schedule
   );
 }
 
+/** Shows the chat list itself, leaving a thread open over it. A split layout keeps the thread beside it. */
+export function openThreadList(): void {
+  if (container === null || !container.isReady()) return;
+  openAppLink({ kind: "chats" });
+  const stack = hasTab("Chats") ? stackOf("Chats") : undefined;
+  if (!stack || getTabSplitController("Chats")?.isCollapsed() === false) return;
+  container.dispatch({ type: "POP_TO_TOP", target: stack.key });
+}
+
 /** Pushes a drill-in detail screen onto `tab`'s stack (used by Command Palette and global shortcuts). */
+export function openWorkspaces() {
+  if (!container?.isReady()) return;
+  openAppLink({ kind: "chats" });
+  container.navigate("Workspaces");
+}
 export function openTabDetail(tab: keyof TabRoutes, name: string, params?: object): void {
   if (container === null || !container.isReady()) return;
   const targetTab: keyof TabRoutes = hasTab(tab) ? tab : "SettingsTab";
