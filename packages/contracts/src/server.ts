@@ -1215,6 +1215,12 @@ export const ServerUpdateRefusal = Schema.Struct({
 });
 export type ServerUpdateRefusal = typeof ServerUpdateRefusal.Type;
 
+export const Z3UpdateStatus = Schema.Struct({
+  phase: Schema.Literals(["idle", "waiting", "installing"]),
+  latest: Schema.optionalKey(TrimmedNonEmptyString),
+});
+export type Z3UpdateStatus = typeof Z3UpdateStatus.Type;
+
 export const ServerConfig = Schema.Struct({
   environment: ExecutionEnvironmentDescriptor,
   auth: ServerAuthDescriptor,
@@ -1235,6 +1241,7 @@ export const ServerConfig = Schema.Struct({
   settings: ServerSettingsFullWire,
   /** Present when an administrator's policy file manages this environment. */
   managedPolicy: Schema.optionalKey(ManagedPolicySummary),
+  z3Update: Schema.optionalKey(Z3UpdateStatus),
   /** Releases this server refuses to install until it restarts, oldest first. */
   refusedUpdates: Schema.optionalKey(Schema.Array(ServerUpdateRefusal)),
   shellResumeCompletionMarker: Schema.optionalKey(Schema.Boolean),
@@ -1626,6 +1633,7 @@ export const ServerConfigDiscoveryUpdatedPayload = Schema.Struct({
   shellRevealInFileManagerKind: Schema.optionalKey(FileManagerRevealKind),
   remoteOpenTargets: Schema.optionalKey(ForwardCompatibleArray(RemoteOpenTarget)),
   directEndpoints: Schema.optionalKey(ForwardCompatibleArray(ServerDirectEndpoint)),
+  z3Update: Schema.optionalKey(Z3UpdateStatus),
   refusedUpdates: Schema.optionalKey(Schema.Array(ServerUpdateRefusal)),
 });
 export type ServerConfigDiscoveryUpdatedPayload = typeof ServerConfigDiscoveryUpdatedPayload.Type;
@@ -1799,7 +1807,10 @@ export class ServerNpmReleaseError extends Schema.TaggedError<ServerNpmReleaseEr
 }
 
 export const ServerSelfUpdateInput = Schema.Struct({
-  /** Exact npm version, never a dist-tag, so server and client agree on the request. */
+  z3Action: Schema.optionalKey(
+    Schema.Literals(["when-idle", "interrupt", "interrupt-waiting", "cancel"]),
+  ),
+  /** Exact release version, never a dist-tag, so server and client agree on the request. */
   targetVersion: TrimmedNonEmptyString,
   /** Desktop-managed hosts move their app to this update track first. Sent only for a track switch. */
   channel: Schema.optionalKey(DesktopUpdateChannelSchema),

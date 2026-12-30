@@ -8,6 +8,7 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import * as NodeUtil from "node:util";
 
+import { checkRelease } from "../../server/release.mjs";
 import { brand } from "../../brand/brand.mjs";
 import { check } from "../../brand/check.mjs";
 import { NAME, REPOSITORY } from "../../brand/config.mjs";
@@ -20,6 +21,7 @@ const { values: options } = NodeUtil.parseArgs({
     ref: { type: "string", default: "HEAD" },
     arch: { type: "string", multiple: true, default: ["arm64"] },
     out: { type: "string" },
+    servers: { type: "string" },
     signed: { type: "boolean", default: false },
     "test-feed-port": { type: "string" },
   },
@@ -49,6 +51,12 @@ if (options.signed) {
 const version =
   options.version ?? nextVersion(capture("git", ["tag", "--list", "v2*"]).split("\n"));
 if (!VERSION_PATTERN.test(version)) throw new Error(`${version} is not a version like 2026.1228.1`);
+const serverPublicKey = process.env.Z3_SERVER_PUBLIC_KEY;
+if (Boolean(serverPublicKey) !== Boolean(options.servers))
+  throw new Error("Supply both --servers and Z3_SERVER_PUBLIC_KEY to ship server updates");
+const servers =
+  options.servers &&
+  checkRelease(options.servers, serverPublicKey, version, commit, upstreamVersion);
 const out = NodePath.resolve(options.out ?? NodePath.join(repo, "z3/private/desktop", version));
 
 // Paths end up in source maps and build logs, so this one names no person.
@@ -106,9 +114,20 @@ const run = (command, ...args) =>
 console.log(`${NAME} ${version} from ${commit.slice(0, 11)}, on T3 Code ${upstreamVersion}`);
 console.log(env[BETA_NAMES[0]] ? "The private beta is on" : "Without the private beta");
 run("pnpm", "install", "--frozen-lockfile", "--reporter=silent");
-await brand(source, "installer", { version, upstreamVersion });
+await brand(source, "installer", {
+  version,
+  upstreamVersion,
+  serverPublicKey,
+  serverInstaller: servers?.script,
+});
 run("node", "scripts/i18n-check.ts", "apps/web", "apps/desktop");
 
+if (
+  servers &&
+  (NodePath.resolve(options.servers) === out ||
+    NodePath.resolve(options.servers).startsWith(out + NodePath.sep))
+)
+  throw new Error("Keep server archives outside the Mac output directory");
 NodeFS.rmSync(out, { recursive: true, force: true });
 NodeFS.mkdirSync(out, { recursive: true });
 for (const [index, arch] of options.arch.entries()) {
@@ -155,6 +174,11 @@ if (manifests[1]) {
   );
 }
 
+if (servers) {
+  for (const name of servers.files)
+    NodeFS.copyFileSync(NodePath.join(options.servers, name), NodePath.join(out, name));
+  NodeFS.writeFileSync(NodePath.join(out, "server-release"), upstreamVersion + "\n");
+}
 const sums = NodeFS.readdirSync(out)
   .sort()
   .map((name) => {

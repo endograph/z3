@@ -19,6 +19,8 @@ export interface Distribution {
   readonly upstreamVersion: string;
   /** `owner/repo` that publishes the releases. */
   readonly repository: string;
+  readonly serverPublicKey?: string;
+  readonly serverInstaller?: string;
   readonly appId: string;
   readonly linkScheme: string;
   /** Folder inside `~/.t3` that holds the data of this app's own server. */
