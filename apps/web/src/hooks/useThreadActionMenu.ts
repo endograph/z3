@@ -485,6 +485,11 @@ export function useThreadActionMenu(input: {
         case "share":
           shareThreadDialog.open(threadRef);
           return;
+        case "view-environment":
+          void router.navigate({
+            to: "/environments/$environmentId",
+            params: { environmentId: threadRef.environmentId },
+          });
           return;
         case "turn-into-project": {
           const result = await turnThreadIntoProject(threadRef);
