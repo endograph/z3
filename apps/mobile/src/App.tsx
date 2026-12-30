@@ -56,6 +56,7 @@ import {
   useAppearancePreferences,
 } from "./features/settings/appearance/AppearancePreferencesProvider";
 import { installAgentPreferences } from "./features/threads/agentPreferences";
+import { botOrder } from "./features/threads/botOrder";
 import { RootStack, rootPathnameFromState, workspaceLocationFromState } from "./Stack";
 import { I18nProvider } from "./i18n/I18nProvider";
 import { appAtomRegistry } from "./state/atom-registry";
@@ -331,6 +332,7 @@ const appServiceDisposers = [
   installSubscriptionUsageRefresh(),
   installPermissionUpdateNotice(),
   installThreadOutboxDelivery(),
+  botOrder.start(),
   installIdleThreadPages(),
   installImageWarmer(),
   installComposerAttachmentUploads(),
