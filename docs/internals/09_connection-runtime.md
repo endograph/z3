@@ -62,6 +62,10 @@ active connections stay manageable without extending the credential's lifetime.
   failed subscription "reconnecting" when the transport is healthy.
 - Cached projections stay readable offline, but must never imply a live connection or overwrite
   newer live data on reconnect.
+- Thread avatars and project icons follow the same lifetime as the cached projections: a view shows
+  the copy kept on the device, and
+  [`imageWarmer.ts`](../../packages/client-runtime/src/state/imageWarmer.ts) saves them while the
+  environment is connected. A view that shows only a minted asset URL goes blank offline.
 - **Shell snapshots are intentionally partial.** Servers omit idle subagent children and older
   settled threads on demand; left-out rows load via thread-family, shelf, and search queries. A
   missing shell row therefore never proves a thread is deleted—code that deletes data or worktrees
