@@ -1,1 +1,12 @@
-{ "added": {}, "changed": {}, "removed": [] }
+{
+  "added": {
+    "14b17ca721181383": "Options de chaque menu de report, de la plus proche à la plus éloignée. Chaque jour de la semaine désigne sa prochaine occurrence après aujourd’hui. Le mode aléatoire choisit une heure entre la première et la dernière option, en journée si possible.",
+    "626fb172e89e6fbe": "Reporter le fil au hasard",
+    "9dd7e2ff978102d6": "Deux autres options requises",
+    "c5e52435710be245": "Le report aléatoire nécessite deux options de report.",
+    "f2c8881fc8c8661d": "reporter préréglages heures plus tard ce soir demain semaine prochaine rappel aléatoire",
+    "f866ba54c717850a": "Aléatoire"
+  },
+  "changed": {},
+  "removed": ["e5ff1b8fe8ba62ee", "f1057208d1899124"]
+}

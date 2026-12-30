@@ -1,1 +1,12 @@
-{ "added": {}, "changed": { "924e0352121dc0b3": { "upstream": "Odwiąż", "z3": "Odłącz" } }, "removed": [] }
+{
+  "added": {
+    "14b17ca721181383": "Opcje we wszystkich menu odkładania, od najwcześniejszej. Dzień tygodnia oznacza najbliższy taki dzień po dzisiejszym. Opcja losowa wybiera godzinę między najwcześniejszym a najpóźniejszym terminem, w miarę możliwości za dnia.",
+    "626fb172e89e6fbe": "Odłóż wątek na losowy czas",
+    "9dd7e2ff978102d6": "Potrzebne są dwie inne opcje",
+    "c5e52435710be245": "Losowe odkładanie wymaga dwóch opcji czasu do wyboru.",
+    "f2c8881fc8c8661d": "odłóż ustawienia czas później dziś wieczorem jutro następny tydzień przypomnij losowo",
+    "f866ba54c717850a": "Losowo"
+  },
+  "changed": { "924e0352121dc0b3": { "upstream": "Odwiąż", "z3": "Odłącz" } },
+  "removed": ["e5ff1b8fe8ba62ee", "f1057208d1899124"]
+}

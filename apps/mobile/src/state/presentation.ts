@@ -45,7 +45,8 @@ export const threadListSnoozePresetsAtom = Atom.make(
     new Map([
       ...Array.from(
         get(startupListSettingsAtom),
-        ([id, settings]) => [id, settings.snoozePresets] as const,
+        ([id, settings]) =>
+          [id, { presets: settings.snoozePresets, random: settings.snoozeRandomOption }] as const,
       ),
       ...get(threadListEnvironmentsAtom).snoozePresetsByEnvironmentId,
     ]),
