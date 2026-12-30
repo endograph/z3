@@ -31,6 +31,7 @@ import { environmentCatalog } from "../../connection/catalog";
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { relayEnvironmentDiscovery } from "../../state/relay";
+import { useAccessEnded } from "../../state/invitations";
 import { serverEnvironment } from "../../state/server";
 import { environmentSession, useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -131,12 +132,14 @@ export function useEnvironmentAccess(
   const phase = presentation?.connection.phase;
   const connected = enabled && phase === "connected";
   const unsupported = phase === "unsupported";
+  const accessEnded = useAccessEnded(environmentId);
   const access = {
     environment: connected ? (presentation?.serverConfig?.environment ?? null) : null,
     canWriteSettings,
   };
   return {
     connected,
+    accessEnded,
     canRename: environmentRenameLock(access, m) === null,
     canChangeIcon: environmentIconLock(access, m) === null,
     route:

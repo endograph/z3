@@ -30,11 +30,10 @@ export type ThreadActionMenuId =
   | "regenerate-title"
   | "mark-unread"
   | "organize"
-  | "hand-off"
-  | "share-guest"
   | "watch"
   | "unwatch"
   | "follow"
+  | "share"
   | "move-workspace"
   | "continue-elsewhere"
   | "copy"
@@ -149,7 +148,9 @@ export interface ThreadActionMenuState {
   /** Someone else's thread: it can be read, copied and followed, and only its person changes it. */
   readonly isSomeoneElses?: boolean;
   /** Guest links need their own grant, so the caller checks it instead of `canOperate`. */
-  readonly canShareWithGuest?: boolean;
+  readonly canShare?: boolean;
+  /** The viewer was invited to read this one thread and can do little else with it. */
+  readonly isInvited?: boolean;
   /** The thread's machine offers links, this client may move threads, and no move is under way. */
   readonly canContinueElsewhere?: boolean;
   readonly canMoveWorkspace?: boolean;
@@ -167,7 +168,7 @@ export interface ThreadActionMenuState {
  */
 export type SidebarThreadMenuState = Omit<
   ThreadActionMenuState,
-  "canFind" | "autoSettleEnabled" | "groups" | "supports"
+  "canFind" | "autoSettleEnabled" | "groups" | "isInvited" | "isSomeoneElses" | "supports"
 > & {
   readonly supports: Omit<ThreadActionMenuState["supports"], "autoSettleOptOut">;
   /** Delete asks first only while the confirm setting is on, so only then does it read Delete…. */
@@ -184,14 +185,13 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
     "unwatch",
     "find",
     "organize",
-    "hand-off",
     "popout",
     "avatar:set",
     "bot:toggle",
     "new-thread-on-branch",
     "project-settings",
     "mark-unread",
-    "share-guest",
+    "share",
     "copy",
     "copy-path",
     "copy-branch",
@@ -472,21 +472,6 @@ export function buildSidebarThreadMenuItems(
         ]
       : []),
   ];
-  const handOff: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
-    ...(state.canContinueElsewhere
-      ? [
-          {
-            id: "continue-elsewhere" as const,
-            label: resolve(msg("Continue on another machine…")),
-            // A move waits for nothing: the server refuses one while a turn runs.
-            disabled: state.isRunning,
-          },
-        ]
-      : []),
-    ...(state.canShareWithGuest
-      ? [{ id: "share-guest" as const, label: resolve(msg("Share with guest…")) }]
-      : []),
-  ];
   const groupedItems = joinMenuGroups([
     status,
     [
@@ -544,13 +529,17 @@ export function buildSidebarThreadMenuItems(
             },
           ]
         : []),
-      ...submenuOrSingle(
-        {
-          id: "hand-off",
-          label: resolve(msg({ context: "submenu, move or share the thread" })`Hand off`),
-        },
-        handOff,
-      ),
+      ...(state.canShare ? [{ id: "share" as const, label: resolve(msg("Share…")) }] : []),
+      ...(state.canContinueElsewhere
+        ? [
+            {
+              id: "continue-elsewhere" as const,
+              label: resolve(msg("Continue on another machine…")),
+              // A move waits for nothing: the server refuses one while a turn runs.
+              disabled: state.isRunning,
+            },
+          ]
+        : []),
       ...watchAction(state.watching, resolve),
       ...(state.canFollow
         ? [{ id: "follow" as const, label: resolve(msg("Follow a thread…")) }]
@@ -589,6 +578,14 @@ function watchAction(
     ? []
     : [{ id: watching ? "unwatch" : "watch", label: resolve(watchLabel(watching)) }];
 }
+
+const INVITED_ACTIONS: ReadonlySet<ThreadActionMenuId> = new Set([
+  "find",
+  "popout",
+  "watch",
+  "unwatch",
+  "copy-thread",
+]);
 
 const READER_ACTIONS: ReadonlySet<ThreadActionMenuId> = new Set([
   "find",
@@ -710,8 +707,8 @@ export function buildThreadActionMenuItems(
     ...(state.canFollow
       ? [{ id: "follow" as const, label: resolve(msg("Follow a thread…")), icon: "link" }]
       : []),
-    ...(state.canShareWithGuest
-      ? [{ id: "share-guest" as const, label: resolve(msg("Share with guest")), icon: "user-plus" }]
+    ...(state.canShare
+      ? [{ id: "share" as const, label: resolve(msg("Share…")), icon: "user-plus" }]
       : []),
     ...(state.canMoveWorkspace
       ? [
@@ -792,8 +789,9 @@ export function buildThreadActionMenuItems(
       icon: "trash",
     },
   ];
+  const offered = state.isInvited ? INVITED_ACTIONS : state.isSomeoneElses ? READER_ACTIONS : null;
   const items = withShortcutDetails(
-    state.isSomeoneElses ? menuItems.filter(({ id }) => READER_ACTIONS.has(id)) : menuItems,
+    offered === null ? menuItems : menuItems.filter(({ id }) => offered.has(id)),
     state.shortcutLabel,
   );
   return state.canOperate ? items : lockForReadOnly(items, state.canTriage === true);

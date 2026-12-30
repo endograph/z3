@@ -1,4 +1,5 @@
 import * as Dialog from "../../components/ui/Dialog";
+import { ACCESS_ENDED, ACCESS_ENDED_DETAIL } from "@t3tools/client-runtime/state/thread-access";
 import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import { type EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -54,6 +55,7 @@ import {
   resolveProjectScripts,
 } from "@t3tools/shared/projectScripts";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { useIsInvited, useThreadAccessEnded } from "../../state/invitations";
 import { useConnectionsReady, workspaceConnections } from "../../state/workspace";
 import { useEnvironmentShellReadiness, useShellRemovedThread } from "../../state/shell";
 import { restoredNewTaskDraftKey } from "../../state/new-task-draft-key";
@@ -266,7 +268,7 @@ function ThreadRouteMessage(props: {
   readonly title: string;
   readonly detail: string;
   readonly subtitle?: string;
-  readonly children: ReactNode;
+  readonly children?: ReactNode;
 }) {
   // iOS draws the header over this view. Even padding keeps the block centered on the whole screen
   // while text too large to fit still starts below the header and scrolls.
@@ -501,6 +503,7 @@ export function ThreadRouteScreen(props: ThreadRouteScreenProps) {
 
 function LiveThreadRouteController(props: ThreadRouteScreenProps) {
   const gt = useGT();
+  const m = useMessages();
   useAndroidWorkspaceBack();
   const connectionsReady = useConnectionsReady();
   const { selectedThread, selectedThreadListed } = useThreadSelection();
@@ -517,6 +520,11 @@ function LiveThreadRouteController(props: ThreadRouteScreenProps) {
   const routeConnectionState = useRouteConnectionState(
     environmentId,
     routeEnvironmentRuntime?.connectionState,
+  );
+  const accessEnded = useThreadAccessEnded(
+    environmentId !== null && threadIdRaw !== null
+      ? { environmentId, threadId: ThreadId.make(threadIdRaw) }
+      : null,
   );
   const routeThreadKey =
     environmentId !== null && threadIdRaw !== null
@@ -609,6 +617,11 @@ function LiveThreadRouteController(props: ThreadRouteScreenProps) {
 
   if (environmentId === null || threadIdRaw === null) {
     return withInspectorHeader(<OpeningThreadLoadingScreen />);
+  }
+  if (accessEnded) {
+    return withInspectorHeader(
+      <ThreadRouteMessage title={m(ACCESS_ENDED)} detail={m(ACCESS_ENDED_DETAIL)} />,
+    );
   }
 
   const detailHasError = threadDetailErrorIsCurrent({
@@ -794,6 +807,8 @@ function ThreadRouteContent(
   const gitState = useSelectedThreadGitState();
   const gitActions = useSelectedThreadGitActions();
   const requests = useSelectedThreadRequests();
+  const isInvited = useIsInvited(selectedThread?.environmentId ?? null);
+  const readOnly = isInvited || otherPerson !== null;
   useThreadStatusAnnouncements({
     threadKey:
       selectedThread === null || isProviderNativeSubagentThread(selectedThread.source)
@@ -1603,7 +1618,7 @@ function ThreadRouteContent(
       current?.kind === kind ? null : { thread: routeThreadIdentity, kind },
     );
   const hasSubagents = useThreadHasSubagents(
-    props.inspectorPresentation ? null : selectedThreadDetailRef,
+    props.inspectorPresentation || isInvited ? null : selectedThreadDetailRef,
   );
   const activityItems: AppBarMenuItem[] = [];
   if (hasSubagents && !props.inspectorPresentation) {
@@ -1742,10 +1757,10 @@ function ThreadRouteContent(
               }
             : null
         }
-        activePendingApproval={requests.activePendingApproval}
-        activePendingApprovals={requests.activePendingApprovals}
+        activePendingApproval={readOnly ? null : requests.activePendingApproval}
+        activePendingApprovals={readOnly ? [] : requests.activePendingApprovals}
         respondingApprovalId={requests.respondingApprovalId}
-        activePendingUserInput={requests.activePendingUserInput}
+        activePendingUserInput={readOnly ? null : requests.activePendingUserInput}
         activePendingUserInputDrafts={requests.activePendingUserInputDrafts}
         activePendingUserInputAnswers={requests.activePendingUserInputAnswers}
         respondingUserInputId={requests.respondingUserInputId}

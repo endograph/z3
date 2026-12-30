@@ -38,6 +38,7 @@ import { selectActiveRightPanelSurface, useRightPanelStore } from "../rightPanel
 import { environmentSummaries, environmentUnreachableAtom } from "../state/presentation";
 import { environmentShell } from "../state/shell";
 import { memberThreadOf } from "@t3tools/client-runtime/state/multiplayer";
+import { readIsInvited } from "../state/multiplayer";
 import { environmentThreadShells, multiplayerEnvironment } from "../state/threads";
 import {
   hasDesktopNotifications,
@@ -398,6 +399,7 @@ export function startThreadNotifications(
     const { thread, status } = state;
     const shared = registry.get(multiplayerEnvironment.stateAtom(environmentId));
     // What someone's agent asks or answers is addressed to that person alone.
+    if (readIsInvited(environmentId)) return;
     if (shared !== null && memberThreadOf(shared, thread.id).memberId !== shared.people.me) return;
     if (
       !inSidebarScope(environmentId, thread) ||
