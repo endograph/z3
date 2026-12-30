@@ -300,7 +300,14 @@ export const isLiveCallerShell = (
 /** Thread callers need a live run or its background subagent in an unarchived thread. OAuth clients rely on their session and ceiling. */
 export function assertLiveCaller({ caller, scope }: Caller) {
   if (caller === undefined) return Effect.void;
-  return isLiveCallerShell(caller, scope.thread?.providerInstanceId)
+  // foxnet external-mcp: an external client bound to a thread with an
+  // environment session (rechecked on every request) owns no run; like an
+  // OAuth client, its session is its authority.
+  const external = scope.thread?.providerInstanceId === "external";
+  const live = external
+    ? caller.archivedAt === null
+    : isLiveCallerShell(caller, scope.thread?.providerInstanceId);
+  return live
     ? Effect.void
     : Effect.fail(
         new OrchestratorMcpFailure({
