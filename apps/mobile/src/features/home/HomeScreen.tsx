@@ -40,7 +40,9 @@ import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 import type { SidebarProjectGroupingMode } from "@t3tools/contracts/settings";
 import { edgeScrollBegan, edgeScrollMoved, setEdgeSwipeOpen } from "../threads/edge/edgeActivity";
 import { useAtomValue } from "@effect/atom-react";
+import { appAtomRegistry } from "../../state/atom-registry";
 import {
+  Fragment,
   use,
   useEffect,
   useLayoutEffect,
@@ -112,12 +114,21 @@ import {
   renderThreadListProjectFolderRow,
   ThreadListGroupHeader,
   ThreadListPendingRow,
+  botRowHeight,
   ThreadListRow,
+  useThreadRowMetrics,
   ThreadListSettledShelfHeader,
   ThreadListShowMoreRow,
   ThreadListSnoozedShelfHeader,
   ThreadListWorkingShelfHeader,
 } from "../threads/thread-list-items";
+import {
+  BotPreviewRow,
+  BotsAreaContext,
+  BotsAreaListSpacer,
+  BotsAreaScrollView,
+  useBotsArea,
+} from "../threads/botsArea";
 import { PinnedBotsBar, usePinnedBotsBarLayout } from "../threads/PinnedBotsBar";
 import { useThreadRowProviderInstanceResolver } from "../threads/thread-provider-instance";
 import { useOpenThreadPullRequests } from "../threads/use-open-thread-pull-requests";
@@ -218,7 +229,10 @@ interface HomeScreenProps {
 
 const ESTIMATED_THREAD_LIST_ROW_HEIGHT = 72;
 
-type HomeListItem = ThreadListRowItem | ThreadListShelfSpacerItem;
+type HomeListItem =
+  | ThreadListRowItem
+  | ThreadListShelfSpacerItem
+  | { readonly type: "list-shared"; readonly key: "list-shared" };
 // Rows away from the viewport skip their swipe actions (see
 // swipe-row-activation), so render further ahead: a fast fling then reaches
 // rows that are already built instead of rows still being rebuilt.
@@ -258,13 +272,15 @@ function HomeTopContentSpacer() {
 function HomeScrollView(props: ComponentProps<typeof ScrollView>) {
   const primaryColumn = use(NativePrimaryColumnContext);
   const sidebarSurface = usePaneRole() === "sidebar" && primaryColumn !== null;
-  if (Platform.OS !== "ios") return <ScrollView {...props} />;
+  const restInset = props.contentInset?.top ?? 0;
+  if (Platform.OS !== "ios") return <BotsAreaScrollView {...props} restInset={restInset} />;
 
   // Register the scroll view explicitly; layout and header siblings hide it from UIKit.
   return (
     <ScrollViewMarker style={{ flex: 1 }}>
-      <ScrollView
+      <BotsAreaScrollView
         {...props}
+        restInset={restInset}
         // UIKit's scroll-edge material needs the scroll view's own surface color.
         className={cn(props.className, sidebarSurface ? "bg-drawer" : "bg-screen")}
       />
@@ -324,6 +340,7 @@ function WorkspaceThreadList(props: HomeScreenProps) {
   const insets = useSafeAreaInsets();
   const contentTopInset = useContentTopInset();
   const listTopInsetRef = useRef(contentTopInset);
+  const botsArea = useBotsArea();
   const emptyTopInset = useWorkspaceListEmptyTopInset();
   const fabTop = use(FabTopContext);
   const floatingTabsEnabled = useAndroidFloatingTabs();
@@ -397,8 +414,9 @@ function WorkspaceThreadList(props: HomeScreenProps) {
     });
   });
   useScrollToTopOnReselect("threads", () => {
+    const { listInset } = appAtomRegistry.get(botsArea.settled);
     void listRef.current?.scrollToOffset({
-      offset: Platform.OS === "ios" ? -listTopInsetRef.current : 0,
+      offset: Platform.OS === "ios" ? -listTopInsetRef.current - listInset : 0,
       animated: true,
     });
   });
@@ -593,8 +611,8 @@ function WorkspaceThreadList(props: HomeScreenProps) {
     layout: threadListLayout,
     items: threadListItems,
     botThreads,
-    botsExpanded,
-    setBotsExpanded,
+    botItems,
+    previewBotCount,
     contentOnlyThreadKeys,
     olderSettledShelf,
     olderSettledFailed,
@@ -659,9 +677,21 @@ function WorkspaceThreadList(props: HomeScreenProps) {
       actions: props.bulkActions,
       onBeforeEnterSelection: () => openSwipeableRef.current?.close(),
     });
-  const homeListItems = insertThreadListShelfSpacer(threadListItems);
   const hasSharedWithYou =
     useAtomValue(sharedWithYouAtom, (rows) => rows.length > 0) && showInvitations(props.filter);
+  // The bots area covers the preview rows when it opens, so nothing else may come before them.
+  const sharedFollowsBots = hasSharedWithYou && previewBotCount > 0;
+  const homeListItems = insertThreadListShelfSpacer<
+    Exclude<HomeListItem, ThreadListShelfSpacerItem>
+  >(
+    sharedFollowsBots
+      ? [
+          ...threadListItems.slice(0, previewBotCount),
+          { type: "list-shared", key: "list-shared" },
+          ...threadListItems.slice(previewBotCount),
+        ]
+      : threadListItems,
+  );
   const hasOnlyInvitations = useHasOnlyInvitations();
   const nothingShared = useNothingShared();
   const hasAnyThreads =
@@ -700,6 +730,11 @@ function WorkspaceThreadList(props: HomeScreenProps) {
   );
   const showPinnedBotsBar = !hasSearchQuery && botThreads.length > 0;
   const pinnedBotsBarHeight = showPinnedBotsBar ? botsBarLayout.barHeight : 0;
+  const botRowsHeight = botRowHeight(useThreadRowMetrics());
+  const rowsSidePadding = {
+    paddingLeft: (contentSideInsets?.left ?? 0) + (sidebarSurface ? 8 : 0) + androidListGutter,
+    paddingRight: (contentSideInsets?.right ?? 0) + (sidebarSurface ? 8 : 0) + androidListGutter,
+  };
   const listTopInset = contentTopInset + pinnedBotsBarHeight;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps scroll offset callbacks in sync with the pinned Bots bar inset
   useEffect(() => {
@@ -740,6 +775,7 @@ function WorkspaceThreadList(props: HomeScreenProps) {
     if (previous.type === "list-shelf-spacer" && item.type === "list-shelf-spacer") {
       return true;
     }
+    if (previous.type === "list-shared" && item.type === "list-shared") return true;
     if (isThreadListRowItem(previous) && isThreadListRowItem(item)) {
       return threadListRowsAreEqual(previous, item);
     }
@@ -752,12 +788,17 @@ function WorkspaceThreadList(props: HomeScreenProps) {
     // Always a fragment, so the hint coming and going never remounts the row under it.
     return (
       <>
-        {renderRow(item)}
+        {item.type === "list-thread" && item.item.variant === "compact" ? (
+          <BotPreviewRow>{renderRow(item)}</BotPreviewRow>
+        ) : (
+          renderRow(item)
+        )}
         {jumpHint ? <ThreadJumpHintBadge label={jumpHint} /> : null}
       </>
     );
   };
-  const renderRow = (item: HomeListItem) => {
+  const renderRow = (item: HomeListItem, inBotsArea = false) => {
+    if (item.type === "list-shared") return <SharedWithYou onSelectThread={selectThread} />;
     if (item.type === "list-shelf-spacer") {
       return <ThreadListShelfSpacer store={shelfAnchor.store} />;
     }
@@ -961,8 +1002,9 @@ function WorkspaceThreadList(props: HomeScreenProps) {
         onMoveThread={handleMoveThread}
         onSwipeableClose={handleSwipeableClose}
         onSwipeableWillOpen={handleSwipeableWillOpen}
-        simultaneousSwipeGesture={homeScrollGesture}
-        activationKey={item.key}
+        simultaneousSwipeGesture={inBotsArea ? undefined : homeScrollGesture}
+        // The bots area has few rows and no list to say which of them are on screen.
+        activationKey={inBotsArea ? undefined : item.key}
       />
     );
   };
@@ -1115,10 +1157,16 @@ function WorkspaceThreadList(props: HomeScreenProps) {
     );
   }
 
-  const topSpacer = Platform.OS === "ios" ? undefined : <HomeTopContentSpacer />;
+  const topSpacer =
+    Platform.OS === "ios" ? undefined : (
+      <>
+        <BotsAreaListSpacer />
+        <HomeTopContentSpacer />
+      </>
+    );
 
   const listHeader =
-    hasSharedWithYou && !hasSearchQuery ? (
+    hasSharedWithYou && !hasSearchQuery && !sharedFollowsBots ? (
       <>
         {topSpacer}
         <SharedWithYou onSelectThread={selectThread} />
@@ -1195,107 +1243,117 @@ function WorkspaceThreadList(props: HomeScreenProps) {
   return (
     <View className={containerClassName}>
       <ScreenContent surface="screen">
-        <View
-          ref={bindContainer}
-          onLayout={onBotsPaneLayout}
-          className={cn("flex-1", Platform.OS !== "android" && contentBackground)}
-        >
-          <SwipeableScrollGateProvider enabled={swipeEnabled} activation={swipeRowActivation}>
-            <GestureDetector gesture={homeScrollGesture}>
-              <AnimatedLegendList
-                itemLayoutAnimation={THREAD_LIST_ROW_LAYOUT}
-                ref={listRef}
-                onLayout={shelfAnchor.sync}
-                onLoad={() => {
-                  settleLaunchSplashHomeRows();
-                  shelfAnchor.sync();
-                  activateVisibleRows(homeListItems);
-                }}
-                onTouchStart={(event) => trackListTouches(event, true)}
-                onTouchEnd={(event) => trackListTouches(event, false)}
-                onTouchCancel={(event) => trackListTouches(event, false)}
-                renderScrollComponent={Platform.OS === "ios" ? renderHomeScrollView : undefined}
-                data={homeListItems}
-                renderItem={renderItem}
-                keyExtractor={keyExtractor}
-                getItemType={(item) =>
-                  item.type === "list-thread" ? `list-thread:${item.item.variant}` : item.type
-                }
-                itemsAreEqual={homeItemsAreEqual}
-                estimatedItemSize={ESTIMATED_THREAD_LIST_ROW_HEIGHT}
-                drawDistance={THREAD_LIST_DRAW_DISTANCE}
-                maintainVisibleContentPosition={maintainVisibleContentPosition}
-                recycleItems
-                extraData={extraData}
-                ListHeaderComponent={listHeader}
-                ListFooterComponent={
-                  settledShelfExpanded && threadListLayout.hiddenSettledCount > 0 ? (
-                    <ThreadListShowMoreRow
-                      pane={sidebarSurface ? "sidebar" : "screen"}
-                      hiddenCount={threadListLayout.hiddenSettledCount}
-                      {...(olderSettledShelf.loading
-                        ? { state: "loading" as const }
-                        : olderSettledFailed
-                          ? { state: "failed" as const }
-                          : {})}
-                      onPress={() =>
-                        showMoreOlderSettled(olderSettledShelf, olderSettledFailed, showMoreSettled)
-                      }
-                    />
-                  ) : null
-                }
-                // Rows inset their own content, so the card needs the same inset to clear the edges.
-                ListEmptyComponent={
-                  <View className={sidebarSurface ? "px-3" : "px-5"}>{listEmpty}</View>
-                }
-                style={{ flex: 1 }}
-                automaticallyAdjustsScrollIndicatorInsets={Platform.OS === "ios"}
-                contentInsetAdjustmentBehavior="never"
-                contentInset={Platform.OS === "ios" ? { top: listTopInset } : undefined}
-                initialScrollIndex={remountScrollIndex}
-                initialScrollOffset={
-                  remountScrollIndex === undefined && initialScrollOffset > 0
-                    ? initialScrollOffset - listTopInset
-                    : undefined
-                }
-                showsVerticalScrollIndicator={false}
-                keyboardDismissMode="on-drag"
-                keyboardShouldPersistTaps="handled"
-                {...scrollGateHandlers}
-                scrollEventThrottle={16}
-                contentContainerStyle={{
-                  paddingTop: Platform.OS === "ios" ? 0 : pinnedBotsBarHeight,
-                  paddingLeft:
-                    (contentSideInsets?.left ?? 0) + (sidebarSurface ? 8 : 0) + androidListGutter,
-                  paddingRight:
-                    (contentSideInsets?.right ?? 0) + (sidebarSurface ? 8 : 0) + androidListGutter,
-                  paddingBottom: listPaddingBottom,
-                }}
-              />
-            </GestureDetector>
-          </SwipeableScrollGateProvider>
-          {recentSearchesOverlay}
-          {showPinnedBotsBar ? (
-            <View pointerEvents="box-none" className="absolute inset-0">
-              <PinnedBotsBar
-                bots={botThreads}
-                topInset={Platform.OS === "ios" ? contentTopInset : 0}
-                {...botsBarLayout}
-                pane={sidebarSurface ? "sidebar" : "screen"}
-                expanded={botsExpanded}
-                onExpandedChange={(expanded) => {
-                  setBotsExpanded(expanded);
-                  void listRef.current?.scrollToOffset({
-                    offset: Platform.OS === "ios" ? -listTopInsetRef.current : 0,
-                    animated: true,
-                  });
-                }}
-                projectByKey={projectByKey}
-                onSelectThread={selectThread}
-              />
-            </View>
-          ) : null}
-        </View>
+        <BotsAreaContext value={botsArea}>
+          <View
+            ref={bindContainer}
+            onLayout={onBotsPaneLayout}
+            className={cn("flex-1", Platform.OS !== "android" && contentBackground)}
+          >
+            <SwipeableScrollGateProvider enabled={swipeEnabled} activation={swipeRowActivation}>
+              <GestureDetector gesture={homeScrollGesture}>
+                <AnimatedLegendList
+                  itemLayoutAnimation={THREAD_LIST_ROW_LAYOUT}
+                  ref={listRef}
+                  onLayout={shelfAnchor.sync}
+                  onLoad={() => {
+                    settleLaunchSplashHomeRows();
+                    shelfAnchor.sync();
+                    activateVisibleRows(homeListItems);
+                  }}
+                  onTouchStart={(event) => trackListTouches(event, true)}
+                  onTouchEnd={(event) => trackListTouches(event, false)}
+                  onTouchCancel={(event) => trackListTouches(event, false)}
+                  renderScrollComponent={renderHomeScrollView}
+                  data={homeListItems}
+                  renderItem={renderItem}
+                  keyExtractor={keyExtractor}
+                  getItemType={(item) =>
+                    item.type === "list-thread" ? `list-thread:${item.item.variant}` : item.type
+                  }
+                  itemsAreEqual={homeItemsAreEqual}
+                  estimatedItemSize={ESTIMATED_THREAD_LIST_ROW_HEIGHT}
+                  drawDistance={THREAD_LIST_DRAW_DISTANCE}
+                  maintainVisibleContentPosition={maintainVisibleContentPosition}
+                  recycleItems
+                  extraData={extraData}
+                  ListHeaderComponent={listHeader}
+                  ListFooterComponent={
+                    settledShelfExpanded && threadListLayout.hiddenSettledCount > 0 ? (
+                      <ThreadListShowMoreRow
+                        pane={sidebarSurface ? "sidebar" : "screen"}
+                        hiddenCount={threadListLayout.hiddenSettledCount}
+                        {...(olderSettledShelf.loading
+                          ? { state: "loading" as const }
+                          : olderSettledFailed
+                            ? { state: "failed" as const }
+                            : {})}
+                        onPress={() =>
+                          showMoreOlderSettled(
+                            olderSettledShelf,
+                            olderSettledFailed,
+                            showMoreSettled,
+                          )
+                        }
+                      />
+                    ) : null
+                  }
+                  // Rows inset their own content, so the card needs the same inset to clear the edges.
+                  ListEmptyComponent={
+                    <View className={sidebarSurface ? "px-3" : "px-5"}>{listEmpty}</View>
+                  }
+                  style={{ flex: 1 }}
+                  automaticallyAdjustsScrollIndicatorInsets={Platform.OS === "ios"}
+                  contentInsetAdjustmentBehavior="never"
+                  contentInset={Platform.OS === "ios" ? { top: listTopInset } : undefined}
+                  initialScrollIndex={remountScrollIndex}
+                  initialScrollOffset={
+                    remountScrollIndex === undefined && initialScrollOffset > 0
+                      ? initialScrollOffset - listTopInset
+                      : undefined
+                  }
+                  showsVerticalScrollIndicator={false}
+                  keyboardDismissMode="on-drag"
+                  keyboardShouldPersistTaps="handled"
+                  {...scrollGateHandlers}
+                  scrollEventThrottle={16}
+                  contentContainerStyle={{
+                    paddingTop: Platform.OS === "ios" ? 0 : pinnedBotsBarHeight,
+                    ...rowsSidePadding,
+                    paddingBottom: listPaddingBottom,
+                  }}
+                />
+              </GestureDetector>
+            </SwipeableScrollGateProvider>
+            {recentSearchesOverlay}
+            {showPinnedBotsBar ? (
+              <View pointerEvents="box-none" className="absolute inset-0">
+                <PinnedBotsBar
+                  area={botsArea}
+                  bots={botThreads}
+                  renderRows={() => (
+                    <View style={rowsSidePadding}>
+                      {botItems.map((item) => (
+                        <Fragment key={item.key}>{renderRow(item, true)}</Fragment>
+                      ))}
+                    </View>
+                  )}
+                  rowHeight={botRowsHeight}
+                  previewHeight={previewBotCount * botRowsHeight}
+                  topInset={Platform.OS === "ios" ? contentTopInset : 0}
+                  bottomInset={
+                    Platform.OS === "ios"
+                      ? iosBottomClearance
+                      : (workspace?.bottomClearance ?? insets.bottom)
+                  }
+                  {...botsBarLayout}
+                  pane={sidebarSurface ? "sidebar" : "screen"}
+                  projectByKey={projectByKey}
+                  onSelectThread={selectThread}
+                />
+              </View>
+            ) : null}
+          </View>
+        </BotsAreaContext>
       </ScreenContent>
       {bottomNotice}
     </View>

@@ -242,7 +242,6 @@ export function useThreadList(input: {
     () => sortBotThreads(unsortedBots, botOrderMs, input.botOrderKeyOf),
     [unsortedBots, botOrderMs, input.botOrderKeyOf],
   );
-  const [botsExpanded, setBotsExpanded] = useState(false);
   const listThreads = botPartition?.nonBots ?? threads;
   // Section order does not depend on reorder permissions, so host readiness updates skip re-sorting.
   const orderedReorderSections = useMemo(
@@ -419,6 +418,7 @@ export function useThreadList(input: {
     input.activeReorderEnvironmentIds,
     activeReorderDisabled,
   );
+  const previewBots = useMemo(() => visibleMobileBots(botThreads), [botThreads]);
   const items = useMemo(() => {
     const visibleReorderEnvironmentIds = visibleReorderEnvironmentIdsForMask(
       layout.items,
@@ -426,7 +426,7 @@ export function useThreadList(input: {
     );
     return buildThreadListRowItems({
       items: layout.items,
-      visibleBots: visibleMobileBots(botThreads, botsExpanded),
+      visibleBots: previewBots,
       pendingTasks,
       projectFolders: layout.projectFolders,
       workingCount: layout.workingCount,
@@ -450,8 +450,7 @@ export function useThreadList(input: {
     });
   }, [
     layout,
-    botThreads,
-    botsExpanded,
+    previewBots,
     pendingTasks,
     input.workingShelfExpanded,
     input.snoozedShelfExpanded,
@@ -464,12 +463,24 @@ export function useThreadList(input: {
     input.shelfPreferencesLoaded,
     messages,
   ]);
+  // Every bot as a row, for the open bots area.
+  const botItems = useMemo(
+    () =>
+      buildThreadListRowItems({
+        items: [],
+        visibleBots: botThreads,
+        pendingTasks: [],
+        queuedThreadKeys: input.queuedThreadKeys,
+        resolve: messages,
+      }),
+    [botThreads, input.queuedThreadKeys, messages],
+  );
   return {
     layout,
     items,
     botThreads,
-    botsExpanded,
-    setBotsExpanded,
+    botItems,
+    previewBotCount: previewBots.length,
     contentOnlyThreadKeys,
     olderSettledShelf,
     olderSettledFailed,

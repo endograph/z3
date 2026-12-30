@@ -31,9 +31,8 @@ export function resolveBotStatusDot(thread: EnvironmentThreadShell): BotStatusDo
   return null;
 }
 
-/** Keep saved order within each priority and restore the full order on expansion. */
-export function visibleMobileBots(bots: readonly EnvironmentThreadShell[], expanded: boolean) {
-  if (expanded) return bots;
+/** The bots a closed bots area leaves in the thread list, in saved order within each priority. */
+export function visibleMobileBots(bots: readonly EnvironmentThreadShell[]) {
   const needsYou: EnvironmentThreadShell[] = [];
   const unread: EnvironmentThreadShell[] = [];
   const busy: EnvironmentThreadShell[] = [];

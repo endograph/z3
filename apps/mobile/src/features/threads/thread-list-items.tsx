@@ -108,6 +108,8 @@ import { Menu } from "../../components/ui/Menu";
 import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
 import { ThreadGroupIcon } from "./ThreadGroupEditSheet";
 import { resolveThreadAvatarFromTags } from "@t3tools/contracts/threadAvatarTag";
+import { BOT_DOT_CLASS_NAME, BOT_ROW_DOT_STYLE } from "./botStatusDot";
+import { resolveBotStatusDot } from "./botThreads";
 import { ThreadFace } from "./ThreadFace";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
 import { groupIconFallbacks, sameProjects } from "@t3tools/client-runtime/state/project-grouping";
@@ -1648,6 +1650,9 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   const selectionMode = props.selectionMode === true;
   const multiSelected = selectionMode && props.multiSelected === true;
   const inFolder = variant === "folder";
+  const isCompact = variant === "compact";
+  /** One line that shows live status, as opposed to slim's settled look. */
+  const showsLiveStatus = inFolder || isCompact;
   const dormant = useSwipeRowDormant(props.activationKey);
 
   const { providerStack, providerIconUrl } = useMemo(() => {
@@ -2612,14 +2617,18 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       }}
     />
   ) : undefined;
-  const threadFace = resolveThreadAvatarFromTags(thread.source?.tags) ? (
-    <ThreadFace
-      key={`${thread.environmentId}:${thread.id}`}
-      thread={thread}
-      project={props.project}
-      size={metrics.projectIconSize}
-    />
-  ) : undefined;
+  const botDot = isCompact ? resolveBotStatusDot(thread) : null;
+  const compactContentHeight =
+    botRowHeight(metrics) - 2 * Number(swipeContainerStyle?.marginVertical ?? 0);
+  const threadFace =
+    isCompact || resolveThreadAvatarFromTags(thread.source?.tags) ? (
+      <ThreadFace
+        key={`${thread.environmentId}:${thread.id}`}
+        thread={thread}
+        project={props.project}
+        size={metrics.projectIconSize}
+      />
+    ) : undefined;
   const replacesProjectIcon =
     selectionMode &&
     !grouped &&
@@ -2766,7 +2775,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       ...(showsSlimIssues && issueBadgeLabel && !props.preview
         ? [{ name: "openIssues", label: issueBadgeLabel }]
         : []),
-      ...(inFolder && showsWoke && !pendingSync && !props.preview
+      ...(showsLiveStatus && showsWoke && !pendingSync && !props.preview
         ? [{ name: "dismissWoke", label: gt`Dismiss Woke notification` }]
         : []),
       ...(hostPressure ? [{ name: "hostPressure", label: hostPressure.title }] : []),
@@ -2774,7 +2783,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     [
       gt,
       hostPressure,
-      inFolder,
+      showsLiveStatus,
       issueBadgeLabel,
       pendingSync,
       props.preview,
@@ -2893,7 +2902,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       >
         <View
           collapsable={false}
-          style={syncDimmed ? SYNC_DIMMED_STYLE : undefined}
+          style={[syncDimmed && SYNC_DIMMED_STYLE, isCompact && { height: compactContentHeight }]}
           className={cn(
             "flex-row items-center gap-2",
             inFolder
@@ -2903,7 +2912,13 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
                     ? THREAD_LIST_SIDEBAR_FOLDER_ROW_CONTENT_CLASS_NAME
                     : THREAD_LIST_FOLDER_ROW_CONTENT_CLASS_NAME,
                 )
-              : cn("min-h-[44px] py-2", THREAD_LIST_ROW_CONTENT_CLASS_NAME, sidebarPane && "px-3"),
+              : isCompact
+                ? cn(THREAD_LIST_ROW_CONTENT_CLASS_NAME, sidebarPane && "px-3", "py-0")
+                : cn(
+                    "min-h-[44px] py-2",
+                    THREAD_LIST_ROW_CONTENT_CLASS_NAME,
+                    sidebarPane && "px-3",
+                  ),
           )}
         >
           {selectionMode && !inFolder && props.project ? (
@@ -2911,9 +2926,23 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
           ) : (
             <>
               {selectionCheckbox}
-              {!inFolder &&
-              props.project &&
-              !rowLayout.hidden.some((token) => token.id === "projectIcon") ? (
+              {isCompact ? (
+                <View>
+                  {threadFace}
+                  {botDot ? (
+                    <View
+                      className={cn(
+                        "absolute rounded-full",
+                        sidebarPane ? "border-drawer" : "border-screen",
+                        BOT_DOT_CLASS_NAME[botDot],
+                      )}
+                      style={BOT_ROW_DOT_STYLE}
+                    />
+                  ) : null}
+                </View>
+              ) : !inFolder &&
+                props.project &&
+                !rowLayout.hidden.some((token) => token.id === "projectIcon") ? (
                 <View className={selected && snoozedRow ? undefined : "opacity-40"}>
                   {threadFace ?? (
                     <ProjectFavicon
@@ -2936,8 +2965,8 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
               <Text
                 className={cn(
                   "text-base",
-                  inFolder && !recede && "font-t3-medium",
-                  inFolder || selected ? titleColor : rowAppearance.mutedForegroundClassName,
+                  showsLiveStatus && !recede && "font-t3-medium",
+                  showsLiveStatus || selected ? titleColor : rowAppearance.mutedForegroundClassName,
                   (isRegeneratingTitle || (inFolder && fadeCard)) && "opacity-55",
                 )}
                 numberOfLines={1}
@@ -2945,7 +2974,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
                 {titleText}
               </Text>,
             )}
-            {!inFolder && providerNameLabel ? (
+            {!showsLiveStatus && providerNameLabel ? (
               <Text
                 className={cn(
                   "text-xs",
@@ -2996,8 +3025,8 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
           {watching ? (
             <SymbolView name="eye" size={14} tintColorClassName={rowItemContent.tone.icon} />
           ) : null}
-          {inFolder && statusNode ? (
-            fadeCard ? (
+          {showsLiveStatus && statusNode ? (
+            inFolder && fadeCard ? (
               <View className="opacity-55">{statusNode}</View>
             ) : (
               statusNode
@@ -3028,7 +3057,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
           ) : (
             <Text
               className={cn(
-                inFolder ? "text-xs tabular-nums" : "font-mono text-sm tabular-nums",
+                showsLiveStatus ? "text-xs tabular-nums" : "font-mono text-sm tabular-nums",
                 selected
                   ? selectedThreadRowColors.mutedForegroundClassName
                   : rowAppearance.tertiaryForegroundClassName,
@@ -3042,7 +3071,9 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     );
 
   const withLinks = (row: ReactNode) =>
-    links.length === 0 ? (
+    isCompact ? (
+      <View style={{ height: botRowHeight(metrics) }}>{row}</View>
+    ) : links.length === 0 ? (
       row
     ) : (
       <View>
@@ -3160,6 +3191,11 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
 }, rowPropsEqual);
 
 export type ThreadRowMetrics = ReturnType<typeof useThreadRowMetrics>;
+
+/** Every bot row has this height, so the bots area knows how far it opens before it draws them. */
+export function botRowHeight(metrics: Pick<ThreadRowMetrics, "titleLineHeight">): number {
+  return Math.max(Platform.OS === "android" ? 48 : 44, Math.ceil(metrics.titleLineHeight) + 16);
+}
 
 export function useThreadRowMetrics() {
   const { fontScale } = useWindowDimensions();

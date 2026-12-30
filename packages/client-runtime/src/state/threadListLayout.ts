@@ -494,7 +494,8 @@ export function getThreadListOrderedSection(input: {
   ];
 }
 
-export type ThreadListVariant = "card" | "slim" | "folder";
+/** `compact` is a bot on one line: slim's shape without what slim says about being settled. */
+export type ThreadListVariant = "card" | "slim" | "folder" | "compact";
 export type ProjectFolderDot = "attention" | "failed" | "unread" | "working";
 
 export const PROJECT_FOLDER_PREVIEW_COUNT = 6;
@@ -1227,7 +1228,7 @@ export function buildThreadListRowItems<P extends ThreadListPendingTask>(input: 
       threadRow(
         {
           thread,
-          variant: "card",
+          variant: "compact",
           snoozed: false,
           pinned: false,
           wokeAt: null,

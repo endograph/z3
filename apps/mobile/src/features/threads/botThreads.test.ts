@@ -186,15 +186,14 @@ describe("mobile bots", () => {
     expect(isBotToggleMenuEvent("other")).toBe(false);
   });
 
-  it("keeps up to two active bots in saved order until expanded", () => {
+  it("keeps up to two active bots in saved order", () => {
     const quiet = makeThread("quiet");
     const active = ["first", "second", "third"].map((id) =>
       makeThread(id, { hasPendingApprovals: true }),
     );
     const bots = [quiet, ...active];
-    expect(visibleMobileBots([quiet], false)).toEqual([]);
-    expect(visibleMobileBots(bots, false)).toEqual(active.slice(0, 2));
-    expect(visibleMobileBots(bots, true)).toEqual(bots);
+    expect(visibleMobileBots([quiet])).toEqual([]);
+    expect(visibleMobileBots(bots)).toEqual(active.slice(0, 2));
   });
 
   it("prioritizes requests and unread results over busy bots in the two previews", () => {
@@ -207,9 +206,8 @@ describe("mobile bots", () => {
     });
     const question = makeThread("question", { hasPendingUserInput: true });
     const bots = [...busy, unread, question];
-    expect(visibleMobileBots(bots, false)).toEqual([question, unread]);
-    expect(visibleMobileBots([...busy, question], false)).toEqual([question, busy[0]]);
-    expect(visibleMobileBots(bots, true)).toEqual(bots);
+    expect(visibleMobileBots(bots)).toEqual([question, unread]);
+    expect(visibleMobileBots([...busy, question])).toEqual([question, busy[0]]);
   });
 
   it("computes Bots header dimensions and free global status orb positioning", () => {
