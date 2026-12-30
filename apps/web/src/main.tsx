@@ -16,6 +16,8 @@ import { whenLocaleReady } from "./i18n/runtime";
 import { chunkLoadState } from "./lib/chunkReloadGuard";
 
 import { forwardBrowserReturn } from "./cloud/memberDevice";
+import { landBetaSignIn } from "./cloud/betaPass";
+landBetaSignIn();
 forwardBrowserReturn();
 
 const stopTrackingKeyboardLayout = trackKeyboardLayout();

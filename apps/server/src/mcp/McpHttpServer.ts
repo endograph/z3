@@ -55,6 +55,7 @@ import * as DeviceService from "../device/DeviceService.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";
 import * as MilestoneEvents from "../milestones/MilestoneEvents.ts";
+import * as BetaGate from "../multiplayer/BetaGate.ts";
 import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -408,6 +409,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
   );
   const pullRequests = yield* Effect.serviceOption(PullRequestService.PullRequestService);
   const projections = yield* Effect.serviceOption(ProjectionStore.ProjectionStoreV2);
+  const runAsSession = yield* BetaGate.runAsSession;
   const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
   const environment = yield* Effect.serviceOption(ServerEnvironment.ServerEnvironment);
   // The descriptor reads files, and every forwarded call passes here.
@@ -431,19 +433,20 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     };
   });
   // Auth runs once per request, so a response that streams on ends when the outside client's
-  // session is revoked or expires. `events/stream` ends itself first with
-  // `notifications/events/terminated`, which cutting the body here would lose.
+  // session is revoked or expires. `events/stream` ends itself with a last notice, so a request
+  // that calls itself one gets a moment for it, but no more: that header is the client's word.
   const endWithSession = (
     response: HttpServerResponse.HttpServerResponse,
     request: HttpServerRequest.HttpServerRequest,
-    client: McpInvocationContext.McpClientCaller | undefined,
+    sessionId: string | undefined,
   ) => {
     const body = response.body;
-    if (client === undefined || Option.isNone(sessions) || body._tag !== "Stream") return response;
-    if (request.headers["mcp-method"] === "events/stream") return response;
+    if (sessionId === undefined || Option.isNone(sessions) || body._tag !== "Stream")
+      return response;
+    const grace = request.headers["mcp-method"] === "events/stream" ? "5 seconds" : 0;
     const invalidated = sessions.value
-      .awaitInvalidation(AuthSessionId.make(client.sessionId))
-      .pipe(Effect.ignore);
+      .awaitInvalidation(AuthSessionId.make(sessionId))
+      .pipe(Effect.ignore, Effect.andThen(Effect.sleep(grace)));
     return HttpServerResponse.setBody(
       response,
       HttpBody.stream(
@@ -603,6 +606,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     if (HttpServerResponse.isHttpServerResponse(admitted)) return admitted;
     if (yield* isUndefinedNotification(request)) return HttpServerResponse.empty({ status: 202 });
     const linkExpiresAt = admitted.client?.linkExpiresAt;
+    const sessionId = admitted.client?.sessionId ?? admitted.externalSessionId;
     const requestScope = yield* Effect.scope;
     const pending = new Set<McpSchema.RequestId>();
     return yield* httpEffect.pipe(
@@ -637,9 +641,10 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       admitted.thread === undefined
         ? MultiplayerStore.runAsMcpClient(admitted.client?.sessionId)
         : MultiplayerStore.runAsThreadOwner(admitted.thread.threadId),
+      runAsSession(sessionId),
       Effect.map((response) => trackToolReplies(response, pending)),
       Effect.map(normalizeMcpHttpResponse),
-      Effect.map((response) => endWithSession(response, request, admitted.client)),
+      Effect.map((response) => endWithSession(response, request, sessionId)),
       Effect.map((response) =>
         linkExpiresAt === undefined
           ? response
