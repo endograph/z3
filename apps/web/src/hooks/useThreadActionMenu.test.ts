@@ -84,6 +84,7 @@ vi.mock("../state/threadHandoff", () => ({
   openThreadHandoffDialog: () => {},
   readCanMoveThreads: () => false,
 }));
+vi.mock("../state/threadWatches", () => ({ readWatching: () => null }));
 vi.mock("../state/threadFollows", () => ({
   followThreadDialog: { open: () => {} },
   readCanFollow: () => false,

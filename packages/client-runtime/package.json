@@ -286,6 +286,7 @@
     "./state/thread-alert-kinds": "./src/state/threadAlertKinds.ts",
     "./state/thread-visits": "./src/state/threadVisits.ts",
     "./state/member-links": "./src/state/memberLinks.ts",
+    "./state/thread-watches": "./src/state/threadWatches.ts",
     "./state/triage-target": "./src/state/triageTarget.ts",
     "./state/turn-item-presentation": "./src/state/turnItemPresentation.ts",
     "./state/vcs": "./src/state/vcs.ts",
