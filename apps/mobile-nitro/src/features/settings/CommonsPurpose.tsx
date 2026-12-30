@@ -1,7 +1,9 @@
 import { COMMONS_LINK_NOTE } from "@t3tools/client-runtime/member-join";
 import {
+  memberLinkDescription,
   deviceSignOutWarning,
   deviceActivity,
+  unlinkWarning,
 } from "@t3tools/client-runtime/member-people";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -63,6 +65,33 @@ export function CommonsLinksSection({ environmentId }: { readonly environmentId:
           ))}
         </GroupedSection>
       ) : null}
+      {people.links.map((machine) =>
+        machine.enrollDevices === undefined ? null : (
+          <GroupedSection key={machine.sessionId}>
+            <GroupedRow
+              icon="link"
+              title={machine.label}
+              subtitle={memberLinkDescription(machine, m)}
+              detail={m(msg("Unlink"))}
+              onPress={async () => {
+                const choice = await showAlert(
+                  m(msg`Unlink ${{ source: machine.label }}?`),
+                  m(unlinkWarning),
+                  [
+                    { title: m(msg("Cancel")), style: "cancel" },
+                    { title: m(msg("Unlink")), style: "destructive" },
+                  ],
+                );
+                if (choice === 1)
+                  await runMultiplayerAction(environmentId, {
+                    type: "link.revoke",
+                    sessionId: machine.sessionId,
+                  });
+              }}
+            />
+          </GroupedSection>
+        ),
+      )}
     </>
   );
 }

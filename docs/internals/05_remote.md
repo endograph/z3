@@ -13,8 +13,9 @@ across competing initializers.
   children and spawns. Only same-origin threads may be changed. No project, settings, schedule
   or link changes. Skip setup and layout commands. Refuse launches requiring a layout.
   Even Full access needs [layout approval](04_environment-auth.md#non-standard-principals).
-- Keep thread relay read-only. Only Full access can mint client pairing on the target.
-  Enforce it there. Keep pairing human-triggered and check every delegated scope for new links.
+- Keep thread relay read-only. For client pairing, a personal target requires Full access.
+  A commons requires a member link with explicit enrollment permission. Enforce both rules
+  on the target. Check every delegated scope for new links.
 
 ## Route traps
 

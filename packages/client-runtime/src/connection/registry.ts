@@ -98,10 +98,19 @@ export class PlatformEnvironmentRemovalError extends Schema.TaggedError<Platform
   }
 }
 
+export interface PeerEnrollmentNotice {
+  readonly environmentId: EnvironmentId;
+  readonly via: EnvironmentId;
+  readonly label: string;
+  readonly source: string;
+  readonly status: "removed" | "requested" | "failed" | "added";
+}
 interface RegistrationOptions {
+  readonly restorePeer?: boolean;
   readonly knownAddressOnly?: boolean;
   readonly sshTunnelClaim?: string;
   readonly adopt?: number;
+  readonly adoptPeer?: boolean;
   readonly directPairing?: { readonly generation: number; readonly routeId: string };
 }
 
@@ -111,6 +120,7 @@ export class EnvironmentRegistry extends Context.Service<
     readonly entries: SubscriptionRef.SubscriptionRef<
       ReadonlyMap<EnvironmentId, ConnectionCatalogEntry>
     >;
+    readonly peerNotices?: SubscriptionRef.SubscriptionRef<readonly PeerEnrollmentNotice[]>;
     readonly networkStatus: SubscriptionRef.SubscriptionRef<NetworkStatus>;
     readonly start: Effect.Effect<void>;
     /**
@@ -138,6 +148,8 @@ export class EnvironmentRegistry extends Context.Service<
     >;
     /** Counts sign-out cleanups, each of which ends the T3 Connect listings before it. */
     readonly relayGeneration: Effect.Effect<number>;
+    /** Whether the user explicitly removed this environment here, so auto-adoption skips it. */
+    readonly isRemoved?: (environmentId: EnvironmentId) => Effect.Effect<boolean>;
     /**
      * Fails when the route would add a new address to a saved user environment. Pairing that does
      * not target an environment checks this, because the server reports its own environment id.
@@ -709,6 +721,7 @@ export const make = Effect.gen(function* () {
 
   // A sign-out cleanup waits for an adoption save in flight, then ends that listing's generation.
   const relayGeneration = yield* Ref.make(0);
+  const peerNotices = yield* SubscriptionRef.make<readonly PeerEnrollmentNotice[]>([]);
   const relayAdoptionLock = yield* Semaphore.make(1);
 
   const installStoredLocked = Effect.fn("EnvironmentRegistry.installStoredLocked")(function* (
@@ -752,11 +765,18 @@ export const make = Effect.gen(function* () {
           yield* assertKnownAddress(incoming);
         }
         const previous = (yield* SubscriptionRef.get(entries)).get(environmentId);
+        if (
+          options?.adoptPeer === true &&
+          !options.restorePeer &&
+          (yield* storage.listRemovedPeers ?? storage.listRemoved).includes(environmentId)
+        ) {
+          return false;
+        }
         if (options?.adopt !== undefined) {
           if (
             options.adopt !== (yield* Ref.get(relayGeneration)) ||
             previous !== undefined ||
-            (yield* storage.listRemoved).includes(environmentId)
+            (!options.restorePeer && (yield* storage.listRemoved).includes(environmentId))
           ) {
             return false;
           }
@@ -1108,6 +1128,7 @@ export const make = Effect.gen(function* () {
   /** Callers hold its lease lock. */
   const removeLocked = Effect.fn("EnvironmentRegistry.removeLocked")(function* (
     environmentId: EnvironmentId,
+    signOut = false,
   ) {
     if ((yield* Ref.get(platformEnvironmentIds)).has(environmentId)) {
       return yield* new PlatformEnvironmentRemovalError({
@@ -1117,7 +1138,7 @@ export const make = Effect.gen(function* () {
     const entry = yield* getEntry(environmentId);
 
     yield* pullRequestRoutingPermissions.forget(environmentId);
-    yield* registrations.remove(environmentId);
+    yield* registrations.remove(environmentId, signOut ? { signOut } : undefined);
     yield* uninstallLocked(environmentId);
     yield* clearData(environmentId);
 
@@ -1351,6 +1372,7 @@ export const make = Effect.gen(function* () {
   const removeRelayEnvironments = Effect.fn("EnvironmentRegistry.removeRelayEnvironments")(
     function* () {
       yield* Ref.update(relayGeneration, (current) => current + 1);
+      yield* SubscriptionRef.set(peerNotices, []);
       const relayEnvironmentIds = [...(yield* SubscriptionRef.get(entries)).values()]
         .filter((entry) => {
           const routes = connectionRoutes(entry);
@@ -1366,7 +1388,7 @@ export const make = Effect.gen(function* () {
             Effect.gen(function* () {
               const entry = yield* userEntry(environmentId);
               const remaining = routesAfterSignOut(connectionRoutes(entry));
-              if (remaining.length === 0) return yield* removeLocked(environmentId);
+              if (remaining.length === 0) return yield* removeLocked(environmentId, true);
               yield* replaceRoutesLocked(entry, remaining);
             }),
           ).pipe(Effect.catchTags({ EnvironmentNotRegisteredError: () => Effect.void })),
@@ -1575,11 +1597,18 @@ export const make = Effect.gen(function* () {
   });
 
   return EnvironmentRegistry.of({
+    peerNotices,
     entries,
     networkStatus,
     start,
     register,
     relayGeneration: Ref.get(relayGeneration),
+    isRemoved: Effect.fn("EnvironmentRegistry.isRemoved")(function* (environmentId: EnvironmentId) {
+      return yield* (storage.listRemovedPeers ?? storage.listRemoved).pipe(
+        Effect.map((removed) => removed.includes(environmentId)),
+        Effect.orElseSucceed(() => true),
+      );
+    }),
     assertKnownAddress,
     reconcilePlatform,
     remove,

@@ -1152,8 +1152,11 @@ const WsServerReclaimDatabaseSpaceRpc = Rpc.make(WS_METHODS.serverReclaimDatabas
 });
 
 const WsPeerLinksListRpc = Rpc.make(WS_METHODS.peerLinksList, {
-  payload: Schema.Struct({}),
-  success: Schema.Struct({ links: Schema.Array(PeerLinkSummary) }),
+  payload: Schema.Struct({ enrollmentOnly: Schema.optionalKey(Schema.Boolean) }),
+  success: Schema.Struct({
+    links: Schema.Array(PeerLinkSummary),
+    enrollmentCandidates: Schema.optionalKey(Schema.Array(PeerLink)),
+  }),
   error: Schema.Union([PeerLinkError, EnvironmentAuthorizationError]),
 });
 

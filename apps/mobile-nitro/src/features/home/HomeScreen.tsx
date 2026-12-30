@@ -1,5 +1,10 @@
 import { MACHINE_SYMBOLS } from "@t3tools/client-runtime/machine-symbols";
 import { foldSearchText } from "@t3tools/shared/path";
+import { peerNoticeMessage } from "@t3tools/client-runtime/member-people";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import { environmentCatalog } from "../../state/environmentCatalog.ts";
+import { appAtomRegistry } from "../../state/registry.ts";
+import { showToast } from "../../ui/uikit.ts";
 import { useAtomValue } from "@effect/atom-react";
 import { orderPinnedEnvironmentsFirst } from "@t3tools/client-runtime/state/presentation";
 import type {
@@ -618,6 +623,22 @@ function useConnectionStatus() {
 }
 
 export function HomeScreen() {
+  const added = useAtomValue(environmentCatalog.peerNotices).find((row) => row.status === "added");
+  const resolveNotice = useMessages();
+  useEffect(() => {
+    if (!added) return;
+    const dismiss = () =>
+      void runAtomCommand(appAtomRegistry, environmentCatalog.respondToPeer, added);
+    return showToast({
+      message: peerNoticeMessage(added, resolveNotice),
+      actionTitle: resolveNotice(msg("Remove")),
+      onAction: () => {
+        dismiss();
+        void runAtomCommand(appAtomRegistry, environmentCatalog.remove, added.environmentId);
+      },
+      onDismiss: dismiss,
+    });
+  }, [added, resolveNotice]);
   return (
     <>
       <ChatsContent />

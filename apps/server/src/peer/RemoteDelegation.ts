@@ -48,6 +48,8 @@ import { withExecutedModelNote } from "@t3tools/provider-core/server/subagentPro
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { projectsWithRepository } from "@t3tools/shared/repositoryProjects";
 
+import { CurrentPerson } from "../multiplayer/CurrentPerson.ts";
+import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
 import * as ToolFailures from "../mcp/ToolFailures.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import { assertSameLink } from "../mcp/linkOrigin.ts";
@@ -1562,6 +1564,11 @@ const make = Effect.gen(function* () {
     scope?: McpInvocationContext.McpInvocationScope,
   ) {
     const limits = scope && McpInvocationContext.clientModeCeiling(scope.client);
+    // Local recovery belongs to the server. Even a full-access peer acts for one member.
+    const owns =
+      scope === undefined
+        ? undefined
+        : yield* MultiplayerStore.ownsThread((yield* CurrentPerson)?.id ?? MultiplayerStore.NOBODY);
     const now = DateTime.toEpochMillis(yield* DateTime.now);
     const claims: Array<OrchestratorMcpDelegationClaim> = [];
     const recentClaims: Array<OrchestratorMcpDelegationClaim> = [];
@@ -1570,6 +1577,7 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError(unavailable));
     for (const thread of claimed) {
       if (thread.delegatedFrom == null || !hasReleasableDelegationClaim(thread)) continue;
+      if (owns && !(yield* owns(thread.id))) continue;
       const claim = { threadId: thread.id, parentThreadId: thread.delegatedFrom.threadId };
       if (
         release !== undefined &&
