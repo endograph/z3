@@ -37,10 +37,16 @@ export function EdgeCardPanels(props: {
         };
   });
   const workspacesStyle = useAnimatedStyle(() => {
-    const shown = Math.max(0, page.get());
+    const at = page.get();
+    const shown = Math.max(0, at);
     return reduceMotion
       ? { opacity: shown, transform: [{ translateY: 0 }] }
-      : { opacity: 1, transform: [{ translateY: (1 - shown) * attentionHeight }] };
+      : {
+          opacity: 1,
+          transform: [
+            { translateY: (1 - shown) * attentionHeight + Math.max(0, -at) * botsHeight },
+          ],
+        };
   });
   const panel = (
     name: EdgeTarget,
