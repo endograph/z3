@@ -48,7 +48,7 @@ import { McpAppScreen } from "../features/thread/McpApp.tsx";
 import { ThreadAgentsScreen } from "../features/thread/ThreadAgentsScreen.tsx";
 import { ThreadBackgroundWorkScreen } from "../features/thread/ThreadBackgroundWorkScreen.tsx";
 import { NativeChildWorkSheet } from "../features/thread/NativeChildWorkSheet.tsx";
-import { ThreadGuestShareScreen } from "../features/thread/ThreadGuestShareScreen.tsx";
+import { ShareThreadScreen } from "../features/multiplayer/ShareThreadScreen.tsx";
 import { ThreadHandoffSheet } from "../features/thread/ThreadHandoffSheet.tsx";
 import { ThreadPullRequestsScreen } from "../features/thread/ThreadPullRequestsScreen.tsx";
 import { ThreadScreen } from "../features/thread/ThreadScreen.tsx";
@@ -307,9 +307,14 @@ export function detailScreens(m: MessageResolver) {
         options={{ title: m(msg("Linked pull requests")) }}
       />
       <DetailStack.Screen
-        name="ThreadGuestShare"
-        component={ThreadGuestShareScreen}
-        options={{ title: m(msg("Share with guest")) }}
+        name="InviteToThread"
+        component={ShareThreadScreen}
+        options={{ title: m(msg("Invite someone")) }}
+      />
+      <DetailStack.Screen
+        name="ShareThread"
+        component={ShareThreadScreen}
+        options={{ title: m(msg("Share thread")) }}
       />
       <DetailStack.Screen
         name="ThreadFollows"

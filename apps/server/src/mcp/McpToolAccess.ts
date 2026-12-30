@@ -33,6 +33,7 @@ import {
   assertSameLink,
   callerLinkOrigin,
 } from "./linkOrigin.ts";
+import { forFollower, isFollowerRead } from "./followerReads.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import { resolveInteractionMode, resolveRuntimeMode } from "./delegatedTaskModes.ts";
 import {
@@ -542,6 +543,23 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
           environmentId,
         });
         return forwarded === undefined ? result : yield* forwarded(params, target, result);
+      });
+  }
+  // The link of someone invited to single threads reads those, also where a tool checks no thread.
+  for (const [name, handle] of Object.entries(handlers)) {
+    handlers[name] = (params: unknown) =>
+      Effect.flatMap(McpInvocationContext.McpInvocationContext, ({ client, environmentId }) => {
+        const only = client?.onlyThreads;
+        if (only !== undefined && !isFollowerRead(only, environmentId, name, params)) {
+          return Effect.fail(
+            new OrchestratorMcpFailure({
+              code: "thread_not_found",
+              message: "This link does not reach that thread.",
+            }),
+          );
+        }
+        const answer = (handle as (params: unknown) => Effect.Effect<unknown>)(params);
+        return only === undefined ? answer : Effect.map(answer, forFollower);
       });
   }
   // The MCP result of a declared failure is its message, so its code is noted here for analytics.

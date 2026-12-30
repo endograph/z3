@@ -27,11 +27,12 @@ import { FieldRow, Note, SettingsPage, TextBlock } from "./controls.tsx";
 export function CommonsLinksSection({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const m = useMessages();
   const people = useCommonsPeople(environmentId);
+  const access = useAtomValue(multiplayerEnvironment.accessAtom(environmentId));
   if (!people?.shared) return null;
   return (
     <>
       <Note>{m(COMMONS_LINK_NOTE)}</Note>
-      {people?.emailOriginMissing ? (
+      {access?.emailOriginMissing ? (
         <Note>{m(msg`Set T3CODE_EMAIL_ORIGINS on the server to enable email sign-in.`)}</Note>
       ) : null}
       {people.devices?.length ? (

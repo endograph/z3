@@ -1,4 +1,3 @@
-import { openGuestShareDialog } from "../components/chat/guestShareDialogState";
 import {
   joinableGroups,
   openThreadGroupDialog,
@@ -9,6 +8,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopedThreadKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { requestCustomSnooze } from "../components/customSnoozeDialogStore";
 import { requestThreadAvatar } from "../components/threadAvatarDialogState";
+import { shareThreadDialog } from "../components/multiplayer/shareThreadDialogState";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
@@ -51,7 +51,7 @@ import {
   readProjects,
   readThreadShell,
 } from "../state/entities";
-import { readIsSomeoneElses } from "../state/multiplayer";
+import { readIsInvited, readIsSomeoneElses } from "../state/multiplayer";
 import { changeWatch, readWatching } from "../state/threadWatches";
 import { followThreadDialog, readCanFollow } from "../state/threadFollows";
 import { usePrimaryEnvironmentId } from "../state/environments";
@@ -109,12 +109,12 @@ export function useThreadActionMenu(input: {
   /** Omitted where no inline title editor is rendered; the rename item is then disabled. */
   readonly onStartRename?: (() => void) | undefined;
   readonly onFind?: ((threadRef: ScopedThreadRef) => void) | undefined;
-  readonly canShareWithGuest: boolean;
+  readonly canShare: boolean;
   /** Only where the menu belongs to the open thread, which is what the shortcuts act on. */
   readonly shortcutLabel?: ThreadActionMenuState["shortcutLabel"];
 }) {
   const m = useMessages();
-  const { threadRef, projectCwd, onStartRename, onFind, canShareWithGuest, shortcutLabel } = input;
+  const { threadRef, projectCwd, onStartRename, onFind, canShare, shortcutLabel } = input;
   const router = useRouter();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
@@ -203,9 +203,10 @@ export function useThreadActionMenu(input: {
         hasCompletedRun: canMarkLatestRunUnread(thread.latestRun, thread.source),
         supports,
         snoozePresets,
-        canShareWithGuest,
+        canShare,
         watching: readWatching(threadRef),
         canFollow: readCanFollow(threadRef),
+        isInvited: readIsInvited(threadRef.environmentId),
         isSomeoneElses: readIsSomeoneElses(threadRef),
         canMoveWorkspace: canMoveThreadWorkspace(thread),
         canContinueElsewhere:
@@ -431,8 +432,9 @@ export function useThreadActionMenu(input: {
         case "follow":
           followThreadDialog.open(threadRef);
           return;
-        case "share-guest":
-          openGuestShareDialog(threadRef);
+        case "share":
+          shareThreadDialog.open(threadRef);
+          return;
           return;
         case "turn-into-project": {
           const result = await turnThreadIntoProject(threadRef);

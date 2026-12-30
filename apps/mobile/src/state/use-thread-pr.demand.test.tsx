@@ -30,6 +30,7 @@ const fixture = vi.hoisted(() => ({
   listeners: new Set<() => void>(),
 }));
 
+vi.mock("../features/multiplayer/multiplayerMemory", () => ({ multiplayerMemory: null }));
 vi.mock("react-native", () => ({
   AppState: {
     get currentState() {

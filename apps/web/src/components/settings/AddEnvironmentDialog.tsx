@@ -3,6 +3,8 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { ChevronsLeftRightEllipsisIcon, PlusIcon, TerminalIcon } from "lucide-react";
 import { peerNoticeMessage } from "@t3tools/client-runtime/member-people";
 import { useAtomValue } from "@effect/atom-react";
+import { useNavigate } from "@tanstack/react-router";
+import { buildThreadRouteParams } from "../../threadRoutes";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { T, useGT, useMessages, Var } from "gt-react";
 import type { DesktopDiscoveredSshHost, DesktopSshEnvironmentTarget } from "@t3tools/contracts/ipc";
@@ -18,7 +20,7 @@ import * as Option from "effect/Option";
 
 import { cn } from "../../lib/utils";
 import { formatDesktopSshTarget } from "./EnvironmentRow";
-import { COMMONS_SIGN_IN_CODE } from "@t3tools/shared/remote";
+import { COMMONS_SIGN_IN_CODE, isThreadInviteToken } from "@t3tools/shared/remote";
 import { joinFailure } from "@t3tools/client-runtime/member-join";
 import { followJoinLink, isMemberPairingUrl } from "@t3tools/client-runtime/member-link";
 import { JoinOptions } from "../multiplayer/JoinOptions";
@@ -100,6 +102,7 @@ export function AddEnvironmentDialog({
 }) {
   const m = useMessages();
   const gt = useGT();
+  const navigate = useNavigate();
   const desktopBridge = window.desktopBridge;
   const offers = useAtomValue(environmentCatalog.peerNotices);
   const respond = useAtomCommand(environmentCatalog.respondToPeer);
@@ -288,7 +291,9 @@ export function AddEnvironmentDialog({
       if (followed) {
         const origin = followed.host;
         const confirmed = await requestConfirmDialog(
-          gt`Join the commons at ${{ origin }}?`,
+          isThreadInviteToken(followed.pairingCode)
+            ? gt`Open the thread shared with you at ${{ origin }}? You sign in with the email you were invited with.`
+            : gt`Join the commons at ${{ origin }}?`,
         );
         if (!confirmed || session !== savedBackendSessionRef.current) {
           setIsAddingSavedBackend(false);
@@ -331,6 +336,17 @@ export function AddEnvironmentDialog({
       return;
     }
     handleOpenChange(false);
+    if (result.value?.threadId !== undefined) {
+      setIsAddingSavedBackend(false);
+      void navigate({
+        to: "/$environmentId/$threadId",
+        params: buildThreadRouteParams({
+          environmentId: result.value.environmentId,
+          threadId: result.value.threadId,
+        }),
+      });
+      return;
+    }
     if (linkSource && result.value?.commons) {
       void linkPersonalHub(result.value.environmentId, linkSource);
     }

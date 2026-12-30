@@ -1,6 +1,8 @@
 import { MemberId, OWNER_MEMBER_ID } from "@t3tools/contracts/multiplayer";
 import { AuthMcpTokenError } from "@t3tools/contracts/auth";
 import { PeerLinkError } from "@t3tools/contracts/peerLink";
+import * as Schema from "effect/Schema";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -12,12 +14,21 @@ import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as McpOAuth from "../auth/McpOAuth.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
+import { FOLLOWER_TOOLS } from "../mcp/McpInvocationContext.ts";
 import {
   hashLinkCode,
   type LinkBinding,
   memberSubject,
   MultiplayerStore,
 } from "./MultiplayerStore.ts";
+import {
+  bindFollowSession,
+  followerOf,
+  invitedThreads,
+  isInvited,
+  isInvitedSession,
+  takeFollowCode,
+} from "./threadInvites.ts";
 
 // How long an approved sign-in may take to collect its session; McpOAuth keeps its own code as long.
 const APPROVAL_TTL_MS = 60_000;
@@ -25,26 +36,97 @@ const APPROVAL_TTL_MS = 60_000;
 const ASK_IN_APP =
   "This environment is a commons, which several people share. Add it in your own T3 Code app and let it link there, so work is started as you.";
 
+const INVITED_ROUTES: ReadonlySet<string> = new Set([
+  "/api/auth/session",
+  "/api/auth/websocket-ticket",
+  // Apps ask for a ticket by its use. The other uses stay closed.
+  "/api/auth/websocket-ticket/rpc",
+]);
+
+/** The orchestration routes check a scope each, so a client there learns that it lacks one. */
+const isInvitedRoute = (request: HttpServerRequest.HttpServerRequest) => {
+  const path = request.url.split("?", 1)[0]!;
+  return INVITED_ROUTES.has(path) || path.startsWith("/api/orchestration/");
+};
+
+const FollowerMessage = Schema.Union([
+  Schema.Struct({
+    method: Schema.Literal("tools/call"),
+    params: Schema.Struct({ name: Schema.Literals(FOLLOWER_TOOLS) }),
+  }),
+  Schema.Struct({
+    method: Schema.Literals(["initialize", "notifications/initialized", "ping", "tools/list"]),
+  }),
+]);
+const isFollowerMessage = Schema.is(FollowerMessage);
+
+/** Several routes take a link's session. This one kind may use `/mcp`, and there two tools. */
+const isFollowerRequest = (request: HttpServerRequest.HttpServerRequest) =>
+  request.method === "POST" && request.url.split("?", 1)[0] === "/mcp"
+    ? request.json.pipe(
+        Effect.map((body) =>
+          Array.isArray(body)
+            ? body.length > 0 && body.every((message) => isFollowerMessage(message))
+            : isFollowerMessage(body),
+        ),
+        Effect.orElseSucceed(() => false),
+      )
+    : Effect.succeed(false);
+
 /** In a commons, only sessions a person's own link created may use `/mcp` or read threads. */
 export const layerAuth = Layer.effect(
   EnvironmentAuth.EnvironmentAuth,
   Effect.gen(function* () {
     const base = yield* EnvironmentAuth.EnvironmentAuth;
     const store = yield* MultiplayerStore;
+    const sql = yield* SqlClient.SqlClient;
+    const refuse = (diagnostic: string) =>
+      new EnvironmentAuth.ServerAuthInvalidCredentialError({ diagnostic });
     return EnvironmentAuth.EnvironmentAuth.of({
       ...base,
+      // Not every route checks a scope, so someone invited gets past here only to those named.
+      authenticateHttpRequest: Effect.fn("MemberLinks.authenticateHttpRequest")(
+        function* (request) {
+          const session = yield* base.authenticateHttpRequest(request);
+          if (!isInvitedSession(session) || isInvitedRoute(request)) return session;
+          return yield* refuse("Someone invited to single threads cannot use this route.");
+        },
+      ),
+      authenticateWebSocketUpgrade: Effect.fn("MemberLinks.authenticateWebSocketUpgrade")(
+        function* (request, use) {
+          const session = yield* base.authenticateWebSocketUpgrade(request, use);
+          if (!isInvitedSession(session) || use === "rpc") return session;
+          return yield* refuse("Someone invited to single threads cannot open this stream.");
+        },
+      ),
       authenticateMcpClient: Effect.fn("MemberLinks.authenticateMcpClient")(
-        base.authenticateMcpClient,
-        Effect.flatMap(
-          Effect.fnUntraced(function* (client) {
-            if (!store.isShared()) return client;
-            const link = store.linkSession(client.sessionId);
-            if (client.peerLink && link && (yield* store.isActive(link.memberId))) return client;
-            return yield* new EnvironmentAuth.ServerAuthInvalidCredentialError({
-              diagnostic: "The session does not belong to anyone in this commons.",
-            });
-          }),
-        ),
+        function* (request, beforeRenewal) {
+          const notFollowing = refuse("This link only follows threads its person was invited to.");
+          const notLinked = refuse("The session does not belong to anyone in this commons.");
+          let follower: MemberId | undefined;
+          // Use extends a link's session, so everything that may refuse it comes first.
+          const client = yield* base.authenticateMcpClient(
+            request,
+            Effect.fnUntraced(function* (sessionId) {
+              if (beforeRenewal) yield* beforeRenewal(sessionId);
+              follower = yield* followerOf(sql, sessionId).pipe(Effect.orDie);
+              if (follower !== undefined) {
+                const isLive = yield* isInvited(sql, follower).pipe(Effect.orDie);
+                if (!isLive || !(yield* isFollowerRequest(request))) return yield* notFollowing;
+              } else if (store.isShared()) {
+                const link = store.linkSession(sessionId);
+                if (!link || !(yield* store.isLinkActive(link))) return yield* notLinked;
+              }
+            }),
+          );
+          if (follower !== undefined) {
+            if (!client.peerLink) return yield* notFollowing;
+            const onlyThreads = yield* invitedThreads(sql, follower).pipe(Effect.orDie);
+            return { ...client, onlyThreads };
+          }
+          if (store.isShared() && !client.peerLink) return yield* notLinked;
+          return client;
+        },
       ),
     });
   }),
@@ -62,7 +144,10 @@ export const layerOAuth = Layer.effect(
     const store = yield* MultiplayerStore;
     const auth = yield* EnvironmentAuth.EnvironmentAuth;
     const sessions = yield* SessionStore.SessionStore;
+    const sql = yield* SqlClient.SqlClient;
     const approved = new Map<string, { readonly link: LinkBinding; readonly expiresAt: number }>();
+    /** The same for people invited to single threads, who link nothing but a follow. */
+    const followers = new Map<string, { readonly id: string; readonly expiresAt: number }>();
     const refused = new McpOAuth.McpOAuthPageError({ description: ASK_IN_APP });
     return McpOAuth.McpOAuth.of({
       ...base,
@@ -77,8 +162,33 @@ export const layerOAuth = Layer.effect(
         return store.isShared() ? undefined : yield* base.approvingSession(request, input);
       }),
       approve: Effect.fn("MemberLinks.approve")(function* (input) {
-        if (!store.isShared()) return yield* base.approve(input);
         const { decision, authorization } = input;
+        const follower =
+          decision._tag === "pairing-code"
+            ? yield* takeFollowCode(sql, hashLinkCode(decision.code)).pipe(Effect.orDie)
+            : undefined;
+        if (follower !== undefined && decision._tag === "pairing-code") {
+          if (!follower.isLive || !authorization.client.peerLink || decision.access !== "read-only")
+            return yield* refused;
+          // Their code is none of T3's, so one is made for the steps that follow and spent here.
+          const { credential } = yield* auth
+            .issuePairingCredential({ access: "read-only", purpose: "peer-link" })
+            .pipe(Effect.mapError(() => refused));
+          const redirect = yield* base.approve({
+            ...input,
+            decision: { ...decision, code: credential },
+          });
+          const code = new URL(redirect).searchParams.get("code");
+          if (code === null) return yield* refused;
+          const now = yield* Clock.currentTimeMillis;
+          for (const [known, entry] of followers) {
+            if (entry.expiresAt <= now) followers.delete(known);
+          }
+          // Longer than McpOAuth keeps its code, which would else become an ordinary link.
+          followers.set(code, { id: follower.id, expiresAt: now + 10 * APPROVAL_TTL_MS });
+          return redirect;
+        }
+        if (!store.isShared()) return yield* base.approve(input);
         if (decision._tag !== "pairing-code" || !authorization.client.peerLink) {
           return yield* refused;
         }
@@ -92,12 +202,31 @@ export const layerOAuth = Layer.effect(
         return redirect;
       }),
       exchangeCode: Effect.fn("MemberLinks.exchangeCode")(function* (input) {
-        if (!store.isShared()) return yield* base.exchangeCode(input);
         const invalid = new AuthMcpTokenError({
           error: "invalid_grant",
           error_description: "The authorization code is invalid or expired.",
         });
         const code = input.token.code === undefined ? "" : Redacted.value(input.token.code);
+        const follower = followers.get(code);
+        if (follower !== undefined) {
+          followers.delete(code);
+          const issued = yield* base.exchangeCode(input);
+          const session = yield* sessions
+            .verify(issued.access_token)
+            .pipe(Effect.mapError(() => invalid));
+          const end = auth.revokeSession(session.sessionId).pipe(Effect.ignore);
+          yield* bindFollowSession(sql, session.sessionId, follower.id).pipe(
+            Effect.tapError(() => end),
+            Effect.mapError(() => invalid),
+          );
+          // Someone removed meanwhile was signed out before this session belonged to them.
+          if (!(yield* isInvited(sql, follower.id).pipe(Effect.orDie))) {
+            yield* end;
+            return yield* invalid;
+          }
+          return issued;
+        }
+        if (!store.isShared()) return yield* base.exchangeCode(input);
         const entry = approved.get(code);
         approved.delete(code);
         if (
