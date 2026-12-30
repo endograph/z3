@@ -1,7 +1,9 @@
+import type { FollowGraph } from "./follows.ts";
 import {
   memberOf,
   memberThreadOf,
   type MultiplayerState,
+  type ThreadAccess,
 } from "./multiplayer.ts";
 import {
   AuthOrchestrationReadScope,
@@ -279,6 +281,77 @@ export function withWatchedThreads(
   const extra = watched.filter(({ ref }) => !listed.has(threadKey(ref)));
   return extra.length ? [...threads, ...extra.map((row) => row.thread)] : threads;
 }
+
+export type MemberProfileRef = {
+  environmentId: EnvironmentId;
+  memberId: MemberId;
+};
 export function memberHandle(name: string) {
   return "@" + name.trim().replace(/^@+/, "");
+}
+export function createMemberProfile(input: {
+  connectedEnvironmentIdsAtom: Atom.Atom<readonly EnvironmentId[]>;
+  stateAtom: (id: EnvironmentId) => Atom.Atom<MultiplayerState | null>;
+  accessAtom: (id: EnvironmentId) => Atom.Atom<ThreadAccess | null>;
+  graphAtom: (id: EnvironmentId) => Atom.Atom<FollowGraph | null>;
+  shellAtom: (ref: ScopedThreadRef) => Atom.Atom<EnvironmentThreadShell | null>;
+  watches: Atom.Atom<readonly { ref: ScopedThreadRef; thread: EnvironmentThreadShell }[]>;
+}) {
+  const profiles = Atom.family((key: string) =>
+    Atom.make((get) => {
+      const { environmentId, memberId } = JSON.parse(key) as MemberProfileRef;
+      const state = get(input.stateAtom(environmentId));
+      const member = state && memberOf(state, memberId);
+      if (!state || !member || memberId === state.people.me) return null;
+      const handle = memberHandle(member.name);
+      const theirs = (id: ThreadId) => memberThreadOf(state, id).memberId === memberId;
+      const watching = get(input.watches)
+        .filter((w) => w.ref.environmentId === environmentId && theirs(w.ref.threadId))
+        .map((w) => ({ key: threadKey(w.ref), ref: w.ref, title: w.thread.title }));
+      const links: { key: string; ref: ScopedThreadRef; title: string; detail: string }[] = [];
+      for (const id of get(input.connectedEnvironmentIdsAtom)) {
+        const graph = get(input.graphAtom(id));
+        if (!graph) continue;
+        const local = get(input.stateAtom(id));
+        for (const f of graph.follows) {
+          if (f.status !== "active" && f.status !== "unreachable") continue;
+          const sourceId = f.sourceEnvironmentId ?? id;
+          if (sourceId !== environmentId && id !== environmentId) continue;
+          const mine = !local || memberThreadOf(local, f.threadId).memberId === local.people.me;
+          const source = get(input.stateAtom(sourceId));
+          const sourceMine =
+            !source || memberThreadOf(source, f.sourceThreadId).memberId === source.people.me;
+          const outgoing = mine && sourceId === environmentId && theirs(f.sourceThreadId);
+          const incoming = sourceMine && id === environmentId && theirs(f.threadId);
+          if (!outgoing && !incoming) continue;
+          const follower = { environmentId: id, threadId: f.threadId };
+          const followed = { environmentId: sourceId, threadId: f.sourceThreadId };
+          const left = get(input.shellAtom(follower)),
+            right = get(input.shellAtom(followed));
+          if (!left || !right) continue;
+          links.push({
+            key: JSON.stringify([threadKey(follower), threadKey(followed)]),
+            ref: follower,
+            title: (incoming ? handle + " · " : "") + left.title,
+            detail: (outgoing ? handle + " · " : "") + right.title,
+          });
+        }
+      }
+      const shared = (get(input.accessAtom(environmentId))?.entries ?? [])
+        .filter(
+          (e) =>
+            e.kind === "invited" &&
+            e.memberId === memberId &&
+            memberThreadOf(state, e.threadId).memberId === state.people.me,
+        )
+        .map((e) => ({
+          key: e.id,
+          title: e.threadTitle,
+          ref: { environmentId, threadId: e.threadId },
+        }));
+      return { handle, watching, links, shared };
+    }).pipe(Atom.setIdleTTL(0)),
+  );
+  return ({ environmentId, memberId }: MemberProfileRef) =>
+    profiles(JSON.stringify({ environmentId, memberId }));
 }
