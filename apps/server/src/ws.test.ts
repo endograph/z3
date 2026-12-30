@@ -133,6 +133,7 @@ import {
 import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as DirectEndpoints from "./environment/DirectEndpoints.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
+import * as BetaGate from "./multiplayer/BetaGate.ts";
 import * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import * as PairingGrantStore from "./auth/PairingGrantStore.ts";
@@ -1678,6 +1679,7 @@ const serveWebSocketRoute = (subject: string) =>
         markDisconnected: () => Effect.void,
         awaitInvalidation: () => Effect.never,
       }),
+      BetaGate.layerOff,
       layerTestAnalytics,
     ).pipe(Layer.provide(Layer.fresh(layerConfigSources)));
     const route = Ws.makeWsRoute(() => RpcServer.make(RpcGroup.make(), WS_RPC_SERVER_OPTIONS));

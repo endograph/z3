@@ -12,6 +12,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { offerAnotherDevice } from "../components/multiplayer/addDeviceOfferStorage";
+import { betaPass } from "./betaPass";
 import { signerLayer } from "./dpop";
 
 type Stored = { alg: MemberAlgorithm; pair: CryptoKeyPair };
@@ -97,7 +98,7 @@ export const memberDevice = (): MemberDevice["Service"] => ({
   // oxlint-disable-next-line t3code/no-untranslated-copy -- Fixed client product name sent to the external attester.
   label: window.desktopBridge ? "Z3-Desktop" : "Z3-Web",
   callback: window.desktopBridge ? "z3://attest" : window.location.origin + "/pair",
-  fetch: (input, init) => globalThis.fetch(input, init),
+  fetch: betaPass.fetch,
   attest: async (url, challenge) => {
     if (window.desktopBridge)
       return openMemberCallback(
@@ -153,7 +154,7 @@ export async function browserEnroll(code: string, resume: ReturnType<typeof brow
   const proof = signer
     ? await Effect.runPromise(signer.createProof({ method: "POST", url }))
     : undefined;
-  const response = await globalThis.fetch(url, {
+  const response = await betaPass.fetch(url, {
     method: "POST",
     redirect: "error",
     headers: { "content-type": "application/json", ...(proof ? { DPoP: proof } : {}) },

@@ -16,6 +16,7 @@ import {
 import {
   credentialMissingError,
   environmentMismatchError,
+  isBetaPassRequired,
   mapManagedRelayError,
   mapRemoteDpopEnvironmentError,
   mapRemoteEnvironmentError,
@@ -911,6 +912,7 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
         Result.isFailure(socket) &&
         socket.failure._tag === "EnvironmentAuthInvalidError" &&
         socket.failure.reason === "invalid_credential" &&
+        !isBetaPassRequired(socket.failure) &&
         socket.failure.credentialFailureReason !== "session_revoked" &&
         socket.failure.dpopFailureReason === undefined
       ) {
@@ -1015,7 +1017,10 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
         yield* assertSession(selected.identity);
         return cachedSocket.success;
       }
-      if (cachedSocket.failure._tag === "ConnectionBlockedError" && !staleRelayDescriptor) {
+      if (
+        isBetaPassRequired(cachedSocket.failure) ||
+        (cachedSocket.failure._tag === "ConnectionBlockedError" && !staleRelayDescriptor)
+      ) {
         return yield* mapDpopSocketError(cachedSocket.failure, connectionMethod);
       }
       // An unreachable direct address says nothing about the token, so keep

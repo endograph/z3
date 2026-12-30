@@ -28,6 +28,7 @@ import { memberPqcSigner } from "@t3tools/shared/memberPqc";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
@@ -68,6 +69,8 @@ import { forFollower, isFollowerRead } from "../mcp/followerReads.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import { runAs } from "./CurrentPerson.ts";
+import * as BetaGate from "./BetaGate.ts";
+import { betaBuildValues, issuePass, showing } from "./BetaGate.testkit.ts";
 import * as Enrollment from "./Enrollment.ts";
 import * as InvitedRpc from "./invitedRpc.ts";
 import * as MemberLinks from "./MemberLinks.ts";
@@ -120,6 +123,7 @@ const layerWith = (databaseLayer?: DatabaseLayer, config: Record<string, string>
       ),
     ),
     Layer.provideMerge(CommandOutputHub.layer),
+    Layer.provideMerge(BetaGate.layer),
     Layer.provideMerge(AssetSigner.layer),
     Layer.provideMerge(MemberLinks.layerAuth),
     Layer.provideMerge(EnvironmentKeys.layer),
@@ -793,6 +797,80 @@ it.live("members read what a commons is for, and someone invited to a thread doe
     expect(yield* read()).toMatchObject({ shared: true, ...texts });
     expect(yield* read([shared])).toEqual({ shared: true, people: [], guide: "" });
   }).pipe(Effect.scoped, Effect.provide(layerCommons)),
+);
+
+it.live("during the private beta a follow needs its person's pass, and guests get no link", () =>
+  Effect.gen(function* () {
+    const { token, multiplayer } = yield* setUp;
+    const gate = yield* BetaGate.BetaGate;
+    const sql = yield* SqlClient.SqlClient;
+    const admissions = sql`SELECT principal FROM shared_beta_admissions`;
+    const url = "https://box.example.com/api/auth/browser-session";
+    const headers = {
+      host: "box.example.com",
+      "x-forwarded-proto": "https",
+      ...(yield* showing(yield* issuePass(), "POST", url)),
+    };
+    const { session, id } = yield* signIn(token).pipe(
+      Effect.provideService(
+        HttpServerRequest.HttpServerRequest,
+        HttpServerRequest.fromWeb(new Request(url, { method: "POST", headers })),
+      ),
+    );
+    expect(yield* admissions).toEqual([{ principal: id }]);
+
+    const call = yield* connect(session);
+    const begun = yield* call(WS_METHODS.multiplayerRun, {
+      type: "link.begin",
+      environmentId: "sams-laptop" as never,
+      label: "Sam's laptop",
+      access: "read-only",
+    });
+    yield* gate.clear(id);
+    expect(yield* Effect.flip(linkWith(begun.token!))).toBeInstanceOf(McpOAuth.McpOAuthPageError);
+    // Refused before it was spent, so the same code works once they are back.
+    yield* gate.admitSession(session.sessionId, { until: Number.MAX_SAFE_INTEGER });
+    yield* linkWith(begun.token!);
+    const live = sql`SELECT 1 FROM auth_sessions a JOIN shared_thread_follow_sessions f
+      ON f.session_id = a.session_id WHERE a.revoked_at IS NULL`;
+    expect(yield* live).toHaveLength(1);
+
+    expect(
+      yield* Effect.flip(
+        multiplayer.run(owner, { type: "thread.link.create", threadId: shared } as never),
+      ),
+    ).toBeDefined();
+    const [entry] = yield* sql<{ invite_id: string }>`SELECT invite_id FROM shared_thread_invites`;
+    yield* multiplayer.run(owner, { type: "thread.access.remove", id: entry!.invite_id });
+    expect(yield* admissions).toEqual([]);
+    // Invited again, they do not get the old link back with it.
+    expect(yield* live).toEqual([]);
+
+    yield* multiplayer.run(owner, { type: "member.add", name: "Maya" });
+    const store = yield* MultiplayerStore.MultiplayerStore;
+    const maya = store.members().find((member) => member.name === "Maya")!.id;
+    const auth = yield* EnvironmentAuth.EnvironmentAuth;
+    const { credential } = yield* auth.issuePairingCredential({
+      access: "read-only",
+      purpose: "peer-link",
+    });
+    yield* store.bindLinkCode(
+      MultiplayerStore.hashLinkCode(credential),
+      {
+        memberId: maya,
+        environmentId: "mayas-laptop" as never,
+        label: "Maya's laptop",
+        access: "read-only",
+      },
+      Duration.minutes(1),
+    );
+    expect(yield* Effect.flip(linkWith(credential))).toBeInstanceOf(McpOAuth.McpOAuthPageError);
+    yield* sql`INSERT INTO shared_beta_admissions (principal, pass_until)
+      VALUES (${MultiplayerStore.memberSubject(maya)}, ${Number.MAX_SAFE_INTEGER})`;
+    yield* linkWith(credential);
+    yield* multiplayer.run(owner, { type: "member.remove", memberId: maya });
+    expect(yield* admissions).toEqual([]);
+  }).pipe(Effect.scoped, Effect.provide(layerWith(layerCommonsDatabase, betaBuildValues))),
 );
 
 it("a followed thread is read without where it runs or what it belongs to", () => {
