@@ -1615,6 +1615,7 @@ function ThreadContent(props: { readonly inspectorPreview?: ThreadInspectorPrevi
           <Composer
             threadRef={threadRef}
             bottomInset={bottomInset}
+            isShared={commons !== null || people.length > 0}
             workspaceMissing={missingWorkspace !== null}
             run={composerRun}
             accessory={composerAccessory}

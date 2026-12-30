@@ -14,6 +14,10 @@ import {
 } from "@t3tools/client-runtime/state/thread-groups";
 import { useAtomValue } from "@effect/atom-react";
 import * as Dialog from "../../components/ui/Dialog";
+import { SHARED_THREAD } from "@t3tools/client-runtime/state/thread-access";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { useIsMarkedShared } from "../../state/threadSharing";
+import { SHARED_TINT_CLASS_NAME } from "./guestMessageStyle";
 import type { ThreadRowProviderInstance } from "./thread-provider-instance";
 import {
   THREAD_LIST_FOLDER_ROW_CONTENT_CLASS_NAME,
@@ -1631,6 +1635,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     gt`Read only`,
   );
   const displayTitle = prefix + thread.title;
+  const isShared = useIsMarkedShared(props.preview ? null : ref);
   const links = useAtomValue(
     followedThreadLines(props.preview || props.selectionMode ? null : ref),
   );
@@ -1734,7 +1739,10 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         : null;
   const baseAccessibilityLabel = threadListRowAccessibilityLabel(
     {
-      title: watching ? m(watchingLabel) + ", " + displayTitle : displayTitle,
+      title:
+        (watching ? m(watchingLabel) + ", " : "") +
+        (isShared ? m(SHARED_THREAD) + ", " : "") +
+        displayTitle,
       variant,
       woke: !pendingSync && showsWoke,
       statusLabel: pendingSync ? undefined : (statusLabel?.label ?? undefined),
@@ -2516,10 +2524,18 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     </Pressable>
   ) : null;
   const titleText = owner ? thread.title : displayTitle;
+  const beforeTitle =
+    ownerPill ??
+    (isShared ? (
+      <SharedThreadMark
+        height={metrics.titleLineHeight}
+        tintColorClassName={selected ? selectedThreadRowColors.iconTintClassName : undefined}
+      />
+    ) : null);
   const rowItemContent: ThreadRowItemContent = {
     environmentId: thread.environmentId,
     title: titleText,
-    ownerPill,
+    beforeTitle,
     titleClassName: cn(
       "text-base",
       !recede && "font-t3-medium",
@@ -2905,8 +2921,8 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
             </>
           )}
           <View className="min-w-0 flex-1">
-            {withOwnerPill(
-              ownerPill,
+            {withBeforeTitle(
+              beforeTitle,
               <Text
                 className={cn(
                   "text-base",
@@ -3038,6 +3054,12 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
                   size={14}
                   tintColorClassName={rowAppearance.mutedIconTintClassName}
                 />
+                {target ? (
+                  <FollowedThreadSharedMark
+                    environmentId={target.environmentId}
+                    threadId={target.id}
+                  />
+                ) : null}
                 <Text
                   numberOfLines={1}
                   className={cn("flex-1 text-sm", rowAppearance.mutedForegroundClassName)}
@@ -3159,7 +3181,8 @@ export function useThreadRowMetrics() {
 export interface ThreadRowItemContent {
   readonly environmentId: EnvironmentId;
   readonly title: string;
-  readonly ownerPill?: ReactNode;
+  /** Whose thread it is, or the mark of a shared one. */
+  readonly beforeTitle?: ReactNode;
   readonly titleClassName: string;
   readonly project:
     | (Pick<
@@ -3230,11 +3253,32 @@ function ThreadWorktreeSymbol(props: {
   );
 }
 
-function withOwnerPill(pill: ReactNode, title: ReactNode) {
-  if (!pill) return title;
+/** Directly left of the title of a thread other people can see. */
+function SharedThreadMark(props: {
+  readonly height?: number;
+  readonly tintColorClassName?: string | undefined;
+}) {
+  return (
+    <View className="shrink-0 justify-center" style={{ minHeight: props.height }}>
+      <SymbolView
+        name="person.2"
+        size={14}
+        tintColorClassName={props.tintColorClassName ?? SHARED_TINT_CLASS_NAME}
+        type="monochrome"
+      />
+    </View>
+  );
+}
+
+function FollowedThreadSharedMark(ref: ScopedThreadRef) {
+  return useIsMarkedShared(ref) ? <SharedThreadMark /> : null;
+}
+
+function withBeforeTitle(before: ReactNode, title: ReactNode) {
+  if (!before) return title;
   return (
     <View className="min-w-0 flex-row items-start gap-1.5">
-      {pill}
+      {before}
       <View className="min-w-0 shrink">{title}</View>
     </View>
   );
@@ -3249,8 +3293,8 @@ export function threadRowItemNode(
   const { metrics, tone, project, pr, agents } = content;
   switch (token.id) {
     case "title":
-      return withOwnerPill(
-        content.ownerPill,
+      return withBeforeTitle(
+        content.beforeTitle,
         <Text
           className={content.titleClassName}
           numberOfLines={token.form === "truncate" ? 1 : 2}

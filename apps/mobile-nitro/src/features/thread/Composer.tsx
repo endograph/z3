@@ -203,6 +203,7 @@ import {
   useComposerLocalCommands,
 } from "./composerLocalCommands.ts";
 import { ComposerFeedback } from "./ComposerFeedback.tsx";
+import { ComposerThreadPlace } from "./ComposerThreadPlace.tsx";
 import { ComposerUsageLimits } from "./ComposerUsageLimits.tsx";
 import { useDictation } from "./dictation.ts";
 import { globalVoiceSession } from "../voice/voiceSession.ts";
@@ -649,6 +650,8 @@ export function insertComposerCitation(ref: ScopedThreadRef, citation: Assistant
 export const Composer = memo(function Composer(props: {
   readonly threadRef: ScopedThreadRef;
   readonly bottomInset: number;
+  /** Others can read the thread, or will once a new one is sent. */
+  readonly isShared: boolean;
   /**
    * Sends somewhere other than the thread (a new-thread draft); resolves an error or null. The
    * attachments are not uploaded yet, and on null their files belong to the receiver.
@@ -1886,6 +1889,7 @@ export const Composer = memo(function Composer(props: {
           busy={dictationBusy}
         />
       ) : null}
+      <ComposerThreadPlace environmentId={environmentId} isShared={props.isShared} />
       {dictating ? (
         <SendButton
           presentation={presentation}

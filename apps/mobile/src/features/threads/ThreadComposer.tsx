@@ -24,7 +24,10 @@ import {
 } from "@t3tools/contracts/chatAttachment";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { UsageLimitsReport } from "@t3tools/contracts/providerUsageLimits";
-import type { ServerConfig as T3ServerConfig } from "@t3tools/contracts/server";
+import {
+  resolveEnvironmentMachineKind,
+  type ServerConfig as T3ServerConfig,
+} from "@t3tools/contracts/server";
 import {
   collectProviderUsageLimits,
   hasProviderUsageLimits,
@@ -146,6 +149,7 @@ import { useSubmitAfterNativeImages } from "./useSubmitAfterNativeImages";
 import { ComposerCommandPopover } from "./ComposerCommandPopover";
 import { ComposerPopoverAnchor } from "./ComposerPopoverAnchor";
 import { ComposerQueuedEditAttachments } from "./ComposerQueuedEdit";
+import { ComposerThreadPlace } from "./ComposerThreadPlace";
 import { watchShownPage } from "./threadForkNavigation";
 import { useComposerCommandMenu } from "./use-composer-command-menu";
 import type { ComposerEnvironmentCandidate } from "@t3tools/client-runtime/composerThreadItems";
@@ -1389,6 +1393,13 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   onStart={startVoiceInput}
                   onStop={voiceInput.stop}
                   onCancel={voiceInput.cancel}
+                />
+                <ComposerThreadPlace
+                  environmentId={props.environmentId}
+                  threadId={props.selectedThread.id}
+                  isDraft={props.isDraft === true}
+                  environmentLabel={props.environmentLabel}
+                  machineKind={resolveEnvironmentMachineKind(props.serverConfig)}
                 />
                 {showStopAction && !dictationOwnsSend ? (
                   <ComposerActionButton
