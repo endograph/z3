@@ -32,6 +32,7 @@ import {
   OrchestrationSearchThreadsInput,
   OrchestrationThreadSearchMatch,
 } from "@t3tools/contracts/threadSearch";
+import { ProjectIconOverride } from "@t3tools/contracts/project";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Schema from "effect/Schema";
 import * as McpSchema from "effect/ai/McpSchema";
@@ -43,6 +44,18 @@ import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../../../scheduledTasks/ScheduledTaskService.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+
+const ThreadOrganizeAvatarInput = Schema.Union([
+  ProjectIconOverride,
+  Schema.Struct({
+    kind: Schema.Literal("svg"),
+    svg: TrimmedNonEmptyString.check(Schema.isMaxLength(524_288)),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("file"),
+    path: TrimmedNonEmptyString.check(Schema.isMaxLength(1024)),
+  }),
+]);
 
 const ThreadOrganizeTool = Tool.make("t3_thread_organize", {
   description:
@@ -60,8 +73,11 @@ const ThreadOrganizeTool = Tool.make("t3_thread_organize", {
       "archive",
       "unarchive",
       "mark_unread",
+      "set_avatar",
+      "clear_avatar",
     ]),
     snoozedUntil: Schema.optional(IsoDateTime),
+    avatar: Schema.optional(ThreadOrganizeAvatarInput),
   }),
   success: Schema.Union([
     OrchestrationV2DispatchCommandResult,
