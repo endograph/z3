@@ -1,7 +1,5 @@
-import { Pressable } from "../../ui/Pressable.tsx";
+import { visibleMobileBots } from "@t3tools/client-runtime/state/thread-activity";
 import { Tide } from "./Tide.tsx";
-import { ThreadFace } from "../../ui/ThreadFace.tsx";
-import { ChipRow } from "../../ui/MenuChips.tsx";
 import {
   activeFilter,
   applyFilter,
@@ -210,6 +208,13 @@ import {
 import { openPendingTask, PendingTaskRow } from "./PendingTaskRow.tsx";
 import { useScreenSize } from "../thread/embedWidth.ts";
 import {
+  BOTS_BAR_HEIGHT,
+  BotsArea,
+  BotsAreaRoomRow,
+  createBotsAreaRoom,
+  type BotsAreaRoom,
+} from "./BotsArea.tsx";
+import {
   HomeEmptyState,
   ListEmptyCard,
   ProjectFolderHeader,
@@ -245,10 +250,7 @@ const NO_HARDWARE_COMMANDS: ReadonlyArray<HardwareKeyboardCommand> = [];
 // Card and slim rows are different view trees; separate cell types let UIKit reuse a cell that
 // already holds the right one, so React updates it instead of rebuilding it mid-scroll.
 type Rows = {
-  bots: {
-    readonly bots: readonly EnvironmentThreadShell[];
-    readonly projects: ReadonlyMap<string, EnvironmentProject>;
-  };
+  botsRoom: BotsAreaRoom;
   shelfGap: null;
   chips: { readonly groups: ReadonlyArray<FilterGroup | ChipButton> };
   shared: { readonly rows: SharedWithYouRows };
@@ -256,6 +258,7 @@ type Rows = {
   thread: ThreadRowData;
   threadGroup: ThreadRowData;
   threadSlim: ThreadRowData;
+  threadCompact: ThreadRowData;
   pending: {
     readonly task: PendingTask;
     readonly showDivider: boolean;
@@ -305,30 +308,7 @@ const SHELF_PREFERENCE = {
 } as const;
 
 const chatRenderers: ListRenderers<Rows> = {
-  bots: ({ item }) => (
-    <ChipRow inset={20}>
-      {item.data.bots.map((thread) => (
-        <Pressable
-          key={JSON.stringify([thread.environmentId, thread.id])}
-          accessibilityTitle={thread.title}
-          onPress={() =>
-            openAppLink({
-              kind: "thread",
-              environmentId: thread.environmentId,
-              threadId: thread.id,
-            })
-          }
-          layout={{ padding: 3 }}
-        >
-          <ThreadFace
-            thread={thread}
-            project={item.data.projects.get(`${thread.environmentId}:${thread.projectId}`)}
-            size={26}
-          />
-        </Pressable>
-      ))}
-    </ChipRow>
-  ),
+  botsRoom: ({ item }) => <BotsAreaRoomRow room={item.data} />,
   shelfGap: ({ item }) => <View layout={{ height: item.height }} />,
   chips: ({ item }) => <MenuChips groups={item.data.groups} inset={20} />,
   shared: ({ item }) => <SharedWithYou rows={item.data.rows} />,
@@ -336,6 +316,7 @@ const chatRenderers: ListRenderers<Rows> = {
   thread: ({ item }) => <ThreadListRow {...item.data} />,
   threadGroup: ({ item }) => <ThreadListRow {...item.data} />,
   threadSlim: ({ item }) => <ThreadListRow {...item.data} />,
+  threadCompact: ({ item }) => <ThreadListRow {...item.data} />,
   pending: ({ item }) => (
     <PendingTaskRow
       task={item.data.task}
@@ -390,7 +371,7 @@ function measureChatRows(
     let remaining = viewport;
     for (let i = 0; i < rows.itemCount; i++) {
       const item = rows.getItem(i);
-      if (item.type === "shelfGap") continue;
+      if (item.type === "shelfGap" || item.type === "botsRoom") continue;
       const height = views.get(item.key)?.getFrame().height;
       if (!height) {
         remaining = 0;
@@ -421,12 +402,12 @@ function measureChatRows(
   }
   const renderers: ListRenderers<Rows> = {
     ...chatRenderers,
-    bots: measured("bots"),
     chips: measured("chips"),
     group: measured("group"),
     thread: measured("thread"),
     threadGroup: measured("threadGroup"),
     threadSlim: measured("threadSlim"),
+    threadCompact: measured("threadCompact"),
     pending: measured("pending"),
     projectFolder: measured("projectFolder"),
     projectFolderMore: measured("projectFolderMore"),
@@ -450,15 +431,15 @@ const sameThreadRow = (left: { data: ThreadRowData }, right: { data: ThreadRowDa
 
 function threadRowCellType(
   item: ThreadListThreadRow["item"],
-): "thread" | "threadGroup" | "threadSlim" {
+): "thread" | "threadGroup" | "threadSlim" | "threadCompact" {
   if (item.outline !== undefined) return "threadGroup";
+  if (item.variant === "compact") return "threadCompact";
   return item.variant === "slim" ? "threadSlim" : "thread";
 }
 
 const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]> = {
   shelfGap: () => true,
-  bots: (left, right) =>
-    left.data.bots === right.data.bots && left.data.projects === right.data.projects,
+  botsRoom: () => true,
   chips: (left, right) => left.key === right.key,
   shared: (left, right) => sharedRowsEqual(left.data.rows, right.data.rows),
   group: (left, right) =>
@@ -769,6 +750,7 @@ function ChatsContent() {
     [workspaceData, now, searching],
   );
   const botOrderKeyOf = useAtomValueWhileVisible(botOrder.orderKeyOfAtom, focused);
+  const [botsRoom] = useState(createBotsAreaRoom);
   const sortedBots = useMemo(
     () => sortBotThreads(bots, Date.parse(now), botOrderKeyOf),
     [bots, now, botOrderKeyOf],
@@ -1122,11 +1104,13 @@ function ChatsContent() {
         (foldedQuery === "" || foldSearchText(task.title).includes(foldedQuery)),
     );
   }, [allPendingTasks, environmentFilter, projectRefs, searchQuery]);
+  const previewBots = useMemo(() => visibleMobileBots(sortedBots), [sortedBots]);
   const snoozeLabelNow = `${now.slice(0, 16)}:00.000Z`;
   const items = useMemo(
     () =>
       buildThreadListRowItems({
         items: layout.items,
+        visibleBots: previewBots,
         pendingTasks,
         projectFolders: layout.projectFolders,
         workingCount: layout.workingCount,
@@ -1145,6 +1129,7 @@ function ChatsContent() {
       }),
     [
       layout,
+      previewBots,
       pendingTasks,
       workingShelfExpanded,
       snoozedShelfExpanded,
@@ -1334,6 +1319,17 @@ function ChatsContent() {
     [preferences.threadRowLayout],
   );
   const syncingEnvironmentIds = useAtomValueWhileVisible(staleThreadRowEnvironmentIdsAtom, focused);
+  // Every bot as a row, for the open bots area.
+  const botItems = useMemo(
+    () =>
+      buildThreadListRowItems({
+        items: [],
+        visibleBots: sortedBots,
+        pendingTasks: [],
+        resolve: m,
+      }),
+    [sortedBots, m],
+  );
   const contextFor = useCallback(
     (item: ThreadListThreadRow): ThreadRowContext => {
       const { thread, pinned } = item.item;
@@ -1507,8 +1503,10 @@ function ChatsContent() {
   ).top;
   const bottomInset = useBottomInset();
   const listBottomPadding = useListBottomPadding(LIST_END_GAP, noticeClearance);
+  const botsBarHeight = sortedBots.length > 0 ? BOTS_BAR_HEIGHT : 0;
   const listHeight =
     height -
+    botsBarHeight -
     listBottomPadding -
     (Platform.OS === "ios" ? topInset + bottomInset : ANDROID_TOP_ROW_HEIGHT);
   const [shelfGap, setShelfGap] = useState(0);
@@ -1544,13 +1542,21 @@ function ChatsContent() {
         contentPadding={{
           left: horizontalInsets.left,
           right: horizontalInsets.right,
-          top: 0,
+          top: botsBarHeight,
           bottom: listBottomPadding,
         }}
         layout={{ flex: 1 }}
       />
     ),
-    [rows, topRow, renderers, horizontalInsets.left, horizontalInsets.right, listBottomPadding],
+    [
+      rows,
+      topRow,
+      renderers,
+      horizontalInsets.left,
+      horizontalInsets.right,
+      botsBarHeight,
+      listBottomPadding,
+    ],
   );
 
   const hasAnyThreads =
@@ -1722,13 +1728,14 @@ function ChatsContent() {
     const shared = showsShared
       ? [{ type: "shared" as const, key: "shared", data: { rows: sharedRows } }]
       : [];
-    const next: ListItem<Rows>[] = [...chips, ...shared, ...listRows];
-    if (sortedBots.length)
-      next.unshift({
-        type: "bots",
-        key: "bots",
-        data: { bots: sortedBots, projects: projectByKey },
-      });
+    // The bots area covers the preview rows when it opens, so nothing may come before them.
+    const next: ListItem<Rows>[] = [
+      ...listRows.slice(0, previewBots.length),
+      ...chips,
+      ...shared,
+      ...listRows.slice(previewBots.length),
+    ];
+    if (sortedBots.length) next.unshift({ type: "botsRoom", key: "bots-room", data: botsRoom });
     if (gap > 0) {
       const firstShelf = next.findIndex((row) => row.type === "shelf");
       if (firstShelf >= 0) {
@@ -1762,7 +1769,8 @@ function ChatsContent() {
     hasAnyThreads,
     sharedRows,
     sortedBots,
-    projectByKey,
+    previewBots,
+    botsRoom,
     showsShared,
     environmentCount,
     rowChipsKey,
@@ -2053,6 +2061,28 @@ function ChatsContent() {
         />
       )}
 
+      {hasAnyThreads && sortedBots.length > 0 ? (
+        <BotsArea
+          bots={sortedBots}
+          projects={projectByKey}
+          room={botsRoom}
+          previewCount={previewBots.length}
+          renderRows={() =>
+            botItems.map((entry) =>
+              entry.type === "list-thread" ? (
+                <ThreadListRow
+                  key={entry.key}
+                  item={entry}
+                  context={contextFor(entry)}
+                  jumpHint={undefined}
+                />
+              ) : null,
+            )
+          }
+          paneHeight={height}
+          sidebarPane={inSidebar}
+        />
+      ) : null}
       {showSearchRecents ? (
         <View
           layout={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
