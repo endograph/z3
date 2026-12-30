@@ -130,3 +130,44 @@ There are three ways, and you can combine them:
 
 This prevents mistakes. It does not stop someone who uses another copy of the tool, a token or an SSH key. For that, limit what the account can access, or block the service in the machine's firewall.
 
+## Start agents through your own launcher
+
+If you want more than this, such as a separate home folder for each person, put a program of your own in front of every agent and terminal. You can ask an agent to write it for you. This also works in an environment that is yours alone.
+
+Save it as `launcher` in T3 Code's data folder, usually `~/.t3/launcher`, and make it executable with `chmod +x`. From then on T3 Code runs `launcher <command> <arguments…>` instead of the command, in the same folder and with the same environment. The launcher does what it needs to and then has to `exec` the command. This one gives each person a home of their own:
+
+```sh
+#!/bin/sh
+if [ -n "$T3_PERSON" ]; then
+  export HOME="$HOME/homes/$T3_PERSON"
+  mkdir -p "$HOME" || exit 1
+fi
+exec "$@"
+```
+
+These variables are set for it, and for every agent and terminal even without a launcher:
+
+| Variable           | Value                                                                  |
+| ------------------ | ---------------------------------------------------------------------- |
+| `T3_PERSON`        | An ID that stays the same for a person. Only in a commons              |
+| `T3_PERSON_NAME`   | The name shown for them. Only in a commons                             |
+| `T3CODE_THREAD_ID` | The thread. Not set for an agent that works on several threads at once |
+
+If the file is there but cannot run, agents and terminals do not start, and the thread says why. Without the file nothing changes.
+
+It is used for:
+
+- Agents that work on a thread, and the MCP servers T3 Code starts for them, except those of Claude.
+- Terminals, and project actions, which run in one.
+
+It is not used for what T3 Code runs itself, which keeps the ordinary home: its own Git and `gh` commands, such as the commit and pull request buttons, checking and signing in to providers in Settings, writing titles and commit messages, check scripts of scheduled tasks, and the built-in browser. So with a home for each person, keep one Git and GitHub login in the ordinary home, and have each person sign in to theirs from their own terminal. Coding agent accounts stay where T3 Code keeps them, whatever `HOME` says.
+
+What it cannot tell apart:
+
+- **OpenCode and Grok Build** use one process for many threads, so the launcher gets no thread.
+- **Codex** uses one process for all threads of a person, so the launcher gets no thread.
+- An agent that has T3 Code run its shell commands, as some from the ACP registry do, starts through the launcher, but those commands do not.
+- Claude does not use it if its command in Settings is a script such as `cli.js`.
+- An agent whose own folder is set in Settings, or that T3 Code installed, keeps using that folder whatever `HOME` says.
+
+A launcher prevents mistakes. Everything still runs as one account, so people can reach each other's files. Rewinding or forking a Claude thread may not find its history in another home.
