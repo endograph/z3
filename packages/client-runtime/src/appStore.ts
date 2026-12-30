@@ -1,4 +1,5 @@
 /* oxlint-disable effecttsgo/global-date, effecttsgo/global-fetch, effecttsgo/global-timers -- plain callbacks both mobile clients run outside an Effect runtime */
+import { distribution } from "@t3tools/shared/distribution";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -6,8 +7,10 @@ import * as Schema from "effect/Schema";
 
 export type StorePlatform = "ios" | "android";
 
-const APP_STORE_PAGE = "https://apps.apple.com/app/id6787819824";
-const PLAY_STORE_PAGE = "https://play.google.com/store/apps/details?id=com.t3tools.t3code";
+const APP_STORE_PAGE = distribution?.stores.ios ?? "https://apps.apple.com/app/id6787819824";
+const PLAY_STORE_PAGE =
+  distribution?.stores.android ??
+  "https://play.google.com/store/apps/details?id=com.t3tools.t3code";
 
 export const storePageUrl = (platform: StorePlatform): string =>
   platform === "ios" ? APP_STORE_PAGE : PLAY_STORE_PAGE;
