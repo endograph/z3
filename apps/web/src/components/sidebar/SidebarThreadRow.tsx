@@ -170,6 +170,8 @@ import { InlineButton } from "../ui/button";
 import { Kbd } from "../ui/kbd";
 import { Menu, MenuItem, MenuItemDetail, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import type { ProjectIconColor } from "@t3tools/contracts/project";
+import { projectIconColorClassName } from "../../projectIconColors";
 import {
   SidebarThreadHostPressureIcon,
   SidebarThreadHostPressureLine,
@@ -966,6 +968,8 @@ type SidebarThreadRowProps = {
   jumpLabel: string | null;
   environmentLabel: string | null;
   environmentMachine: EnvironmentMachineKind;
+  /** Tells environments apart where only the icon shows. */
+  environmentColor?: ProjectIconColor | undefined;
   project: EnvironmentProject | null;
   /** Projects whose icons the row tries, in order, when its own checkout has none. */
   projectIconFallbacks?: ReadonlyArray<EnvironmentProject> | undefined;
@@ -1138,6 +1142,25 @@ function RowPageTarget({
         onClick?.(event);
       }}
     />
+  );
+}
+
+/** The project's icon. With a label, it names the project where the row does not. */
+function ProjectIconTarget({
+  label,
+  children,
+  ...target
+}: ComponentProps<typeof RowPageTarget> & { readonly label: string | null }) {
+  return label === null ? (
+    <RowPageTarget {...target}>{children}</RowPageTarget>
+  ) : (
+    <SharedTooltipTrigger
+      render={<RowPageTarget {...target} role="img" aria-label={label} />}
+      side="top"
+      label={label}
+    >
+      {children}
+    </SharedTooltipTrigger>
   );
 }
 
@@ -1585,10 +1608,32 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     useRightPanelStore.getState().open(threadRef, "pull-requests");
     if (!props.isRouteThread) onThreadActivate(threadRef);
   };
+  // A card's top line without text to shorten has only its badges to give way when crowded: the
+  // issue first, then the pull request, then the subagents. The last two drop their whole number,
+  // then their icon, by wrapping. The shrink factors are far apart because losing even a fraction
+  // of a pixel wraps a badge that still fits.
+  const wrapAwayClassName =
+    "h-4 min-w-0 flex-wrap content-start justify-end overflow-hidden before:h-4";
+  const topLineShortens = props.layout.top.some(
+    (token) =>
+      token.id === "title" ||
+      token.id === "projectName" ||
+      ((token.id === "environment" || token.id === "branch") && token.form !== "compact"),
+  );
+  const givesWay = (id: SidebarRowItemId) =>
+    variant === "card" && !topLineShortens && props.layout.top.some((token) => token.id === id);
   const prBadge =
     prBadgeShape?.kind === "stack" || pr || currentLinkedPr ? (
       <ThreadPullRequestBadgeControl
-        render={<InlineButton />}
+        render={
+          <InlineButton
+            className={
+              givesWay("pullRequest")
+                ? cn(wrapAwayClassName, "shrink-[10000] before:-me-0.5")
+                : undefined
+            }
+          />
+        }
         badge={prBadgeShape}
         environmentId={thread.environmentId}
         projectId={thread.projectId}
@@ -1609,7 +1654,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           <InlineButton
             // Starts from the old capped width (icon and 4rem of key) and grows only into room the
             // line's text (grow-[100]) leaves over, so a long key never squeezes a label.
-            className="min-w-0 max-w-max shrink basis-[4.875rem] grow"
+            className={cn(
+              "min-w-0 max-w-max shrink basis-[4.875rem] grow",
+              givesWay("issues") && "shrink-[1000000000] overflow-hidden",
+            )}
           />
         }
         environmentId={thread.environmentId}
@@ -1721,13 +1769,19 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       )}
     />
   ) : null;
+  // Only cards write the project's name out. Elsewhere, or with the name hidden, the icon says it.
+  const projectIconLabel =
+    variant === "card" && !props.layout.hidden.some((token) => token.id === "projectName")
+      ? null
+      : props.projectDisplayName;
   const projectFavicon = projectFaviconImage ? (
-    <RowPageTarget
+    <ProjectIconTarget
+      label={projectIconLabel}
       onOpen={props.project ? pageOpener("project") : undefined}
       className="inline-flex shrink-0 items-center"
     >
       {projectFaviconImage}
-    </RowPageTarget>
+    </ProjectIconTarget>
   ) : null;
   const compactEnvironment =
     props.environmentLabel === null ? null : (
@@ -1743,7 +1797,18 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         side="top"
         label={props.environmentLabel}
       >
-        {environmentIcon}
+        {props.environmentColor ? (
+          <EnvironmentMachineIcon
+            aria-hidden
+            kind={props.environmentMachine}
+            className={cn(
+              "size-3.5 shrink-0 opacity-75",
+              projectIconColorClassName(props.environmentColor),
+            )}
+          />
+        ) : (
+          environmentIcon
+        )}
       </SharedTooltipTrigger>
     );
   const namedEnvironment =
@@ -1810,7 +1875,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           <span
             role="img"
             aria-label={subagentsLabel}
-            className="inline-flex shrink-0 items-center gap-1 text-secondary-label text-xs"
+            className={cn(
+              "inline-flex items-center gap-1 text-secondary-label text-xs",
+              givesWay("subagents") ? cn(wrapAwayClassName, "shrink before:-me-1") : "shrink-0",
+            )}
           />
         }
         side="top"
@@ -2184,7 +2252,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 </span>
               ) : null
             ) : (
-              <RowPageTarget
+              <ProjectIconTarget
+                label={projectIconLabel}
                 onOpen={props.project ? pageOpener("project") : undefined}
                 className={cn(
                   "flex shrink-0 items-center transition-opacity",
@@ -2213,7 +2282,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     className="size-4"
                   />
                 ) : null}
-              </RowPageTarget>
+              </ProjectIconTarget>
             )}
             {outline && shows("projectIcon") ? projectFavicon : null}
             {draftIndicator}

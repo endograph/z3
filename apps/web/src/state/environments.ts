@@ -220,6 +220,10 @@ export function useEnvironmentMachines() {
   return useAtomValue(environmentSummaries.machineByIdAtom);
 }
 
+export function useEnvironmentColors() {
+  return useAtomValue(environmentSummaries.colorByIdAtom);
+}
+
 export function useEnvironmentMachine(environmentId: EnvironmentId | null) {
   return useAtomValue(environmentSummaries.machineByIdAtom, (machines) =>
     environmentId === null ? "server" : (machines.get(environmentId) ?? "server"),

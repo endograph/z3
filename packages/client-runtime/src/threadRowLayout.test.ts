@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  CLASSIC_STORED_SIDEBAR_ROW_LAYOUT,
+  DEFAULT_STORED_SIDEBAR_ROW_LAYOUT,
+} from "@t3tools/shared/sidebarRowLayout";
+
+import {
   insertSidebarRowSpacer,
   MOBILE_DEFAULT_STORED_LAYOUT,
   moveSidebarRowToken,
@@ -9,8 +14,10 @@ import {
   setSidebarRowLineKept,
   setSidebarRowTokenForm,
   SIDEBAR_ROW_ITEMS,
+  sidebarRowStyle,
   storedSidebarRowLayout,
   withoutSidebarRowItem,
+  withSidebarRowStyle,
   type SidebarRowLayout,
 } from "./threadRowLayout.ts";
 
@@ -35,6 +42,44 @@ describe("stored thread row layouts", () => {
     expect(layout.hidden.map((token) => token.id)).not.toContain("title");
     expect(layout.keepLines).toEqual([]);
     expect(resolveSidebarRowLayout(storedSidebarRowLayout(layout))).toEqual(layout);
+  });
+});
+
+describe("web row styles", () => {
+  const sameHeight = (layout: SidebarRowLayout) =>
+    setSidebarRowLineKept(setSidebarRowLineKept(layout, "middle", true), "bottom", true);
+
+  it("reads an unset layout as Compact, and saves Compact as unset", () => {
+    const layout = resolveSidebarRowLayout({});
+    expect(sidebarRowStyle(layout)).toBe("compact");
+    expect(layout).toEqual(resolveSidebarRowLayout(DEFAULT_STORED_SIDEBAR_ROW_LAYOUT));
+    expect(storedSidebarRowLayout(withSidebarRowStyle(layout, "compact"))).toEqual({});
+  });
+
+  it("writes Classic out and reads it back, with either row height", () => {
+    const classic = withSidebarRowStyle(resolveSidebarRowLayout({}), "classic");
+    for (const layout of [classic, sameHeight(classic)]) {
+      const saved = storedSidebarRowLayout(layout);
+      expect(saved).toMatchObject({ bottom: CLASSIC_STORED_SIDEBAR_ROW_LAYOUT.bottom });
+      expect(resolveSidebarRowLayout(saved)).toEqual(layout);
+      expect(sidebarRowStyle(resolveSidebarRowLayout(saved))).toBe("classic");
+    }
+    expect(withSidebarRowStyle(sameHeight(classic), "compact").keepLines).toHaveLength(2);
+  });
+
+  it("fills the gaps of a partly saved layout from Classic, which it was arranged from", () => {
+    const layout = resolveSidebarRowLayout({ hidden: ["projectIcon"] });
+    expect(sidebarRowStyle(layout)).toBe("custom");
+    expect(ids(layout.top)).toEqual(["projectName", "time"]);
+    expect(ids(layout.bottom)).toEqual([
+      "agents",
+      "environment",
+      "terminals",
+      "subagents",
+      "pullRequest",
+      "issues",
+    ]);
+    expect(ids(layout.hidden)).toEqual(["projectIcon", "branch"]);
   });
 });
 

@@ -53,6 +53,7 @@ import { projectGroupsSpanEnvironments } from "../../sidebarProjectGrouping";
 import { sidebarProviderEntriesAtom } from "../Sidebar";
 import { SidebarPointerSensor } from "../Sidebar.pointer";
 import { SidebarThreadRow } from "../sidebar/SidebarThreadRow";
+import { environmentColors } from "@t3tools/client-runtime/environment-colors";
 import {
   previewThreads,
   seededPreviewRandom,
@@ -60,7 +61,11 @@ import {
 
 import { cn } from "~/lib/utils";
 import { localSidebarRowLayoutSetAt } from "../../hooks/useDefaultTheme";
-import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
+import {
+  getClientSettings,
+  updateClientSettings,
+  useClientSettings,
+} from "../../hooks/useSettings";
 import { IssueGlyph } from "../issue/issuePresentation";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import {
@@ -79,7 +84,9 @@ import {
   setSidebarRowLineKept,
   setSidebarRowTokenForm,
   sidebarRowItemForms,
+  sidebarRowStyle,
   storedSidebarRowLayout,
+  withSidebarRowStyle,
 } from "../sidebar/sidebarRowLayout";
 import { Button } from "../ui/button";
 import {
@@ -93,6 +100,8 @@ import {
   MenuTrigger,
 } from "../ui/menu";
 import { Radio, RadioGroup } from "../ui/radio-group";
+import { stackedThreadToast, toastManager } from "../ui/toast";
+import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
   Dialog,
@@ -121,12 +130,69 @@ function useItemLabel() {
     m(SIDEBAR_ROW_ITEMS.find((item) => item.id === id)?.label ?? SIDEBAR_ROW_ITEMS[0].label);
 }
 
+const UNDO_TOAST_MS = 10_000;
+
+/** Compact, Classic, or the user's own arrangement. Read from the saved layout, never stored. */
+function RowStylePicker(props: { layout: SidebarRowLayout }) {
+  const gt = useGT();
+  const style = sidebarRowStyle(props.layout);
+  const choose = (next: "compact" | "classic") => {
+    const replaced = getClientSettings().sidebarRowLayout;
+    saveLayout(withSidebarRowStyle(props.layout, next));
+    if (style !== "custom") return;
+    // Nothing else keeps an arrangement someone built by hand.
+    const toastId = toastManager.add(
+      stackedThreadToast({
+        type: "success",
+        title:
+          next === "compact"
+            ? gt`Your custom thread rows were replaced with Compact`
+            : gt`Your custom thread rows were replaced with Classic`,
+        timeout: UNDO_TOAST_MS,
+        actionProps: {
+          children: gt`Undo`,
+          onClick: () => {
+            toastManager.close(toastId);
+            // A newer arrangement wins over the one this toast holds.
+            const current = resolveSidebarRowLayout(getClientSettings().sidebarRowLayout);
+            if (sidebarRowStyle(current) !== "custom")
+              saveLayout(resolveSidebarRowLayout(replaced));
+          },
+        },
+      }),
+    );
+  };
+  return (
+    <ToggleGroup
+      aria-label={gt`Sidebar thread row style`}
+      variant="segmented"
+      value={[style]}
+      onValueChange={([next]) => {
+        if (next === "compact" || next === "classic") choose(next);
+      }}
+    >
+      <Toggle value="compact">
+        <T context="sidebar thread row style with two short lines">Compact</T>
+      </Toggle>
+      <Toggle value="classic">
+        <T context="sidebar thread row style from before Compact">Classic</T>
+      </Toggle>
+      {style === "custom" ? (
+        <Toggle value="custom">
+          <T context="sidebar thread row style the user arranged">Custom</T>
+        </Toggle>
+      ) : null}
+    </ToggleGroup>
+  );
+}
+
 export function SidebarRowLayoutRow() {
   const gt = useGT();
   const searchableSetting = useSearchableSetting();
-  const isDefault = isDefaultSidebarRowLayout(
-    resolveSidebarRowLayout(useClientSettings((settings) => settings.sidebarRowLayout)),
+  const layout = resolveSidebarRowLayout(
+    useClientSettings((settings) => settings.sidebarRowLayout),
   );
+  const isDefault = isDefaultSidebarRowLayout(layout);
   const reset = () => saveLayout(DEFAULT_SIDEBAR_ROW_LAYOUT);
   const doneRef = useRef<HTMLButtonElement>(null);
   const sensorRef = useRef<SidebarPointerSensor | null>(null);
@@ -143,48 +209,49 @@ export function SidebarRowLayoutRow() {
         )
       }
       control={
-        <Dialog
-          onOpenChange={(open) => {
-            // The editor stays mounted during the exit transition.
-            if (!open) sensorRef.current?.cancel();
-          }}
-        >
-          <DialogTrigger
-            render={<Button type="button" variant="outline" size="sm" className="w-full sm:w-40" />}
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:justify-end">
+          <RowStylePicker layout={layout} />
+          <Dialog
+            onOpenChange={(open) => {
+              // The editor stays mounted during the exit transition.
+              if (!open) sensorRef.current?.cancel();
+            }}
           >
-            <T>Customize</T>
-          </DialogTrigger>
-          <DialogPopup className="max-w-3xl">
-            <DialogHeader>
-              <DialogTitle>
-                <T>Sidebar thread rows</T>
-              </DialogTitle>
-              <DialogDescription>
-                <T>Choose what each thread row shows, and where.</T>
-              </DialogDescription>
-            </DialogHeader>
-            <DialogPanel>
-              <SidebarRowLayoutEditor sensorRef={sensorRef} />
-            </DialogPanel>
-            <DialogFooter variant="bare">
-              <Button
-                type="button"
-                variant="ghost"
-                disabled={isDefault}
-                onClick={() => {
-                  reset();
-                  // Reset disables itself, which would drop focus out of the dialog.
-                  doneRef.current?.focus();
-                }}
-              >
-                <T>Reset</T>
-              </Button>
-              <DialogClose render={<Button ref={doneRef} type="button" />}>
-                <T>Done</T>
-              </DialogClose>
-            </DialogFooter>
-          </DialogPopup>
-        </Dialog>
+            <DialogTrigger render={<Button type="button" variant="outline" size="sm" />}>
+              <T>Customize</T>
+            </DialogTrigger>
+            <DialogPopup className="max-w-3xl">
+              <DialogHeader>
+                <DialogTitle>
+                  <T>Sidebar thread rows</T>
+                </DialogTitle>
+                <DialogDescription>
+                  <T>Choose what each thread row shows, and where.</T>
+                </DialogDescription>
+              </DialogHeader>
+              <DialogPanel>
+                <SidebarRowLayoutEditor sensorRef={sensorRef} />
+              </DialogPanel>
+              <DialogFooter variant="bare">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={isDefault}
+                  onClick={() => {
+                    reset();
+                    // Reset disables itself, which would drop focus out of the dialog.
+                    doneRef.current?.focus();
+                  }}
+                >
+                  <T>Reset</T>
+                </Button>
+                <DialogClose render={<Button ref={doneRef} type="button" />}>
+                  <T>Done</T>
+                </DialogClose>
+              </DialogFooter>
+            </DialogPopup>
+          </Dialog>
+        </div>
       }
     />
   );
@@ -636,6 +703,7 @@ const noop = () => {};
 const EMPTY_PROVIDER_ENTRIES = new Map<string, never>();
 
 const PREVIEW_MIN_WIDTH = 13 * 16;
+const PREVIEW_REMOTE_ID = "~preview-remote";
 
 function readSidebarWidth() {
   try {
@@ -702,6 +770,11 @@ function PreviewSidebar(props: { layout: SidebarRowLayout }) {
   const multiplePullRequestsSupported = useSupportsMultiplePullRequests(environmentId);
   const environments = useEnvironmentIdentities();
   const machines = useEnvironmentMachines();
+  // Sorts after real ids, so the sample never takes a real environment's color.
+  const colors = environmentColors([
+    ...environments.map((environment) => environment.environmentId),
+    PREVIEW_REMOTE_ID,
+  ]);
   const providerEntries = useAtomValue(sidebarProviderEntriesAtom);
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const spansEnvironments = projectGroupsSpanEnvironments(useSidebarProjectGroups());
@@ -814,6 +887,9 @@ function PreviewSidebar(props: { layout: SidebarRowLayout }) {
                     ? "laptop"
                     : (machines.get(environmentId) ?? "server")
                 }
+                environmentColor={colors.get(
+                  showsEnvironments && sample.remote ? PREVIEW_REMOTE_ID : environmentId,
+                )}
                 project={sample.project}
                 projectDisplayName={sample.project.title}
                 providerEntryByInstanceId={entries}
