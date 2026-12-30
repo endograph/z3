@@ -74,6 +74,7 @@ it.each([true, false])("keeps Bots separate from Attention (collapsed: %s)", asy
               projectByKey={new Map()}
               onToggle={vi.fn()}
               onSelectThread={onSelectThread}
+              onMove={vi.fn()}
               onContextMenu={vi.fn()}
             />
           </ul>

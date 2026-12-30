@@ -54,7 +54,7 @@ import {
   selectDesktopActivity,
   type BotStatusDot,
 } from "../../sidebarBots";
-import { useSidebarBots } from "../../sidebarBotsStore";
+import { useBotOrderKeyOf, useSidebarBots } from "../../sidebarBotsStore";
 import { usePromotingDraftThreadKeys } from "../../composerDraftStore";
 import { resolveThreadLastVisitedAt, useSnoozeWakeClock } from "../Sidebar.logic";
 import { useSidebarVisibility, useSidebarMobile } from "../ui/sidebar";
@@ -236,7 +236,8 @@ export function SidebarStatusDialogs({ children }: { children: ReactNode }) {
   const now = new Date(Math.max(wakeClock, Date.parse(`${minute}:00.000Z`))).toISOString();
   const selection = { threads, serverConfigs, now, delegatedUnderParent };
   const { threads: activeThreads, groups, ticks, available } = selectDesktopActivity(selection);
-  const botThreads = selectDesktopBotThreads({ ...selection, botThreadKeys });
+  const orderKeyOf = useBotOrderKeyOf();
+  const botThreads = selectDesktopBotThreads({ ...selection, botThreadKeys, orderKeyOf });
   const [botsHandle] = useState(() => DialogPrimitive.createHandle());
   const [attentionHandle] = useState(() => DialogPrimitive.createHandle());
   const [dialog, setDialog] = useState<"bots" | "attention" | null>(null);

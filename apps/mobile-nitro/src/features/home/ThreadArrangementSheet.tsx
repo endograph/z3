@@ -1,5 +1,10 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useAtomValue } from "@effect/atom-react";
+import {
+  createBotMovePlanner,
+  partitionBotThreads,
+  sortBotThreads,
+} from "@t3tools/client-runtime/state/bots";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   sortInboxThreadsByReturn,
@@ -17,9 +22,11 @@ import {
   createThreadMovePlanner,
   threadArrangementPreviewTops,
   threadDragAction,
+  threadStepPlace,
   type ThreadMoveDestination,
 } from "@t3tools/client-runtime/state/thread-order";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
+import { defaultFilter, workspaceRows } from "@t3tools/client-runtime/state/thread-workspaces";
 import { sortSettledThreads } from "@t3tools/client-runtime/state/thread-sort";
 import { msg, part, plural } from "gt-i18n";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -62,6 +69,9 @@ import { useBottomInset } from "../../ui/bottomInsets.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
 import { useTheme } from "../../ui/theme.ts";
 import { impactHaptic } from "../../ui/uikit.ts";
+import { threadWatches } from "../../state/threadWatches.ts";
+import { botOrder } from "./botOrder.ts";
+import { sharedPeople } from "./WorkspacesScreen.tsx";
 import { threadDragGapOffset } from "./threadDragGap.ts";
 import { moveThread } from "./threadListActions.ts";
 
@@ -69,7 +79,7 @@ const ROW_HEIGHT = 60;
 const HEADER_HEIGHT = 44;
 
 const keyOf = (thread: EnvironmentThreadShell) => `${thread.environmentId}:${thread.id}`;
-type Section = "pinned" | "active" | "snoozed" | "settled";
+type Section = "bots" | "pinned" | "active" | "snoozed" | "settled";
 type Destination = Exclude<ThreadMoveDestination, string>;
 
 type Row = {
@@ -91,6 +101,7 @@ type Drag = {
 };
 
 const SECTION_LABELS = {
+  bots: msg("Bots"),
   pinned: msg({ context: "thread list section" })`Pinned`,
   active: msg({ context: "thread list section" })`Active`,
   snoozed: msg({ context: "thread list section" })`Snoozed`,
@@ -213,7 +224,7 @@ export function ThreadArrangementSheet() {
   const navigation = useNavigation();
   const insets = useSafeArea("top", "left", "right");
   const bottomInset = useBottomInset();
-  const threads = useAtomValue(steadyNavigationThreadShellsAtom);
+  const allThreads = useAtomValue(steadyNavigationThreadShellsAtom);
   // Moves plan from the server's rows, so the sheet lists them as they come.
   useLiveThreadRows();
   const holdingEnvironmentIds = useAtomValue(steadyShellsHoldingEnvironmentIdsAtom);
@@ -223,7 +234,7 @@ export function ThreadArrangementSheet() {
   const dropBusy = useAtomValue(threadDropBusyAtom);
   const workingShelfEnabled = useAtomValue(preferencesAtom, (prefs) => prefs.workingShelfEnabled);
   const boringSidebarEnabled = useAtomValue(preferencesAtom, (prefs) => prefs.boringSidebarEnabled);
-  const now = useThreadListNow(threads);
+  const now = useThreadListNow(allThreads);
   const [expanded, setExpanded] = useState({ snoozed: false, settled: false });
   const [settledVisibleCount, setSettledVisibleCount] = useState(THREAD_LIST_SETTLED_INITIAL_COUNT);
   // Older settled threads load in pages, as in the thread list.
@@ -237,6 +248,19 @@ export function ThreadArrangementSheet() {
     visibleCount: settledVisibleCount,
   });
 
+  const orderKeyOf = useAtomValue(botOrder.orderKeyOfAtom);
+  const shared = useAtomValue(sharedPeople);
+  const watched = useAtomValue(threadWatches.rowsAtom);
+  // A bot has its place in the bot list instead of these sections.
+  const { bots, threads } = useMemo(() => {
+    const { bots, nonBots } = partitionBotThreads({
+      threads: allThreads,
+      botCandidates: workspaceRows(defaultFilter, allThreads, shared, watched).botCandidates,
+      now,
+      environmentId: null,
+    });
+    return { bots: sortBotThreads(bots, Date.parse(now), orderKeyOf), threads: nonBots };
+  }, [allThreads, shared, watched, now, orderKeyOf]);
   const sections = useMemo(() => {
     const shared = {
       threads,
@@ -254,6 +278,7 @@ export function ThreadArrangementSheet() {
       (thread) => thread.archivedAt === null && !visible.has(keyOf(thread)),
     );
     return {
+      bots,
       pinned: adjacentGroupMembers([...pinned, ...followers]),
       arrangeablePinned: pinned,
       followers,
@@ -265,7 +290,7 @@ export function ThreadArrangementSheet() {
       snoozed: parked.filter((thread) => effectiveSnoozed(thread, { now })),
       settled: sortSettledThreads(parked.filter((thread) => !effectiveSnoozed(thread, { now }))),
     };
-  }, [threads, now, pendingOrder, workingShelfEnabled, boringSidebarEnabled]);
+  }, [bots, threads, now, pendingOrder, workingShelfEnabled, boringSidebarEnabled]);
 
   const { isListed: isListedSettled, unloadedCount: countUnloadedSettled } = olderSettledShelf;
   const listedSettled = useMemo(
@@ -274,7 +299,7 @@ export function ThreadArrangementSheet() {
   );
   const olderSettledFailed = useOlderSettledShelfGrowth(olderSettledShelf, listedSettled);
   const visibleSettled = listedSettled.slice(0, settledVisibleCount);
-  const settledCount = sections.settled.length + countUnloadedSettled(threads);
+  const settledCount = sections.settled.length + countUnloadedSettled(allThreads);
   const activeAutoSorted = workingShelfEnabled || boringSidebarEnabled;
 
   const planners = useMemo(() => {
@@ -287,7 +312,7 @@ export function ThreadArrangementSheet() {
             : listEnvironments.activeReorderEnvironmentIds;
       return createThreadMovePlanner({
         ordered: section === "pinned" ? sections.arrangeablePinned : sections.active,
-        allThreads: threads,
+        allThreads,
         section,
         reorderableEnvironmentIds: new Set(
           [...reorderable].filter((id) => !holdingEnvironmentIds.has(id)),
@@ -295,13 +320,17 @@ export function ThreadArrangementSheet() {
       });
     };
     return { pinned: planner("pinned"), active: planner("active") };
-  }, [sections, threads, listEnvironments, activeAutoSorted, holdingEnvironmentIds]);
+  }, [sections, allThreads, listEnvironments, activeAutoSorted, holdingEnvironmentIds]);
 
+  const planBotMove = useMemo(
+    () => createBotMovePlanner({ ordered: bots, orderKeyOf }),
+    [bots, orderKeyOf],
+  );
   const rows = useMemo(() => {
     const result: Row[] = [];
     let offset = 0;
-    for (const section of ["pinned", "active", "snoozed", "settled"] as const) {
-      if (section === "snoozed" && sections[section].length === 0) continue;
+    for (const section of ["bots", "pinned", "active", "snoozed", "settled"] as const) {
+      if ((section === "bots" || section === "snoozed") && sections[section].length === 0) continue;
       result.push({ key: section, section, offset, height: HEADER_HEIGHT });
       offset += HEADER_HEIGHT;
       if ((section === "snoozed" || section === "settled") && !expanded[section]) continue;
@@ -322,7 +351,7 @@ export function ThreadArrangementSheet() {
   const previewRef = useRef<ViewRef | null>(null);
   const drag = useRef<Drag | null>(null);
   const [preview, setPreview] = useState<Drag | null>(null);
-  const latest = useRef({ rows, planners, configs, activeAutoSorted });
+  const latest = useRef({ rows, planners, planBotMove, configs, activeAutoSorted });
   const orderVersion = rows
     .map(
       (row) => `${row.key}:${row.height}:${row.thread?.pinOrderKey}:${row.thread?.activeOrderKey}`,
@@ -330,7 +359,7 @@ export function ThreadArrangementSheet() {
     .join("|");
 
   useLayoutEffect(() => {
-    latest.current = { rows, planners, configs, activeAutoSorted };
+    latest.current = { rows, planners, planBotMove, configs, activeAutoSorted };
     if (drag.current !== null && drag.current.orderVersion !== orderVersion) {
       drag.current = null;
     }
@@ -361,11 +390,23 @@ export function ThreadArrangementSheet() {
     previewRef.current?.setTranslation(0, clampedY, 0);
     const contentY = Math.max(0, y + scrollOffset);
     const currentRows = latest.current.rows;
+    const isBot = current.sourceSection === "bots";
+    // A bot moves only among the bots.
+    const targetRows = isBot
+      ? currentRows.filter((row) => row.section === "bots" && row.thread)
+      : currentRows;
     const target =
-      currentRows.find((row) => contentY < row.offset + row.height) ?? currentRows.at(-1);
+      targetRows.find((row) => contentY < row.offset + row.height) ?? targetRows.at(-1);
     let destination: Destination | null = null;
     let assignments: ReturnType<typeof planners.pinned> = null;
-    if (
+    if (target && isBot) {
+      const candidate: Destination = {
+        targetId: target.key,
+        placement: contentY < target.offset + target.height / 2 ? "before" : "after",
+      };
+      if (y >= 0 && y <= height && latest.current.planBotMove(keyOf(current.thread), candidate))
+        destination = candidate;
+    } else if (
       target &&
       y >= 0 &&
       y <= height &&
@@ -436,9 +477,28 @@ export function ThreadArrangementSheet() {
       return;
     }
     drag.current = null;
+    if (current.sourceSection === "bots") {
+      impactHaptic();
+      botOrder.move(bots, keyOf(current.thread), current.destination);
+      stop();
+      return;
+    }
     void moveThread(current.thread, current.destination).finally(stop);
   };
 
+  const step = (row: Row, direction: "up" | "down") => {
+    if (!row.thread) return;
+    if (row.section === "bots") {
+      botOrder.move(bots, row.key, direction);
+      return;
+    }
+    const ordered = row.section === "pinned" ? sections.arrangeablePinned : sections.active;
+    const place = threadStepPlace(ordered, row.key, direction);
+    const moved = ordered.find((thread) => keyOf(thread) === place?.movedId);
+    if (place && moved) void moveThread(moved, place.destination);
+  };
+  // The bots, when there are any, come before the sections the preview places.
+  const listTop = rows.find((row) => row.key === "pinned")?.offset ?? 0;
   const visiblePreview = preview?.orderVersion === orderVersion ? preview : null;
   const lastRow = rows.at(-1);
   const contentHeight = (lastRow ? lastRow.offset + lastRow.height : 0) + Math.max(bottomInset, 24);
@@ -449,7 +509,7 @@ export function ThreadArrangementSheet() {
   const targetRow = destination
     ? rows.find(
         (row) =>
-          row.section === destination.section &&
+          row.section === (destination.section ?? "bots") &&
           row.key === (destination.targetId ?? destination.section),
       )
     : undefined;
@@ -511,7 +571,9 @@ export function ThreadArrangementSheet() {
               const planner =
                 item.section === "pinned" || item.section === "active"
                   ? planners[item.section]
-                  : null;
+                  : item.section === "bots"
+                    ? planBotMove
+                    : null;
               const configLoaded = thread ? configs.has(thread.environmentId) : false;
               const canMoveUp = thread ? planner?.(item.key, "up") != null : false;
               const canMoveDown = thread ? planner?.(item.key, "down") != null : false;
@@ -532,7 +594,7 @@ export function ThreadArrangementSheet() {
                   });
                 }
                 for (const section of ["pinned", "active", "settled"] as const) {
-                  if (section === item.section) continue;
+                  if (section === item.section || item.section === "bots") continue;
                   const label = threadDragAction(item.section, section, m);
                   if (!label) continue;
                   if (section === "settled" || (section === "active" && activeAutoSorted)) {
@@ -572,7 +634,7 @@ export function ThreadArrangementSheet() {
                 item.key === sourceRow?.key ? undefined : previewTops?.get(item.key);
               const gapOffset =
                 previewTop !== undefined
-                  ? previewTop - item.offset
+                  ? listTop + previewTop - item.offset
                   : sourceRow && insertionOffset !== undefined
                     ? threadDragGapOffset(
                         item.offset,
@@ -582,14 +644,16 @@ export function ThreadArrangementSheet() {
                       )
                     : 0;
 
+              // Bots move on this device first, so an offline one can too.
               const handleDisabled =
-                dropBusy ||
-                pendingOrder !== null ||
-                (thread !== undefined &&
-                  ((item.section === "pinned" && thread.pinnedAt == null) ||
-                    holdingEnvironmentIds.has(thread.environmentId) ||
-                    (!listEnvironments.pinReorderEnvironmentIds.has(thread.environmentId) &&
-                      !listEnvironments.activeReorderEnvironmentIds.has(thread.environmentId))));
+                item.section !== "bots" &&
+                (dropBusy ||
+                  pendingOrder !== null ||
+                  (thread !== undefined &&
+                    ((item.section === "pinned" && thread.pinnedAt == null) ||
+                      holdingEnvironmentIds.has(thread.environmentId) ||
+                      (!listEnvironments.pinReorderEnvironmentIds.has(thread.environmentId) &&
+                        !listEnvironments.activeReorderEnvironmentIds.has(thread.environmentId)))));
 
               return (
                 <ArrangementRow
@@ -617,8 +681,7 @@ export function ThreadArrangementSheet() {
                         onEnd={finish}
                         menuItems={menuItems}
                         onMenuSelect={(id) => {
-                          if (id === "up") void moveThread(thread, "up");
-                          else if (id === "down") void moveThread(thread, "down");
+                          if (id === "up" || id === "down") step(item, id);
                           else if (id.startsWith("section:")) {
                             const targetSection = id.slice("section:".length) as
                               | "pinned"
@@ -729,7 +792,7 @@ export function ThreadArrangementSheet() {
             >
               {visiblePreview.thread.title}
             </Text>
-            {visiblePreview.destination?.section ? (
+            {visiblePreview.sourceSection !== "bots" && visiblePreview.destination?.section ? (
               <Text fontSize={12} color={theme.muted} numberOfLines={1} iosRenderer="label">
                 {threadDragAction(
                   visiblePreview.sourceSection,

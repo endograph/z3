@@ -5,7 +5,12 @@
 import { isBotThread, planBotTagChanges } from "@t3tools/contracts/botThreads";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { resolveTideStatus, sortBotThreads } from "@t3tools/client-runtime/state/bots";
+import {
+  type BotOrderKeyOf,
+  type LocalBotOrder,
+  resolveTideStatus,
+  sortBotThreads,
+} from "@t3tools/client-runtime/state/bots";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import {
   isThreadWorking,
@@ -39,6 +44,8 @@ export interface LocalSidebarBotsState {
   readonly collapsed: boolean;
   /** scopedThreadKey -> bot tag writes waiting for the thread's server. */
   readonly pending: Readonly<Record<string, PendingBotAssignment>>;
+  /** Where bots were dragged to, until their servers have it. Absent before the first drag. */
+  readonly order?: LocalBotOrder;
 }
 
 export const EMPTY_LOCAL_SIDEBAR_BOTS_STATE: LocalSidebarBotsState = {
@@ -56,6 +63,7 @@ export const StoredLocalSidebarBotsStateSchema = Schema.Struct({
   version: Schema.Literal(1),
   collapsed: Schema.Boolean,
   pending: Schema.Record(Schema.String, PendingBotAssignmentSchema),
+  order: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
 });
 
 const decodeStoredLocalBotsState = Schema.decodeSync(
@@ -93,7 +101,18 @@ export function setPendingBotAssignments(
   if (threadKeys.length === 0) return state;
   const pending = { ...state.pending };
   for (const threadKey of threadKeys) pending[threadKey] = { isBot, at };
-  return { ...state, pending };
+  if (isBot || state.order === undefined) return { ...state, pending };
+  // A bot marked again later starts without its old place, as on its server.
+  const order = { ...state.order };
+  for (const threadKey of threadKeys) delete order[threadKey];
+  return { ...state, pending, order };
+}
+
+export function setLocalBotOrder(
+  state: LocalSidebarBotsState,
+  order: LocalBotOrder,
+): LocalSidebarBotsState {
+  return state.order === order ? state : { ...state, order };
 }
 
 export function setLocalBotsCollapsed(
@@ -358,6 +377,7 @@ export function selectDesktopBotThreads<T extends EnvironmentThreadShell>(input:
   readonly botThreadKeys: ReadonlySet<string>;
   readonly serverConfigs: ReadonlyMap<EnvironmentId, unknown> | ReadonlySet<EnvironmentId>;
   readonly now: string;
+  readonly orderKeyOf: BotOrderKeyOf;
   readonly delegatedUnderParent?: ReadonlySet<string> | undefined;
 }): T[] {
   if (input.botThreadKeys.size === 0) return [];
@@ -377,5 +397,5 @@ export function selectDesktopBotThreads<T extends EnvironmentThreadShell>(input:
     if (section === "pinned" || section === "settled") continue;
     bots.push(thread);
   }
-  return sortBotThreads(bots, Date.parse(input.now));
+  return sortBotThreads(bots, Date.parse(input.now), input.orderKeyOf);
 }

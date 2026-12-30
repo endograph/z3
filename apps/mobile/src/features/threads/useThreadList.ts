@@ -31,7 +31,11 @@ import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../../state/ol
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
 import { resolveThreadListSnoozePresetsByEnvironment } from "./threadList";
 import { computeThreadMoveAvailability } from "./threadOrder";
-import { botOrderTimeMs, sortBotThreads } from "@t3tools/client-runtime/state/bots";
+import {
+  type BotOrderKeyOf,
+  botOrderTimeMs,
+  sortBotThreads,
+} from "@t3tools/client-runtime/state/bots";
 import { partitionBotThreads } from "./botThreads";
 
 /**
@@ -182,6 +186,7 @@ export function useThreadList(input: {
   readonly settledLimit: number;
   readonly now: string;
   readonly pendingOrder: LayoutInput["pendingOrder"];
+  readonly botOrderKeyOf: BotOrderKeyOf;
   readonly shelfPreferencesLoaded: boolean;
   readonly toggledGroupKeys?: ReadonlySet<string>;
   readonly workingShelfEnabled: boolean;
@@ -233,8 +238,8 @@ export function useThreadList(input: {
   const unsortedBots = botPartition?.bots ?? EMPTY_BOT_THREADS;
   const botOrderMs = botOrderTimeMs(unsortedBots, Date.parse(input.now));
   const botThreads = useMemo(
-    () => sortBotThreads(unsortedBots, botOrderMs),
-    [unsortedBots, botOrderMs],
+    () => sortBotThreads(unsortedBots, botOrderMs, input.botOrderKeyOf),
+    [unsortedBots, botOrderMs, input.botOrderKeyOf],
   );
   const listThreads = botPartition?.nonBots ?? threads;
   // Section order does not depend on reorder permissions, so host readiness updates skip re-sorting.
