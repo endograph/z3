@@ -77,6 +77,7 @@ import { findForMessageMatch, openThreadFindOnQuery } from "./chat/threadFindSto
 import {
   threadRuntimeCanArchive,
   type EnvironmentThreadShell,
+  resolveThreadProviderStack,
 } from "@t3tools/client-runtime/state/models";
 import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
 import {
@@ -119,7 +120,6 @@ import {
   threadTraversalDirectionFromCommand,
 } from "../keybindings";
 import { isModelPickerOpen } from "../modelPickerVisibility";
-import { isMacPlatform } from "~/lib/utils";
 import { readLocalApi } from "../localApi";
 import { writeCopyLink } from "../state/copyLinks";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
@@ -321,6 +321,7 @@ import {
 } from "../composerDraftStore";
 import { useComposerHandleContext } from "../composerHandleContext";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
+import { hasModKey } from "../shortcutModifierState";
 import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
 import {
   activeSearchResultIndex,
@@ -329,9 +330,11 @@ import {
   SidebarThreadSearchResults,
 } from "./sidebar/SidebarSearchResults";
 import {
+  SidebarRowTargetsGroup,
   SidebarThreadRow,
   SortableThreadRow,
   type SidebarProviderEntry,
+  type SidebarRowPage,
   type SidebarSweepAction,
 } from "./sidebar/SidebarThreadRow";
 import {
@@ -1569,6 +1572,24 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       });
     },
   );
+  const openRowPage = useStableCallback((thread: SidebarThreadSummary, page: SidebarRowPage) => {
+    const { environmentId, projectId } = thread;
+    if (page === "environment") return openEnvironment(environmentId);
+    if (page === "provider") {
+      if (isMobile) setOpenMobile(false);
+      void router.navigate({
+        to: "/settings/providers",
+        search: { environmentId, instanceId: resolveThreadProviderStack(thread).at(-1) },
+      });
+      return;
+    }
+    const projectGroup = projectGroupsRef.current.find((group) =>
+      group.memberProjectRefs.some(
+        (ref) => ref.environmentId === environmentId && ref.projectId === projectId,
+      ),
+    );
+    if (projectGroup) openProjectSettings(projectGroup, { environmentId, projectId });
+  });
   const { canPinProjectGroup: canPinProject, setProjectGroupPinned } = useProjectPin();
   const [draggedProjectKey, setDraggedProjectKey] = useState<string | null>(null);
   const draggedProject =
@@ -2077,8 +2098,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const readOpensPullRequestsInRightPanel = useStableCallback(() => routeThreadRef !== null);
   const handleThreadClick = (event: ReactMouseEvent, threadRef: ScopedThreadRef) => {
     if (isSidebarNestedLinkClick(event.target)) return;
-    const isMac = isMacPlatform(navigator.platform);
-    const isModClick = isMac ? event.metaKey : event.ctrlKey;
+    const isModClick = hasModKey(event);
     const threadKey = scopedThreadKey(threadRef);
     const openThreadKey =
       routeRowThreadKey !== null && orderedThreadKeysRef.current.includes(routeRowThreadKey)
@@ -4340,7 +4360,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           </SidebarGroup>
         }
       >
-        <SidebarGroup className="flex-1" role="presentation">
+        <SidebarRowTargetsGroup className="flex-1" role="presentation">
           {!showRecentSearches && !isSearchingThreads ? (
             <>
               {!workspace || showInvitations(workspace) ? (
@@ -4568,7 +4588,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     onUnsnooze={attemptUnsnooze}
                     onUnpin={attemptUnpin}
                     onAcknowledgeWoke={acknowledgeWoke}
-                    onOpenEnvironment={openEnvironment}
+                    onOpenRowPage={openRowPage}
                     onFileDropThreads={handleFileDrop}
                   />
                 );
@@ -4753,7 +4773,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           onUnsnooze={attemptUnsnooze}
                           onUnpin={attemptUnpin}
                           onAcknowledgeWoke={acknowledgeWoke}
-                          onOpenEnvironment={openEnvironment}
+                          onOpenRowPage={openRowPage}
                           onFileDropThreads={handleFileDrop}
                         />
                       );
@@ -5079,7 +5099,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               </SidebarSortableContext>
             </DndContext>
           ) : null}
-        </SidebarGroup>
+        </SidebarRowTargetsGroup>
       </SidebarContent>
       <MemberProfileDialog onOpen={navigateToThreadStable} />
       <SidebarChromeFooter isElectron={isElectron} />
