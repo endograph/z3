@@ -33,6 +33,7 @@ import {
   SidebarStageBackdrop,
   useEnvironmentStageLabel,
 } from "../SidebarStageBackdrop";
+import { EnvironmentsRow } from "../environments/EnvironmentsRow";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
@@ -383,6 +384,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
       <div className="-mb-1 flex flex-col gap-2 empty:hidden">
         <SidebarProviderUpdatePill />
         <SidebarUpdateArchitectureWarning />
+        <EnvironmentsRow />
       </div>
       <div className={cn(isElectron && "drag-region")}>
         <SidebarUtilityMenu />

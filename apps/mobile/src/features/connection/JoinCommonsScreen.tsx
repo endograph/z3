@@ -1,6 +1,7 @@
 import { unsupportedEnrollment } from "@t3tools/client-runtime/member-people";
 import { linkNoticeAtom } from "../../state/linkNotice";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
+import { applyFilter, defaultFilter } from "@t3tools/client-runtime/state/thread-workspaces";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import {
@@ -32,6 +33,7 @@ import {
   environmentConnectedAtom,
   pairEnvironment,
 } from "../../state/use-remote-environment-registry";
+import { useThreadWorkspaces } from "../home/home-list-options";
 import { useWorkspaceTabControls } from "../layout/workspace/WorkspaceTabsContext";
 import { memberIdentity } from "../multiplayer/memberDevice";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
@@ -43,8 +45,10 @@ const NOT_CONNECTED = Atom.make(false);
 function useOpenEnvironmentThreads() {
   const navigation = useNavigation();
   const tabs = useWorkspaceTabControls();
+  const { list, update } = useThreadWorkspaces();
   return (environmentId: EnvironmentId) => {
     if (appAtomRegistry.get(environmentCatalog.catalogValueAtom).entries.size > 1) {
+      void update(applyFilter(list, { ...defaultFilter, environments: [environmentId] }));
     }
     tabs?.dispatch({ type: "select", tab: "threads" });
     resetRootStack(navigation, (state) => ({

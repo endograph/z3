@@ -1,3 +1,10 @@
+import { filterOwnTasks } from "@t3tools/client-runtime/state/thread-workspaces";
+import { useThreadsOfInterest } from "../multiplayer/useMultiplayer";
+import { useThreadWorkspaces } from "./home-list-options";
+import {
+  showInvitations,
+  type ThreadFilter,
+} from "@t3tools/client-runtime/state/thread-workspaces";
 import {
   createListedThreadGroupsCache,
   createThreadGroupDestinationsCache,
@@ -157,9 +164,10 @@ interface HomeScreenProps {
   readonly onSelectionChange: (
     next: ThreadSelectionState | ((current: ThreadSelectionState) => ThreadSelectionState),
   ) => void;
-  readonly onHasSelectableThreadsChange?: (hasSelectableThreads: boolean) => void;
   readonly bulkActions: BulkThreadListHandlers;
   readonly onOpenThread: OpenThread;
+  readonly filter: ThreadFilter;
+  readonly botCandidates: readonly EnvironmentThreadShell[];
   readonly projects: ReadonlyArray<EnvironmentProject>;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly pendingTasks: ReadonlyArray<PendingNewTask>;
@@ -174,8 +182,6 @@ interface HomeScreenProps {
   readonly projectSortOrder: HomeProjectSortOrder;
   readonly projectGroupingMode: SidebarProjectGroupingMode;
   readonly onSearchQueryChange: (query: string) => void;
-  readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
-  readonly onProjectChange: (projectKey: string | null) => void;
   readonly onAddConnection: () => void;
   readonly onOpenSettings: () => void;
   readonly onStartNewTask: () => void;
@@ -269,7 +275,25 @@ function renderHomeScrollView(props: ScrollViewProps) {
   return <HomeScrollView {...props} />;
 }
 
-export function HomeScreen(props: HomeScreenProps) {
+export function HomeScreen(
+  input: Omit<
+    HomeScreenProps,
+    "filter" | "selectedEnvironmentId" | "selectedProjectKey" | "botCandidates"
+  >,
+) {
+  const { filter, list } = useThreadWorkspaces();
+  const rows = useThreadsOfInterest(input.threads, filter);
+  const props: HomeScreenProps = {
+    ...input,
+    ...rows,
+    filter,
+    selectedEnvironmentId: list.environmentId,
+    selectedProjectKey: list.projectKey,
+    pendingTasks: filterOwnTasks(filter, input.pendingTasks),
+  };
+  return <WorkspaceThreadList {...props} />;
+}
+function WorkspaceThreadList(props: HomeScreenProps) {
   const gt = useGT();
   const rowLayout = useThreadRowLayout();
   const threadSwipes = useThreadSwipes();
@@ -482,7 +506,7 @@ export function HomeScreen(props: HomeScreenProps) {
   const handleUnsettleThread = props.onUnsettleThread;
   const [noticeClearance, setNoticeClearance] = useState(0);
   const [settledVisibleCount, setSettledVisibleCount] = useState(THREAD_LIST_SETTLED_INITIAL_COUNT);
-  const settledResetKey = `${props.selectedEnvironmentId ?? "all"}:${projectScopeKey ?? "all"}:${props.searchQuery.trim()}`;
+  const settledResetKey = JSON.stringify([props.filter, projectScopeKey, props.searchQuery.trim()]);
   const [lastSettledResetKey, setLastSettledResetKey] = useState(settledResetKey);
   if (lastSettledResetKey !== settledResetKey) {
     setLastSettledResetKey(settledResetKey);
@@ -570,6 +594,7 @@ export function HomeScreen(props: HomeScreenProps) {
     olderSettledShelf,
     olderSettledFailed,
   } = useThreadList({
+    botCandidates: props.botCandidates,
     threads: props.threads,
     pendingTasks: props.pendingTasks,
     environmentId: props.selectedEnvironmentId,

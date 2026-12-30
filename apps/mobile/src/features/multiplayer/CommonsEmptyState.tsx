@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { needsPersonalSignIn } from "@t3tools/client-runtime/provider-instance-settings";
+import { applyFilter } from "@t3tools/client-runtime/state/thread-workspaces";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useGT } from "gt-react-native";
 import { View } from "react-native";
@@ -40,12 +41,17 @@ export function CommonsEmptyState(props: {
 }) {
   const gt = useGT();
   const { environmentId } = props;
+  const { list, filter, update } = useThreadWorkspaces();
   const providers = useServerConfigs().get(environmentId)?.providers ?? [];
   const isReady = providers.some(
     (provider) =>
       provider.enabled && provider.installed && provider.auth.status === "authenticated",
   );
   const signIns = isReady ? [] : providers.filter(needsPersonalSignIn);
+  // None of them are this person's, or this would not be shown.
+  const hasOthersThreads = useAtomValue(steadyNavigationThreadShellsAtom, (threads) =>
+    threads.some((thread) => thread.environmentId === environmentId && thread.archivedAt === null),
+  );
   return (
     <View className="items-center gap-5 px-4 py-8">
       <View className="items-center gap-2">
@@ -70,6 +76,15 @@ export function CommonsEmptyState(props: {
         </View>
       ) : isReady ? (
         <Button tone="primary" label={gt`New thread`} onPress={props.onStartNewTask} />
+      ) : null}
+      {hasOthersThreads ? (
+        <View className="items-center">
+          <Button
+            tone="text"
+            label={gt`See everyone's threads`}
+            onPress={() => void update(applyFilter(list, { ...filter, users: [] }))}
+          />
+        </View>
       ) : null}
     </View>
   );

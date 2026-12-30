@@ -197,7 +197,7 @@ it("hides and restores an environment's threads and drafts from the project pick
   const remoteThread = screen.getByText("Thread 1").first();
   await expect.element(draft).toBeInTheDocument();
   await expect.element(remoteThread).toBeInTheDocument();
-  await screen.getByRole("combobox", { name: "Projects", exact: true }).click();
+  await screen.getByRole("combobox", { name: "Workspaces", exact: true }).click();
   await page.getByRole("button", { name: "All environments" }).click();
   await page.getByRole("checkbox", { name: "Studio" }).click();
   await expect.element(screen.getByText("Thread 0").first()).toBeInTheDocument();
@@ -546,8 +546,8 @@ describe("sidebar render isolation", () => {
 
     const rowRenders = () => vi.mocked(SortableThreadRow).mock.calls.length;
     const beforeOpen = rowRenders();
-    await userEvent.click(screen.getByRole("combobox", { name: "Projects", exact: true }));
-    const searchInput = page.getByPlaceholder("Search projects...");
+    await userEvent.click(screen.getByRole("combobox", { name: "Workspaces", exact: true }));
+    const searchInput = page.getByPlaceholder("Search workspaces and projects");
     await expect.element(searchInput).toBeVisible();
 
     await vi.waitFor(() => {
@@ -565,7 +565,7 @@ describe("sidebar render isolation", () => {
     // Highlight an early option via keyboard before manually scrolling far away;
     // aria-activedescendant must keep resolving to that same mounted option.
     const searchInputEl = searchInput.element() as HTMLInputElement;
-    await userEvent.keyboard("{ArrowDown}");
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}");
     let activeIdBeforeScroll = "";
     await vi.waitFor(() => {
       const activeId = searchInputEl.getAttribute("aria-activedescendant");
@@ -618,8 +618,8 @@ describe("sidebar render isolation", () => {
     ]);
 
     vi.mocked(projectFaviconUrlAtom).mockClear();
-    await userEvent.click(screen.getByRole("combobox", { name: "Projects: project-095" }));
-    const reopenedSearch = page.getByPlaceholder("Search projects...");
+    await userEvent.click(screen.getByRole("combobox", { name: "Workspaces" }));
+    const reopenedSearch = page.getByPlaceholder("Search workspaces and projects");
     await expect.element(page.getByText("project-095")).toBeVisible();
     await vi.waitFor(() => expect(requestedMenuProjectCwds().size).toBeGreaterThan(0));
     expect(requestedMenuProjectCwds().has("/projects/project-002")).toBe(false);
@@ -761,6 +761,7 @@ describe("sidebar render isolation", () => {
       </SidebarProvider>,
     );
     using _timers = fakeTimers();
+    await screen.getByRole("button", { name: "Search threads" }).click();
     const search = screen.getByRole("combobox", { name: "Search threads" });
     await userEvent.fill(search, "Threa");
     const results = screen

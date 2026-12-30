@@ -1,3 +1,5 @@
+import { workspaceProjectScope } from "@t3tools/client-runtime/state/thread-workspaces";
+import { readChatWorkspace } from "../hooks/useChatWorkspaces";
 import { AuthPreviewOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
@@ -161,27 +163,31 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
       "chat.new": (event) => {
         const { sidebarExcludedEnvironmentIds, sidebarProjectScopeKeys } =
           useUiStateStore.getState();
-        const excludedEnvironmentIds = new Set(sidebarExcludedEnvironmentIds);
+        const filter = readChatWorkspace();
+        const workspace = filter ? workspaceProjectScope(filter, readProjects()) : null;
+        const excludedEnvironmentIds = new Set(filter ? [] : sidebarExcludedEnvironmentIds);
         const groups = readProjectGroups(excludedEnvironmentIds);
         const settings = getClientSettings();
         const scopeKeys = resolveSidebarProjectScopeKeys({
           groups,
-          keys: sidebarProjectScopeKeys,
+          keys: filter ? [] : sidebarProjectScopeKeys,
           settings: selectProjectGroupingSettings(settings),
         });
         const { activeThread, activeDraftThread } = readThreadContext();
         const visibleGroups = pickableProjectGroups(groups);
         const hasEnvironmentFilter = excludedEnvironmentIds.size > 0;
-        const scopedProjectRef = resolveScopedNewThreadProjectRef({
-          shiftKey: false,
-          scopedProjectGroups:
-            hasEnvironmentFilter && visibleGroups.length === 1
-              ? visibleGroups
-              : settings.boringSidebarEnabled
-                ? []
-                : visibleGroups.filter((group) => scopeKeys.includes(group.projectKey)),
-          viewed: activeThread ?? activeDraftThread,
-        });
+        const scopedProjectRef = workspace?.keys
+          ? workspace.singleProject
+          : resolveScopedNewThreadProjectRef({
+              shiftKey: false,
+              scopedProjectGroups:
+                hasEnvironmentFilter && visibleGroups.length === 1
+                  ? visibleGroups
+                  : settings.boringSidebarEnabled
+                    ? []
+                    : visibleGroups.filter((group) => scopeKeys.includes(group.projectKey)),
+              viewed: activeThread ?? activeDraftThread,
+            });
         if (scopedProjectRef) {
           claim(event);
           void handleNewThread(readNewThreadProjectRef(scopedProjectRef));

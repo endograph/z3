@@ -109,8 +109,10 @@ import {
 } from "./threadGroupActions.ts";
 import { threadPrBadge } from "./threadPrBadge.ts";
 import { rememberActiveThreadSearch } from "./threadSearchHistory.ts";
+import { viewEnvironment } from "./viewEnvironment.ts";
 import {
   HighlightedTitle,
+  withOwnerPill,
   renderThreadRowToken,
   searchTitleParts,
   ThreadRowLines,
@@ -746,6 +748,9 @@ interface ThreadCardLive {
 }
 
 interface ThreadCardProps {
+  readonly displayTitle?: string;
+  readonly ownerPill?: ReactNode;
+  readonly watching?: boolean;
   readonly thread: EnvironmentThreadShell;
   readonly wokeAt: string | null;
   readonly pinned: boolean;
@@ -857,7 +862,8 @@ export function threadCardLines(props: ThreadCardProps, theme: Theme, m: Message
       content={{
         tone,
         environmentId: thread.environmentId,
-        title: thread.title,
+        title: props.displayTitle ?? thread.title,
+        ownerPill: props.ownerPill,
         titleColor: card.muteTitle ? tone.muted : tone.foreground,
         titleDimmed: thread.titleRegeneration != null,
         searchQuery: context.titleQuery,
@@ -889,6 +895,7 @@ export function threadCardLines(props: ThreadCardProps, theme: Theme, m: Message
               },
         environmentLabel: context.environmentLabel,
         environmentMachine: context.machine,
+        watching: props.watching,
         agents: provider,
         subagents: thread.runningSubagentCount ?? 0,
         timeLabel: props.timeLabel,
@@ -1036,7 +1043,7 @@ function defaultThreadCard(
 ) {
   const { thread, context, live } = props;
   const card = threadCardStatus(thread, props.wokeAt, context);
-  const cardTitleParts = searchTitleParts(thread.title, context.titleQuery);
+  const cardTitleParts = searchTitleParts(props.displayTitle ?? thread.title, context.titleQuery);
   const pr = threadPrBadge(thread);
   const provider = threadCardProvider(thread, context);
   const fadeOpacity = card.fade ? FADE_OPACITY : 1;
@@ -1065,6 +1072,7 @@ function defaultThreadCard(
             )}
           </View>
         )}
+        {props.ownerPill}
         {cardTitleParts === null ? (
           <Text
             fontSize={16}
@@ -1077,7 +1085,7 @@ function defaultThreadCard(
               card.fade || thread.titleRegeneration != null ? OPACITY_DIM_STYLE : OPACITY_FULL_STYLE
             }
           >
-            {thread.title}
+            {props.displayTitle ?? thread.title}
           </Text>
         ) : (
           <View layout={FLEX_ONE_LAYOUT}>
@@ -1334,6 +1342,7 @@ function ThreadListRowView(props: ThreadRowData) {
     watch,
     m(msg("Read only")),
   );
+  const displayTitle = other ? thread.title : prefix + thread.title;
   const snoozedRow = item.item.snoozed;
   const project = context.project;
   const canOperate = !readOnly && context.canOperate;
@@ -1342,7 +1351,7 @@ function ThreadListRowView(props: ThreadRowData) {
   const triageOnly = !denied && !canOperate;
 
   const regenerating = thread.titleRegeneration != null;
-  const folderTitleParts = searchTitleParts(thread.title, context.titleQuery);
+  const folderTitleParts = searchTitleParts(displayTitle, context.titleQuery);
 
   // The snooze gate only changes at the queued-turn grace expiry, so wake just past it.
   const snoozeGateExpiryMs = context.snoozeSupported
@@ -1450,6 +1459,9 @@ function ThreadListRowView(props: ThreadRowData) {
         return;
       case "mark-unread":
         Actions.markThreadUnread(thread);
+        return;
+      case "view-environment":
+        viewEnvironment(thread.environmentId);
         return;
       case "share":
         navigation.push("ShareThread", {
@@ -1749,6 +1761,32 @@ function ThreadListRowView(props: ThreadRowData) {
         ? SIDEBAR_CARD_CONTAINER_LAYOUT
         : CARD_CONTAINER_LAYOUT
       : null;
+  const ownerColor = context.selected ? tone.foreground : theme.primary;
+  const ownerPill = other ? (
+    <Pressable
+      onPress={() =>
+        navigation.push("MemberProfile", {
+          environmentId: thread.environmentId,
+          memberId: other.id,
+        })
+      }
+      layout={{
+        paddingHorizontal: 8,
+        height: TITLE_LINE_HEIGHT,
+        justifyContent: "center",
+        maxWidth: 120,
+      }}
+      style={{
+        background: themeColorWithAlpha(ownerColor, 0.1),
+        cornerRadius: TITLE_LINE_HEIGHT / 2,
+      }}
+    >
+      <Text fontWeight="medium" fontSize={14} numberOfLines={1} color={ownerColor}>
+        {watch === "unread" ? "● " : ""}
+        {memberHandle(other.name)}
+      </Text>
+    </Pressable>
+  ) : null;
   const body =
     cardLayout !== null ? (
       grouped ? (
@@ -1756,6 +1794,9 @@ function ThreadListRowView(props: ThreadRowData) {
           {threadCardLines(
             {
               thread,
+              displayTitle,
+              ownerPill,
+              watching,
               wokeAt: item.item.wokeAt,
               pinned: item.item.pinned,
               hasQueuedMessages: item.hasQueuedMessages,
@@ -1778,6 +1819,9 @@ function ThreadListRowView(props: ThreadRowData) {
         (usesCustomLayout ? threadCardLines : defaultThreadCard)(
           {
             thread,
+            displayTitle,
+            ownerPill,
+            watching,
             wokeAt: item.item.wokeAt,
             pinned: item.item.pinned,
             hasQueuedMessages: item.hasQueuedMessages,
@@ -1826,28 +1870,31 @@ function ThreadListRowView(props: ThreadRowData) {
           </>
         )}
         <View layout={FLEX_ONE_LAYOUT}>
-          {folderTitleParts === null ? (
-            <Text
-              fontSize={16}
-              lineHeight={TITLE_LINE_HEIGHT}
-              fontWeight={inFolder && !folderCard?.recede ? "medium" : "regular"}
-              color={
-                tone.status ?? (inFolder && !folderCard?.muteTitle ? tone.foreground : tone.muted)
-              }
-              numberOfLines={1}
-              iosRenderer="core-text"
-              style={regenerating || folderCard?.fade ? OPACITY_DIM_STYLE : OPACITY_FULL_STYLE}
-            >
-              {thread.title}
-            </Text>
-          ) : (
-            <HighlightedTitle
-              parts={folderTitleParts}
-              color={
-                tone.status ?? (inFolder && !folderCard?.muteTitle ? tone.foreground : tone.muted)
-              }
-              style={regenerating || folderCard?.fade ? OPACITY_DIM_STYLE : OPACITY_FULL_STYLE}
-            />
+          {withOwnerPill(
+            ownerPill,
+            folderTitleParts === null ? (
+              <Text
+                fontSize={16}
+                lineHeight={TITLE_LINE_HEIGHT}
+                fontWeight={inFolder && !folderCard?.recede ? "medium" : "regular"}
+                color={
+                  tone.status ?? (inFolder && !folderCard?.muteTitle ? tone.foreground : tone.muted)
+                }
+                numberOfLines={1}
+                iosRenderer="core-text"
+                style={regenerating || folderCard?.fade ? OPACITY_DIM_STYLE : OPACITY_FULL_STYLE}
+              >
+                {displayTitle}
+              </Text>
+            ) : (
+              <HighlightedTitle
+                parts={folderTitleParts}
+                color={
+                  tone.status ?? (inFolder && !folderCard?.muteTitle ? tone.foreground : tone.muted)
+                }
+                style={regenerating || folderCard?.fade ? OPACITY_DIM_STYLE : OPACITY_FULL_STYLE}
+              />
+            ),
           )}
           {context.searchMatch === undefined ? null : (
             <SearchMatchExcerpt
@@ -2253,6 +2300,7 @@ function threadRowMenu(input: {
       : []),
   ];
   const copy: RowMenuAction[] = [
+    { id: "view-environment", title: m(msg("View environment")), image: "server.rack" },
     { id: "copy-thread", title: m(msg("Copy thread")), image: "text.bubble" },
     { id: "copy-thread-id", title: m(msg("Copy thread ID")), image: "doc.on.doc" },
   ];

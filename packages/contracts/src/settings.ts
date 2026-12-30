@@ -1542,7 +1542,29 @@ export function codexMcpToolApprovalKey(approval: CodexMcpToolApproval): string 
   return JSON.stringify([approval.projectId, approval.instanceId, approval.server, approval.tool]);
 }
 
+const WorkspaceName = TrimmedNonEmptyString.check(Schema.isMaxLength(120));
+const WorkspaceGroup = Schema.Struct({
+  environments: Schema.Array(EnvironmentId).check(Schema.isMaxLength(64)),
+  projects: Schema.Array(
+    Schema.Struct({ environmentId: EnvironmentId, projectId: ProjectId }),
+  ).check(Schema.isMaxLength(128)),
+  users: Schema.Array(
+    Schema.Union([
+      Schema.Literal("me"),
+      Schema.Struct({ environmentId: EnvironmentId, memberId: TrimmedNonEmptyString }),
+    ]),
+  ).check(Schema.isMaxLength(128)),
+});
+export const SavedChatWorkspace = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  name: WorkspaceName,
+  groups: Schema.Array(WorkspaceGroup).check(Schema.isMinLength(1), Schema.isMaxLength(32)),
+});
+export type SavedChatWorkspace = typeof SavedChatWorkspace.Type;
+const ChatWorkspaces = Schema.Array(SavedChatWorkspace).check(Schema.isMaxLength(100));
+
 export const ServerSettings = Schema.Struct({
+  chatWorkspaces: ChatWorkspaces.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.
   favorites: Schema.NullOr(ModelFavorites).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   providerModelPreferences: Schema.NullOr(ProviderModelPreferences).pipe(
@@ -2338,6 +2360,7 @@ const ModelSelectionPatch = Schema.Struct({
 });
 
 export const ServerSettingsPatch = Schema.Struct({
+  chatWorkspaces: Schema.optionalKey(ChatWorkspaces),
   rememberCodexMcpToolApproval: Schema.optionalKey(CodexMcpToolApproval),
   revokeCodexMcpToolApprovals: Schema.optionalKey(Schema.Array(CodexMcpToolApproval)),
   setModelFavorites: Schema.optionalKey(
@@ -2579,6 +2602,7 @@ export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;
  */
 export const ClientServerSettingsPatch = ServerSettingsPatch.mapFields(
   Struct.omit([
+    "chatWorkspaces",
     "rememberCodexMcpToolApproval",
     "telemetryTier",
     "telemetryTierUpdatedAt",

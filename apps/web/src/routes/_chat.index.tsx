@@ -38,6 +38,7 @@ function ChatIndexRouteView() {
   const { environments, isReady } = useEnvironments();
   const invited = useInvitedEnvironments();
   const hasOnlyInvitations = useHasOnlyInvitations();
+  const primary = usePrimaryEnvironment();
 
   if (authGateState.status === "hosted-static") {
     if (!isReady) return null;
@@ -52,6 +53,17 @@ function ChatIndexRouteView() {
       <Navigate
         to="/environments/$environmentId"
         params={{ environmentId: invitedTo }}
+        search={{}}
+        replace
+      />
+    );
+  }
+
+  if (primary?.serverConfig?.environment.commons === true) {
+    return (
+      <Navigate
+        to="/environments/$environmentId"
+        params={{ environmentId: primary.environmentId }}
         search={{}}
         replace
       />

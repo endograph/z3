@@ -17,6 +17,7 @@ import { useNowAfter, useThreadListNow } from "../../state/threadList.ts";
 import { environmentThreadShells } from "../../state/threads.ts";
 import { alert, chooseOption } from "../../ui/uikit.ts";
 import * as Actions from "../home/threadListActions.ts";
+import { viewEnvironment } from "../home/viewEnvironment.ts";
 
 export function useThreadTitleMenu(
   environmentId: EnvironmentId,
@@ -34,8 +35,17 @@ export function useThreadTitleMenu(
     ...(watching === null
       ? []
       : [{ id: "watch", title: m(watchLabel(watching)), group: "thread", on: false }]),
+    {
+      id: "view-environment",
+      title: m(msg("View environment")),
+      group: "thread",
+      on: false,
+    },
   ];
   const selectReaderItem = (id: string) => {
+    if (id === "view-environment") viewEnvironment(environmentId);
+    else if (id === "watch" && ref && watching !== null)
+      appAtomRegistry.set(threadWatches.status(ref), watching ? "unwatch" : "watch");
   };
   const menu = thread && threadTitleActions(thread, now);
   if (!thread) return undefined;
