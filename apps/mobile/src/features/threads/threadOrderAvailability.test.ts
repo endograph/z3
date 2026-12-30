@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { threadStepPlace } from "@t3tools/client-runtime/state/thread-order";
 
 import {
   computeThreadMoveAvailability,
@@ -152,5 +153,20 @@ describe("computeThreadMoveAvailability matches the reference planner", () => {
       pendingOrder: pending,
     });
     expect(batch.size).toBe(0);
+  });
+});
+
+describe("threadStepPlace", () => {
+  it("names the row a step passes, so rows the list leaves out are not in the way", () => {
+    const ordered = ["a", "b", "c"].map((id) => makeRow(id, "env", null, false));
+    expect(threadStepPlace(ordered, "env:b", "up")).toEqual({
+      targetId: "env:a",
+      placement: "before",
+    });
+    expect(threadStepPlace(ordered, "env:b", "down")).toEqual({
+      targetId: "env:c",
+      placement: "after",
+    });
+    expect(threadStepPlace(ordered, "env:a", "up")).toBe("up");
   });
 });

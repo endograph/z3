@@ -86,6 +86,7 @@ import {
 import { useWorkspaceListEmptyTopInset } from "../layout/workspace/workspace-list-insets";
 import { useNativeWorkspaceColumnsSupported } from "../../native/NativeWorkspaceColumns";
 import { requestThreadMessageJump } from "@t3tools/client-runtime/thread-message-jump";
+import { botOrder } from "../threads/botOrder";
 import { useThreadListSearchMatches } from "../threads/useThreadListSearchMatches";
 import {
   useThreadListProjectFolders,
@@ -587,6 +588,7 @@ function WorkspaceThreadList(props: HomeScreenProps) {
   } = useThreadListSnoozePresets(snoozePresetsByEnvironmentId, now);
   const resolveProviderInstance = useThreadRowProviderInstanceResolver(providersByEnvironmentId);
   const pendingOrder = usePendingThreadOrder();
+  const botOrderKeyOf = useAtomValue(botOrder.orderKeyOfAtom);
   const {
     layout: threadListLayout,
     items: threadListItems,
@@ -613,6 +615,7 @@ function WorkspaceThreadList(props: HomeScreenProps) {
     settledLimit: settledVisibleCount,
     now,
     pendingOrder,
+    botOrderKeyOf,
     shelfPreferencesLoaded,
     workingShelfEnabled,
     workingShelfExpanded,

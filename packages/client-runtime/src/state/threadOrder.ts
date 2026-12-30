@@ -114,6 +114,24 @@ function resolveStep(
     : { movedId, destination: { targetId: rowId(ordered[last]!), placement: "after" } };
 }
 
+/**
+ * A step within `ordered` as the place beside the row it passes. A list that leaves rows out,
+ * such as bots, needs it: a plain step could pass one of those instead.
+ */
+export function threadStepPlace(
+  ordered: readonly OrderRow[],
+  movedId: string,
+  direction: "up" | "down",
+): ThreadMoveDestination {
+  const step = resolveStep(ordered, movedId, direction);
+  if (step?.movedId !== movedId) return direction;
+  if (step.destination !== direction) return step.destination;
+  const index = ordered.findIndex((row) => rowId(row) === movedId);
+  return direction === "up"
+    ? { targetId: rowId(ordered[index - 1]!), placement: "before" }
+    : { targetId: rowId(ordered[index + 1]!), placement: "after" };
+}
+
 export interface PendingThreadOrder {
   readonly section: "pinned" | "active";
   readonly orderedIds: readonly string[];
