@@ -178,6 +178,7 @@ const normalizeServerSettings = (
   );
 
 export interface SettingsClient {
+  readonly includeChatWorkspaces?: boolean;
   readonly secretReferences: boolean;
   readonly httpUsageLimitSources?: boolean;
 }
@@ -199,6 +200,7 @@ export function redactServerSettingsForClient(
       );
   return redactMcpServerSecrets({
     ...shaped,
+    chatWorkspaces: client.includeChatWorkspaces ? shaped.chatWorkspaces : [],
     observability: mapObservabilityUrls(shaped.observability, redactConfiguredUrl),
     secretProviders: withoutUnknownSecretProviderConfigs(shaped),
     // Older clients decode only "cliproxy" sources and reject the whole settings payload otherwise.

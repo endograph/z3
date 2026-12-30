@@ -251,6 +251,7 @@
     "./state/workspace": "./src/state/workspace.ts",
     "./icon-search": "./src/iconSearch.ts",
     "./thread-group-editor": "./src/threadGroupEditor.ts",
+    "./state/thread-workspaces": "./src/state/threadWorkspaces.ts",
     "./state/environment-page": "./src/state/environmentPage.ts",
     "./state/follows": "./src/state/follows.ts",
     "./state/multiplayer": "./src/state/multiplayer.ts",

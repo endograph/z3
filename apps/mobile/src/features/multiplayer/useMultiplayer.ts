@@ -1,3 +1,4 @@
+import { workspaceRows, type ThreadFilter } from "@t3tools/client-runtime/state/thread-workspaces";
 import { threadWatches } from "../../state/threadWatches";
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -55,6 +56,18 @@ export const useHasSharedEnvironment = () => useAtomValue(sharedEnvironmentsAtom
 /** Null in a personal environment. */
 export const useMultiplayer = (environmentId: EnvironmentId | null) =>
   useAtomValue(environmentId === null ? NOTHING : multiplayerEnvironment.stateAtom(environmentId));
+
+export function useThreadsOfInterest(
+  threads: readonly EnvironmentThreadShell[],
+  filter: ThreadFilter,
+) {
+  return workspaceRows(
+    filter,
+    useOwn(threads),
+    useAtomValue(sharedEnvironmentsAtom),
+    useAtomValue(threadWatches.rowsAtom),
+  );
+}
 
 /** Only this person's own agents wait on them. */
 export const useMyThreads = (threads: ReadonlyArray<EnvironmentThreadShell>) =>

@@ -106,6 +106,7 @@ function StatusFadeIn(props: {
 
 export function WorkspaceConnectionTitle(props: {
   readonly brand: ReactNode;
+  readonly iconOnly?: boolean;
   readonly onPress?: () => void;
   readonly grow?: boolean;
   readonly size?: "navbar" | "pageTitle";
@@ -164,16 +165,18 @@ export function WorkspaceConnectionTitle(props: {
             type="monochrome"
           />
         )}
-        <Text
-          className={cn(
-            "font-t3-bold",
-            status.syncing ? "text-primary-text" : "text-foreground-muted",
-          )}
-          numberOfLines={1}
-          style={{ flexShrink: 1, fontSize: (size === "pageTitle" ? 20 : 16) * scale }}
-        >
-          {status.label}
-        </Text>
+        {props.iconOnly ? null : (
+          <Text
+            className={cn(
+              "font-t3-bold",
+              status.syncing ? "text-primary-text" : "text-foreground-muted",
+            )}
+            numberOfLines={1}
+            style={{ flexShrink: 1, fontSize: (size === "pageTitle" ? 20 : 16) * scale }}
+          >
+            {status.label}
+          </Text>
+        )}
       </Pressable>
     </StatusFadeIn>
   );
