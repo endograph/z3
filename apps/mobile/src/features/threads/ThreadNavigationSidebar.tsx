@@ -54,6 +54,7 @@ import {
   steadyNavigationThreadShellsAtom,
   useThreadListOnScreen,
 } from "../../state/threads";
+import { botOrder } from "./botOrder";
 import { useThreadListShelfPreferences } from "./use-thread-list-shelf-preferences";
 import { useThreadListNow } from "./use-thread-list-now";
 import { usePendingThreadOrder } from "../../state/thread-order";
@@ -387,6 +388,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   } = useThreadListSnoozePresets(snoozePresetsByEnvironmentId, now);
   const resolveProviderInstance = useThreadRowProviderInstanceResolver(providersByEnvironmentId);
   const pendingOrder = usePendingThreadOrder();
+  const botOrderKeyOf = useAtomValue(botOrder.orderKeyOfAtom);
   const {
     layout: threadListLayout,
     items: threadListItems,
@@ -413,6 +415,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     settledLimit: settledVisibleCount,
     now,
     pendingOrder,
+    botOrderKeyOf,
     shelfPreferencesLoaded,
     workingShelfEnabled,
     workingShelfExpanded,

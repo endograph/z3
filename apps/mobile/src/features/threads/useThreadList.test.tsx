@@ -21,6 +21,8 @@ import {
 import { isSimpleActiveInsertion } from "./thread-list-scroll-anchor";
 import { useThreadList, useThreadListSnoozePresets } from "./useThreadList";
 
+const noBotOrder = () => null;
+
 vi.mock("../../state/threads", () => ({
   olderSettledThreads: { shelfAtom: vi.fn() },
   threadFamilies: { mountRows: () => () => {} },
@@ -62,6 +64,7 @@ it("reuses a large thread list across tab renders and updates when its inputs ch
     settledLimit: 10,
     now: "2026-01-02T00:00:00.000Z",
     pendingOrder: null,
+    botOrderKeyOf: noBotOrder,
     shelfPreferencesLoaded: true,
     workingShelfEnabled: true,
     workingShelfExpanded: false,
@@ -346,6 +349,7 @@ it("keeps list layout, resolvers, and unaffected rows stable across 12 hosts bec
       settledLimit: 10,
       now,
       pendingOrder: null,
+      botOrderKeyOf: noBotOrder,
       shelfPreferencesLoaded: true,
       workingShelfEnabled: props.workingShelfEnabled,
       workingShelfExpanded: false,
@@ -550,6 +554,7 @@ it("computes per-row reorderSupported accurately across single pinned, active, s
       settledLimit: 10,
       now,
       pendingOrder: null,
+      botOrderKeyOf: noBotOrder,
       shelfPreferencesLoaded: true,
       workingShelfEnabled: props.workingShelfEnabled,
       workingShelfExpanded: false,

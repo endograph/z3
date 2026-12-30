@@ -1,9 +1,10 @@
-import { isBotThread } from "@t3tools/contracts/botThreads";
+import { botOrderKey, isBotOrderKey, isBotThread } from "@t3tools/contracts/botThreads";
 import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { effectiveSnoozed } from "./threadSettled.ts";
 import { subagentParent, type EnvironmentThreadShell } from "./models.ts";
-import { toSortableTimestamp } from "./threadSort.ts";
+import { type ThreadMoveDestination, threadOrderAfterMove } from "./threadOrder.ts";
+import { planPinnedReorder, toSortableTimestamp } from "./threadSort.ts";
 import {
   resolveThreadListRowStatus,
   resolveThreadListStatus,
@@ -28,7 +29,8 @@ export type BotOrderThread = Parameters<typeof resolveThreadListStatus>[0] &
   Pick<
     EnvironmentThreadShell,
     "environmentId" | "id" | "createdAt" | "latestUserMessageAt" | "latestRun"
-  >;
+  > &
+  Partial<BotTags>;
 
 /**
  * The last message sent to the bot or run of it, scheduled ones included. Never `updatedAt`, which
@@ -65,10 +67,35 @@ export function botOrderTimeMs(threads: ReadonlyArray<BotOrderThread>, nowMs: nu
   return latest;
 }
 
-/** Active bots oldest-first, so faces stay put; then inactive ones, last used first. */
+type BotRef = Pick<EnvironmentThreadShell, "environmentId" | "id">;
+
+/** The place a bot was dragged to, as an order key; null for one nobody placed. */
+export type BotOrderKeyOf = (thread: BotRef & Partial<BotTags>) => string | null;
+type BotTags = { readonly source: { readonly tags?: ReadonlyArray<string> | undefined } };
+
+/** Order keys kept on this device, by `environmentId:threadId`. They win over saved ones. */
+export type LocalBotOrder = Readonly<Record<string, string>>;
+
+/** Another person's saved order says nothing about this person's list. */
+export function createBotOrderKeyOf(
+  local: LocalBotOrder,
+  isSomeoneElses: (thread: BotRef) => boolean,
+): BotOrderKeyOf {
+  return (thread) => {
+    const kept = local[threadKey(thread)];
+    if (kept !== undefined && isBotOrderKey(kept)) return kept;
+    return isSomeoneElses(thread) ? null : botOrderKey(thread.source?.tags);
+  };
+}
+
+/**
+ * Placed bots in their saved order, however long unused. Then the others: active ones
+ * oldest-first, so faces stay put, and inactive ones, last used first.
+ */
 export function sortBotThreads<T extends BotOrderThread>(
   threads: ReadonlyArray<T>,
   nowMs: number,
+  orderKeyOf: BotOrderKeyOf,
 ): T[] {
   return threads
     .map((thread) => {
@@ -76,13 +103,18 @@ export function sortBotThreads<T extends BotOrderThread>(
       const active = nowMs - lastUsedMs <= BOT_ACTIVE_WINDOW_MS || isBotInUse(thread);
       return {
         thread,
+        orderKey: orderKeyOf(thread),
         inactiveSinceMs: active ? Number.POSITIVE_INFINITY : lastUsedMs,
         createdMs: toSortableTimestamp(thread.createdAt) ?? 0,
-        key: `${thread.environmentId}:${thread.id}`,
+        key: threadKey(thread),
       };
     })
     .sort((left, right) => {
-      if (left.inactiveSinceMs !== right.inactiveSinceMs) {
+      if (left.orderKey !== right.orderKey) {
+        if (left.orderKey === null) return 1;
+        return right.orderKey === null || left.orderKey < right.orderKey ? -1 : 1;
+      }
+      if (left.orderKey === null && left.inactiveSinceMs !== right.inactiveSinceMs) {
         return right.inactiveSinceMs > left.inactiveSinceMs ? 1 : -1;
       }
       return (
@@ -91,6 +123,60 @@ export function sortBotThreads<T extends BotOrderThread>(
       );
     })
     .map(({ thread }) => thread);
+}
+
+/**
+ * Plans a bot's move. The first one places every bot, which fixes the order on screen. Later ones
+ * place the moved bot, and any unplaced bots it now follows; the rest already come after it.
+ * `ordered` is the list on screen, `bots` also the ones it leaves out, whose keys stay reserved.
+ */
+export function createBotMovePlanner(input: {
+  readonly ordered: ReadonlyArray<BotRef & Partial<BotTags>>;
+  readonly bots?: ReadonlyArray<BotRef & Partial<BotTags>> | undefined;
+  readonly orderKeyOf: BotOrderKeyOf;
+}) {
+  const orderedIds = input.ordered.map(threadKey);
+  const savedKeys = new Map(
+    [...(input.bots ?? []), ...input.ordered].map((bot) => [threadKey(bot), input.orderKeyOf(bot)]),
+  );
+  const anyPlaced = orderedIds.some((id) => savedKeys.get(id) != null);
+  // Every bot can be placed: a key its server can't take stays on this device.
+  const writableIds = new Set(orderedIds);
+  return (
+    movedId: string,
+    destination: ThreadMoveDestination,
+  ): ReadonlyMap<string, string> | null => {
+    const nextIds = threadOrderAfterMove(orderedIds, movedId, destination);
+    if (nextIds === null) return null;
+    const placeAll = () => {
+      const visible = new Set(nextIds);
+      const hiddenKeys = new Map([...savedKeys].filter(([id]) => !visible.has(id)));
+      return planPinnedReorder({ orderedIds: nextIds, keysById: hiddenKeys, movedId });
+    };
+    const placed = new Map<string, string>();
+    if (anyPlaced) {
+      const keysById = new Map(savedKeys);
+      const movedIndex = nextIds.indexOf(movedId);
+      const following = nextIds.findIndex((id, i) => i > movedIndex && savedKeys.get(id) == null);
+      const placedIds = following < 0 ? nextIds : nextIds.slice(0, following);
+      for (const [index, id] of placedIds.entries()) {
+        if (id !== movedId && keysById.get(id) != null) continue;
+        const assignments = planPinnedReorder({
+          orderedIds: id === movedId ? placedIds : placedIds.slice(0, index + 1),
+          keysById,
+          movedId: id,
+          writableIds,
+        });
+        for (const { id: assigned, orderKey } of assignments) {
+          keysById.set(assigned, orderKey);
+          placed.set(assigned, orderKey);
+        }
+      }
+    }
+    // Many moves into one gap make its keys longer, up to the tag limit.
+    if (anyPlaced && [...placed.values()].every(isBotOrderKey)) return placed;
+    return new Map(placeAll().map(({ id, orderKey }) => [id, orderKey]));
+  };
 }
 
 /** Faces for the bot row. When they don't all fit, the last slot holds the `+N` count. */
@@ -107,7 +193,7 @@ export interface BotThreadsPartition {
   readonly nonBots: ReadonlyArray<EnvironmentThreadShell>;
 }
 
-function threadKey(thread: Pick<EnvironmentThreadShell, "environmentId" | "id">): string {
+function threadKey(thread: BotRef): string {
   return `${thread.environmentId}:${thread.id}`;
 }
 

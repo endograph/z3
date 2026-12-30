@@ -13,6 +13,7 @@ import {
   defaultFilter,
 } from "@t3tools/client-runtime/state/thread-workspaces";
 import { partitionBotThreads, sortBotThreads } from "@t3tools/client-runtime/state/bots";
+import { botOrder } from "./botOrder.ts";
 import { sharedPeople } from "./WorkspacesScreen.tsx";
 import { foldSearchText } from "@t3tools/shared/path";
 import { peerNoticeMessage } from "@t3tools/client-runtime/member-people";
@@ -768,7 +769,11 @@ function ChatsContent() {
         : partitionBotThreads({ ...workspaceData, now, environmentId: null }),
     [workspaceData, now, searching],
   );
-  const sortedBots = useMemo(() => sortBotThreads(bots, Date.parse(now)), [bots, now]);
+  const botOrderKeyOf = useAtomValueWhileVisible(botOrder.orderKeyOfAtom, focused);
+  const sortedBots = useMemo(
+    () => sortBotThreads(bots, Date.parse(now), botOrderKeyOf),
+    [bots, now, botOrderKeyOf],
+  );
   const activeDraftKey = useAtomValue(newChatDraftAtom, (draft) =>
     inSidebar && selectedSplitDetail?.name === "NewChat" && draft !== null
       ? `${draft.environmentId}:${draft.threadId}`

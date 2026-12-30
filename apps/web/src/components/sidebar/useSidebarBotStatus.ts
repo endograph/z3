@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { useUiStateStore } from "../../uiStateStore";
+import { useBotOrderKeyOf } from "../../sidebarBotsStore";
 import { resolveThreadLastVisitedAt } from "../Sidebar.logic";
 import {
   botsStatusRetentionEqual,
@@ -47,9 +48,11 @@ export function useSidebarBotStatus(
   }
   const parsedNowMinuteMs = Date.parse(`${nowMinute}:00.000Z`);
   const nowMinuteMs = Number.isNaN(parsedNowMinuteMs) ? 0 : parsedNowMinuteMs;
+  const orderKeyOf = useBotOrderKeyOf();
   const botThreads = sortBotThreads(
     unsortedBotThreads,
     botOrderTimeMs(unsortedBotThreads, nowMinuteMs),
+    orderKeyOf,
   );
   const activeListKey = activeThreads.map(threadShellKey).join("\n");
   const botsStatusPartition = partitionBotStatusThreads({

@@ -1,14 +1,19 @@
 /**
  * Live first-class Bots store: reads `bot` (and legacy `group:bots`) tags from app atoms, persists
  * collapsed state + offline pending writes in localStorage, and auto-migrates legacy `group:bots`.
+ * The bots' order lives in the same record; `createBotOrder` sends it.
  */
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import { hasLegacyBotsGroupTag, planBotTagChanges } from "@t3tools/contracts/botThreads";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentPresentation } from "@t3tools/client-runtime/connection";
+import { createBotOrder } from "@t3tools/client-runtime/state/bot-order";
+import type { LocalBotOrder } from "@t3tools/client-runtime/state/bots";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import type { ThreadMoveDestination } from "@t3tools/client-runtime/state/thread-order";
+import * as Atom from "effect/reactivity/Atom";
 import { useEffect, useSyncExternalStore } from "react";
 
 import { subscribeLocalStorageKey, writeLocalStorageValue } from "./hooks/useLocalStorage";
@@ -19,6 +24,7 @@ import {
   PENDING_BOT_ASSIGNMENT_MAX_AGE_MS,
   prunePendingBotAssignments,
   resolveIsBotThread,
+  setLocalBotOrder,
   setLocalBotsCollapsed,
   setPendingBotAssignments,
   SIDEBAR_BOTS_STORAGE_KEY,
@@ -28,9 +34,15 @@ import {
 } from "./sidebarBots";
 import { registerSidebarBotsActions } from "./sidebarBotsActions";
 import { useQuietThreadShells } from "./state/entities";
-import { environmentPresentations } from "./state/presentation";
-import { readEnvironmentScope } from "./state/session";
-import { environmentThreadShells, threadEnvironment } from "./state/threads";
+import { invitedEnvironmentsAtom, sharedEnvironmentsAtom } from "./state/multiplayer";
+import { environmentPresentations, environmentSummaries } from "./state/presentation";
+import { serverEnvironment } from "./state/server";
+import { environmentSession, readEnvironmentScope } from "./state/session";
+import {
+  environmentThreadShells,
+  multiplayerEnvironment,
+  threadEnvironment,
+} from "./state/threads";
 
 const RETRY_AFTER_MS = 60_000;
 
@@ -237,6 +249,50 @@ registerSidebarBotsActions({
   setThreadBot: setSidebarThreadBot,
 });
 
+const NO_LOCAL_ORDER: LocalBotOrder = {};
+
+const localBotOrderAtom = Atom.writable(
+  (get): LocalBotOrder => {
+    if (typeof window !== "undefined") {
+      get.addFinalizer(subscribeLocal(() => get.refreshSelf()));
+    }
+    return readLocalSidebarBotsState().order ?? NO_LOCAL_ORDER;
+  },
+  (ctx, order: LocalBotOrder) => {
+    updateLocalSidebarBotsState((current) => setLocalBotOrder(current, order));
+    ctx.setSelf(order);
+  },
+);
+
+const botOrder = createBotOrder({
+  registry: appAtomRegistry,
+  localAtom: localBotOrderAtom,
+  threadsAtom: environmentThreadShells.quietThreadShellsAtom,
+  connectedEnvironmentIdsAtom: environmentSummaries.connectedEnvironmentIdsAtom,
+  sessionStateAtom: environmentSession.sessionStateAtom,
+  configValueAtom: serverEnvironment.configValueAtom,
+  peopleAtom: multiplayerEnvironment.peopleAtom,
+  sharedEnvironmentsAtom,
+  invitedEnvironmentsAtom,
+  setTag: threadEnvironment.setTag,
+  isBot: (thread) =>
+    resolveIsBotThread(
+      thread.source?.tags,
+      readLocalSidebarBotsState().pending[sidebarBotsThreadKey(thread)],
+    ),
+});
+
+/** Moves a bot within `ordered`, the bots as listed. */
+export function moveSidebarBot(
+  ordered: ReadonlyArray<EnvironmentThreadShell>,
+  threadKey: string,
+  destination: ThreadMoveDestination,
+): void {
+  botOrder.move(ordered, threadKey, destination);
+}
+
+export const useBotOrderKeyOf = () => useAtomValue(botOrder.orderKeyOfAtom);
+
 function runSidebarBotsSync(
   local: LocalSidebarBotsState,
   presentations: Presentations,
@@ -278,7 +334,7 @@ function useLocalSidebarBotsState(): LocalSidebarBotsState {
   );
 }
 
-/** Mounted once in the root route; prunes pending bot writes and migrates legacy `group:bots`. */
+/** Mounted once in the root route; sends pending bot writes and migrates legacy `group:bots`. */
 export function SidebarBotsSyncHost() {
   const local = useLocalSidebarBotsState();
   const presentations = useAtomValue(environmentPresentations.presentationsAtom);
@@ -287,6 +343,8 @@ export function SidebarBotsSyncHost() {
   useEffect(() => {
     runSidebarBotsSync(local, presentations, threads);
   }, [local, presentations, threads]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sends the bots' order as environments connect
+  useEffect(() => botOrder.start(), []);
   return null;
 }
 

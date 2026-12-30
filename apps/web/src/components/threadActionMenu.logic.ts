@@ -25,6 +25,8 @@ export type ThreadActionMenuId =
   | "unsnooze"
   | GroupMenuId
   | "bot:toggle"
+  | "bot:up"
+  | "bot:down"
   | "rename"
   | "avatar:set"
   | "regenerate-title"
@@ -174,6 +176,8 @@ export type SidebarThreadMenuState = Omit<
   "canFind" | "autoSettleEnabled" | "groups" | "isInvited" | "isSomeoneElses" | "supports"
 > & {
   readonly supports: Omit<ThreadActionMenuState["supports"], "autoSettleOptOut">;
+  /** Where the bot is in the bot list, for a bot listed there. */
+  readonly botPlace?: { readonly first: boolean; readonly last: boolean };
   /** Delete asks first only while the confirm setting is on, so only then does it read Delete…. */
   readonly confirmsDelete: boolean;
 };
@@ -191,6 +195,8 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
     "popout",
     "avatar:set",
     "bot:toggle",
+    "bot:up",
+    "bot:down",
     "new-thread-on-branch",
     "project-settings",
     "mark-unread",
@@ -520,6 +526,20 @@ export function buildSidebarThreadMenuItems(
             {
               id: "bot:toggle" as const,
               label: state.isBot ? resolve(msg("Unmark as bot")) : resolve(msg("Mark as bot")),
+            },
+          ]
+        : []),
+      ...(state.botPlace && !(state.botPlace.first && state.botPlace.last)
+        ? [
+            {
+              id: "bot:up" as const,
+              label: resolve(msg("Move up")),
+              disabled: state.botPlace.first,
+            },
+            {
+              id: "bot:down" as const,
+              label: resolve(msg("Move down")),
+              disabled: state.botPlace.last,
             },
           ]
         : []),
