@@ -1,4 +1,4 @@
-import { hasFeature } from "@t3tools/shared/distribution";
+import { distribution, hasFeature } from "@t3tools/shared/distribution";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { pathSetupCommand, resolveCommandPath } from "@t3tools/shared/shell";
 import * as Console from "effect/Console";
@@ -14,7 +14,7 @@ import * as Prompt from "effect/cli/Prompt";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import packageJson from "../../package.json" with { type: "json" };
+import { releaseVersion } from "../cliVersion.ts";
 import {
   generatedWindowsShimTarget,
   isVersionExecutable,
@@ -81,7 +81,8 @@ export const installCli = Effect.fn("cli.install.install")(function* () {
   }
   // Absolute, so the PATH hint never adds a folder that changes with the working directory.
   const binDir = path.resolve(
-    environment.T3CODE_INSTALL_BIN_DIR?.trim() || path.join(home, ".local", "bin"),
+    environment.T3CODE_INSTALL_BIN_DIR?.trim() ||
+      path.join(home, distribution ? ".z3" : ".local", "bin"),
   );
   const name = windows ? "t3.cmd" : "t3";
   const link = path.join(binDir, name);
@@ -261,7 +262,7 @@ export const installCli = Effect.fn("cli.install.install")(function* () {
 const reportInstalled = Effect.fn("cli.install.report")(function* (
   installed: Effect.Success<ReturnType<typeof installCli>>,
 ) {
-  yield* Console.log(`Installed t3 ${packageJson.version} at ${installed.link}.`);
+  yield* Console.log(`Installed t3 ${releaseVersion} at ${installed.link}.`);
   if (installed.shadowedBy !== undefined) {
     const platform = yield* HostProcess.Platform;
     // Command Prompt and PowerShell share no quoted form, so Windows keeps the bare path.
@@ -423,7 +424,7 @@ export const offerCliInstall = Effect.fn("cli.install.offer")(function* <E, R, E
 
   const declinedFile = path.join(runtimeDir, "install-prompt-declined");
   const declined = yield* fs.readFileString(declinedFile).pipe(Effect.orElseSucceed(() => ""));
-  const minor = minorRelease(packageJson.version);
+  const minor = minorRelease(releaseVersion);
   if (declined.trim() === minor) return true;
   if (!(yield* input.foreground)) return true;
 

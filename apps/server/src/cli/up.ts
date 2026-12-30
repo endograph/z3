@@ -12,7 +12,7 @@ import * as GlobalFlag from "effect/cli/GlobalFlag";
 import * as Prompt from "effect/cli/Prompt";
 import * as CliError from "effect/cli/CliError";
 
-import packageJson from "../../package.json" with { type: "json" };
+import { releaseVersion } from "../cliVersion.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { requireServerUpdates } from "../policy/managedUpdates.ts";
 import * as BootService from "../cloud/bootService.ts";
@@ -185,7 +185,7 @@ const formatSetup = (setup: Setup, hints: Hints) => {
       !service.supported
         ? "unavailable"
         : service.installed
-          ? `installed · t3@${service.installedVersion ?? packageJson.version}`
+          ? `installed · t3@${service.installedVersion ?? releaseVersion}`
           : "not installed",
     ],
     ...(setup.connect === null
@@ -331,7 +331,7 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
   const { installedVersion } = before.service;
   const newer =
     installedVersion !== undefined &&
-    compareExactServiceVersions(installedVersion, packageJson.version) > 0;
+    compareExactServiceVersions(installedVersion, releaseVersion) > 0;
   // Asked before anything changes, so a declined restart leaves service.env
   // matching what the running service read when it started.
   // A stopped service of this version is not current, so reconcile starts it;

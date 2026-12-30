@@ -1,3 +1,4 @@
+import { releaseVersion } from "./cliVersion.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -15,7 +16,6 @@ import * as Command from "effect/cli/Command";
 import * as CliError from "effect/cli/CliError";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
-import packageJson from "../package.json" with { type: "json" };
 import type { acpMcpBridgeCommand, acpMcpCallCommand } from "./cli/acpMcpBridge.ts";
 import type { appCommand } from "./cli/app.ts";
 import type { authCommand } from "./cli/auth.ts";
@@ -414,7 +414,7 @@ export const runCliWith = (
     ...(options?.cloudEnabled === undefined ? {} : { cloudEnabled: options.cloudEnabled }),
   }).pipe(
     Effect.flatMap((command) =>
-      Command.runWith(command, { version: options?.version ?? packageJson.version })(args),
+      Command.runWith(command, { version: options?.version ?? releaseVersion })(args),
     ),
   );
 
@@ -458,7 +458,7 @@ export function runCli() {
     Effect.flatMap((proceed) =>
       proceed
         ? makeCli({ args }).pipe(
-            Effect.flatMap((command) => Command.run(command, { version: packageJson.version })),
+            Effect.flatMap((command) => Command.run(command, { version: releaseVersion })),
           )
         : Effect.sync(() => {
             process.exitCode = 130;

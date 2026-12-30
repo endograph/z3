@@ -101,6 +101,7 @@ function Environment({ presentation }: { readonly presentation: EnvironmentPrese
   const mcpUrl = useEnvironmentMcpUrl(presentation, connected);
   const {
     view: update,
+    decide,
     check,
     install,
   } = useEnvironmentUpdate({ environmentId, label, connected, outdated });
@@ -296,6 +297,16 @@ function Environment({ presentation }: { readonly presentation: EnvironmentPrese
               loading={offer.kind === "running"}
               onPress={pressOffer}
             />
+            {decide ? (
+              <ListActionRow icon="xmark" label={gt`Cancel`} onPress={() => decide("cancel")} />
+            ) : null}
+            {decide ? (
+              <ListActionRow
+                icon="arrow.up.circle"
+                label={gt`Interrupt work and update now`}
+                onPress={() => decide("interrupt-waiting")}
+              />
+            ) : null}
           </SettingsSection>
         )}
         {problemRows.length === 0 ? null : (

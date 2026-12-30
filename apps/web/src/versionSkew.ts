@@ -85,10 +85,15 @@ export function resolveVersionMismatch(
 }
 
 export function resolveServerConfigVersionMismatch(
-  serverConfig: Pick<ServerConfig, "environment"> | null | undefined,
+  serverConfig: Pick<ServerConfig, "environment" | "z3Update"> | null | undefined,
   resolve: MessageResolver = mSource,
 ): VersionMismatch | null {
   if (!allowsServerUpdate(serverConfig?.environment.capabilities)) return null;
+  const z3 = serverConfig?.environment.capabilities.z3Version;
+  if (z3)
+    return serverConfig?.z3Update?.latest
+      ? resolveVersionMismatch(z3, serverConfig.z3Update.latest, resolve)
+      : null;
   return resolveVersionMismatch(serverConfig?.environment.serverVersion, APP_VERSION, resolve);
 }
 

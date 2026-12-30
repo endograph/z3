@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   type EnvironmentUpdateCheck,
   environmentUpdateView,
+  z3ReleaseCheck,
 } from "@t3tools/client-runtime/environment-page";
 import { allowsServerUpdate } from "@t3tools/client-runtime/connection";
 import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
@@ -73,6 +74,13 @@ export function useEnvironmentUpdate(input: {
             reportFailure: false,
           })
         : null;
+    const z3 = described?._tag === "Success" ? z3ReleaseCheck(described.value.capabilities) : null;
+    if (z3) {
+      busy.current = false;
+      setChecking(false);
+      setCheck(z3);
+      return;
+    }
     const host = described?._tag === "Success" ? described.value : known;
     const fromVersion = allowsServerUpdate(host?.capabilities) ? host?.serverVersion : undefined;
     const found =
@@ -97,8 +105,11 @@ export function useEnvironmentUpdate(input: {
     const desktop = config?.environment.capabilities.serverSelfUpdate === "desktop-managed";
     const confirmed = await confirmAlert({
       title: m(msg`Update ${{ environment: input.label }}?`),
-      message:
-        desktop && !outdated
+      message: (
+        outdated ? check?.waitForIdle : config?.environment.capabilities.z3Version && !desktop
+      )
+        ? m(msg("The server will restart when work and terminals finish."))
+        : desktop && !outdated
           ? m(
               msg`Install ${{ product: "T3 Code" }} ${{ version: targetVersion }}. The desktop app will close and relaunch. Running threads may be interrupted.`,
             )
@@ -119,7 +130,15 @@ export function useEnvironmentUpdate(input: {
       : await runAtomCommand(
           appAtomRegistry,
           serverEnvironment.updateServer,
-          { environmentId, input: { targetVersion } },
+          {
+            environmentId,
+            input: {
+              targetVersion,
+              ...(config?.environment.capabilities.z3Version && !desktop
+                ? { z3Action: "when-idle" as const }
+                : {}),
+            },
+          },
           { reportFailure: false },
         );
     busy.current = false;
@@ -142,6 +161,24 @@ export function useEnvironmentUpdate(input: {
             m,
           )
         : m(msg("This connection does not have permission to manage the environment."));
+  const waiting =
+    allowed && config?.z3Update?.phase === "waiting" ? config.z3Update.latest : undefined;
+  const decide = async (z3Action: "cancel" | "interrupt-waiting") => {
+    if (!waiting) return;
+    if (
+      z3Action === "interrupt-waiting" &&
+      !(await confirmAlert({
+        title: m(msg("Interrupt work and update now")),
+        message: m(msg("Interrupt everyone’s work and restart the server now?")),
+        confirmTitle: m(msg("Interrupt work and update now")),
+      }))
+    )
+      return;
+    await runAtomCommand(appAtomRegistry, serverEnvironment.stageServerUpdate, {
+      environmentId,
+      input: { targetVersion: waiting, z3Action },
+    });
+  };
   const mayCheck =
     (outdated && config === null) ||
     (allowsServerUpdate(config?.environment.capabilities) &&
@@ -149,6 +186,7 @@ export function useEnvironmentUpdate(input: {
         (connected &&
           allowed &&
           config !== null &&
+          !config.environment.capabilities.z3Version &&
           managedUpdatesDenial(config.managedPolicy, m) === undefined)));
   const checkOnce = useEffectEvent(() => void runCheck());
   const checked = useRef(false);
@@ -166,5 +204,6 @@ export function useEnvironmentUpdate(input: {
     ),
     check: mayCheck ? () => void runCheck() : undefined,
     install,
+    decide: waiting ? decide : undefined,
   };
 }
