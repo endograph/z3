@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { DEFAULT_STORED_SIDEBAR_ROW_LAYOUT, sidebarRowLayoutProblem } from "./sidebarRowLayout.ts";
+import {
+  CLASSIC_STORED_SIDEBAR_ROW_LAYOUT,
+  DEFAULT_STORED_SIDEBAR_ROW_LAYOUT,
+  sidebarRowLayoutProblem,
+} from "./sidebarRowLayout.ts";
 
 describe("sidebarRowLayoutProblem", () => {
   it.each([
@@ -9,9 +13,14 @@ describe("sidebarRowLayoutProblem", () => {
     [{ ...DEFAULT_STORED_SIDEBAR_ROW_LAYOUT, middle: ["title:bold"] }, 'not "bold"'],
     [{ ...DEFAULT_STORED_SIDEBAR_ROW_LAYOUT, middle: ["title", "time"] }, '"time" appears more'],
     [{ ...DEFAULT_STORED_SIDEBAR_ROW_LAYOUT, middle: [], hidden: ["title"] }, "title cannot"],
-    [{ ...DEFAULT_STORED_SIDEBAR_ROW_LAYOUT, hidden: [] }, "Missing: branch"],
+    [{ ...DEFAULT_STORED_SIDEBAR_ROW_LAYOUT, hidden: [] }, "Missing: projectName, branch"],
     [{ ...DEFAULT_STORED_SIDEBAR_ROW_LAYOUT, middle: Array(7).fill("spacer") }, "at most 6"],
   ])("refuses %j", (layout, problem) => {
     expect(sidebarRowLayoutProblem(layout)).toContain(problem);
+  });
+
+  it("accepts both styles, since the guide tells agents to send Classic as written", () => {
+    expect(sidebarRowLayoutProblem(DEFAULT_STORED_SIDEBAR_ROW_LAYOUT)).toBeNull();
+    expect(sidebarRowLayoutProblem(CLASSIC_STORED_SIDEBAR_ROW_LAYOUT)).toBeNull();
   });
 });
