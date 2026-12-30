@@ -1254,6 +1254,7 @@ export function notificationChildThreadId(
     case "command":
     case "monitor":
     case "background_task":
+    case "followed_threads":
     case "system":
       return undefined;
     default:

@@ -397,6 +397,7 @@ import type {
 import { ThreadTimeline } from "./chat/ThreadTimeline";
 import { NativeChildWorkDialog } from "./chat/NativeChildWorkDialog";
 import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
+import { JoinBar } from "./multiplayer/JoinBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveScrollToEndClearance } from "./composerFooterLayout";
 import { ChatHeader } from "./chat/ChatHeader";
@@ -4355,6 +4356,7 @@ export default function ChatView(props: ChatViewProps) {
                   activeThreadKey={activeThreadKey}
                   syncing={threadSyncPhase !== null}
                   detailLoading={threadDetailLoading}
+                  showsFollowed={!embedded && isServerThread}
                   citationRequest={citationRequest}
                   citationHistory={citationHistory}
                   onCiteAssistantText={citeAssistantTextStable}
@@ -4558,6 +4560,13 @@ export default function ChatView(props: ChatViewProps) {
                                     />
                                   ) : null
                                 }
+                              />
+                            ) : null}
+                            {showReadOnlyBar && otherPerson !== null ? (
+                              <JoinBar
+                                threadRef={routeThreadRef}
+                                activeRunId={activeRunningTurnId}
+                                name={otherPerson.name}
                               />
                             ) : null}
                             {!composerMounted ? null : (

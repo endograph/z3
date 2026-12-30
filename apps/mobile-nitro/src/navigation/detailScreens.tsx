@@ -1,3 +1,4 @@
+import { ThreadFollowsScreen } from "../features/multiplayer/ThreadFollowsScreen.tsx";
 import { msg } from "gt-i18n";
 import { createStackNavigator } from "nitro-ui-navigation";
 
@@ -309,6 +310,11 @@ export function detailScreens(m: MessageResolver) {
         name="ThreadGuestShare"
         component={ThreadGuestShareScreen}
         options={{ title: m(msg("Share with guest")) }}
+      />
+      <DetailStack.Screen
+        name="ThreadFollows"
+        component={ThreadFollowsScreen}
+        options={{ title: m(msg("Followed threads")) }}
       />
       <DetailStack.Screen
         name="ThreadHandoff"
