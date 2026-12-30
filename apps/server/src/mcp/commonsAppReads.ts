@@ -9,7 +9,7 @@ import type {
 import * as Predicate from "effect/Predicate";
 import * as Struct from "effect/Struct";
 
-import { COMMONS_APP_TOOLS } from "./McpInvocationContext.ts";
+import { COMMENT_TOOL, isOfferedTo, type McpClientCaller } from "./McpInvocationContext.ts";
 
 /*
  * What an outside app in a commons may ask: which threads there are, how they stand, and what
@@ -24,8 +24,13 @@ const MESSAGE_TYPES: ReadonlySet<string> = new Set([
   "proposed_plan",
 ]);
 
-export const isCommonsAppCall = (here: EnvironmentId, name: string, params: unknown): boolean => {
-  if (!COMMONS_APP_TOOLS.some((tool) => tool === name)) return false;
+export const isCommonsAppCall = (
+  client: McpClientCaller,
+  here: EnvironmentId,
+  name: string,
+  params: unknown,
+): boolean => {
+  if (!isOfferedTo(client, name)) return false;
   // Another environment is reached through this one's own links.
   if (
     Predicate.hasProperty(params, "environmentId") &&
@@ -112,6 +117,9 @@ const isSearch = (
 
 /** Undefined for an answer it does not know, which the app must not get. */
 export const forCommonsApp = (name: string, result: unknown): object | undefined => {
+  if (name === COMMENT_TOOL && Predicate.hasProperty(result, "threadId")) {
+    return { threadId: result.threadId };
+  }
   if (name === "t3_thread_list" && isList(result)) {
     return {
       ...only(result, ["projectId", "currentThreadId", "nextCursor", "total"]),

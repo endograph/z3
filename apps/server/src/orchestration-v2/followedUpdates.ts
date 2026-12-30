@@ -26,7 +26,7 @@ const NAME_LIMIT = 200;
 const LEAST_TEXT = 200;
 
 /** One line that no content can end or leave: quotes, line breaks and tags are all escaped. */
-const encode = (value: Record<string, unknown>) =>
+export const quoteLine = (value: Record<string, unknown>) =>
   JSON.stringify(value).replace(
     /[&<>\u0085\u2028\u2029]/g,
     (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`,
@@ -52,7 +52,7 @@ export const prepareFollowedUpdates = (
     const whole = update.text.trim();
     if (whole === "") continue;
     if (left < LEAST_TEXT) break;
-    const source = encode({
+    const source = quoteLine({
       title: graphemePrefix(update.title, NAME_LIMIT),
       threadId: update.threadId,
       ...(update.environment === undefined
@@ -65,7 +65,7 @@ export const prepareFollowedUpdates = (
     const thread = threads.get(source) ?? threads.size + 1;
     const name = update.person === null ? null : graphemePrefix(update.person, NAME_LIMIT);
     const lineOf = (text: string) =>
-      encode({
+      quoteLine({
         thread,
         writer: update.role === "user" ? "person" : "agent",
         ...(name === null ? {} : update.role === "user" ? { name } : { worksFor: name }),
