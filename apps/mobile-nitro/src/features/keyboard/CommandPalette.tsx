@@ -614,7 +614,11 @@ function OpenCommandPaletteContent() {
         ["files", m(msg("Go to file")), ["open", "files", "browse", "search"]],
         ["terminal", m(msg("Open terminal")), ["shell", "console"]],
         ["review", m(msg("Review changes")), ["diff", "git", "pull request", "merge request"]],
-        ["copyThreadReference", m(msg("Copy PR link or thread")), ["mr", "reference", "clipboard"]],
+        [
+          "copyThreadReference",
+          m(msg("Copy PR link or thread link")),
+          ["mr", "reference", "clipboard"],
+        ],
       ] as const;
       actions.push(
         ...(isInvited ? [] : threadActions).map(([command, title, searchTerms]) => ({

@@ -12,6 +12,7 @@ import { resolveEnvironmentMachineKind, type ServerConfig } from "@t3tools/contr
 import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import * as Option from "effect/Option";
 
+import type { ConnectionCatalogEntry } from "./connection/catalog.ts";
 import {
   connectionErrorText,
   type EnvironmentConnectionPresentation,
@@ -146,6 +147,12 @@ const isLoopbackUrl = (url: string) => {
   return hostname !== undefined && isLocalLoopbackHost(hostname);
 };
 
+/** The addresses this client connects to a machine through. T3 Connect routes have none. */
+export const savedAddresses = (entry: ConnectionCatalogEntry): ReadonlyArray<string> =>
+  connectionRoutes(entry).flatMap((route) =>
+    route.target._tag === "RelayConnectionTarget" ? [] : (routeHttpBaseUrl(route) ?? []),
+  );
+
 /**
  * The catalog's machines other than the thread's own, in catalog order, then those only T3
  * Connect knows. `links` are the thread environment's; an expired one no longer counts as
@@ -170,10 +177,6 @@ export function linkableMachines(input: {
       const reported = (environment.serverConfig?.directEndpoints ?? []).map(
         (endpoint) => endpoint.httpBaseUrl,
       );
-      const routes = connectionRoutes(environment.entry).flatMap((route) => {
-        const url = route.target._tag === "RelayConnectionTarget" ? null : routeHttpBaseUrl(route);
-        return url === null ? [] : [url];
-      });
       const connect = input.connect.get(environment.environmentId)?.environment.endpoint;
       return {
         environmentId: environment.environmentId,
@@ -186,7 +189,7 @@ export function linkableMachines(input: {
         urls: [
           ...new Set([
             ...reported,
-            ...routes,
+            ...savedAddresses(environment.entry),
             ...(connect === undefined ? [] : [connect.httpBaseUrl]),
           ]),
         ].filter((url) => !isLoopbackUrl(url)),

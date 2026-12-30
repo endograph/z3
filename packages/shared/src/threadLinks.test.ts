@@ -11,8 +11,10 @@ import {
   bareThreadLinkHref,
   formatThreadLink,
   guessThreadLinkRef,
+  hasThreadLinks,
   hostedThreadLink,
   parseThreadLinkHref,
+  readThreadLinks,
   replaceThreadLinks,
   threadLinkCandidates,
   threadLinkLabelText,
@@ -425,6 +427,57 @@ describe("hosted thread links", () => {
     expect(parseThreadLinkHref("https://app.t3.codes/threads/env-1")).toBeNull();
     expect(parseThreadLinkHref("https://app.t3.codes/env-1/thread-1")).toBeNull();
     expect(parseThreadLinkHref("https://evil.test/threads/env-1/thread-1")).toBeNull();
+  });
+
+  it("reads launcher links on any host, and links on the origins it is given", () => {
+    const title = titlesIn({ there: { t1: "There", "a:b/c.": "Odd" } });
+    const relabel = (text: string, origins?: ReadonlyArray<string>) =>
+      replaceThreadLinks(readThreadLinks(text, origins), (link) => {
+        const thread = { environmentId: link.environmentId!, threadId: link.threadId };
+        const known = title(thread);
+        return known === undefined ? undefined : `[${known}]`;
+      });
+    const forms = (link: string) =>
+      [
+        `See ${link}.`,
+        `(${link})`,
+        `<${link}>`,
+        `[old](${link})`,
+        `| a |\n| - |\n| ${link} |`,
+        `\`${link}\``,
+        `${link}/extra`,
+        `${link}?prompt=go`,
+      ].join("\n\n");
+    const read = (name: string, link: string) =>
+      [
+        `See [${name}].`,
+        `([${name}])`,
+        `[${name}]`,
+        `[${name}]`,
+        `| a |\n| - |\n| [${name}] |`,
+        `\`${link}\``,
+        `${link}/extra`,
+        `${link}?prompt=go`,
+      ].join("\n\n");
+    for (const [name, path] of [
+      ["There", "there/t1"],
+      ["Odd", "there/a%3Ab%2Fc%2E"],
+    ] as const) {
+      const launcher = `https://links.example/open#/threads/${path}`;
+      expect(relabel(forms(launcher))).toBe(read(name, launcher));
+      const commons = `https://commons.example/threads/${path}`;
+      expect(relabel(forms(commons), ["https://commons.example"])).toBe(read(name, commons));
+      expect(relabel(forms(commons))).toBe(forms(commons));
+      expect(relabel(forms(commons), ["https://other.example"])).toBe(forms(commons));
+      expect(relabel(`x ${launcher}`, ["https://commons.example"])).toBe(`x [${name}]`);
+    }
+    expect(parseThreadLinkHref("https://links.example/open#/environments/there")).toBeNull();
+    expect(
+      parseThreadLinkHref("https://commons.example/environments/there", [
+        "https://commons.example",
+      ]),
+    ).toBeNull();
+    expect(hasThreadLinks("https://commons.example/threads/there/t1")).toBe(false);
   });
 
   it("titles hosted links in every Markdown form and writes them as v2 links", () => {

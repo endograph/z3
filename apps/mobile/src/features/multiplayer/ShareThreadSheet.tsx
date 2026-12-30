@@ -139,7 +139,7 @@ function SharePage({ route }: { route: { name: string; params: ScopedThreadRef }
             <Button
               fullWidth
               icon="doc.on.doc"
-              label={gt`Copy link`}
+              label={link.recipient ? gt`Copy invitation link` : gt`Copy anonymous link`}
               onPress={() => copyTextWithHaptic(link.url, { target: "thread link" })}
             />
             <Text textRole="footnote" className="px-2 text-foreground-muted">
@@ -456,7 +456,7 @@ function InvitedRow({
         <>
           <ListActionRow
             icon="doc.on.doc"
-            label={gt`Copy link`}
+            label={person.kind === "link" ? gt`Copy anonymous link` : gt`Copy invitation link`}
             disabled={busy}
             onPress={() =>
               void withLink((url) => copyTextWithHaptic(url, { target: "thread link" }))

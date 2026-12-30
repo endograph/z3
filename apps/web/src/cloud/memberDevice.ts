@@ -12,6 +12,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { offerAnotherDevice } from "../components/multiplayer/addDeviceOfferStorage";
+import { takeSignInPath } from "../signInDestination";
 import { betaPass } from "./betaPass";
 import { signerLayer } from "./dpop";
 
@@ -161,12 +162,13 @@ export async function browserEnroll(code: string, resume: ReturnType<typeof brow
     body: JSON.stringify({ credential: result.pairingCredential }),
   });
   if (!response.ok) throw new Error("Pairing failed");
+  const path = takeSignInPath();
   if (result.threadId !== undefined && resume) {
     window.location.replace(`/${resume.challenge.environmentId}/${result.threadId}`);
     return;
   }
   offerAnotherDevice();
-  window.location.replace("/");
+  window.location.replace(path);
 }
 
 let finishing: Promise<void> | undefined;

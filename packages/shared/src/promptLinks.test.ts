@@ -2,6 +2,16 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  destinationDeepLink,
+  destinationLink,
+  destinationPath,
+  launcherLinkBase,
+  type LinkDestination,
+  parseDestinationPath,
+  parseLauncherLink,
+  parseWebDestinationLink,
+} from "./destinationLinks.ts";
+import {
   buildNewThreadLink,
   parseNewThreadLink,
   parseThreadLinkPrompt,
@@ -187,5 +197,108 @@ describe("link round trips", () => {
     } finally {
       URL.canParse = canParse;
     }
+  });
+});
+
+describe("plain links to threads and environments", () => {
+  const environment = (id: string): LinkDestination => ({
+    kind: "environment",
+    environmentId: EnvironmentId.make(id),
+  });
+  const thread = (id: string, threadId: string): LinkDestination => ({
+    kind: "thread",
+    environmentId: EnvironmentId.make(id),
+    threadId: ThreadId.make(threadId),
+  });
+  const launcher = launcherLinkBase("links.example");
+  const origins = ["https://commons.example/"];
+
+  it("carries any id through every form, escaped once", () => {
+    for (const destination of [
+      environment("env-1"),
+      environment("env.1 (home)"),
+      thread("env-1", "thread-1"),
+      thread("a/b", "thread:delegated/mcp%3A1."),
+      thread("ünïcode 🎉", "what?#[x]'s!~*"),
+    ]) {
+      const path = destinationPath(destination);
+      expect(path.slice(1)).toMatch(/^[a-z]+(?:\/(?:[A-Za-z0-9_-]|%[0-9A-F]{2})+){1,2}$/);
+      expect(parseDestinationPath(path)).toEqual(destination);
+      expect(parseLauncherLink(destinationLink(destination, launcher))).toEqual(destination);
+      const onCommons = destinationLink(destination, "https://commons.example");
+      expect(parseWebDestinationLink(onCommons, origins)).toEqual(destination);
+      expect(parseWebDestinationLink(onCommons, [])).toBeNull();
+      // The launcher copies the path into the app link as it is.
+      const deepLink = destinationDeepLink(destination);
+      expect(deepLink).toBe(`z3:/${path}`);
+      const appPath = promptLinkAppPath(deepLink)!;
+      expect(appPath).toBe(path.replace("/threads/", "/"));
+      expect(promptLinkAppPath(`t3code:/${path}`)).toBe(appPath);
+      expect(promptLinkAppPath(destinationLink(destination, launcher))).toBe(appPath);
+      expect(promptLinkDeepLink(appPath, "z3")).toBe(deepLink);
+    }
+  });
+
+  it("falls back to the hosted app for a thread and the installed app for an environment", () => {
+    expect(destinationLink(thread("env.1", "t1"), null)).toBe(
+      "https://app.t3.codes/threads/env%2E1/t1",
+    );
+    expect(destinationLink(thread("env-1", "t1"), null, "https://preview.example")).toBe(
+      "https://preview.example/threads/env-1/t1",
+    );
+    expect(destinationLink(environment("env.1"), null)).toBe("z3://environments/env%2E1");
+  });
+
+  it("reads nothing but a destination", () => {
+    for (const path of [
+      "",
+      "/",
+      "//evil.example",
+      "/threads/env-1",
+      "/threads/env-1/",
+      "/threads/env-1/t1/",
+      "/threads/env-1/t1/extra",
+      "/threads/env-1/t1?prompt=go",
+      "/threads/env-1/t1#token=x",
+      "/threads/%2E%2E/t1",
+      "/threads/env-1/%2E",
+      "/threads/env-1/%zz",
+      "/threads/env-1/%C3",
+      "/threads/env-1/%2e",
+      "/threads/%20/t1",
+      "/threads/../t1",
+      "/environments",
+      "/environments/env-1/add",
+      "/environments/%2E%2E",
+      `/environments/${"a".repeat(601)}`,
+      "/settings/general",
+      "/pair",
+    ]) {
+      expect(parseDestinationPath(path), path).toBeNull();
+      expect(promptLinkAppPath(`https://links.example/open#${path}`), path).toBeNull();
+      expect(parseWebDestinationLink(`https://commons.example${path}`, origins), path).toBeNull();
+    }
+    for (const href of [
+      "http://links.example/open#/environments/env-1",
+      "https://user@links.example/open#/environments/env-1",
+      "https://links.example/open?x=1#/environments/env-1",
+      "https://links.example/open/#/environments/env-1",
+      "https://links.example/other#/environments/env-1",
+      "javascript://links.example/open#/environments/env-1",
+    ]) {
+      expect(parseLauncherLink(href), href).toBeNull();
+      expect(promptLinkAppPath(href), href).toBeNull();
+    }
+    for (const href of [
+      "https://user@commons.example/environments/env-1",
+      "https://commons.example/environments/env-1?",
+      "https://commons.example/environments/env-1#",
+      "https://commons.example:8443/environments/env-1",
+    ]) {
+      expect(parseWebDestinationLink(href, origins), href).toBeNull();
+    }
+    expect(promptLinkAppPath("z3://environments/env-1?prompt=go")).toBeNull();
+    expect(promptLinkAppPath("z3://environments")).toBeNull();
+    expect(promptLinkAppPath("z3://environments/env-1/add")).toBeNull();
   });
 });

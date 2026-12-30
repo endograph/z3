@@ -34,6 +34,7 @@ vi.mock("../state/atom-registry", () => ({
         : { _tag: "Some", value: { httpBaseUrl: "https://source.example" } },
   },
 }));
+vi.mock("../state/copyLinks", () => ({ readEnvironmentOrigins: () => [] }));
 vi.mock("../state/workspace", () => ({
   workspaceConnections: { environmentsAtom: "environments" },
 }));

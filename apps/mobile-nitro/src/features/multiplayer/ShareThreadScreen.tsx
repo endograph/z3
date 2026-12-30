@@ -104,7 +104,9 @@ export function ShareThreadScreen() {
               <Button
                 fullWidth
                 icon="doc.on.doc"
-                label={m(msg("Copy link"))}
+                label={
+                  link.recipient ? m(msg("Copy invitation link")) : m(msg("Copy anonymous link"))
+                }
                 onPress={() => copyText(link.url)}
               />
               <Note>
@@ -230,8 +232,23 @@ export function LocalOnly() {
   );
 }
 
-export function CopyLinkRow(props: { readonly disabled?: boolean; readonly onPress: () => void }) {
-  return <GroupedRow icon="doc.on.doc" title={useMessages()(msg("Copy link"))} {...props} />;
+const COPY_LINK_LABELS = {
+  /** The one link everyone uses to join a commons. */
+  join: msg("Copy join link"),
+  invitation: msg("Copy invitation link"),
+  anonymous: msg("Copy anonymous link"),
+};
+
+/** Named after what the link does, unlike a plain "Copy link", which lets nobody in. */
+export function CopyLinkRow({
+  kind,
+  ...props
+}: {
+  readonly kind: keyof typeof COPY_LINK_LABELS;
+  readonly disabled?: boolean;
+  readonly onPress: () => void;
+}) {
+  return <GroupedRow icon="doc.on.doc" title={useMessages()(COPY_LINK_LABELS[kind])} {...props} />;
 }
 
 export function ShareLinkRow(props: { readonly disabled?: boolean; readonly onPress: () => void }) {
@@ -459,7 +476,11 @@ function InvitedRow({
       />
       {open && canShare && hasLink ? (
         <>
-          <CopyLinkRow disabled={busy} onPress={() => void withLink(copyText)} />
+          <CopyLinkRow
+            kind={person.kind === "link" ? "anonymous" : "invitation"}
+            disabled={busy}
+            onPress={() => void withLink(copyText)}
+          />
           <ShareLinkRow disabled={busy} onPress={() => void withLink(shareUrl)} />
           {isLocalOnly ? <LocalOnly /> : null}
         </>

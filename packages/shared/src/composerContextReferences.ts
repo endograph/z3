@@ -17,7 +17,12 @@ import { unified } from "unified";
 
 import { expandAssistantCitationsForProvider } from "./assistantCitations.ts";
 import { graphemeCutIndex, trimCutPrefix } from "./String.ts";
-import { replaceThreadLinks, threadLinkCandidates, threadLinkLabelText } from "./threadLinks.ts";
+import {
+  readThreadLinks,
+  replaceThreadLinks,
+  threadLinkCandidates,
+  threadLinkLabelText,
+} from "./threadLinks.ts";
 
 const CONTEXT_PROTOCOL = "t3-context:";
 const COMPOSER_CONTEXT_HREF_PREFIX = `${CONTEXT_PROTOCOL}//v1/`;
@@ -131,12 +136,14 @@ export function threadLinkContextReferences(
   title: (ref: ScopedThreadRef) => string | undefined,
   accept: (record: ThreadContextRecord) => ComposerContextId | undefined = (record) =>
     record.contextId,
+  /** Origins serving the app, whose thread links become chips too. */
+  appOrigins?: ReadonlyArray<string>,
 ): { readonly text: string; readonly records: ReadonlyArray<ThreadContextRecord> } {
   const records = new Map<ComposerContextId, ThreadContextRecord>();
   const copiedById = copied.length
     ? new Map(copied.map((record) => [record.contextId, record]))
     : null;
-  const rewritten = replaceThreadLinks(text, (link, label) => {
+  const rewritten = replaceThreadLinks(readThreadLinks(text, appOrigins), (link, label) => {
     if (link.environmentId === null) return undefined;
     const candidates = threadLinkCandidates(link, link.environmentId);
     const found =

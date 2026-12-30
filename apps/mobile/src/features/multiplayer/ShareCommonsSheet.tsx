@@ -192,7 +192,10 @@ function CommonsLink({
         title={gt`Who can join`}
         footer={m(whoCanJoin(people.canManage, byEmail))}
       >
-        <SendLinkRows url={sharedPairingUrl(memberPairingUrl(url, ""))} />
+        <SendLinkRows
+          url={sharedPairingUrl(memberPairingUrl(url, ""))}
+          copyLabel={gt`Copy join link`}
+        />
       </ListSection>
       {isLocalOnly ? <LocalOnly /> : null}
     </>

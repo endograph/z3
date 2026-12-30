@@ -10,8 +10,8 @@ import {
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Option from "effect/Option";
 import { Link, Navigate, useNavigate, useRouterState } from "@tanstack/react-router";
-import { T, useMessages } from "gt-react";
-import { useEffect, useState } from "react";
+import { T, useGT, useMessages } from "gt-react";
+import { useEffect, useRef, useState } from "react";
 
 import ChatView from "./ChatView";
 import { PoppedOutThreadState } from "./ThreadPopoutHost";
@@ -24,6 +24,7 @@ import {
 import { Button } from "./ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
 import { SidebarInset } from "./ui/sidebar";
+import { toastManager } from "./ui/toast";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { isElectron } from "../env";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
@@ -96,6 +97,7 @@ export function ThreadRouteView({
   target: ThreadRouteTarget;
   background?: boolean;
 }) {
+  const gt = useGT();
   const navigate = useNavigate();
   const inert = useDeferredBackgroundInert(background);
   // Matches still name the thread being left while a navigation away from it loads.
@@ -187,9 +189,12 @@ export function ThreadRouteView({
     unlistedThreadDetail.error,
   );
 
+  const shownKeyRef = useRef<string | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears pending file drops and navigates the router home once a server thread is confirmed missing
   useEffect(() => {
-    if (target.kind !== "server" || !bootstrapComplete) {
+    if (target.kind !== "server") return;
+    if (renderState === "ready") shownKeyRef.current = scopedThreadKey(target.threadRef);
+    if (!bootstrapComplete) {
       return;
     }
     if (renderState === "missing") {
@@ -197,10 +202,18 @@ export function ThreadRouteView({
       clearPendingFileDropsForThread(target.threadRef);
       // A navigation under way, such as archive opening the project's draft, is not replaced.
       if (!background && !navigating) {
+        // A thread that was open and went away says enough; a link to one that is gone does not.
+        if (shownKeyRef.current !== scopedThreadKey(target.threadRef)) {
+          toastManager.add({
+            type: "info",
+            title: gt`Thread unavailable`,
+            description: gt`It was deleted or archived, or you do not have access to it.`,
+          });
+        }
         void navigate({ to: "/", replace: true });
       }
     }
-  }, [background, bootstrapComplete, navigate, navigating, renderState, target]);
+  }, [background, bootstrapComplete, gt, navigate, navigating, renderState, target]);
 
   let view: React.ReactNode = null;
   let redirect: React.ReactNode = null;

@@ -6,6 +6,10 @@
     "scheme": "ReactNitro"
   },
   "bundler": {
-    "plugins": ["./bundler/stripImportMetaEnv.ts", "./bundler/betaPassValues.ts"]
+    "plugins": [
+      "./bundler/stripImportMetaEnv.ts",
+      "./bundler/betaPassValues.ts",
+      "./bundler/linkHostValues.ts"
+    ]
   }
 }
