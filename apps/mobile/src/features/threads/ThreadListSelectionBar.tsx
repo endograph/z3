@@ -20,7 +20,7 @@ import {
   type ThreadSelectionState,
 } from "@t3tools/client-runtime/state/thread-selection";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
+import type { SnoozeMenuSettings } from "@t3tools/client-runtime/state/thread-settled";
 import * as Haptics from "expo-haptics";
 import { part, plural, useGT, useMessages } from "gt-react-native";
 import { useEffect, useState, type ReactNode } from "react";
@@ -74,10 +74,7 @@ export interface ThreadListSelectionEnvironments {
   readonly snoozeEnvironmentIds: ReadonlySet<EnvironmentId>;
   readonly pinningEnvironmentIds: ReadonlySet<EnvironmentId>;
   readonly titleRegenerationEnvironmentIds: ReadonlySet<EnvironmentId>;
-  readonly snoozePresetsByEnvironmentId: ReadonlyMap<
-    EnvironmentId,
-    ReadonlyArray<SnoozePresetSetting> | undefined
-  >;
+  readonly snoozePresetsByEnvironmentId: ReadonlyMap<EnvironmentId, SnoozeMenuSettings | undefined>;
 }
 
 export function useThreadListSelection(input: {
@@ -309,7 +306,7 @@ function ThreadListSelectionBar(props: {
   readonly allVisibleSelected: boolean;
   readonly busy: boolean;
   readonly snoozePresets: ReadonlyArray<SnoozePreset>;
-  readonly snoozePresetSettings: ReadonlyArray<SnoozePresetSetting> | undefined;
+  readonly snoozePresetSettings: SnoozeMenuSettings | undefined;
   readonly onCancel: () => void;
   readonly onToggleSelectAll: () => void;
   readonly onSettle: () => void;

@@ -63,7 +63,11 @@ export function useThreadTitleMenu(
       if (id === primary.id) return void Actions[primary.id](thread);
       if (id === settle.id) return void Actions.settleThread(thread);
       if (id !== snooze.id || !menu.snooze) return;
-      const choices = threadTitleSnoozes(new Date(), config.settings.snoozePresets, m);
+      const choices = threadTitleSnoozes(
+        new Date(),
+        { presets: config.settings.snoozePresets, random: config.settings.snoozeRandomOption },
+        m,
+      );
       const index = await chooseOption(snooze.title, [
         ...choices.map(({ title, subtitle }) => ({
           title: [title, subtitle].filter(Boolean).join(" · "),

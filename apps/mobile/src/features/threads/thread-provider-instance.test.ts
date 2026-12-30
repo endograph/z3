@@ -116,9 +116,10 @@ describe("thread list reorder availability", () => {
         );
 
         const updated = registry.get(environments);
-        expect(updated.snoozePresetsByEnvironmentId.get(offlineId)).toEqual(
-          updatedConfig.settings.snoozePresets,
-        );
+        expect(updated.snoozePresetsByEnvironmentId.get(offlineId)).toEqual({
+          presets: updatedConfig.settings.snoozePresets,
+          random: false,
+        });
         expect(updated.pinReorderEnvironmentIds.has(offlineId)).toBe(false);
         expect(updated.activeReorderEnvironmentIds.has(offlineId)).toBe(false);
         expectMoveDown(false);
