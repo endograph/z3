@@ -169,6 +169,7 @@ export interface ThreadRowItemContent {
   readonly tone?: { readonly foreground: string; readonly tertiary: string; readonly time: string };
   readonly environmentId: EnvironmentId;
   readonly title: string;
+  readonly ownerPill?: ReactNode;
   readonly titleColor?: string;
   readonly titleDimmed?: boolean;
   /** The list's search; the title shows its matches bold. */
@@ -194,6 +195,7 @@ export interface ThreadRowItemContent {
   readonly pr: ThreadRowPrDisplay | null;
   readonly environmentLabel: string | null;
   readonly environmentMachine: EnvironmentMachineKind | undefined;
+  readonly watching?: boolean | undefined;
   readonly agents: {
     readonly instance: ThreadRowProviderInstance;
     readonly historyDrivers: ReadonlyArray<string>;
@@ -236,6 +238,16 @@ function WorktreeIcon(props: {
   );
 }
 
+export function withOwnerPill(pill: ReactNode, title: ReactNode) {
+  if (!pill) return title;
+  return (
+    <View layout={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
+      {pill}
+      <View layout={{ flexShrink: 1 }}>{title}</View>
+    </View>
+  );
+}
+
 /** Null when the thread has nothing to show for the item. */
 export function renderThreadRowToken(
   token: SidebarRowToken,
@@ -253,15 +265,17 @@ export function renderThreadRowToken(
     case "title": {
       const parts = searchTitleParts(content.title, content.searchQuery);
       if (parts !== null) {
-        return (
+        return withOwnerPill(
+          content.ownerPill,
           <HighlightedTitle
             parts={parts}
             color={foreground}
             style={content.titleDimmed || fade ? FADE_STYLE : undefined}
-          />
+          />,
         );
       }
-      return (
+      return withOwnerPill(
+        content.ownerPill,
         <Text
           fontSize={16}
           lineHeight={TITLE_LINE_HEIGHT}
@@ -273,7 +287,7 @@ export function renderThreadRowToken(
           style={content.titleDimmed || fade ? FADE_STYLE : undefined}
         >
           {content.title}
-        </Text>
+        </Text>,
       );
     }
     case "projectIcon":
@@ -480,6 +494,20 @@ export function ThreadRowLines(props: {
   const m = useMessages();
   const { content, layout } = props;
   const status = props.status ?? null;
+  const withWatch = (value: ReactNode) =>
+    content.watching ? (
+      <View layout={METADATA_TRAILING_LAYOUT}>
+        <Icon
+          name="eye"
+          size={14}
+          color={content.tone?.time ?? theme.tertiary}
+          opacity={content.fade ? FADE_OPACITY : 1}
+        />
+        {value}
+      </View>
+    ) : (
+      value
+    );
   const titleLine =
     VISIBLE_ROW_LINES.find((line) => layout[line].some((token) => token.id === "title")) ?? "top";
   const titleLineIndex = VISIBLE_ROW_LINES.indexOf(titleLine);
@@ -487,8 +515,8 @@ export function ThreadRowLines(props: {
   const itemNode = (token: SidebarRowToken) => {
     if (nodes.has(token)) return nodes.get(token);
     const node =
-      token.id === "time" && status !== null
-        ? status
+      token.id === "time"
+        ? withWatch(status ?? renderThreadRowToken(token, content, theme, m))
         : token.id === "projectIcon" &&
             props.projectIconReplacement !== undefined &&
             content.project !== null
@@ -517,7 +545,7 @@ export function ThreadRowLines(props: {
   const timeShown = VISIBLE_ROW_LINES.some((line) =>
     layout[line].some((token) => token.id === "time"),
   );
-  const trailing = slotTime ? itemNode(slotTime) : timeShown ? null : status;
+  const trailing = slotTime ? itemNode(slotTime) : timeShown ? null : withWatch(status);
   const showsTopTrailing = trailing !== null || Boolean(props.topTrailing);
   // Lines under the title start where the title text does.
   const hasLeadingProjectIcon = layout[titleLine]
