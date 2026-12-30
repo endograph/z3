@@ -61,7 +61,6 @@ import { relayUrlConfig } from "../cloud/publicConfig.ts";
 import * as RelayTracing from "../cloud/relayTracing.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-import { withoutTelemetryInCommons } from "../multiplayer/isCommons.ts";
 import * as ExternalLauncher from "../process/externalLauncher.ts";
 import {
   isProcessAlive,
@@ -564,7 +563,6 @@ export const runCloudCommand = Effect.fn("cloud.cli.run_cloud_command")(function
 ) {
   const logLevel = yield* GlobalFlag.LogLevel;
   const config = yield* resolveCliAuthConfig(flags, logLevel, options);
-  yield* withoutTelemetryInCommons(config.dbPath);
   const minimumLogLevel = options?.quietLogs ? "Error" : config.logLevel;
   const layerRuntime = Layer.mergeAll(
     ServerSecretStore.layer,

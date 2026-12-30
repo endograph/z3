@@ -15,7 +15,6 @@ import * as CliError from "effect/cli/CliError";
 import { awaitServiceLauncherStop } from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
 import { stopOnLauncherLoss } from "../launcherWatch.ts";
-import { withoutTelemetryInCommons } from "../multiplayer/isCommons.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { runServer } from "../serverStartup.ts";
 import * as AutomaticPort from "./automaticPort.ts";
@@ -92,7 +91,6 @@ const runServerCommand = Effect.fnUntraced(
       const { startShared } = yield* Effect.promise(() => import("../multiplayer/startShared.ts"));
       yield* startShared(config, options);
     }
-    yield* withoutTelemetryInCommons(config.dbPath);
     const run = Effect.raceFirst(
       DatabaseMaintenance.withReclaimOnExit(
         config,

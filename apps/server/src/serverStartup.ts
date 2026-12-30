@@ -13,6 +13,7 @@ import * as CliError from "effect/cli/CliError";
 import packageJson from "../package.json" with { type: "json" };
 import { pointServicePathAtRuntime, resolveLauncherPath } from "./cloud/pinnedRuntime.ts";
 import * as ServerConfig from "./config.ts";
+import { isCommons } from "./multiplayer/isCommons.ts";
 import { fixPath } from "./os-jank.ts";
 import * as ProcessLauncher from "./process/ProcessLauncher.ts";
 import * as SpawnWorker from "./process/SpawnWorker.ts";
@@ -25,6 +26,11 @@ const layerServer = Layer.unwrap(
     // Before anything opens the database: one server per T3 home.
     const ownership = yield* ServerOwnership.acquireServerOwnership(config.serverRuntimeStatePath);
     yield* ServerOwnership.claimServerOwnerMachine(config.serverRuntimeStatePath);
+
+    // A single telemetry setting cannot represent everyone's choice in a commons.
+    if (isCommons(config.dbPath)) {
+      (yield* HostProcess.Environment).T3CODE_TELEMETRY_ENABLED = "false";
+    }
 
     // Keep the marker after shutdown. SSH pairs through this server's CLI, never the stock archive.
     if (!hasFeature("serverUpdates")) {
