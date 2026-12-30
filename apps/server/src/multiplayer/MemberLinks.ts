@@ -13,6 +13,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as McpOAuth from "../auth/McpOAuth.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
+import { sessionCookieNames } from "../auth/utils.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import { FOLLOWER_TOOLS } from "../mcp/McpInvocationContext.ts";
 import { BETA_PASS_PATH } from "@t3tools/shared/betaPass";
@@ -172,7 +173,7 @@ export const layerOAuth = Layer.effect(
       authorization: McpOAuth.AuthorizationRequest,
     ) {
       // A browser's cookie wins over any other credential beside it, so its presence is enough.
-      if (!request.cookies[sessions.cookieName]) return undefined;
+      if (!request.cookies[sessionCookieNames(request, sessions).cookieName]) return undefined;
       const session = yield* auth.authenticateHttpRequest(request).pipe(Effect.option);
       return Option.isSome(session) &&
         session.value.method === "browser-session-cookie" &&

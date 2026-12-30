@@ -34,6 +34,10 @@ NodeTest.test("only intact Z3 releases bootstrap a new home", async (t) => {
 set -eu
 if [ "$1" = __public-url ]; then exec "${process.execPath}" "$HOME/parse.mjs" "$2"; fi
 echo "$1" >> "$HOME/calls"
+if [ "$1" = commons-address ]; then
+  [ -e "$HOME/approved" ] || exit 1
+  echo "open the link" >&2; echo https://calm-otter-100.onz3.app
+fi
 if [ "$1" = install ]; then mkdir -p "$T3CODE_INSTALL_BIN_DIR"; ln -sf "$0" "$T3CODE_INSTALL_BIN_DIR/t3"; fi
 if [ "$1" = service ] && [ ! -e "$HOME/ready" ]; then exit 1; fi
 `,
@@ -46,7 +50,7 @@ if [ "$1" = service ] && [ ! -e "$HOME/ready" ]; then exit 1; fi
     `import { parsePublicUrl } from "${parser}";
 const parsed = parsePublicUrl([process.argv[2]]);
 if ("problem" in parsed) { console.error(parsed.problem); process.exit(1); }
-console.log(parsed.origins.join(",") || "none");
+console.log([...(parsed.isAutomatic ? ["auto"] : []), ...parsed.origins].join(",") || "none");
 `,
   );
   for (const platform of serverPlatforms) {
@@ -155,5 +159,21 @@ console.log(parsed.origins.join(",") || "none");
   NodeAssert.strict.equal(
     NodeFS.readFileSync(NodePath.join(root, "calls"), "utf8"),
     "install\nservice\n".repeat(3),
+  );
+
+  // An address of ours: nothing is registered before someone approved it, and a retry goes on.
+  NodeFS.rmSync(NodePath.join(root, ".z3"), { recursive: true });
+  NodeFS.rmSync(NodePath.join(root, "calls"));
+  const automatic = ["--commons", "--public-url", "auto,https://commons.example.com"];
+  NodeAssert.strict.notEqual(run(archive, automatic).status, 0);
+  NodeAssert.strict.equal(NodeFS.existsSync(NodePath.join(root, ".z3/service.env")), false);
+  NodeFS.writeFileSync(NodePath.join(root, "approved"), "");
+  const approved = run(archive, automatic);
+  NodeAssert.strict.equal(approved.status, 0, approved.stderr);
+  NodeAssert.strict.match(approved.stderr, /open the link/);
+  NodeAssert.strict.match(approved.stdout, /at https:\/\/calm-otter-100\.onz3\.app\./);
+  NodeAssert.strict.equal(
+    NodeFS.readFileSync(NodePath.join(root, ".z3/service.env"), "utf8"),
+    "T3CODE_SHARED=true\nT3CODE_PUBLIC_URL=https://calm-otter-100.onz3.app,https://commons.example.com\n",
   );
 });

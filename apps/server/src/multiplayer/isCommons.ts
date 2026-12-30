@@ -17,6 +17,23 @@ export function isCommons(databasePath: string): boolean {
   }
 }
 
+/** The HTTPS address people open this commons at, if its owner named one. */
+export function readPublicOrigin(databasePath: string): string | undefined {
+  try {
+    const db = new NodeSqlite.DatabaseSync(databasePath, { readOnly: true, timeout: 5_000 });
+    try {
+      const row = db.prepare("SELECT public_url FROM shared_environment").get();
+      return typeof row?.public_url === "string"
+        ? row.public_url.split(",").find((origin) => origin.startsWith("https://"))
+        : undefined;
+    } finally {
+      db.close();
+    }
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * What the database says before it is opened for writing, which would migrate it. Undefined where it
  * cannot be read: a commons that exists must start, so take that for no answer.
