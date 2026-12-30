@@ -1,3 +1,5 @@
+import * as Distribution from "@t3tools/shared/distribution";
+import { vi } from "vite-plus/test";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -99,6 +101,20 @@ describe("DesktopWslServerTree", () => {
           path.join(root, "t3code-wsl-server-tree.json"),
         );
         assert.include(marker, '"version":"1.2.3"');
+
+        using _features = vi.spyOn(Distribution, "hasFeature").mockReturnValue(false);
+        yield* fileSystem.writeFileString(path.join(serverRoot, "apps/server/dist/bin.mjs"), "Z3");
+        const branded = yield* ensureWith({
+          baseDir: tempDir,
+          resourcesPath: path.join(tempDir, "resources"),
+        });
+        assert.isTrue(branded.ok);
+        if (branded.ok) {
+          assert.equal(
+            yield* fileSystem.readFileString(path.join(branded.root, "apps/server/dist/bin.mjs")),
+            "Z3",
+          );
+        }
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
   );

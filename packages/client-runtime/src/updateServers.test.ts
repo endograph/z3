@@ -1,7 +1,15 @@
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { describe, expect, it } from "vite-plus/test";
+import * as Distribution from "@t3tools/shared/distribution";
+import { describe, expect, it, vi } from "vite-plus/test";
 
-import { updateServers, updateServersResultText, type UpdatableMachine } from "./updateServers.ts";
+import { environmentUpdateView } from "./environmentPage.ts";
+import {
+  findServerUpdates,
+  serverUpdatesKey,
+  updateServers,
+  updateServersResultText,
+  type UpdatableMachine,
+} from "./updateServers.ts";
 
 function machine(
   id: string,
@@ -29,6 +37,45 @@ function machine(
 }
 
 describe("updateServers", () => {
+  it("does not look up or report Z3 hosts while checking a stock server", async () => {
+    using _features = vi.spyOn(Distribution, "hasFeature").mockReturnValue(false);
+    const z3 = machine("commons", "1.0.0");
+    const stock = machine("stock", "2.0.0");
+    const host = (machine: UpdatableMachine, multiplayer: boolean) => {
+      const environment = machine.serverConfig!.environment;
+      return {
+        ...machine,
+        serverConfig: {
+          environment: {
+            ...environment,
+            capabilities: { ...environment.capabilities, triage: true, multiplayer },
+          },
+        },
+      };
+    };
+    const protectedHost = host(z3, true);
+    const allowed = host(stock, false);
+    const fleet = [z3, protectedHost, machine("no-update", "3.0.0", { selfUpdate: null }), allowed];
+    const findUpdate = vi.fn(async (_version: string) => "2.1.0");
+    const found = await findServerUpdates(fleet, { findUpdate, errorText: () => "" });
+    expect(findUpdate.mock.calls).toEqual([["2.0.0"]]);
+    expect(found.issues).toEqual([]);
+    expect(found.plan.map((entry) => entry.label)).toEqual(["stock"]);
+    expect(serverUpdatesKey(fleet)).toBe(serverUpdatesKey([allowed]));
+    const view = environmentUpdateView({
+      config: protectedHost.serverConfig,
+      connected: true,
+      outdated: false,
+      check: { fromVersion: "1.0.0", targetVersion: "2.1.0" },
+      checking: false,
+      checkError: "stale",
+      update: z3.updateState,
+      accessNote: "permission denied",
+    });
+    expect(view.offer).toBeNull();
+    expect(view.note).toBeNull();
+  });
+
   it("moves each server along its own channel and reports the ones it could not update", async () => {
     const newest: Record<string, string | null> = {
       "2.0.0": "2.1.0",
