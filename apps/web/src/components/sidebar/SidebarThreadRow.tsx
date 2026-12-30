@@ -245,10 +245,12 @@ export function JumpHintBadge(props: { label: string }) {
   );
 }
 
+// One cell for everything in the slot, so it is always as wide as its widest content.
+const STACKED_SLOT_CLASS_NAME = "grid justify-items-end [&>*]:col-start-1 [&>*]:row-start-1";
+
 // The hint stacks over the slot's hidden contents, so the slot keeps their width and the row
 // does not shift under the pointer when the hint is narrower (⌘N on macOS).
-export const JUMP_HINT_SLOT_CLASS_NAME =
-  "grid justify-items-end [&>*]:col-start-1 [&>*]:row-start-1 [&>:not([data-jump-hint])]:invisible";
+export const JUMP_HINT_SLOT_CLASS_NAME = `${STACKED_SLOT_CLASS_NAME} [&>:not([data-jump-hint])]:invisible`;
 
 function WorkingDuration(props: { environmentId: EnvironmentId; startedAt: string | null }) {
   const startedMs = props.startedAt !== null ? Date.parse(props.startedAt) : Number.NaN;
@@ -1145,8 +1147,8 @@ function RowPageTarget({
   );
 }
 
-/** The project's icon. With a label, it names the project where the row does not. */
-function ProjectIconTarget({
+/** An icon that opens its page. With a label, it names what the row does not write out. */
+function NamedIconTarget({
   label,
   children,
   ...target
@@ -1610,10 +1612,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   };
   // A card's top line without text to shorten has only its badges to give way when crowded: the
   // issue first, then the pull request, then the subagents. The last two drop their whole number,
-  // then their icon, by wrapping. The shrink factors are far apart because losing even a fraction
-  // of a pixel wraps a badge that still fits.
-  const wrapAwayClassName =
-    "h-4 min-w-0 flex-wrap content-start justify-end overflow-hidden before:h-4";
+  // then their icon, by wrapping, and the issue shortens its key before it does. The shrink factors
+  // are far apart because losing even a fraction of a pixel wraps a badge that still fits.
   const topLineShortens = props.layout.top.some(
     (token) =>
       token.id === "title" ||
@@ -1622,6 +1622,20 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   );
   const givesWay = (id: SidebarRowItemId) =>
     variant === "card" && !topLineShortens && props.layout.top.some((token) => token.id === id);
+  const topSpacerIndex = props.layout.top.findIndex((token) => token.id === "spacer");
+  const badgesTrailTopLine =
+    topSpacerIndex !== -1 &&
+    props.layout.top
+      .slice(topSpacerIndex)
+      .some(({ id }) => id === "subagents" || id === "pullRequest" || id === "issues");
+  // Such badges must not move or give way under the pointer, so the row controls always have their
+  // room. Badges a custom layout puts right of a spacer would show that room as a hole.
+  const reservesControls =
+    hasStatusSlotControls && variant === "card" && !topLineShortens && !badgesTrailTopLine;
+  const wrapAwayClassName = cn(
+    "h-4 min-w-0 flex-wrap content-start overflow-hidden before:h-4",
+    badgesTrailTopLine && "justify-end",
+  );
   const prBadge =
     prBadgeShape?.kind === "stack" || pr || currentLinkedPr ? (
       <ThreadPullRequestBadgeControl
@@ -1656,7 +1670,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             // line's text (grow-[100]) leaves over, so a long key never squeezes a label.
             className={cn(
               "min-w-0 max-w-max shrink basis-[4.875rem] grow",
-              givesWay("issues") && "shrink-[1000000000] overflow-hidden",
+              givesWay("issues") &&
+                cn(
+                  wrapAwayClassName,
+                  "shrink-[1000000000] before:-me-0.5 [&>span>span]:max-w-max [&>span>span]:basis-6 [&>span>span]:grow",
+                ),
             )}
           />
         }
@@ -1775,13 +1793,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       ? null
       : props.projectDisplayName;
   const projectFavicon = projectFaviconImage ? (
-    <ProjectIconTarget
+    <NamedIconTarget
       label={projectIconLabel}
       onOpen={props.project ? pageOpener("project") : undefined}
       className="inline-flex shrink-0 items-center"
     >
       {projectFaviconImage}
-    </ProjectIconTarget>
+    </NamedIconTarget>
   ) : null;
   const compactEnvironment =
     props.environmentLabel === null ? null : (
@@ -1859,6 +1877,20 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       small
     />
   );
+  const [providerName, ...earlierProviderNames] = resolveThreadProviderStack(thread)
+    .map((instanceId) => props.providerEntryByInstanceId.get(instanceId)?.displayName)
+    .toReversed();
+  const handedOffFrom = earlierProviderNames
+    .filter((name) => name !== undefined && name !== providerName)
+    .toReversed()
+    .join(", ");
+  // Without its current provider, the stack draws nothing.
+  const providerLabel =
+    providerName === undefined
+      ? null
+      : handedOffFrom === ""
+        ? providerName
+        : gt`${{ provider: providerName }}, handed off from ${{ previous: handedOffFrom }}`;
   const activityTime = <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />;
   const runningSubagents = thread.runningSubagentCount ?? 0;
   const subagentsLabel = gt`${plural(
@@ -1951,13 +1983,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         return issueBadge;
       case "agents":
         return (
-          <RowPageTarget
-            aria-hidden
+          <NamedIconTarget
+            label={providerLabel}
             onOpen={pageOpener("provider")}
             className="inline-flex shrink-0 items-center gap-1"
           >
             {providerIcon}
-          </RowPageTarget>
+          </NamedIconTarget>
         );
       case "spacer":
         return (
@@ -2252,7 +2284,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 </span>
               ) : null
             ) : (
-              <ProjectIconTarget
+              <NamedIconTarget
                 label={projectIconLabel}
                 onOpen={props.project ? pageOpener("project") : undefined}
                 className={cn(
@@ -2282,7 +2314,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     className="size-4"
                   />
                 ) : null}
-              </ProjectIconTarget>
+              </NamedIconTarget>
             )}
             {outline && shows("projectIcon") ? projectFavicon : null}
             {draftIndicator}
@@ -2537,6 +2569,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               <span
                 className={cn(
                   "group/sidebar-status-slot relative ml-auto flex h-5 shrink-0 items-stretch justify-end text-xs",
+                  reservesControls && STACKED_SLOT_CLASS_NAME,
                   props.sweepAction !== null && "hidden",
                   jumpHintLabel && JUMP_HINT_SLOT_CLASS_NAME,
                 )}
@@ -2547,10 +2580,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     !hasStatusSlotControls
                       ? undefined
                       : cn(
-                          "pointer-events-none group-has-[:focus-visible]/sidebar-status-slot:absolute group-has-[:focus-visible]/sidebar-status-slot:right-0 group-has-[:focus-visible]/sidebar-status-slot:opacity-0 group-any-hover/sidebar-row:absolute group-any-hover/sidebar-row:right-0 group-any-hover/sidebar-row:opacity-0",
+                          "pointer-events-none group-has-[:focus-visible]/sidebar-status-slot:opacity-0 group-any-hover/sidebar-row:opacity-0",
+                          !reservesControls &&
+                            "group-has-[:focus-visible]/sidebar-status-slot:absolute group-has-[:focus-visible]/sidebar-status-slot:right-0 group-any-hover/sidebar-row:absolute group-any-hover/sidebar-row:right-0",
                           // The open menu takes the row's hover, so it holds the label where hover
                           // put it.
-                          snoozeMenuOpen && "absolute right-0 opacity-0",
+                          snoozeMenuOpen &&
+                            (reservesControls ? "opacity-0" : "absolute right-0 opacity-0"),
                         ),
                     "flex items-center gap-1.5 self-center justify-self-end tabular-nums text-secondary-label",
                   )}
@@ -2568,7 +2604,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     className={cn(
                       // Mouse clicks leave Settle focused; focus-within would pin controls over
                       // the status label after the pointer leaves. Use focus-visible instead.
-                      "pointer-events-none absolute inset-y-0 right-0 flex items-stretch opacity-0 has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:static has-[:focus-visible]:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:static group-any-hover/sidebar-row:opacity-100",
+                      "pointer-events-none flex items-stretch opacity-0 has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
+                      !reservesControls &&
+                        "absolute inset-y-0 right-0 has-[:focus-visible]:static group-any-hover/sidebar-row:static",
                       snoozeMenuOpen && "pointer-events-auto static opacity-100",
                     )}
                   >
@@ -2620,7 +2658,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                         }
                       >
                         <CheckIcon className="size-3.5" />
-                        <T>Settle</T>
+                        {/* Reserved room comes out of the badges, and the word is long in some languages. */}
+                        {reservesControls ? null : <T>Settle</T>}
                       </SharedTooltipTrigger>
                     ) : null}
                   </span>

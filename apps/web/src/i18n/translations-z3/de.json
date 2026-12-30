@@ -82,6 +82,7 @@
     "330a8b063f1b1189": ["Verbindung zu ", { "i": 1, "v": "v" }, " wird wiederhergestellt. Das ist die Liste von der letzten Synchronisierung."],
     "333f525aa7547d16": "Folgt",
     "33541d7a93c46711": "Dieser Link wurde bereits verwendet oder ist abgelaufen. Bitte um einen neuen.",
+    "33ca11c0678f9001": [["provider"], ", übergeben von ", ["previous"]],
     "33d46a5f2dae7be9": "commons einladen teilen gemeinsam mehrspieler zusammenarbeiten mitglied beitreten team",
     "33d511eb4e15a7ed": ["Agent von ", ["name"], " stoppen"],
     "33db06b8d5f8070c": "Ein Commons ist ein eigener Rechner, den du mit Personen teilst, die du einlädst. Was du hier hast, bleibt allein deins.",

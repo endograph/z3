@@ -82,6 +82,7 @@
     "330a8b063f1b1189": ["Reconnexion à ", { "i": 1, "v": "v" }, ". Voici la liste de la dernière synchronisation."],
     "333f525aa7547d16": "Suit",
     "33541d7a93c46711": "Ce lien a déjà été utilisé ou a expiré. Demandez-en un nouveau.",
+    "33ca11c0678f9001": [["provider"], ", transféré depuis ", ["previous"]],
     "33d46a5f2dae7be9": "commons inviter partager ensemble multijoueur collaborer membre rejoindre équipe",
     "33d511eb4e15a7ed": ["Arrêter l’agent de ", ["name"]],
     "33db06b8d5f8070c": "Un commons est une machine distincte que vous partagez avec les personnes que vous invitez. Ce que vous avez ici reste à vous seul.",

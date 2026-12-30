@@ -82,6 +82,7 @@
     "330a8b063f1b1189": ["Reconectando a ", { "i": 1, "v": "v" }, ". Esta é a lista da última sincronização."],
     "333f525aa7547d16": "Segue",
     "33541d7a93c46711": "Este link já foi usado ou expirou. Peça um novo.",
+    "33ca11c0678f9001": [["provider"], ", transferida de ", ["previous"]],
     "33d46a5f2dae7be9": "commons convidar compartilhar juntos multijogador colaborar membro entrar equipe",
     "33d511eb4e15a7ed": ["Parar o agente de ", ["name"]],
     "33db06b8d5f8070c": "Um commons é uma máquina separada que você compartilha com as pessoas que convida. O que você tem aqui continua sendo só seu.",

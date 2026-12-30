@@ -45,7 +45,8 @@ export type DefaultStoredSidebarRowLayout = Readonly<
 
 /**
  * Web and desktop's default, saved as `{}`. Two lines: every trait shares the top line, so no
- * thread grows a third line for its pull request or subagents.
+ * thread grows a third line for its pull request or subagents. Badges sit left of the spacer, so
+ * the row controls that replace the time on hover take spare room instead of moving them.
  */
 // Stored as "id" or "id:form". Spacers may repeat; every other item appears once.
 // The mark of a shared thread is no item: it tells who can read the thread, so every layout shows it.
@@ -54,11 +55,11 @@ export const DEFAULT_STORED_SIDEBAR_ROW_LAYOUT: DefaultStoredSidebarRowLayout = 
     "projectIcon",
     "agents",
     "environment:compact",
-    "spacer",
     "terminals",
     "subagents",
     "pullRequest",
     "issues",
+    "spacer",
     "time",
   ],
   middle: ["title"],
