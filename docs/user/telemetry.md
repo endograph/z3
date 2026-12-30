@@ -83,6 +83,14 @@ These take precedence over the saved setting and lock it. In the desktop app and
 
 Builds from before the three levels ignore the saved setting. Use `T3CODE_TELEMETRY_ENABLED=false` for those.
 
+## In a commons
+
+A [commons](./share-with-people.md) sends no telemetry: no usage events, error reports or T3 Connect diagnostics. Settings there shows Off, locked by `T3CODE_TELEMETRY_ENABLED`, which the server sets for itself when it starts. No saved level or variable turns it back on.
+
+A commons does the work of several people, and the level each of them chose applies only to their own computers. One level for everybody would send some people's activity without their choice.
+
+The **Usage** page still works, because it reads the history your agents keep on that machine and sends nothing. [Agent feedback](#agent-feedback) that you approve there is not sent either. A phone still follows its own [switches](#separate-diagnostics).
+
 ## Separate diagnostics
 
 These go to a different place than usage events.

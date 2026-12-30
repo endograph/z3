@@ -273,6 +273,9 @@ export class Lab {
       // Turns the server's own systemd scopes on where the login has them.
       XDG_RUNTIME_DIR,
       T3CODE_DEV_SEED: "0",
+      // All of it, to nowhere, so that a commons has something to refuse.
+      T3CODE_TELEMETRY_TIER: "full",
+      T3CODE_TELEMETRY_HOST: "http://127.0.0.1:9",
       ANTHROPIC_API_KEY: this.members.size === 0 ? undefined : PLANTED,
       CODEX_API_KEY: this.members.size === 0 ? undefined : PLANTED,
       LAB_GITHUB_LOG: NodePath.join(this.dir, "github.ndjson"),

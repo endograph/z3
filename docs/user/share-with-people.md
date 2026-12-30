@@ -139,6 +139,8 @@ Start a project's servers with its actions, or in a terminal. Others can open th
 
 Only the owner can change the commons's own settings and MCP servers, install or update agents, and add and remove people.
 
+A commons sends no [telemetry](./telemetry.md#in-a-commons), and nobody can turn it on there. You still see your own usage.
+
 ## Your own MCP servers
 
 An MCP server you [add to a project](./tools.md#per-project) on your own computer also works in all your threads for the same project in a commons you linked. There is nothing to turn on. You sign in once, on your computer, and the sign-in stays there: when your agent in the commons uses a tool, your computer makes the call and sends back the result.

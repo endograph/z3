@@ -15,6 +15,7 @@ import * as CliError from "effect/cli/CliError";
 import { awaitServiceLauncherStop } from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
 import { stopOnLauncherLoss } from "../launcherWatch.ts";
+import { isCommons } from "../multiplayer/isCommons.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { runServer } from "../serverStartup.ts";
 import * as AutomaticPort from "./automaticPort.ts";
@@ -90,6 +91,11 @@ const runServerCommand = Effect.fnUntraced(
     if (options?.shared === true) {
       const { startShared } = yield* Effect.promise(() => import("../multiplayer/startShared.ts"));
       yield* startShared(config, options);
+    }
+    if (options?.shared === true || isCommons(config.dbPath)) {
+      // Several people work here, and none of their own telemetry choices reach this server. In the
+      // environment, because everything that sends telemetry already obeys it. Usage does not read it.
+      (yield* HostProcess.Environment).T3CODE_TELEMETRY_ENABLED = "false";
     }
     const run = Effect.raceFirst(
       DatabaseMaintenance.withReclaimOnExit(

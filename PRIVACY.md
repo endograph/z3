@@ -14,9 +14,9 @@ By using the Services, you acknowledge the practices described in this Policy. I
 - **Beta testing information.** If you use a beta version through Apple TestFlight, Apple may share crash reports, usage information, device information, and the feedback you send with us.
 - **Information you provide to us.** We collect information that you choose to provide when you request support, send feedback, or otherwise communicate with us.
 
-The Z3 desktop and mobile applications do not send product usage data to us or to T3 Tools. Neither does the server inside the desktop application.
+The Z3 desktop and mobile applications do not send product usage data to us or to T3 Tools. Neither does the server inside the desktop application, nor a server that runs a commons.
 
-Any other Z3 server, including one that runs a commons, sends usage data to T3 Tools, Inc. unless the person who runs it turns this off. We do not receive this data. It covers the work of everyone who uses that server, from any application. At the default level it includes the coding agent and model used, token counts, durations and outcomes, linked to a random ID for the server. It can also include hashed IDs of connected devices and of a T3 Connect account. It does not include prompts, responses, file contents, or repository names. [Product usage data](docs/user/telemetry.md) lists what is sent at each level and how to [turn it off](docs/user/telemetry.md#turning-telemetry-off). If you use a server that someone else runs, ask them about its setting. T3 Tools describes how it handles usage data in the [T3 Code Privacy Policy](https://t3.codes/privacy-policy).
+Any other Z3 server sends usage data to T3 Tools, Inc. unless the person who runs it turns this off. We do not receive this data. It covers the work of everyone who uses that server, from any application. At the default level it includes the coding agent and model used, token counts, durations and outcomes, linked to a random ID for the server. It can also include hashed IDs of connected devices and of a T3 Connect account. It does not include prompts, responses, file contents, or repository names. [Product usage data](docs/user/telemetry.md) lists what is sent at each level and how to [turn it off](docs/user/telemetry.md#turning-telemetry-off). If you use a server that someone else runs, ask them about its setting. T3 Tools describes how it handles usage data in the [T3 Code Privacy Policy](https://t3.codes/privacy-policy).
 
 ### Your Content
 
@@ -50,7 +50,7 @@ We do not use your personal information, source code, prompts, or agent response
 
 - **Providers you choose.** At your direction, prompts, files, and related content are sent to the coding agents and artificial-intelligence providers configured in your environment.
 - **Service providers.** We use Cloudflare for sign-in and networking ([privacy policy](https://www.cloudflare.com/policies/privacy/)), Apple for app distribution ([privacy policy](https://www.apple.com/legal/privacy/)), GitHub for downloads and updates ([privacy statement](https://docs.github.com/site-policy/privacy-policies/github-privacy-statement)), and Microsoft for email ([privacy statement](https://privacy.microsoft.com/privacystatement)).
-- **T3 Tools.** Z3 servers send usage data directly to T3 Tools, Inc., as described under "Personal Information We Collect".
+- **T3 Tools.** Z3 servers that do not run a commons send usage data directly to T3 Tools, Inc., as described under "Personal Information We Collect".
 - **Legal and safety disclosures.** We may disclose personal information if we believe in good faith that disclosure is necessary to comply with law, to protect the rights, property, or safety of others, or to investigate fraud, abuse, or unlawful activity.
 - **Transfer of the project.** If responsibility for Z3 passes to someone else, they may receive the personal information described in this Policy.
 
