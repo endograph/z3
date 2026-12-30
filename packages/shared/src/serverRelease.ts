@@ -7,7 +7,9 @@ import * as NodePath from "node:path";
 
 export const serverPlatforms = ["darwin-arm64", "linux-arm64", "linux-x64"] as const;
 export type ServerPlatform = (typeof serverPlatforms)[number];
-export const serverVersionPattern = /^20\d\d\.(?:[1-9]|1[0-2])\d\d\.[1-9]\d*$/u;
+/** A Z3 release or build, such as 0.1.19-z3.20261231.1405. */
+export const releaseVersionPattern =
+  /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)-z3\.20\d{6}\.(?:0|[1-9]\d{0,3})$/u;
 export const serverManifestName = "z3-server.json";
 export const serverArchiveName = (version: string, platform: ServerPlatform) =>
   `z3-server-${version}-${platform}.tar.gz`;
@@ -41,7 +43,7 @@ export function verifyServerRelease(text: string, publicKey: string): ServerRele
   if (
     release.product !== "z3-server" ||
     typeof release.version !== "string" ||
-    !serverVersionPattern.test(release.version) ||
+    !releaseVersionPattern.test(release.version) ||
     !/^[a-f0-9]{40}$/u.test(release.commit) ||
     !/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/u.test(release.upstreamVersion)
   )

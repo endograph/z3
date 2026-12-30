@@ -5,19 +5,16 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import {
-  serverPlatforms,
-  serverArchiveName,
-  serverVersionPattern,
-} from "../../packages/shared/src/serverRelease.ts";
+import { serverPlatforms, serverArchiveName } from "../../packages/shared/src/serverRelease.ts";
 import { brand } from "../brand/brand.mjs";
+import { checkVersion, upstreamVersionOf } from "../desktop/installer/version.mjs";
 import { archiveDigest } from "./release.mjs";
 
 const [version, folder, ref = "HEAD"] = process.argv.slice(2);
 // oxlint-disable-next-line t3code/no-global-process-runtime -- The standalone builder runs before workspace dependencies exist and packages its own Node runtime.
 const platform = process.platform + "-" + process.arch;
 const [os, arch] = platform.split("-");
-if (!serverVersionPattern.test(version) || !folder || !serverPlatforms.includes(platform))
+if (!version || !folder || !serverPlatforms.includes(platform))
   throw new Error("Use build.mjs VERSION OUTPUT [REF] on Apple silicon or Linux arm64/x64");
 const publicKey = process.env.Z3_SERVER_PUBLIC_KEY;
 if (
@@ -30,7 +27,8 @@ const repo = NodePath.resolve(import.meta.dirname, "../..");
 const git = (...args) =>
   NodeChildProcess.execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
 const commit = git("rev-parse", "--verify", "--end-of-options", ref + "^{commit}");
-const upstreamVersion = git("describe", "--tags", "--match", "v0.*", "--abbrev=0", commit).slice(1);
+const upstreamVersion = upstreamVersionOf(repo, commit);
+checkVersion(version, upstreamVersion);
 const out = NodePath.resolve(folder);
 NodeFS.mkdirSync(out, { recursive: true });
 const work = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "z3-server-"));

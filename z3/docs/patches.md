@@ -5,7 +5,8 @@
 Develop on `main` or a branch off it. Land each feature or fix as one commit that explains what
 must stay true. Between rewrites, [merge upstream releases](#merging-an-upstream-release).
 
-`current` and the immutable `deployed/*` tags name what is deployed. The old tools history is on `archive/tools-main`.
+`current` names what is deployed. Only [tagged releases](desktop-release.md#ephemeral-builds-and-tagged-releases)
+get a version tag. The old tools history is on `archive/tools-main`.
 
 `z3/scripts/t3-mcp-build.py` builds the server and the web, desktop and Linux clients of release V
 from one commit: `$Z3_STACK` if set, else the branch `nightly/<build>` if there is one, else `main`.
@@ -236,10 +237,10 @@ number.
    use it and ignore later commits on `main`.
 9. **Back up the database before a server moves to the new release.** Its migrations can stop the
    older build from starting, so going back means restoring that copy.
-10. After the rollout, tag the exact deployed commit as `deployed/<date>-<build>` and update
-    `current`. Use a new tag for each rollout and keep the old ones.
+10. After the rollout, move `current` to the exact deployed commit and note its hash.
 
-To go back to an older release after `main` has moved on, build its `deployed/*` tag with `Z3_STACK`.
+To go back to an older build after `main` has moved on, build its commit with `Z3_STACK`. The
+`deployed/*` tags name the rollouts until 2026-12-30.
 
 **Known type errors** (`.6911`): web has five in `threadAvatars.ts` and
 `ThreadAvatarDialog.tsx`, plus upstream's own in

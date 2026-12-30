@@ -1,8 +1,23 @@
-import { describe, expect, it } from "vite-plus/test";
+import * as Distribution from "@t3tools/shared/distribution";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { normalizeDesktopUpdateReleaseNotes } from "./releaseNotes.ts";
 
 describe("normalizeDesktopUpdateReleaseNotes", () => {
+  it("shows a Z3 release's own list in order, without how to install it", () => {
+    using _distribution = vi
+      .spyOn(Distribution, "distribution", "get")
+      .mockReturnValue({ name: "Z3" } as Distribution.Distribution);
+    const version = "0.1.19-z3.20261231.1405";
+    const changes = Array.from({ length: 9 }, (_, index) => `Change ${index + 1}. Why.`);
+    const list = changes.map(
+      (change) => `<li><strong>${change.replace(" Why.", "</strong> Why.")}</li>`,
+    );
+    const note = `<p><strong>Install once by hand.</strong></p>\n<p>What's new:</p>\n<ul>\n${list.join("\n")}\n</ul>\n<hr>\n<p>Open Z3-arm64.dmg.</p>`;
+    const [shown] = normalizeDesktopUpdateReleaseNotes(note, version, "latest").releaseNotes;
+    expect(shown).toEqual({ version, items: changes.slice(0, 8), totalItems: 9 });
+  });
+
   it("preserves version and threshold comparisons mixed with HTML", () => {
     const result = normalizeDesktopUpdateReleaseNotes(
       "- Warn on Node < 24\n- Allow files > 1 MB\n- <b>Fix</b> flags",

@@ -32,6 +32,7 @@ class DevelopmentTests(unittest.TestCase):
         self.git('switch', '-q', 'main')
         self.commit('feat: ours', 'apps/server/ours', 'ours')
         self.git('tag', 'v2026.101.1')
+        self.git('tag', 'v0.1.0-z3.20260103.1405')
         spec = importlib.util.spec_from_file_location('builder', SCRIPTS / 't3-mcp-build.py')
         self.builder = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.builder)
