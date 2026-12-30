@@ -15,6 +15,7 @@ import { AuthProvidersManageScope, AuthOrchestrationReadScope } from "@t3tools/c
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { allowsServerUpdate } from "@t3tools/client-runtime/connection";
 import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
 import { sessionPermissionsUnavailableMessage } from "@t3tools/shared/authScopeOptions";
 import * as Cause from "effect/Cause";
@@ -146,8 +147,9 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
   const busy = providerUpdateBlocked || providerBusy || updatingProviders.size > 0;
   const disabled = !allowed || busy;
   const version = config?.environment.serverVersion;
-  const checkedRelease = release?.fromVersion === version ? release : null;
   const capabilities = config?.environment.capabilities;
+  const canCheck = allowsServerUpdate(capabilities);
+  const checkedRelease = canCheck && release?.fromVersion === version ? release : null;
   const managedPolicy = config?.managedPolicy;
   const supportUrl = managedPolicy?.supportUrl;
   // The server refuses checks and installs; say so instead of offering them.
@@ -422,7 +424,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                       onPress={() => void tryOpenExternalUrl(supportUrl)}
                     />
                   ) : null}
-                  {updatesDenial ? null : (
+                  {!canCheck || updatesDenial ? null : (
                     <SettingsActionRow
                       icon="arrow.clockwise"
                       label={gt`Check for updates`}

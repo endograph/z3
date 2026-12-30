@@ -1,3 +1,5 @@
+import * as Distribution from "@t3tools/shared/distribution";
+import { vi } from "vite-plus/test";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -274,6 +276,33 @@ it.layer(NodeServices.layer)("server self update", (it) => {
           yield* fs.readFileString(path.join(baseDir, "runtime", "desktop-update-in-progress")),
         ),
       ).toEqual({ startedAt: 5_000, expiresAt: 65_000 });
+    }),
+  );
+
+  it.effect("a build without server releases neither advertises nor prepares updates", () =>
+    Effect.gen(function* () {
+      using _features = vi.spyOn(Distribution, "hasFeature").mockReturnValue(false);
+      for (const mode of ["web", "desktop"] as const) {
+        expect(
+          ServerSelfUpdate.resolveServerSelfUpdateCapability({
+            desktopManaged: mode === "desktop",
+            launcherManaged: true,
+          }),
+        ).toBeNull();
+        const { selfUpdate, urls, order } = yield* makeHarness({ mode });
+        for (const stageOnly of [true, false]) {
+          const error = yield* Effect.flip(
+            selfUpdate.update({ targetVersion: "1.1.0", stageOnly }),
+          );
+          expect(error.reason).toBe(Distribution.SERVER_UPDATE_DISABLED_REASON);
+        }
+        expect((yield* Effect.flip(selfUpdate.commitDesktopUpdate("prepared"))).reason).toBe(
+          Distribution.SERVER_UPDATE_DISABLED_REASON,
+        );
+        yield* TestClock.adjust("1 hour");
+        expect(urls).toEqual([]);
+        expect(order).toEqual([]);
+      }
     }),
   );
 

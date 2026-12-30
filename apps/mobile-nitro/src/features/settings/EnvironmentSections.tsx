@@ -1,6 +1,7 @@
 import { providerUpdateCheckFailed } from "@t3tools/client-runtime/provider-update";
 import { useAtomValue } from "@effect/atom-react";
 import {
+  allowsServerUpdate,
   canRemoveRoute,
   ConnectionOnboarding,
   type ConnectionRoute,
@@ -243,7 +244,8 @@ export function ServerUpdateSection(props: {
   // The server refuses checks and installs; say so instead of offering them.
   const updatesDenial = managedUpdatesDenial(managedPolicy, m);
   const running = state.status === "running";
-  const release = check !== null && check.fromVersion === version ? check : null;
+  const canCheck = props.outdated || allowsServerUpdate(capabilities);
+  const release = canCheck && check !== null && check.fromVersion === version ? check : null;
   // A check on an outdated server asks the host itself, so its version is current.
   const versionIsCurrent = props.connected || (props.outdated && release !== null);
   const canUpdate = props.outdated
@@ -354,7 +356,7 @@ export function ServerUpdateSection(props: {
           onPress={() => openUrl(failure.moreInfoUrl!)}
         />
       ) : null}
-      {updatesDenial !== undefined ? null : (
+      {!canCheck || updatesDenial !== undefined ? null : (
         <ActionRow
           icon="arrow.clockwise"
           title={m(msg("Check for updates"))}

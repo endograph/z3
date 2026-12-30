@@ -1,9 +1,14 @@
+import { hasFeature } from "@t3tools/shared/distribution";
 import { enableCliCompileCache } from "./cliCompileCache.ts";
 
 // Packaged builds load this graph with require(esm): top-level await anywhere in it breaks them.
 // ACP agents spawn `acp-mcp-bridge` per session and `acp-mcp-call` per tool call, so those fast
 // paths dispatch before the full CLI module graph (seconds of evaluation) loads.
 export async function runCliCommand() {
+  // A stock binary that replaced the recorded CLI must reject this before opening the database.
+  if (process.argv[2] === "__z3-ssh-pair" && !hasFeature("serverUpdates")) {
+    process.argv.splice(2, 1, "auth", "pairing", "create");
+  }
   const command = process.argv[2];
   if (process.argv.length === 3 && (command === "--version" || command === "-v")) {
     // SSH setup probes the installed version; it needs neither the socket guards nor Effect.
