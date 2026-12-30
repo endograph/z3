@@ -182,7 +182,7 @@ has the commit it was built from, the archives' checksums and one for the whole 
 Copy the folder to a place on the Linux machine that is owned by root, and run the smoke
 test there, as an ordinary account:
 `python3 t3-mcp-smoke.py <dir>/node/bin/node <dir>/runtime`.
-Then run `<dir>/bin/t3 serve --commons` as an account of its own; see
+Then run `<dir>/bin/t3 serve --commons --public-url <address>` as an account of its own; see
 `docs/user/share-with-people.md`. `serve` prints a pairing
 code at each start unless you supply `--owner`. Keep pairing secrets out of the system journal.
 

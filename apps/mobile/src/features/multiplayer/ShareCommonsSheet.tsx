@@ -18,6 +18,7 @@ import {
   KEYS_FOR_ONE,
   knownEmails,
   MEMBER_NAME_MAX_LENGTH,
+  EMAIL_NEEDS_ADDRESS,
   NO_EMAIL_INVITES,
   NO_INVITES,
   notAnEmail,
@@ -133,11 +134,7 @@ function AccessPage({ route }: Page<"Access">) {
           {people.canManage ? (
             <ListSection
               separated
-              problem={
-                access?.emailOriginMissing
-                  ? gt`Set T3CODE_EMAIL_ORIGINS on the server to enable email sign-in.`
-                  : undefined
-              }
+              problem={access?.emailOriginMissing ? m(EMAIL_NEEDS_ADDRESS) : undefined}
               {...(access === null || byEmail || access.emailOriginMissing
                 ? {}
                 : { footer: m(NO_EMAIL_INVITES) })}
