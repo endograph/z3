@@ -1,3 +1,4 @@
+import { distribution } from "@t3tools/shared/distribution";
 import { getMessages, useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { connectionErrorText } from "@t3tools/client-runtime/connection";
@@ -71,7 +72,8 @@ export function useUpdateEverything(
   channelSwitch?: ChannelSwitchRelease,
   lookUpNewest = false,
 ) {
-  const { environments } = useOwnEnvironments();
+  const { environments: ownEnvironments } = useOwnEnvironments();
+  const environments = distribution ? ownEnvironments.filter(isHostedByThisApp) : ownEnvironments;
   const resolve = useMessages();
   const appVersion = useRunningAppVersion();
   const environmentIds = environmentIdsKey(environments.map(({ environmentId }) => environmentId));
@@ -93,6 +95,7 @@ export function useUpdateEverything(
   // mirror that trails the registry, so it keeps the version this app found.
   const registry = useAtomValue(
     lookUpNewest &&
+      distribution === null &&
       localUpdateVersion !== null &&
       cliReleaseChannelOf(appVersion) !== "preview" &&
       machines.every((machine) => machine.serverConfig?.managedPolicy === undefined)
