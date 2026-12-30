@@ -109,6 +109,7 @@ import {
   scheduledResponseContext,
   withInlineContext,
 } from "./ContextHandoffDelivery.ts";
+import { isFollowTurn } from "./followedUpdates.ts";
 import { isProviderCommand, outputInstructions } from "./runOutput.ts";
 import { canSuggestPrompt } from "@t3tools/provider-core/server/promptSuggestion";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -4105,7 +4106,11 @@ export const layer: Layer.Layer<
           const ownText = turnInput.resume ? userText : turnInput.message.text;
           const requestText =
             turnInput.resume && prompted && ownText === "" ? RESUME_PROMPT : ownText;
-          const text = slashCommand ? ownText : withInlineContext(context, requestText);
+          const text = slashCommand
+            ? ownText
+            : context !== "" && isFollowTurn(providerMessage.id)
+              ? `${context}\n\n${requestText}`
+              : withInlineContext(context, requestText);
           let ranBareCommand = false;
           // A command may ignore its arguments, so anything added to the user's words (a file, a
           // joined steer, context) needs the full prompt.

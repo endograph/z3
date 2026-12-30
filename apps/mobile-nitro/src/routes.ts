@@ -255,6 +255,7 @@ export type DetailRoutes = AddProjectRoutes & {
   ThreadBackgroundWork: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
   ThreadPullRequests: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
   ThreadGuestShare: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
+  ThreadFollows: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
   ThreadHandoff: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
   ThreadWorkspace: {
     readonly environmentId: EnvironmentId;

@@ -1,3 +1,5 @@
+import { supportsFollows } from "../../state/threadFollows.ts";
+import { openTabDetail } from "../../navigation/rootNavigation.ts";
 import { watchLabel } from "@t3tools/client-runtime/state/thread-watches";
 import { threadWatches } from "../../state/threadWatches.ts";
 import { useAtomValue } from "@effect/atom-react";
@@ -30,12 +32,17 @@ export function useThreadTitleMenu(
   const now = new Date(Math.max(Date.parse(listNow), gateNow)).toISOString();
   const ref = thread && { environmentId, threadId: thread.id };
   const watching = useAtomValue(threadWatches.watching(ref));
+  const canFollow = useAtomValue(supportsFollows);
   const readerItems = [
+    ...(canFollow
+      ? [{ id: "follows", title: m(msg("Followed threads")), group: "thread", on: false }]
+      : []),
     ...(watching === null
       ? []
       : [{ id: "watch", title: m(watchLabel(watching)), group: "thread", on: false }]),
   ];
   const selectReaderItem = (id: string) => {
+    if (id === "follows" && ref) return openTabDetail("Chats", "ThreadFollows", ref);
     if (id === "watch" && ref && watching !== null)
       appAtomRegistry.set(threadWatches.status(ref), watching ? "unwatch" : "watch");
   };

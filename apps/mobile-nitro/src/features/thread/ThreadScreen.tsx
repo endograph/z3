@@ -182,6 +182,7 @@ import { useThreadContentInsets, useTimelineEmbedWidth } from "./embedWidth.ts";
 import { GitOverviewScreen } from "./git/GitOverviewScreen.tsx";
 import { useThreadGitMenu } from "./git/useThreadGitMenu.ts";
 import { otherMemberOf } from "@t3tools/client-runtime/state/multiplayer";
+import { JoinBar } from "../multiplayer/JoinBar.tsx";
 import { watchReader } from "../../state/threadWatches.ts";
 import { useThreadTitleMenu } from "./useThreadTitleMenu.ts";
 import { LinkedThreadScreen } from "./LinkedThreadScreen.tsx";
@@ -1462,7 +1463,25 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
             onOpen={openBrowserPreview}
           />
         ) : null}
-        {isProviderSubagent && shell ? (
+        {otherPerson ? (
+          <View
+            layout={{
+              position: "absolute",
+              left: contentSides.left + 12,
+              right: contentSides.right + 12,
+              bottom: bottomInset + 8,
+            }}
+          >
+              <JoinBar
+                threadRef={threadRef}
+                name={otherPerson.name}
+                onOpen={(ref) => {
+                  if (navigation.isFocused())
+                    navigation.push("Thread", { ...ref, title: "", subtitle: "" });
+                }}
+              />
+          </View>
+        ) : isProviderSubagent && shell ? (
           <View
             layout={{
               position: "absolute",
