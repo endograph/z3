@@ -47,6 +47,26 @@ it("checks a typed code even in a signed-in browser, and approves without one at
   expect(resolveApprovalDecision({ code: "", access, details: signedOut })).toBeNull();
 });
 
+it("sends whether an app may comment, and only in a commons", () => {
+  const details = {
+    clientName: "Claude",
+    redirectHost: "claude.ai",
+    environmentHost: "commons.example.com",
+    csrfToken: "csrf",
+    oneClickAccess: ["read-only"] as const,
+  };
+  const decide = (canComment: boolean, commons?: true) =>
+    resolveApprovalDecision({
+      code: "",
+      access: "read-only",
+      details: { ...details, ...(commons ? { commons } : {}) },
+      canComment,
+    });
+  expect(decide(true, true)).toMatchObject({ access: "read-only", canComment: true });
+  expect(decide(false, true)).toMatchObject({ access: "read-only", canComment: false });
+  expect(decide(true)).not.toHaveProperty("canComment");
+});
+
 it("follows only https or loopback http redirects to an agent", () => {
   expect(agentRedirectUrl("https://www.cursor.com/cb?code=x")).toBe(
     "https://www.cursor.com/cb?code=x",
