@@ -1,7 +1,9 @@
 {
   "added": {
     "14b17ca721181383": "Options de chaque menu de report, de la plus proche à la plus éloignée. Chaque jour de la semaine désigne sa prochaine occurrence après aujourd’hui. Le mode aléatoire choisit une heure entre la première et la dernière option, en journée si possible.",
+    "4748a8e050c5ad5d": "Définir un avatar…",
     "626fb172e89e6fbe": "Reporter le fil au hasard",
+    "91e390310e9638e4": "Changer l’avatar…",
     "9dd7e2ff978102d6": "Deux autres options requises",
     "c5e52435710be245": "Le report aléatoire nécessite deux options de report.",
     "f2c8881fc8c8661d": "reporter préréglages heures plus tard ce soir demain semaine prochaine rappel aléatoire",

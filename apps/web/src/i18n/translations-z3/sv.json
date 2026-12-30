@@ -1,7 +1,9 @@
 {
   "added": {
     "14b17ca721181383": "Alternativen i varje meny för att skjuta upp, med det närmaste först. Veckodagar avser nästa sådan dag efter i dag. Slumpmässigt väljer en tid mellan den tidigaste och den senaste, helst på dagen.",
+    "4748a8e050c5ad5d": "Välj avatar…",
     "626fb172e89e6fbe": "Skjut upp tråden en slumpmässig tid",
+    "91e390310e9638e4": "Byt avatar…",
     "9dd7e2ff978102d6": "Två andra alternativ krävs",
     "c5e52435710be245": "För att skjuta upp en slumpmässig tid behövs två tider att välja mellan.",
     "f2c8881fc8c8661d": "skjut upp förval tider senare i kväll i morgon nästa vecka påminn slumpmässigt",

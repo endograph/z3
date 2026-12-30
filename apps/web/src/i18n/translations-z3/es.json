@@ -1,7 +1,9 @@
 {
   "added": {
     "14b17ca721181383": "Opciones de cada menú para posponer, de la más próxima a la más lejana. Los días de la semana indican el próximo día de ese nombre después de hoy. Aleatorio elige una hora entre la primera y la última, de día si es posible.",
+    "4748a8e050c5ad5d": "Elegir avatar…",
     "626fb172e89e6fbe": "Posponer hilo al azar",
+    "91e390310e9638e4": "Cambiar avatar…",
     "9dd7e2ff978102d6": "Se necesitan otras dos opciones",
     "c5e52435710be245": "Para posponer al azar se necesitan dos opciones de tiempo.",
     "f2c8881fc8c8661d": "posponer preajustes horas más tarde esta noche mañana próxima semana recordar aleatorio",
