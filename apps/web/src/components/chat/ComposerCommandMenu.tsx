@@ -1,3 +1,4 @@
+import { commonsThreadScope } from "@t3tools/client-runtime/member-join";
 import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
 import type { ComposerPathSearchTarget } from "@t3tools/client-runtime/state/threads";
 import {
@@ -131,6 +132,7 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
   resolvedTheme: "light" | "dark";
   isLoading: boolean;
   triggerKind: ComposerTriggerKind | null;
+  commonsLabel?: string | null;
   emptyStateText?: string;
   activeItemId: string | null;
   onHighlightedItemChange: (itemId: string | null) => void;
@@ -277,6 +279,11 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
           setDescriptionDismissed(true);
         }}
       >
+        {props.triggerKind === "path" && props.commonsLabel ? (
+          <div className="shrink-0 px-3 pt-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+            {m(commonsThreadScope(props.commonsLabel))}
+          </div>
+        ) : null}
         {props.items.length > 0 ? (
           <CommandList
             id={props.listId}

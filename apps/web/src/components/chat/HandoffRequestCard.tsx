@@ -1,3 +1,5 @@
+import { COMMONS_LINK_NOTE } from "@t3tools/client-runtime/member-join";
+import { useCommonsLabel } from "~/state/environments";
 import { useAtomValue } from "@effect/atom-react";
 import {
   HANDOFF_LINK_DEFAULT_ACCESS,
@@ -40,8 +42,11 @@ export function HandoffRequestCard(props: {
   readonly visibility: OrchestrationV2ProjectedTurnItem["visibility"];
 }) {
   const m = useMessages();
+  const commons = useCommonsLabel(props.environmentId) !== null;
   const display = handoffRequestDisplay(props.item, props.visibility, m);
   if (display.kind === "pending") {
+    if (commons)
+      return <p className="px-1 text-xs text-muted-foreground">{m(COMMONS_LINK_NOTE)}</p>;
     return <PendingHandoffRequest environmentId={props.environmentId} item={props.item} />;
   }
   const Icon =

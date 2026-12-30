@@ -49,6 +49,7 @@ import * as ConnectRenewal from "./ConnectRenewal.ts";
 import { traceAuthenticatedRelayRequest, traceRelayRequest } from "../cloud/traceRelayRequest.ts";
 import { deriveAuthClientMetadata } from "./utils.ts";
 import { checkRequestDpopProof } from "./dpop.ts";
+import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
 import { requestUrl } from "../requestUrl.ts";
 
 const CREDENTIAL_RESPONSE_HEADERS = {
@@ -299,6 +300,7 @@ export const layerAuthenticatedAuth = Layer.effect(
             ...session,
             scopes: new Set(session.scopes),
           }),
+          MultiplayerStore.runAsMember(MultiplayerStore.memberOfSession(session)),
         );
         return yield* session.subject === EnvironmentAuth.CLOUD_CONNECT_SUBJECT
           ? traceAuthenticatedRelayRequest(handler, { startTime, endTime })
@@ -366,6 +368,9 @@ export const layer = HttpApiBuilder.group(
               previousCredential &&
                 EnvironmentAuth.isBrowserCookieCredential(previousCredential.source)
                 ? previousCredential.token
+                : undefined,
+              request.headers.dpop !== undefined
+                ? yield* checkRequestDpopProof({ request })
                 : undefined,
             );
             const cookieName = result.cookieName ?? sessions.cookieName;

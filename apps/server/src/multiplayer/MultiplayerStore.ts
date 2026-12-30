@@ -1,0 +1,417 @@
+
+import { ProviderSessionId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  MemberId,
+  type MemberThread,
+  OWNER_MEMBER_ID,
+} from "@t3tools/contracts/multiplayer";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import type { AuthenticatedSession } from "../auth/EnvironmentAuth.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import { CurrentPerson, type Person, runAs } from "./CurrentPerson.ts";
+import { grantTables, revokeGrants } from "./grants.ts";
+
+const MEMBER_SUBJECT_PREFIX = "member:";
+
+export const memberSubject = (id: MemberId) => `${MEMBER_SUBJECT_PREFIX}${id}`;
+/** Work nobody can be named for. It is refused instead of guessed at. */
+export const NOBODY = MemberId.make("nobody");
+
+// Only environment sessions carry this grant. A guest share or a person's ID cannot select
+// an account. Someone invited to single threads is nobody else here, and owns nothing. Ordinary
+// paired devices and custom CLI subjects belong to the owner.
+export const memberOfSession = ({ subject }: Pick<AuthenticatedSession, "sessionId" | "subject">) =>
+  subject.startsWith(MEMBER_SUBJECT_PREFIX)
+    ? MemberId.make(subject.slice(MEMBER_SUBJECT_PREFIX.length))
+      : subject === "mcp-client"
+        ? NOBODY
+        : OWNER_MEMBER_ID;
+
+export interface StoredMember {
+  readonly id: MemberId;
+  readonly name: string;
+  readonly removed: boolean;
+}
+
+export type StoreChange =
+  | { readonly type: "people" }
+  | { readonly type: "thread"; readonly thread: MemberThread };
+
+
+// Own tables, outside the numbered migrations, so upstream can add migrations without a clash.
+// The first builds with sharing left `multiplayer_*` tables of another layout behind. Do not reuse
+// those names.
+const createTables = Effect.fn("MultiplayerStore.createTables")(function* (
+  sql: SqlClient.SqlClient,
+) {
+  yield* Effect.forEach(
+    [
+      ...grantTables,
+      `CREATE TABLE IF NOT EXISTS shared_environment (
+        id INTEGER PRIMARY KEY CHECK (id = 1), instructions TEXT NOT NULL DEFAULT '',
+        purpose TEXT NOT NULL DEFAULT '')`,
+      `CREATE TABLE IF NOT EXISTS shared_members (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, removed INTEGER NOT NULL DEFAULT 0)`,
+      `CREATE TABLE IF NOT EXISTS shared_threads (thread_id TEXT PRIMARY KEY, member_id TEXT NOT NULL)`,
+      `CREATE TABLE IF NOT EXISTS shared_tasks (task_id TEXT PRIMARY KEY, member_id TEXT NOT NULL)`,
+    ],
+    (statement) => sql.unsafe(statement),
+    { discard: true },
+  );
+  // A commons started by an earlier build has the table without it.
+  const columns = yield* sql<{ name: string }>`PRAGMA table_info(shared_environment)`;
+  if (!columns.some(({ name }) => name === "purpose")) {
+    yield* sql`ALTER TABLE shared_environment ADD COLUMN purpose TEXT NOT NULL DEFAULT ''`;
+  }
+});
+
+/** Makes this environment a commons, for good. `startShared` decides whether it may be. */
+export const recordShared = Effect.fn("MultiplayerStore.recordShared")(function* (
+  sql: SqlClient.SqlClient,
+) {
+  yield* createTables(sql);
+  yield* sql.withTransaction(
+    Effect.andThen(
+      sql`INSERT INTO shared_environment (id) VALUES (1)`,
+      sql`INSERT INTO shared_members (id, name) VALUES (${OWNER_MEMBER_ID}, 'Owner')`,
+    ),
+  );
+});
+
+/** Shares an environment nobody has worked in yet, or answers why it cannot be shared. */
+export const startShared = Effect.fn("MultiplayerStore.startShared")(function* (
+  sql: SqlClient.SqlClient,
+  baseDir: string,
+) {
+  yield* createTables(sql);
+  if ((yield* sql`SELECT 1 FROM shared_environment`).length > 0) return null;
+  const threads = yield* sql`SELECT 1 FROM orchestration_v2_projection_threads LIMIT 1`;
+  if (threads.length > 0) {
+    return `Someone already works in ${baseDir}, so it cannot become a commons. Use a machine of its own for that, or another --base-dir.`;
+  }
+  yield* recordShared(sql);
+  return null;
+});
+
+const make = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const changes = yield* PubSub.unbounded<StoreChange>();
+
+  yield* createTables(sql);
+
+  const [environment] = yield* sql<{
+    instructions: string;
+    purpose: string;
+  }>`SELECT instructions, purpose FROM shared_environment`;
+  const isShared = environment !== undefined;
+  let instructions = environment?.instructions ?? "";
+  let purpose = environment?.purpose ?? "";
+
+  const members = new Map<MemberId, StoredMember>();
+  for (const row of yield* sql<{
+    id: string;
+    name: string;
+    removed: number;
+  }>`SELECT id, name, removed FROM shared_members`) {
+    const id = MemberId.make(row.id);
+    members.set(id, { id, name: row.name, removed: row.removed !== 0 });
+  }
+
+  const threads = new Map<ThreadId, MemberThread>();
+  for (const row of yield* sql<{ thread_id: string; member_id: string }>`
+    SELECT thread_id, member_id FROM shared_threads`) {
+    const threadId = ThreadId.make(row.thread_id);
+    threads.set(threadId, { threadId, memberId: MemberId.make(row.member_id) });
+  }
+
+  const taskOwners = new Map<string, MemberId>();
+  for (const row of yield* sql<{ task_id: string; member_id: string }>`
+    SELECT task_id, member_id FROM shared_tasks`) {
+    taskOwners.set(row.task_id, MemberId.make(row.member_id));
+  }
+
+  const publish = (change: StoreChange) => Effect.asVoid(PubSub.publish(changes, change));
+  const peopleChanged = publish({ type: "people" });
+
+  const personOf = (id: MemberId): Person | undefined =>
+    isShared ? { id, name: members.get(id)?.name ?? "nobody here" } : undefined;
+  const claimThread = Effect.fn("MultiplayerStore.claimThread")(function* (thread: MemberThread) {
+    if (!isShared || threads.has(thread.threadId) || thread.memberId === NOBODY) return;
+    threads.set(thread.threadId, thread);
+    yield* sql`
+      INSERT INTO shared_threads (thread_id, member_id)
+      VALUES (${thread.threadId}, ${thread.memberId})
+      ON CONFLICT(thread_id) DO NOTHING`;
+    yield* publish({ type: "thread", thread });
+  }, Effect.orDie);
+
+  /**
+   * Whose thread this is. One started by another thread, such as a delegated task, belongs to
+   * whoever that thread belongs to.
+   */
+  const memberThread = Effect.fn("MultiplayerStore.memberThread")(function* (threadId: ThreadId) {
+    const lineage: ThreadId[] = [];
+    let current = threadId;
+    let memberId: MemberId | undefined;
+    while (memberId === undefined) {
+      const known = threads.get(current);
+      if (known !== undefined) {
+        if (current === threadId) return known;
+        memberId = known.memberId;
+        break;
+      }
+      if (!isShared || lineage.length > 32) break;
+      const thread = yield* projections
+        .findThread(current)
+        .pipe(Effect.orElseSucceed(() => undefined));
+      const found = thread != null && "id" in thread ? thread : undefined;
+      if (found === undefined) break;
+      const parent = found.lineage.parentThreadId ?? found.launchedFrom?.threadId ?? null;
+      if (parent !== null && parent !== current) {
+        lineage.push(current);
+        current = ThreadId.make(parent);
+        continue;
+      }
+      break;
+    }
+    const thread: MemberThread = {
+      threadId,
+      memberId: memberId ?? (!isShared ? OWNER_MEMBER_ID : NOBODY),
+    };
+    // Inherited ownership is kept, so deleting the parent cannot orphan the child.
+    if (memberId !== undefined && memberId !== NOBODY && lineage.length > 0) {
+      yield* claimThread(thread);
+    }
+    return thread;
+  });
+
+  const saveMember = Effect.fn("MultiplayerStore.saveMember")(function* (member: StoredMember) {
+    yield* sql.withTransaction(
+      Effect.gen(function* () {
+        yield* sql`
+      INSERT INTO shared_members (id, name, removed)
+      VALUES (${member.id}, ${member.name}, ${member.removed ? 1 : 0})
+      ON CONFLICT(id) DO UPDATE SET name = excluded.name, removed = excluded.removed`;
+        if (member.removed) yield* revokeGrants(sql, member.id);
+      }),
+    );
+    members.set(member.id, member);
+    yield* peopleChanged;
+  }, Effect.orDie);
+
+  const isActive = Effect.fn("MultiplayerStore.isActive")(function* (memberId: MemberId) {
+    if (members.get(memberId)?.removed !== false) return false;
+    const now = DateTime.formatIso(yield* DateTime.now);
+    const blocked = yield* sql`SELECT 1 FROM shared_grants WHERE member_id=${memberId} AND
+        (revoked_at IS NOT NULL OR state!='active' OR membership_expires_at<=${now})`;
+    return !blocked.length;
+  }, Effect.orDie);
+
+  return MultiplayerStore.of({
+    isShared: () => isShared,
+    instructions: () => instructions,
+    setInstructions: Effect.fn("MultiplayerStore.setInstructions")(function* (text) {
+      instructions = text;
+      yield* sql`UPDATE shared_environment SET instructions = ${text}`;
+      yield* peopleChanged;
+    }, Effect.orDie),
+    purpose: () => purpose,
+    setPurpose: Effect.fn("MultiplayerStore.setPurpose")(function* (text) {
+      purpose = text;
+      yield* sql`UPDATE shared_environment SET purpose = ${text}`;
+      yield* peopleChanged;
+    }, Effect.orDie),
+    changes,
+    peopleChanged,
+    members: () => [...members.values()],
+    member: (id) => members.get(id),
+    personOf,
+    personOfThread: Effect.fn("MultiplayerStore.personOfThread")(function* (threadId) {
+      return isShared ? personOf((yield* memberThread(threadId)).memberId) : undefined;
+    }),
+    saveMember,
+    allThreads: () => [...threads.values()],
+    isClaimed: (threadId) => threads.has(threadId),
+    memberThread,
+    claimThread,
+    threadsOf: (memberId) => [...threads.values()].filter((entry) => entry.memberId === memberId),
+    taskOwner: (taskId) => taskOwners.get(taskId),
+    claimTask: Effect.fn("MultiplayerStore.claimTask")(function* (taskId, memberId) {
+      if (!isShared || taskOwners.has(taskId)) return;
+      yield* sql`INSERT INTO shared_tasks (task_id, member_id) VALUES (${taskId}, ${memberId})
+        ON CONFLICT(task_id) DO NOTHING`;
+      taskOwners.set(taskId, memberId);
+    }, Effect.orDie),
+    isActive,
+    compactions: Effect.fn("MultiplayerStore.compactions")(function* (threadId) {
+      const [row] = yield* sql<{ count: number }>`
+        SELECT COUNT(*) AS count FROM orchestration_v2_projection_turn_items
+        WHERE thread_id = ${threadId} AND type = 'compaction'`;
+      return row?.count ?? 0;
+    }, Effect.orDie),
+  });
+});
+
+/** Who shares this environment, and whose thread is whose. Knows no sessions or processes. */
+export class MultiplayerStore extends Context.Service<
+  MultiplayerStore,
+  {
+    /** False in a personal environment, where everything here answers "the owner". */
+    readonly isShared: () => boolean;
+    readonly instructions: () => string;
+    readonly setInstructions: (text: string) => Effect.Effect<void>;
+    /** What the commons is for. No agent session gets it; empty when the owner wrote none. */
+    readonly purpose: () => string;
+    readonly setPurpose: (text: string) => Effect.Effect<void>;
+    readonly changes: PubSub.PubSub<StoreChange>;
+    readonly peopleChanged: Effect.Effect<void>;
+    readonly members: () => ReadonlyArray<StoredMember>;
+    readonly member: (id: MemberId) => StoredMember | undefined;
+    /** Undefined in a personal environment. */
+    readonly personOf: (id: MemberId) => Person | undefined;
+    readonly personOfThread: (threadId: ThreadId) => Effect.Effect<Person | undefined>;
+    readonly saveMember: (member: StoredMember) => Effect.Effect<void>;
+    readonly allThreads: () => ReadonlyArray<MemberThread>;
+    readonly isClaimed: (threadId: ThreadId) => boolean;
+    readonly memberThread: (threadId: ThreadId) => Effect.Effect<MemberThread>;
+    readonly claimThread: (thread: MemberThread) => Effect.Effect<void>;
+    readonly threadsOf: (memberId: MemberId) => ReadonlyArray<MemberThread>;
+    readonly taskOwner: (taskId: string) => MemberId | undefined;
+    readonly claimTask: (taskId: string, memberId: MemberId) => Effect.Effect<void>;
+    readonly isActive: (memberId: MemberId) => Effect.Effect<boolean>;
+    /** How often a thread's agent has replaced its context with a summary. */
+    readonly compactions: (threadId: ThreadId) => Effect.Effect<number>;
+  }
+>()("t3/multiplayer/MultiplayerStore") {}
+
+export const layer = Layer.effect(MultiplayerStore, make.pipe(Effect.orDie));
+
+/**
+ * The session a provider that serves many threads from one process uses for this thread. In a
+ * commons each person gets their own, since the process carries one person's name.
+ */
+export const sharedSessionId = Effect.map(
+  Effect.serviceOption(MultiplayerStore),
+  (store) => (threadId: ThreadId, sessionId: ProviderSessionId) =>
+    Option.isNone(store) || !store.value.isShared()
+      ? Effect.succeed(sessionId)
+      : Effect.map(store.value.memberThread(threadId), ({ memberId }) =>
+          ProviderSessionId.make(`${sessionId}:${memberId}`),
+        ),
+);
+
+/** Runs what a session asked for as the person it was paired to. */
+export const runAsMember =
+  (memberId: MemberId) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+    Effect.flatMap(Effect.serviceOption(MultiplayerStore), (store) =>
+      Option.isNone(store) ? effect : runAs(store.value.personOf(memberId))(effect),
+    );
+
+/** A client without a member grant cannot act for the owner. */
+export const runAsMcpClient =
+  (_sessionId: string | undefined) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+    Effect.flatMap(Effect.serviceOption(MultiplayerStore), (store) => {
+      if (Option.isNone(store)) return effect;
+      return runAs(store.value.personOf(NOBODY))(effect);
+    });
+
+/** For layers that also run without sharing. */
+export const sharedNow = Effect.map(
+  Effect.serviceOption(MultiplayerStore),
+  (store) => () => Option.isSome(store) && store.value.isShared(),
+);
+
+/** Who a thread belongs to, by name; null in a personal environment. */
+export const personOfThread = Effect.map(
+  Effect.serviceOption(MultiplayerStore),
+  (store) => (threadId: ThreadId) =>
+    Option.isNone(store)
+      ? Effect.succeed(null)
+      : Effect.map(store.value.personOfThread(threadId), (person) => person?.name ?? null),
+);
+
+
+/** Whether a session may act inside a thread; undefined where every session is the owner's. */
+export const ownsThread = (memberId: MemberId) =>
+  Effect.map(Effect.serviceOption(MultiplayerStore), (store) =>
+    Option.isNone(store)
+      ? undefined
+      : (threadId: string) =>
+store.value.isShared()
+              ? Effect.flatMap(store.value.memberThread(ThreadId.make(threadId)), (thread) =>
+                  thread.memberId === memberId
+                    ? store.value.isActive(memberId)
+                    : Effect.succeed(false),
+                )
+              : Effect.succeed(true),
+  );
+
+/** Of a list of threads, those a session may manage: all for the owner, their own for anyone else. */
+export const managedBy =
+  (memberId: MemberId) =>
+  <T extends { readonly threadId: ThreadId }>(rows: ReadonlyArray<T>) =>
+    Effect.flatMap(ownsThread(memberId), (owns) =>
+      owns === undefined || memberId === OWNER_MEMBER_ID
+        ? Effect.succeed(rows)
+        : Effect.filter(rows, (row) => owns(row.threadId)),
+    );
+
+/** Runs what a thread's agent asked for as the person the thread belongs to. */
+export const runAsThreadOwner =
+  (threadId: ThreadId) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+    Effect.flatMap(Effect.serviceOption(MultiplayerStore), (store) =>
+      Option.isNone(store)
+        ? effect
+        : Effect.flatMap(store.value.personOfThread(threadId), (person) => runAs(person)(effect)),
+    );
+
+/** Scheduled tasks run as whoever saved them first. */
+export const taskOwners = Effect.map(Effect.serviceOption(MultiplayerStore), (store) => ({
+  access: Effect.gen(function* () {
+    const person = yield* CurrentPerson;
+    // Background work such as idle compaction reads tasks for every member.
+    if (Option.isNone(store) || !store.value.isShared() || person === undefined) return () => true;
+    const members = store.value;
+    if (!(yield* members.isActive(person.id))) return () => false;
+    return (id: string, action: "manage" | "create" | "cleanup" = "manage") => {
+      const owner = members.taskOwner(id);
+      // Old tasks without a claim belong to the owner. Deleted ids keep their claim.
+      if (owner === undefined) return action === "create" || person.id === OWNER_MEMBER_ID;
+      return (
+        owner === person.id ||
+        (action === "cleanup" &&
+          person.id === OWNER_MEMBER_ID &&
+          members.member(owner)?.removed === true)
+      );
+    };
+  }),
+  ownsDestination: (threadId: ThreadId) =>
+    Effect.flatMap(CurrentPerson, (person) =>
+      Option.isNone(store) || !store.value.isShared() || person === undefined
+        ? Effect.succeed(true)
+        : Effect.map(store.value.memberThread(threadId), (thread) => thread.memberId === person.id),
+    ),
+  claim: (taskId: string) =>
+    Option.isNone(store)
+      ? Effect.void
+      : Effect.flatMap(CurrentPerson, (person) =>
+          store.value.claimTask(taskId, person?.id ?? OWNER_MEMBER_ID),
+        ),
+  runAsOwner:
+    (taskId: string) =>
+    <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+      Option.isNone(store)
+        ? effect
+        : runAs(store.value.personOf(store.value.taskOwner(taskId) ?? OWNER_MEMBER_ID))(effect),
+}));

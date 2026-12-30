@@ -39,6 +39,12 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
 | Managed policy                                                                                   | Admin-deployed or signed remote file, read at startup                    | Ceilings and locks the server enforces for every client.                                                                                                                                                                 |
 | Preview pages, HTML renders, file previews, agent output                                         | Rendered by clients                                                      | Untrusted content. It must never run script in the app's origin or reach Electron IPC or Node.                                                                                                                           |
 
+## Commons enrollment
+
+A member can authorize a personal computer to enroll other devices as that member. This trusts the computer with the member’s device grant even when its agents have read-only access. Agent access alone does not grant enrollment. The commons checks the link, key and membership at issuance. Removing the member or originating key cuts off derived access. Unlinking ends future enrollment through that link, while already enrolled devices have independent sessions.
+
+Email challenges bind to a configured server origin. The attester accepts a hosted web return address only when its operator has explicitly allowed it.
+
 ## A real finding crosses one of these
 
 1. **No credential → session.** Any route or socket granting access without
@@ -81,6 +87,11 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
   lock, and access that outlives the session's revocation. Where the session
   can obtain that shell, file contents are within its reach, so reading a file
   via a route that does not check `filesystem:read` crosses no boundary.
+- Shared member grants govern admission and session ownership. Members have terminal
+  access and can change code other people run. Removal signs devices out and stops
+  work. Rebuild the host from trusted sources if a member becomes hostile. Email
+  sign-in trusts the configured attester for identity. The environment checks the
+  grant and any required device key independently.
 - The default grant includes `access:write`, so a full-scope session can mint
   more pairing links and sessions. They appear in Sharing & access, and "revoke
   all others" removes them.

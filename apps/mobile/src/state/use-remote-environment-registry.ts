@@ -50,11 +50,14 @@ export function setPendingConnectionError(message: PendingConnectionError): void
   appAtomRegistry.set(pendingConnectionErrorAtom, message);
 }
 
-export interface PairingOutcome {
-  readonly ok: boolean;
-  /** Shown beside the pairing form; null when the failure got its own dialog. */
-  readonly error: string | null;
-}
+export type PairingOutcome =
+  | { readonly ok: true; readonly error: null; readonly environmentId: EnvironmentId }
+  | {
+      readonly ok: false;
+      /** Shown beside the pairing form; null when the failure got its own dialog. */
+      readonly error: string | null;
+      readonly cause: unknown;
+    };
 
 /** Pairs with the environment behind a pairing link and saves it. */
 export async function pairEnvironment(
@@ -70,7 +73,7 @@ export async function pairEnvironment(
   );
   if (AsyncResult.isSuccess(result)) {
     appAtomRegistry.set(connectionPairingUrlAtom, "");
-    return { ok: true, error: null };
+    return { ok: true, error: null, ...result.value };
   }
   const error = Cause.squash(result.cause);
   const message = errorDisplayMessage(error, m) ?? m(msg("Failed to pair with the environment."));
@@ -81,9 +84,9 @@ export async function pairEnvironment(
     error.reason === "unsupported"
   ) {
     Dialog.alert(m(msg("Client not supported")), message);
-    return { ok: false, error: null };
+    return { ok: false, error: null, cause: error };
   }
-  return { ok: false, error: message };
+  return { ok: false, error: message, cause: error };
 }
 
 const remoteEnvironmentProjections = createRemoteEnvironmentProjectionAtoms({

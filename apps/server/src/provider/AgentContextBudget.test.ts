@@ -25,6 +25,9 @@ import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as CloudManagedEndpointRuntime from "../cloud/ManagedEndpointRuntime.ts";
 import * as ServerConfig from "../config.ts";
 import * as DeviceService from "../device/DeviceService.ts";
+import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as Multiplayer from "../multiplayer/Multiplayer.ts";
+import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as EnvironmentThemeService from "../environmentTheme.ts";
 import * as HomeWidgets from "../homeWidgets.ts";
@@ -312,6 +315,12 @@ const layerPeersAndHandoff = Layer.mergeAll(
 const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
   Layer.provide(PullRequestSyncReactor.layer),
+  Layer.provide(
+    Multiplayer.layer.pipe(
+      Layer.provide(MultiplayerStore.layer),
+      Layer.provide(EnvironmentAuth.layer),
+    ),
+  ),
   Layer.provide(layerPeersAndHandoff),
 );
 

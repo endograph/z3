@@ -83,6 +83,12 @@ These take precedence over the saved setting and lock it. In the desktop app and
 
 Builds from before the three levels ignore the saved setting. Use `T3CODE_TELEMETRY_ENABLED=false` for those.
 
+## In a commons
+
+A [commons](./share-with-people.md) sends no telemetry because one server setting cannot reflect every member’s choice. Telemetry is locked **Off** even if a saved setting or environment variable requests otherwise. This also stops [agent feedback](#agent-feedback) from leaving the server.
+
+The **Usage** page still works. It reads your agents’ local history.
+
 ## Separate diagnostics
 
 These go to a different place than usage events.
