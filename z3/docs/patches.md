@@ -36,7 +36,6 @@ What Z3 adds to T3 Code:
 | Bots and Tide          | Threads marked as bots get their own section, never auto-settle, and show a status summary. Also Tide, the small strip that shows which threads are running, asking or need attention. Kept as a `bot` thread tag. Includes iOS Bots, Tide and thread avatars (pull from right edge opens Attention, up picks Bots, down Home; distances in `edge/edgeGeometry.ts`) |
 | iPhone build           | Builds the iOS app as Z3: name, icon, `z3` URL scheme, Personal Team signing                                                                                                                                                                                                                                                                                        |
 | Phone header and swipe | "z3" title, header filter menus replacing filter chips, and swipe a thread right for its first snooze option                                                                                                                                                                                                                                                        |
-| Reup button            | The sidebar's update button runs a scheduled task named "foxnet reup", which asks an agent to do the update, instead of T3's updater. Only in the desktop app beside vanilla, whose build sets `VITE_Z3_REUP_BUTTON`                                                                                                                                                |
 | Commons                | A commons: several people share one environment and its logins, each with their own threads, agents and coding agent accounts, and read each other's threads. Only in an environment first started with `t3 serve --commons`. Also lets any thread follow another, and starts agents through an optional launcher. See `docs/user/share-with-people.md`             |
 | Invitation links       | The page a link into a commons opens, which asks where to join. With the two hosts in `z3/.env`, links also open Z3 when tapped on an iPhone ("Link hosts for a commons")                                                                                                                                                                                           |
 | Commons on phones      | A link into a commons opens a join screen instead of the pairing form (in both phone apps), joining someone's thread, My threads / All threads, requests that only their own person can answer, the People screen, and signing in to your own coding agents                                                                                                         |
@@ -70,9 +69,12 @@ that browsers fetch a changed one. Home screen, installed web app and Dock icons
 
 ## The desktop app: Z3 beside vanilla
 
-The desktop build is a separate app, Z3, so stock T3 Code can stay installed and
-keep updating itself. `z3/desktop/` changes a finished copy of the
-release's app, in this order.
+Install the [Mac release](desktop-release.md) alongside T3 Code. Its update button follows
+Z3's latest published release on GitHub. Keep upstream's sidebar button when merging. The private
+beta sign-in screen uses the same desktop updater before the router or a server connection is ready.
+
+The older build has no feed, so replace it once by hand. Its scripts in `z3/desktop/` make the
+following changes to a finished copy of T3 Code.
 
 1. Replace `apps/server/dist` in `app.asar` with our server and desktop client.
 2. Put `boot.cjs` in `app.asar` as the entry point. It gives the app its own T3 home
@@ -83,16 +85,17 @@ release's app, in this order.
    scheme and icon (`icon.sh` compiles it). It removes the update feed, whose releases are stock.
 4. Sign it. An unsigned change hangs at launch.
 
-Both apps are meant to be clients of one T3 server that something else keeps
-running, with `"localEnvironmentEnabled": false` in each `desktop-settings.json`.
+To use Z3 and T3 Code as clients of one independently running server, set
+`"localEnvironmentEnabled": false` in each `desktop-settings.json`.
 Neither then starts a server, and both show the same threads. Turning on "Local
 environment" in vanilla while that server has the same T3 home makes vanilla refuse
 to open ("This T3 home is unavailable") until the setting is put back; the server
 isn't affected. In Z3 the same switch starts a second, empty server.
 
-Left alone on purpose: the page origin (`t3code://app`), which servers and sign-in
-trust, and `package.json`'s `name`, which names the keychain item that encrypts
-saved connections. A profile copied from vanilla therefore keeps its connections.
+The Mac release keeps the same home, profile and page origin (`t3code://app`) as the older Z3
+build. Keep the early name override in `apps/desktop/src/boot.ts` for existing profiles without
+`own-keychain-item`. They use the old `t3code` keychain item for saved connections. New profiles
+get that marker and use Z3's own item.
 
 After a merge, check what `boot.cjs` hooks: the `desktop:get-app-branding` channel, the `data:` pages
 and `prod-resources/icon.png`. If one moved, that spot says T3 Code again and nothing else

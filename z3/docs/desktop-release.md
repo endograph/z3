@@ -1,8 +1,8 @@
 # Releasing Z3 for Mac
 
-These installers are for other people. They are built from source, with T3 Code's
-name and icons replaced, and signed so that any Mac opens them. The renamed copy of the stock app in
-[patches.md](patches.md#the-desktop-app-z3-beside-vanilla) is separate and still works.
+Everyone uses the same signed Mac app, built from source with Z3's name and icons.
+If you have the [older renamed app](patches.md#the-desktop-app-z3-beside-vanilla), quit it
+and replace it with the Mac release. Keep the existing profile and settings.
 
 People on Windows and Linux use Z3 in the browser.
 
@@ -58,10 +58,15 @@ A version is the date and a number: `2026.1228.1`. T3 Code's version stays insid
 servers and clients compare it and SSH connections use it to download the matching `t3`. The tag has
 to be `v` and the version, or updates do not find it.
 
-Installed copies follow GitHub's "latest" release. Mark any other kind of release in this repository
-as a prerelease, or they will look for an update in it.
+Installed copies follow GitHub's "latest" release on a single track. Mark any other kind of release
+in this repository as a prerelease, or installed copies will look for an update in it.
+An old Nightly setting has no effect. Only a newer release appears in the sidebar and on the
+private beta sign-in screen. You can download it and restart there without connecting to a server.
+
+The sidebar can also offer provider updates, alone or with the app. It leaves server updates to the
+people who run the servers.
 
 ## What it leaves out
 
-T3 Connect, sign-in, telemetry, reports to the T3 team, Wrapped and T3 Code's phone apps. They
+T3 Connect, T3 account sign-in, telemetry, reports to the T3 team, Wrapped and T3 Code's phone apps. They
 belong to T3 Tools. Z3 does not update servers either: that would install T3 Code over them.

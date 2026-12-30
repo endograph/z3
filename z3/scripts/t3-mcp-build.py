@@ -33,8 +33,7 @@ TESTS = {
                'src/mcp/toolkits/thread/threadAvatar.test.ts', 'src/mcp/toolkits/thread/threadBot.test.ts',
                'src/process/agentLaunch.test.ts', 'src/multiplayer/SharedThreads.test.ts',
                'src/multiplayer/MemberLinks.test.ts', 'src/auth/RpcAuthorization.test.ts'],
-    'web': ['src/components/sidebar/foxnetReup.test.ts', 'src/components/sidebar/foxnetQuietUpdate.test.ts',
-            'src/threadAvatars.test.ts', 'src/components/Sidebar.bots.test.ts'],
+    'web': ['src/threadAvatars.test.ts', 'src/components/Sidebar.bots.test.ts'],
 }
 
 
@@ -475,8 +474,7 @@ def build_web(version, destination, published_client, kind='web'):
         skip_licenses_plugin(source)
         # Release builds ship the client without sourcemaps.
         run([source / 'node_modules/.bin/vp', 'build'], cwd=source / 'apps/web',
-            env=dict(env, T3CODE_WEB_SOURCEMAP='false', **link_hosts(), **beta_pass(),
-                     **({'VITE_Z3_REUP_BUTTON': '1'} if kind == 'desktop' else {})))
+            env=dict(env, T3CODE_WEB_SOURCEMAP='false', **link_hosts(), **beta_pass()))
         out = work / 'web'
         client = out / 'client'
         shutil.copytree(source / 'apps/web/dist', client, ignore=shutil.ignore_patterns('.vite'))
@@ -545,7 +543,7 @@ def prepare_client(version, published_client, kind='web'):
 def desktop_prepare(version):
     """The client for the desktop app of `version`. The desktop app
     bundles the same client the npm release publishes (checked file for file
-    on .3118), so this is a web build with the reup button; it needs a
+    on .3118), so this is a web build. It needs a
     published client to finish the build with, from a server artifact for
     `version` if available, else from npm."""
     destination = WEB_CACHE / web_identity(version, 'desktop')

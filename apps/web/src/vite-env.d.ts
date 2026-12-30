@@ -6,7 +6,6 @@ import type { DesktopBridge } from "@t3tools/contracts/ipc";
 interface ImportMetaEnv {
   readonly VITE_Z3_JOIN_HOST?: string;
   readonly VITE_Z3_SHARED_HOST?: string;
-  readonly VITE_Z3_REUP_BUTTON?: string;
   readonly T3CODE_BETA_PASS_ISSUER?: string;
   readonly T3CODE_BETA_PASS_PUBLIC_KEYS?: string;
   readonly VITE_HTTP_URL: string;
