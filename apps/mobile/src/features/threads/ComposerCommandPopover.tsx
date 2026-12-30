@@ -1,3 +1,4 @@
+import { commonsThreadScope } from "@t3tools/client-runtime/member-join";
 import {
   resolveProviderSkillSourceKind,
   type ProviderSkillSourceKind,
@@ -93,6 +94,7 @@ export type ComposerCommandItem =
 
 interface ComposerCommandPopoverProps {
   readonly items: ReadonlyArray<ComposerCommandItem>;
+  readonly commonsLabel?: string | null;
   readonly triggerKind: ComposerTriggerKind | null;
   readonly isLoading: boolean;
   readonly error?: string | null;
@@ -269,7 +271,11 @@ export const ComposerCommandPopover = memo(function ComposerCommandPopover(
 
   return (
     <PopoverSurface>
-      {label ? (
+      {props.commonsLabel ? (
+        <Text className="px-3.5 pt-2.5 text-xs text-foreground-muted">
+          {m(commonsThreadScope(props.commonsLabel))}
+        </Text>
+      ) : label ? (
         <View className="px-3.5 pt-2.5 pb-1">
           <Text className="text-3xs font-t3-bold tracking-[0.8px] text-foreground-muted">
             {label.toUpperCase()}

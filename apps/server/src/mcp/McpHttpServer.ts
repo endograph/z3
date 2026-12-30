@@ -60,6 +60,7 @@ import * as DeviceService from "../device/DeviceService.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";
 import * as MilestoneEvents from "../milestones/MilestoneEvents.ts";
+import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
 import * as AgentPullRequestEnds from "../orchestration-v2/AgentPullRequestEnds.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -107,6 +108,8 @@ import * as Feedback from "../feedback/FeedbackService.ts";
 import { EnvironmentToolkit } from "./toolkits/environment/tools.ts";
 import * as EnvironmentHandlers from "./toolkits/environment/handlers.ts";
 import { ThemeToolkit } from "./toolkits/theme/tools.ts";
+import * as SharingHandlers from "./toolkits/sharing/handlers.ts";
+import { SharingToolkit } from "./toolkits/sharing/tools.ts";
 import * as ThemeHandlers from "./toolkits/theme/handlers.ts";
 import { HomeWidgetToolkit } from "./toolkits/homeWidgets/tools.ts";
 import * as HomeWidgetHandlers from "./toolkits/homeWidgets/handlers.ts";
@@ -392,6 +395,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const runtimeModeCeiling = serverSettings.managedPolicy?.limits?.maxRuntimeMode;
   const linksDisabled = managedCapabilityDenial(serverSettings.managedPolicy, "linkedEnvironments");
+  const isShared = yield* MultiplayerStore.sharedNow;
   // A managed policy turns links off here: they wait until it no longer does.
   const linkedEnvironmentsOff = HttpServerResponse.jsonUnsafe(
     { error: "linked_environments_off", message: linksDisabled },
@@ -583,15 +587,16 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     const toolExposure = parseMcpToolExposureMode(request.headers[MCP_TOOL_EXPOSURE_HEADER]);
     return {
       ...limited,
+      // A question here is for the person, who is told in this environment, not for the agent waiting.
       questionCursor:
-        limited.client?.linked === true
+        limited.client?.linked === true && !isShared()
           ? request.headers[McpInvocationContext.QUESTION_CURSOR_HEADER]
           : undefined,
       captainClaimId:
         limited.client?.linked === true
           ? request.headers[McpInvocationContext.CAPTAIN_CLAIM_HEADER]
           : undefined,
-      linkedEnvironments: linksDisabled === undefined,
+      linkedEnvironments: linksDisabled === undefined && !isShared(),
       agentFeedback,
       workflows,
       threadGroups,
@@ -622,6 +627,8 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
             )?.requestId;
             if (id === undefined) return Effect.void;
             pending.add(id);
+            // The HTTP scope closes outside the tool's beta session and commons identity.
+            const acknowledge = work.pipe(Effect.provideContext(fiber.context));
             return Scope.addFinalizerExit(requestScope, (exit) => {
               if (exit._tag === "Failure" || pending.has(id)) return Effect.void;
               const response = NodeHttpServerRequest.toServerResponse(request);
@@ -629,15 +636,18 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
                 return Effect.void;
               }
               // Node can still be flushing a small response when the HTTP request scope closes.
-              if (response.writableFinished) return work;
+              if (response.writableFinished) return acknowledge;
               if (response.destroyed) return Effect.void;
               return Effect.callback<void>((resume) => {
-                response.once("finish", () => resume(work));
+                response.once("finish", () => resume(acknowledge));
                 response.once("close", () => resume(Effect.void));
               });
             });
           }),
       }),
+      admitted.thread === undefined
+        ? MultiplayerStore.runAsMcpClient(admitted.client?.sessionId)
+        : MultiplayerStore.runAsThreadOwner(admitted.thread.threadId),
       Effect.map((response) => trackToolReplies(response, pending)),
       Effect.map(normalizeMcpHttpResponse),
       Effect.map((response) => endWithSession(response, request, admitted.client)),
@@ -1864,6 +1874,8 @@ const layerEnvironmentToolkit = servedToolkitRegistration(
   EnvironmentHandlers.layer,
 ).pipe(Layer.provide(ThreadCommandExecutor.layer));
 
+export const layerSharingToolkit = servedToolkitRegistration(SharingToolkit, SharingHandlers.layer);
+
 const layerThemeToolkit = servedToolkitRegistration(ThemeToolkit, ThemeHandlers.layer).pipe(
   Layer.provide(ThreadCommandExecutor.layer),
 );
@@ -1995,6 +2007,7 @@ export const layerTools = Layer.mergeAll(
   layerProjectRegistration,
   layerFeedbackToolkit,
   layerEnvironmentToolkit,
+  layerSharingToolkit,
   layerThemeToolkit,
   layerHomeWidgetToolkit,
   layerPreviewControlsRegistration,

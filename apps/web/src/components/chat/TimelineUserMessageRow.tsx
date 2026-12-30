@@ -76,6 +76,7 @@ import { MessageCopyButton } from "./MessageCopyButton";
 import { promptLinkFor } from "../promptLinks/copyPromptLink";
 import { PierreEntryIcon } from "./PierreEntryIcon";
 import { formatBytes } from "../../lib/formatBytes";
+import { useOtherPersonsThread } from "../../state/multiplayer";
 import {
   asKnownContextRecord,
   resolveUserMessageContext,
@@ -749,7 +750,12 @@ function UserTimelineRow({
   const unknownAttachments = (row.message.attachments ?? []).filter(
     (attachment) => !isImageAttachment(attachment) && !isFileAttachment(attachment),
   );
-  const userMessage = resolveUserMessagePresentation(row.message);
+  const ownMessage = resolveUserMessagePresentation(row.message);
+  const otherPerson = useOtherPersonsThread(ctx.threadRef);
+  const userMessage =
+    otherPerson !== null && ownMessage.attribution === null
+      ? { ...ownMessage, attribution: "guest" as const, guestName: otherPerson.name }
+      : ownMessage;
   const ownerAuthor =
     use(OwnerMessageAuthorContext) ?? gt({ context: "author of the user's own message" })`You`;
   const author = userMessage.attribution === "t3code" ? "T3 Code" : ownerAuthor;
@@ -1257,7 +1263,9 @@ function UserTimelineRow({
               ? senderLabel
               : userMessage.guestName === undefined
                 ? author
-                : gt`${{ name: userMessage.guestName }} (guest)`}
+                : otherPerson !== null
+                  ? userMessage.guestName
+                  : gt`${{ name: userMessage.guestName }} (guest)`}
           </MessageAuthorHeading>
         )}
         {folded ? (

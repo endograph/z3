@@ -54,6 +54,7 @@ export type T3McpToolSummaryAction =
   | "environment-links"
   | "environment-link"
   | "environment-unlink"
+  | "sharing-read"
   | "environment-update"
   | "theme-read"
   | "theme-set"
@@ -448,6 +449,7 @@ const T3_MCP_TOOL_DEFINITIONS = {
     ["Ask to link", "Asking to link", "Asked to link", "an environment"],
     "environment-link",
   ),
+  t3_sharing_read: tool(["Read", "Reading", "Read", "who works in a commons"], "sharing-read"),
   t3_environment_unlink: tool(
     ["Forget", "Forgetting", "Forgot", "a linked environment"],
     "environment-unlink",

@@ -15,7 +15,13 @@ const mocks = vi.hoisted(() => ({
   connectPairing: vi.fn<(input: unknown) => Promise<AtomCommandResult<void, Error>>>(async () =>
     AsyncResult.success(undefined),
   ),
+  confirm: vi.fn<(message: string) => Promise<boolean>>(),
   refresh: () => {},
+}));
+
+vi.mock(import("../../confirmDialog"), async (original) => ({
+  ...(await original()),
+  requestConfirmDialog: mocks.confirm as never,
 }));
 
 vi.mock(import("../../state/use-atom-command"), async (original) => ({
@@ -138,5 +144,32 @@ describe("AddEnvironmentDialog", () => {
     expect(mocks.connectSshEnvironment).toHaveBeenCalledOnce();
 
     await expectDefaultModeAfterReopen();
+  });
+
+  it("asks about the commons a pasted link leads to before its code is sent", async () => {
+    mocks.connectPairing.mockClear();
+    mocks.confirm.mockReset().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    using _bridge = stubGlobal("desktopBridge", {
+      webLinks: { readJoinRedirect: async () => "https://work.example/join" },
+    });
+    await using _screen = await render(<Owner />);
+    await userEvent.click(page.getByRole("button", { name: "Add environment" }));
+    await userEvent.fill(
+      page.getByPlaceholder("backend.example.com"),
+      "https://links.example/join#token=secret&shared=1",
+    );
+    const add = page.getByRole("dialog").getByRole("button", { name: "Add environment" });
+    await userEvent.click(add);
+    await vi.waitFor(() => expect(mocks.confirm).toHaveBeenCalledOnce());
+    expect(mocks.confirm.mock.calls[0]?.[0]).toContain("https://work.example");
+    await expect.element(add).toBeEnabled();
+    expect(mocks.connectPairing).not.toHaveBeenCalled();
+    await userEvent.click(add);
+    await vi.waitFor(() =>
+      expect(mocks.connectPairing).toHaveBeenCalledWith({
+        host: "https://work.example",
+        pairingCode: "secret",
+      }),
+    );
   });
 });

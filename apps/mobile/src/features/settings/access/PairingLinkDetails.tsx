@@ -174,25 +174,7 @@ export function PairingLinkDetails(props: {
         <PermissionTable environments={[{ ...environment, online: true, scopes: link.scopes }]} />
       ) : null}
       <SettingsSection separated>
-        {option === null ? null : (
-          <ListActionRow
-            icon="doc.on.doc"
-            label={gt`Copy link`}
-            onPress={() => copyTextWithHaptic(option.url, { target: "pairing link" })}
-          />
-        )}
-        {option === null ? null : (
-          <ListActionRow
-            icon="square.and.arrow.up"
-            label={gt({ context: "verb, opens the system share sheet" })`Share link`}
-            onPress={() => {
-              // Android ignores `url`. The rejection is dropped: it could repeat the link.
-              Share.share(
-                Platform.OS === "ios" ? { url: option.url } : { message: option.url },
-              ).catch(() => undefined);
-            }}
-          />
-        )}
+        {option === null ? null : <SendLinkRows url={option.url} />}
         {credential === null && environment.online && environment.canCreateLink ? (
           <ListActionRow
             icon="plus"
@@ -222,7 +204,29 @@ export function PairingLinkDetails(props: {
   );
 }
 
-function PairingQrCode({ url }: { readonly url: string }) {
+/** Copies a pairing link or opens the share sheet for it. The link is a secret: never log it. */
+export function SendLinkRows({ url }: { readonly url: string }) {
+  const gt = useGT();
+  return (
+    <>
+      <ListActionRow
+        icon="doc.on.doc"
+        label={gt`Copy link`}
+        onPress={() => copyTextWithHaptic(url, { target: "pairing link" })}
+      />
+      <ListActionRow
+        icon="square.and.arrow.up"
+        label={gt({ context: "verb, opens the system share sheet" })`Share link`}
+        onPress={() => {
+          // Android ignores `url`. The rejection is dropped: it could repeat the link.
+          Share.share(Platform.OS === "ios" ? { url } : { message: url }).catch(() => undefined);
+        }}
+      />
+    </>
+  );
+}
+
+export function PairingQrCode({ url }: { readonly url: string }) {
   const gt = useGT();
   const { path, size } = qrCodePath(url, "M", 2);
   return (

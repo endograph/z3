@@ -13,6 +13,7 @@ import {
   useRightPanelStore,
 } from "../../rightPanelStore";
 import { useProject, useThreadWorkspace } from "../../state/entities";
+import { useIsSomeoneElses } from "../../state/multiplayer";
 import { readEnvironmentScope } from "../../state/session";
 import { terminalEnvironment } from "../../state/terminal";
 import { useKnownTerminalSessions } from "../../state/terminalSessions";
@@ -32,6 +33,7 @@ export function useThreadTerminalActions(threadRef: ScopedThreadRef | null) {
   const openTerminalCommand = useAtomCommand(terminalEnvironment.open, "terminal open");
   const writeTerminal = useAtomCommand(terminalEnvironment.write, "terminal write");
   const closeTerminalCommand = useAtomCommand(terminalEnvironment.close, "terminal close");
+  const othersThread = useIsSomeoneElses(threadRef);
   const serverWorkspace = useThreadWorkspace(threadRef);
   const draftThread = useComposerDraftStore((store) =>
     threadRef ? store.getDraftThreadByRef(threadRef) : null,
@@ -55,8 +57,11 @@ export function useThreadTerminalActions(threadRef: ScopedThreadRef | null) {
     (state) => selectThreadRightPanelState(state.byThreadKey, threadRef).surfaces,
   );
 
+  // Terminals run in their person's own account.
   const canWrite = () =>
-    threadRef !== null && readEnvironmentScope(threadRef.environmentId, AuthTerminalOperateScope);
+    threadRef !== null &&
+    !othersThread &&
+    readEnvironmentScope(threadRef.environmentId, AuthTerminalOperateScope);
 
   // Server lists lag and colliding ids share a PTY; without read access, suffix ids to avoid unseen sessions.
   const allocateTerminalId = () => {

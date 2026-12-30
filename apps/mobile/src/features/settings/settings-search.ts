@@ -26,6 +26,12 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`link machine`,
     "tailscale",
   ],
+  SettingsPeople: [
+    msg({ context: "settings search keyword" })`commons`,
+    msg({ context: "settings search keyword" })`invite`,
+    msg({ context: "settings search keyword" })`add a device`,
+    msg({ context: "settings search keyword" })`instructions for agents`,
+  ],
   SettingsAccess: [
     msg({ context: "settings search keyword" })`pair`,
     msg({ context: "settings search keyword" })`pairing link`,

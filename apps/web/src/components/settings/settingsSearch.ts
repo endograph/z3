@@ -1688,6 +1688,12 @@ const SETTINGS_ROWS = [
     searchTerms: [msg("devices browsers sessions access revoke last connected everywhere")],
   },
   {
+    id: "people",
+    title: msg("People"),
+    to: "/settings/access",
+    searchTerms: [msg("commons invite share together multiplayer collaborate member join team")],
+  },
+  {
     id: "environment-icon",
     title: msg("Environment icon"),
     to: "/settings/access",

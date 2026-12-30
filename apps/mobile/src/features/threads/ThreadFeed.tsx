@@ -493,6 +493,7 @@ export interface ThreadFeedHistoryControls {
 }
 
 export interface ThreadFeedProps {
+  readonly hasNoComposer?: boolean;
   readonly childThreadInputs?: ThreadFeedDisplay["childThreadInputs"];
   readonly activeAgentCount?: number;
   readonly workflowAgents?: ThreadFeedDisplay["workflowAgents"];
@@ -3518,7 +3519,7 @@ function UserMessageMarkdownContent(props: UserMessageContentProps) {
 
 function ThreadFeedPlaceholder(props: {
   readonly bottomInset: number;
-  readonly detail: string;
+  readonly detail: string | null;
   readonly horizontalPadding: number;
   readonly title: string;
   readonly topInset: number;
@@ -3537,9 +3538,11 @@ function ThreadFeedPlaceholder(props: {
     >
       <View className="max-w-[320px] items-center gap-2">
         <Text className="text-center font-t3-bold text-lg text-foreground">{props.title}</Text>
-        <Text className="text-center text-sm leading-normal text-foreground-secondary">
-          {props.detail}
-        </Text>
+        {props.detail === null ? null : (
+          <Text className="text-center text-sm leading-normal text-foreground-secondary">
+            {props.detail}
+          </Text>
+        )}
       </View>
     </View>
   );
@@ -5702,7 +5705,11 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           >
             <ThreadFeedPlaceholder
               title={gt`No conversation yet`}
-              detail={gt`Ask the agent to inspect the repo, run a command, or continue the active thread.`}
+              detail={
+                props.hasNoComposer
+                  ? null
+                  : gt`Ask the agent to inspect the repo, run a command, or continue the active thread.`
+              }
               topInset={topContentInset}
               bottomInset={bottomContentInset}
               horizontalPadding={horizontalPadding}

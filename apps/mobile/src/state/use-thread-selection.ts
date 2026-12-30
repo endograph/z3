@@ -31,6 +31,7 @@ import {
   useSavedRemoteConnection,
 } from "./use-remote-environment-registry";
 import { useThreadOutboxMessages } from "./use-thread-outbox";
+import { useControllableThread } from "../features/multiplayer/useMultiplayer";
 type ThreadSelectionRouteParams = {
   readonly environmentId?: string | string[];
   readonly threadId?: string | string[];
@@ -148,7 +149,10 @@ function useResolvedThreadSelection(params: ThreadSelectionRouteParams | undefin
             threadId: ThreadId.make(routeThreadId),
           }
       : lastRouteThreadRef;
-  const selectedThreadShell = useQuietThreadShell(selectedThreadRef);
+  const selectedThreadShell = useControllableThread(
+    selectedThreadRef,
+    useQuietThreadShell(selectedThreadRef),
+  );
   const selectedThreadKey =
     selectedThreadRef === null
       ? null

@@ -52,3 +52,4 @@
 - Keep network metadata out of v2 rows. Update public retention promises with ingest changes.
   Before downgrading to a build that ignores saved consent, set and verify
   `T3CODE_TELEMETRY_ENABLED=false`.
+- **Telemetry is always off in a commons.** [Server startup](../../apps/server/src/serverStartup.ts) checks the database under the ownership lock because a commons can restart without `--commons`. It sets `T3CODE_TELEMETRY_ENABLED=false` before services read the environment, so the same lock covers analytics, error reports and relay traces.

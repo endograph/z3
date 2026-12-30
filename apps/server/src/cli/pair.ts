@@ -8,7 +8,7 @@ import { resolveWorktreeT3Home } from "@t3tools/shared/devHome";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { formatHostForUrl, isWildcardHost } from "@t3tools/shared/hostClassification";
 import { DEFAULT_SIGNAL_EXPORT } from "@t3tools/shared/observability";
-import { buildPairingAppLink } from "@t3tools/shared/remote";
+import { buildPairingAppLink, buildPairingUrl } from "@t3tools/shared/remote";
 import * as OtelEnvironment from "@t3tools/shared/otelEnvironment";
 import {
   buildTailscaleHttpsBaseUrl,
@@ -46,7 +46,6 @@ import {
   readPersistedServerRuntimeState,
 } from "../serverRuntimeState.ts";
 import {
-  buildPairingUrl,
   isLoopbackHost,
   renderTerminalQrCode,
   resolveHeadlessConnectionString,
@@ -689,7 +688,11 @@ export const pairCommand = Command.make("pair", {
         ttl: flags.ttl,
         label: flags.label,
       });
-      const pairingUrl = buildPairingUrl(pairingBaseUrl, issued.credential);
+      const pairingUrl = buildPairingUrl(
+        pairingBaseUrl,
+        issued.credential,
+        target.descriptor.commons === true,
+      );
 
       yield* Console.log(
         formatPairOutput({
