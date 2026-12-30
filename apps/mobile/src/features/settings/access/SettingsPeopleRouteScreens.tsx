@@ -1,6 +1,8 @@
 import {
+  memberLinkDescription,
   deviceSignOutWarning,
   deviceActivity,
+  unlinkWarning,
 } from "@t3tools/client-runtime/member-people";
 import { useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
@@ -41,6 +43,7 @@ import { ListToggleRow } from "../../../components/ui/ListToggleRow";
 import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
 import { tryCopyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
 import { useEnvironmentPresentation } from "../../../state/presentation";
+import { multiplayerEnvironment } from "../../../state/threads";
 import { MemberAvatar } from "../../multiplayer/MemberAvatar";
 import { memberIdentity } from "../../multiplayer/memberDevice";
 import { sharedPairingUrl } from "../../multiplayer/pairingLinks";
@@ -145,6 +148,31 @@ function CommonsPeople({ environmentId }: { readonly environmentId: EnvironmentI
           )}
         </SettingsSection>
       ) : null}
+      {people.links.map((machine) =>
+        machine.enrollDevices === undefined ? null : (
+          <SettingsSection
+            key={machine.sessionId}
+            title={machine.label}
+            footer={memberLinkDescription(machine, m)}
+          >
+            <ListActionRow
+              icon="xmark.circle"
+              tone="danger"
+              label={gt`Unlink`}
+              disabled={!connected}
+              onPress={() =>
+                void Dialog.confirm({
+                  title: gt`Unlink ${{ source: machine.label }}?`,
+                  message: m(unlinkWarning),
+                  confirmText: gt`Unlink`,
+                  destructive: true,
+                  onConfirm: () => void run({ type: "link.revoke", sessionId: machine.sessionId }),
+                })
+              }
+            />
+          </SettingsSection>
+        ),
+      )}
       <CommonsTexts environmentId={environmentId} people={people} />
     </>
   );

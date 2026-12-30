@@ -1,3 +1,5 @@
+import { peerNoticeMessage } from "@t3tools/client-runtime/member-people";
+import { environmentCatalog } from "../../state/environmentCatalog.ts";
 import { useAtomValue } from "@effect/atom-react";
 import { hasRelayRoute } from "@t3tools/client-runtime/connection";
 import { memberLinkHosts } from "@t3tools/client-runtime/member-link";
@@ -109,6 +111,7 @@ function AddEnvironmentForm({
   const [connecting, setConnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [cameraGranted, setCameraGranted] = useState(() => cameraPermission() === "granted");
+  const offers = useAtomValue(environmentCatalog.peerNotices);
   const signedIn = useAtomValue(cloudAccountAtom) !== null;
   const loaded = useAtomValue(cloudAccountLoadedAtom);
   const routeFor = params?.routeFor;
@@ -279,6 +282,19 @@ function AddEnvironmentForm({
         background={theme.screen}
       >
         {signInFirst ? signIn : null}
+        {offers
+          .filter((row) => row.status !== "added")
+          .map((row) => (
+            <GroupedSection key={row.via + row.environmentId}>
+              <GroupedRow
+                title={peerNoticeMessage(row, m)}
+                detail={row.status === "failed" ? m(msg("Retry")) : m(msg("Add"))}
+                onPress={() =>
+                  void runAtomCommand(appAtomRegistry, environmentCatalog.respondToPeer, row)
+                }
+              />
+            </GroupedSection>
+          ))}
         {signInFirst && !cameraActive ? (
           <GroupedSection key="scan">
             <GroupedRow
