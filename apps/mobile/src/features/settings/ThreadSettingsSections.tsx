@@ -19,6 +19,7 @@ import { supportsSharedSettingsSync } from "@t3tools/client-runtime/state/shared
 import { AppText as Text } from "../../components/ui/AppText";
 import { ScopedSwitchRow } from "../../components/ui/ScopedSwitchRow";
 import { useEnvironments } from "../../state/environments";
+import { useOwn } from "../../state/invitations";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
@@ -381,7 +382,7 @@ function MachineBetaSection({
   readonly description: string;
 }) {
   const gt = useGT();
-  const { environments } = useEnvironments();
+  const environments = useOwn(useEnvironments().environments);
   const supported = environments.filter(
     (environment): environment is SettingsTarget =>
       environment.connection.phase === "connected" &&

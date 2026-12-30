@@ -45,6 +45,7 @@ import { CatalogPicker } from "./CatalogPicker";
 import { runSpeech } from "../voice-input/voiceDestination";
 import { readAloudController } from "../read-aloud/playback";
 import { useReadAloudSettings } from "../read-aloud/useReadAloudSettings";
+import { useOwn } from "../../state/invitations";
 
 export function ReadAloudSection() {
   const gt = useGT();
@@ -53,7 +54,7 @@ export function ReadAloudSection() {
   const settings = useReadAloudSettings();
   const prepared = Option.getOrNull(usePreparedConnection(settings.environmentId));
   const canManage = useEnvironmentScope(settings.environmentId, AuthSettingsWriteScope);
-  const { environments } = useEnvironments();
+  const environments = useOwn(useEnvironments().environments);
 
   const [sheet, setSheet] = useState<"source" | "model" | "voice" | "speed" | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The preview belongs to this screen, so leaving it stops the sample.
