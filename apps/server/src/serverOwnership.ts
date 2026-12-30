@@ -133,9 +133,10 @@ const legacyOwnerIsLive = Effect.fn("legacyOwnerIsLive")(function* (
 
 // Unreadable configuration or an unavailable manager allows startup.
 const bootServiceForStateDir = Effect.fn("bootServiceForStateDir")(
-  function* (stateDir: string) {
+  function* (stateDir: string, stock = false) {
     const env = yield* HostProcess.Environment;
     if (
+      !stock &&
       (yield* ServiceLauncherHostProcess).connected &&
       env[SERVICE_LAUNCHER_CONTEXT_ENV] !== undefined
     ) {
@@ -148,10 +149,13 @@ const bootServiceForStateDir = Effect.fn("bootServiceForStateDir")(
     const homeDir = yield* HostProcess.HomeDirectory;
     const fs = yield* FileSystem.FileSystem;
     const runner = yield* ProcessRunner.ProcessRunner;
+    const label = stock ? "com.t3tools.t3code.service" : BOOT_SERVICE_LAUNCHD_LABEL;
+    const plistFile = stock ? `${label}.plist` : BOOT_SERVICE_PLIST_FILE;
+    const unitFile = stock ? "t3code.service" : BOOT_SERVICE_UNIT_FILE;
     const unitPath =
       platform === "darwin"
-        ? NodePath.join(homeDir, "Library", "LaunchAgents", BOOT_SERVICE_PLIST_FILE)
-        : NodePath.join(homeDir, ".config", "systemd", "user", BOOT_SERVICE_UNIT_FILE);
+        ? NodePath.join(homeDir, "Library", "LaunchAgents", plistFile)
+        : NodePath.join(homeDir, ".config", "systemd", "user", unitFile);
     const baseDir = bootServiceBaseDirOf(yield* fs.readFileString(unitPath));
     if (baseDir === undefined) return undefined;
     const serviceDir = NodePath.join(baseDir, "userdata");
@@ -182,26 +186,25 @@ const bootServiceForStateDir = Effect.fn("bootServiceForStateDir")(
       });
     let loaded: boolean;
     if (platform === "darwin") {
-      loaded =
-        (yield* run("launchctl", ["print", `gui/${uid}/${BOOT_SERVICE_LAUNCHD_LABEL}`])).code === 0;
+      loaded = (yield* run("launchctl", ["print", `gui/${uid}/${label}`])).code === 0;
       if (!loaded) {
         const disabled = yield* run("launchctl", ["print-disabled", `gui/${uid}`]);
         // Older macOS versions print `true` instead of `disabled`.
         if (
           disabled.code !== 0 ||
-          disabled.stdout.includes(`"${BOOT_SERVICE_LAUNCHD_LABEL}" => disabled`) ||
-          disabled.stdout.includes(`"${BOOT_SERVICE_LAUNCHD_LABEL}" => true`)
+          disabled.stdout.includes(`"${label}" => disabled`) ||
+          disabled.stdout.includes(`"${label}" => true`)
         )
           return undefined;
       }
     } else {
-      const active = yield* run("systemctl", ["--user", "is-active", BOOT_SERVICE_UNIT_FILE]);
+      const active = yield* run("systemctl", ["--user", "is-active", unitFile]);
       // A restarting unit is activating. A stopping launcher can still be finishing its backup.
       loaded =
         active.code === 0 ||
         (active.code === 3 && ["activating", "deactivating"].includes(active.stdout.trim()));
       if (!loaded) {
-        const enabled = yield* run("systemctl", ["--user", "is-enabled", BOOT_SERVICE_UNIT_FILE]);
+        const enabled = yield* run("systemctl", ["--user", "is-enabled", unitFile]);
         if (enabled.code !== 0 || enabled.stdout.trim() !== "enabled") return undefined;
       }
     }
@@ -338,7 +341,12 @@ export const acquireServerOwnership = Effect.fn("acquireServerOwnership")(functi
   const lockPath = ownershipLockPath(stateDir);
   // A slow service-manager probe under the lock can make the launcher's own trial exit 78.
   const service = yield* bootServiceForStateDir(stateDir);
+  // Old Z3 installations can share a home with a stock launcher, including during rollback.
+  const stock = !hasFeature("serverUpdates")
+    ? yield* bootServiceForStateDir(stateDir, true)
+    : undefined;
   yield* checkBootService(service);
+  yield* checkBootService(stock);
   const lock = yield* Effect.acquireRelease(openOwnershipLock(stateDir), ({ db }) =>
     readPersistedServerRuntimeState(statePath).pipe(
       Effect.flatMap((state) =>
@@ -363,6 +371,7 @@ export const acquireServerOwnership = Effect.fn("acquireServerOwnership")(functi
   }
   // Recheck under the lock. A launcher can mark an update pending while we wait for its child.
   yield* checkBootService(service);
+  yield* checkBootService(stock);
 
   yield* Effect.gen(function* () {
     let lost = lock.replacedDuringAcquire;

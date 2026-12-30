@@ -410,12 +410,16 @@ const SERVER_UPDATE_RESUME_TIMEOUT = Duration.minutes(32);
 // A live host replays its ready on subscribe within a round trip; past this, update without a baseline.
 const SERVER_UPDATE_ACCEPTING_READY_TIMEOUT = Duration.seconds(5);
 
+function updateVersion(environment: ServerConfig["environment"] | undefined) {
+  return environment?.capabilities?.z3Version ?? environment?.serverVersion;
+}
+
 export function matchesServerUpdateReadyEvent(
   result: ServerSelfUpdateResult,
   event: ServerLifecycleStreamReadyEvent,
 ): boolean {
   return result.updateId === undefined
-    ? event.payload.environment.serverVersion === result.targetVersion
+    ? updateVersion(event.payload.environment) === result.targetVersion
     : event.payload.updateOutcome?.id === result.updateId;
 }
 
@@ -446,7 +450,7 @@ export function validateServerUpdateReadyEvent(
   if (
     outcome?.status === "committed" &&
     outcome.targetVersion === result.targetVersion &&
-    event.payload.environment.serverVersion === result.targetVersion
+    updateVersion(event.payload.environment) === result.targetVersion
   ) {
     return Effect.void;
   }
@@ -543,7 +547,7 @@ export const waitForDesktopUpdateTarget = Effect.fn("waitForDesktopUpdateTarget"
   const maxCommitAttempts = 3;
   for (let attempt = 1; attempt <= maxCommitAttempts; attempt += 1) {
     const ready = yield* nextReady;
-    if (ready.payload.environment.serverVersion === targetVersion) return ready;
+    if (updateVersion(ready.payload.environment) === targetVersion) return ready;
     if (attempt === maxCommitAttempts) break;
     const retryExit = yield* retryCommit.pipe(Effect.exit);
     if (Exit.isSuccess(retryExit)) break;
@@ -747,7 +751,7 @@ export interface ServerUpdateRunOptions {
 const runServerUpdate = Effect.fn("ServerUpdate.run")(function (options: ServerUpdateRunOptions) {
   const { target, setState } = options;
   let targetVersion = target.input.targetVersion;
-  let fromVersion = options.currentConfig()?.environment.serverVersion ?? targetVersion;
+  let fromVersion = updateVersion(options.currentConfig()?.environment) ?? targetVersion;
   let currentStage: ServerUpdateStage = "downloading";
   let desktopCommitLostTransport = false;
 
@@ -791,7 +795,7 @@ const runServerUpdate = Effect.fn("ServerUpdate.run")(function (options: ServerU
       if (!allowsServerUpdate(currentConfig?.environment.capabilities)) {
         return yield* new ServerSelfUpdateError({ reason: SERVER_UPDATE_DISABLED_REASON });
       }
-      fromVersion = currentConfig?.environment.serverVersion ?? targetVersion;
+      fromVersion = updateVersion(currentConfig?.environment) ?? targetVersion;
       yield* setState({
         status: "running",
         stage: currentStage,
@@ -1197,7 +1201,7 @@ export function createServerEnvironmentAtoms<R, E>(
     Atom.make((get) =>
       serverUpdateStateForServerVersion(
         get(serverUpdateStateAtom(environmentId)),
-        get(configValueAtom(environmentId))?.environment.serverVersion ?? null,
+        updateVersion(get(configValueAtom(environmentId))?.environment) ?? null,
       ),
     ).pipe(Atom.withLabel(`environment-data:server:update-state-value:${environmentId}`)),
   );

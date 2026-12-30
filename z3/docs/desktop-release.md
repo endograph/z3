@@ -8,6 +8,10 @@ People on Windows and Linux use Z3 in the browser.
 
 ## Make a release
 
+For a combined app and server release, follow [the server release guide](server-release.md) first.
+Use its build command with `--servers` and keep the public key set when publishing.
+The commands below also support a Mac-only build before the first combined release.
+
 ```sh
 APPLE_KEYCHAIN_PROFILE=z3-notary node z3/desktop/installer/build.mjs --signed --ref main
 z3/desktop/installer/publish.sh z3/private/desktop/<version>
@@ -55,7 +59,7 @@ release had an Intel version, every later one needs it too, or Intel Macs cannot
 ## Versions
 
 A version is the date and a number: `2026.1228.1`. T3 Code's version stays inside the app, where
-servers and clients compare it and SSH connections use it to download the matching `t3`. The tag has
+servers and clients compare it for compatibility. Z3 updates compare the date version. The tag has
 to be `v` and the version, or updates do not find it.
 
 Installed copies follow GitHub's "latest" release on a single track. Mark any other kind of release
@@ -63,10 +67,10 @@ in this repository as a prerelease, or installed copies will look for an update 
 An old Nightly setting has no effect. Only a newer release appears in the sidebar and on the
 private beta sign-in screen. You can download it and restart there without connecting to a server.
 
-The sidebar can also offer provider updates, alone or with the app. It leaves server updates to the
-people who run the servers.
+The sidebar also offers provider updates and, in combined builds, signed Z3 server updates.
+The server bundled in this app always moves with the app.
 
 ## What it leaves out
 
 T3 Connect, T3 account sign-in, telemetry, reports to the T3 team, Wrapped and T3 Code's phone apps. They
-belong to T3 Tools. Z3 does not update servers either: that would install T3 Code over them.
+belong to T3 Tools.

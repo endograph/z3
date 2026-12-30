@@ -1,5 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+import * as Distribution from "@t3tools/shared/distribution";
+import { vi } from "vite-plus/test";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -98,6 +100,20 @@ it.layer(layerTest)("service commands", (it) => {
   );
 
   it.effect.each([
+    {
+      label: "a new Z3 service",
+      z3: true,
+      installed: false,
+      env: "",
+      expected: "T3CODE_LAN=false\nT3CODE_PORT=4567\n",
+    },
+    {
+      label: "an explicit Z3 port",
+      z3: true,
+      installed: false,
+      env: "T3CODE_PORT=6432\n",
+      expected: "T3CODE_PORT=6432\nT3CODE_LAN=false\n",
+    },
     { label: "a new service", installed: false, env: "", expected: "T3CODE_LAN=false\n" },
     // Services installed before T3CODE_LAN existed keep listening on the local network.
     { label: "an older service", installed: true, env: "", expected: "" },
@@ -111,6 +127,11 @@ it.layer(layerTest)("service commands", (it) => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-service-cli-test-" });
+      using _brand = vi
+        .spyOn(Distribution, "distribution", "get")
+        .mockReturnValue(
+          "z3" in input ? ({ serverPublicKey: "test" } as Distribution.Distribution) : null,
+        );
       yield* fs.writeFileString(`${baseDir}/service.env`, input.env);
       const { service } = makeTestService({
         ...status,
@@ -130,7 +151,7 @@ it.layer(layerTest)("service commands", (it) => {
         Effect.provideService(HostProcess.Environment, {}),
         Effect.provide(
           Layer.mergeAll(
-            ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })),
+            ConfigProvider.layer(ConfigProvider.fromEnv({ env: { T3CODE_PORT: "4567" } })),
             Layer.fresh(TestConsole.layer),
           ),
         ),

@@ -1,3 +1,8 @@
+import { UpdateGate } from "./updateGate.ts";
+import * as SqlClient from "effect/sql/SqlClient";
+import type { Z3UpdateStatus } from "@t3tools/contracts/server";
+import { distribution } from "@t3tools/shared/distribution";
+import { readRelease } from "./z3Release.ts";
 import { DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE } from "@t3tools/contracts/desktopBootstrap";
 import type { ServerSelfUpdateCapability } from "@t3tools/contracts/environment";
 import {
@@ -30,7 +35,7 @@ import {
   crossesReleaseTrack,
 } from "@t3tools/shared/cliRelease";
 
-import packageJson from "../../package.json" with { type: "json" };
+import { releaseVersion } from "../cliVersion.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { resolveMirrorVersion, resolveNewestVersion } from "../cli/update.ts";
 import * as ServerConfig from "../config.ts";
@@ -76,6 +81,7 @@ export function resolveServerSelfUpdateCapability(input: {
 export class ServerSelfUpdate extends Context.Service<
   ServerSelfUpdate,
   {
+    readonly z3Status?: SubscriptionRef.SubscriptionRef<Z3UpdateStatus>;
     readonly update: (
       input: ServerSelfUpdateInput,
       reportProgress?: (
@@ -119,7 +125,7 @@ export const pruneRuntimes = Effect.fn("cloud.server_self_update.prune")(functio
   const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
   const executablePath = yield* HostProcess.ExecutablePath;
-  const { entryPath } = pinnedRuntimePaths(path, input.baseDir, packageJson.version, platform);
+  const { entryPath } = pinnedRuntimePaths(path, input.baseDir, releaseVersion, platform);
   // The executable path is resolved, so it names the real path of a symlinked T3 home.
   const realEntryPath = yield* fs.realPath(entryPath).pipe(Effect.orElseSucceed(() => entryPath));
   if (!input.managed && executablePath !== entryPath && executablePath !== realEntryPath) {
@@ -141,10 +147,8 @@ export const pruneRuntimes = Effect.fn("cloud.server_self_update.prune")(functio
       ];
   const removed = yield* prunePinnedRuntimes({
     baseDir: input.baseDir,
-    keep: input.staged === undefined ? [packageJson.version] : [packageJson.version, input.staged],
-    ...(input.managed && input.staged === undefined
-      ? { preserveUpdateFor: packageJson.version }
-      : {}),
+    keep: input.staged === undefined ? [releaseVersion] : [releaseVersion, input.staged],
+    ...(input.managed && input.staged === undefined ? { preserveUpdateFor: releaseVersion } : {}),
     references,
   });
   if (removed.length > 0) {
@@ -194,6 +198,8 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     mirror?.feedUrl ??
     Option.getOrUndefined(yield* Config.String(CLI_RELEASE_BASE_URL_ENV).pipe(Config.option));
   const secrets = yield* ServerSecretStore.ServerSecretStore;
+  const gate = yield* UpdateGate;
+  const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
   const installing = yield* Ref.make(false);
   const refusedUpdates = yield* RefusedUpdates;
 
@@ -208,9 +214,24 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
       ? new ServerSelfUpdateError({ reason })
       : new ServerSelfUpdateError({ reason, cause });
 
+  const reserve = (
+    version: string,
+    mode?: "when-idle" | "interrupt",
+    revalidate?: Effect.Effect<void, ServerSelfUpdateError>,
+  ) =>
+    !distribution
+      ? Effect.void
+      : gate && Option.isSome(sql)
+        ? gate.reserve(sql.value, version, mode, revalidate)
+        : Effect.fail(failWith("Cannot verify running work on this server."));
+  const latestZ3 = readRelease().pipe(
+    Effect.tap(({ version }) => (gate ? gate.foundRelease(version) : Effect.void)),
+    Effect.provideService(HttpClient.HttpClient, httpClient),
+    Effect.mapError((error) => failWith(error.message, error)),
+  );
   const crossesTrackUnsafely = (input: ServerSelfUpdateInput) =>
     trackSwitchBlockReason({
-      serverVersion: packageJson.version,
+      serverVersion: releaseVersion,
       targetVersion: input.targetVersion,
       targetDatabaseMigration: input.targetDatabaseMigration,
       databaseMigration: () => databaseMigrationHead(serverConfig.dbPath),
@@ -225,6 +246,36 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     );
     if (policyRefusal !== undefined) {
       return yield* failWith(policyRefusal);
+    }
+    if (distribution) {
+      if (!gate) return yield* failWith("Cannot verify running work on this server.");
+      if (input.stageOnly && input.z3Action)
+        return yield* failWith("Staging cannot authorize a restart.");
+      const action = input.z3Action;
+      if (
+        action === "cancel" ||
+        action === "interrupt-waiting" ||
+        (action === "interrupt" && (yield* SubscriptionRef.get(gate.status)).phase === "waiting")
+      ) {
+        const targetVersion =
+          action === "cancel" && input.targetVersion === "waiting"
+            ? (yield* SubscriptionRef.get(gate.status)).latest
+            : input.targetVersion;
+        if (!targetVersion) return yield* failWith("No Z3 update is waiting.");
+        yield* gate.decide(action === "cancel" ? "cancel" : "interrupt", targetVersion);
+        return { targetVersion, method: "boot-service" as const };
+      }
+      if (
+        !isExactServiceVersion(input.targetVersion) ||
+        input.channel !== undefined ||
+        mirror ||
+        compareExactServiceVersions(input.targetVersion, releaseVersion) <= 0
+      ) {
+        return yield* failWith("Only the latest public Z3 release can be installed.");
+      }
+      const latest = yield* latestZ3;
+      if (latest.version !== input.targetVersion)
+        return yield* failWith("The Z3 release changed. Check for updates again.");
     }
     if (capability === "desktop-managed") {
       const unsafeCrossing = input.channel === undefined ? null : crossesTrackUnsafely(input);
@@ -262,7 +313,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
 
     return yield* Effect.gen(function* () {
       yield* reportProgress("downloading");
-      const paths = yield* ensurePinnedRuntimeInstalled({
+      const prepare = ensurePinnedRuntimeInstalled({
         baseDir: serverConfig.baseDir,
         version: targetVersion,
         fs,
@@ -305,9 +356,25 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
         }),
       );
 
+      const paths = yield* prepare;
       if (stageOnly) {
         return { targetVersion, method: "boot-service" as const };
       }
+      const mode =
+        input.z3Action === "when-idle" || input.z3Action === "interrupt"
+          ? input.z3Action
+          : undefined;
+      yield* reserve(
+        targetVersion,
+        mode,
+        Effect.gen(function* () {
+          if ((yield* latestZ3).version !== targetVersion)
+            return yield* failWith(
+              "The Z3 release changed while waiting. Check for updates again.",
+            );
+          yield* prepare;
+        }),
+      );
       yield* reportProgress("installing");
       const updateId = yield* Effect.uninterruptible(
         launcher.requestUpdate({ targetVersion, dbPath: serverConfig.dbPath }).pipe(
@@ -336,10 +403,25 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
         runtimePath: paths.entryPath,
       });
       return { targetVersion, method: "boot-service" as const, updateId };
-    }).pipe(Effect.onError(() => (stageOnly ? Effect.void : Ref.set(installing, false))));
+    }).pipe(
+      Effect.onError(() =>
+        stageOnly
+          ? Effect.void
+          : Effect.andThen(gate?.reopen ?? Effect.void, Ref.set(installing, false)),
+      ),
+    );
   });
 
-  const channel = cliReleaseChannelOf(packageJson.version);
+  const channel = cliReleaseChannelOf(releaseVersion);
+  if (gate && capability && !mirror && !managedUpdateRefusal(policy.document, channel)) {
+    yield* forkParked(
+      latestZ3.pipe(
+        Effect.retry({ times: 2, schedule: Schedule.spaced("1 minute") }),
+        Effect.ignore({ log: true }),
+        Effect.repeat(Schedule.spaced("1 hour")),
+      ),
+    );
+  }
   if (
     capability === "boot-service" &&
     launcher.protocol !== undefined &&
@@ -354,8 +436,8 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     // launcher the way this build does, so this build's own preflight tells when that is why.
     const launcherRefusesUntilRestart = runStagedServicePreflight({
       runner,
-      runtime: pinnedRuntimePaths(path, serverConfig.baseDir, packageJson.version, platform),
-      targetVersion: packageJson.version,
+      runtime: pinnedRuntimePaths(path, serverConfig.baseDir, releaseVersion, platform),
+      targetVersion: releaseVersion,
       databasePath: serverConfig.dbPath,
       launcherProtocol: launcher.protocol,
     }).pipe(
@@ -367,13 +449,15 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     const stageLatest = Effect.fn("cloud.server_self_update.stage_latest")(function* () {
       if ((yield* readAlwaysOn(secrets)) !== true) return;
       if (yield* Ref.get(installing)) return;
-      const targetVersion = yield* mirror === undefined
-        ? resolveNewestVersion(channel)
-        : resolveMirrorVersion(mirror, channel);
+      const targetVersion = yield* distribution
+        ? latestZ3.pipe(Effect.map((release) => release.version))
+        : mirror === undefined
+          ? resolveNewestVersion(channel)
+          : resolveMirrorVersion(mirror, channel);
       if (
         !isExactServiceVersion(targetVersion) ||
         targetVersion === refused ||
-        compareExactServiceVersions(targetVersion, staged ?? packageJson.version) <= 0
+        compareExactServiceVersions(targetVersion, staged ?? releaseVersion) <= 0
       )
         return;
       yield* update({ targetVersion, stageOnly: true }).pipe(
@@ -408,9 +492,20 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
 
   return ServerSelfUpdate.of({
     update,
+    ...(gate ? { z3Status: gate.status } : {}),
     commitDesktopUpdate: Effect.fn("ServerSelfUpdate.commitDesktopUpdate")(
       function (requestId, onHandoffAccepted) {
-        return desktopAppUpdate.commit(requestId, onHandoffAccepted);
+        if (!gate) return desktopAppUpdate.commit(requestId, onHandoffAccepted);
+        return Effect.gen(function* () {
+          if (yield* Ref.getAndSet(installing, true))
+            return yield* failWith("An update is already in progress.");
+          return yield* reserve(
+            (yield* SubscriptionRef.get(gate.status)).latest ?? releaseVersion,
+          ).pipe(
+            Effect.andThen(desktopAppUpdate.commit(requestId, onHandoffAccepted)),
+            Effect.onError(() => Effect.andThen(gate.reopen, Ref.set(installing, false))),
+          );
+        });
       },
     ),
   });

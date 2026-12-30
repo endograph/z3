@@ -233,7 +233,7 @@ function OptionalBlock(props: { readonly children: ReactNode }) {
 
 function UpdateBlock() {
   const m = useMessages();
-  const { view, check, install } = useEnvironmentPage().update;
+  const { view, check, install, decide } = useEnvironmentPage().update;
   const { offer } = view;
   if (offer === null) return null;
   const press = () => {
@@ -255,6 +255,16 @@ function UpdateBlock() {
             ? { disabled: true, accessory: <ActivityIndicator /> }
             : { onPress: press })}
         />
+        {decide ? (
+          <GroupedRow icon="xmark" title={m(msg("Cancel"))} onPress={() => void decide("cancel")} />
+        ) : null}
+        {decide ? (
+          <GroupedRow
+            icon="arrow.up.circle"
+            title={m(msg("Interrupt work and update now"))}
+            onPress={() => void decide("interrupt-waiting")}
+          />
+        ) : null}
       </GroupedSection>
     </OptionalBlock>
   );
