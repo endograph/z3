@@ -72,6 +72,7 @@ import { WorkspaceList, workspaceListHeight } from "../home/WorkspaceList";
 import { useMyThreads } from "../multiplayer/useMultiplayer";
 import { useQueuedThreadKeys } from "../../state/use-thread-outbox";
 import { selectWorkspaceDetail } from "../layout/workspace/workspace-detail-selection";
+import { botOrder } from "./botOrder";
 import {
   BotCurtainRow,
   computeStatusRailCurtainMetrics,
@@ -296,7 +297,11 @@ export const GlobalStatusOrbHost = memo(function GlobalStatusOrbHost(props: {
     [modalOpen, threads, now, settlementEnvironmentIds, snoozeEnvironmentIds, queuedThreadKeys],
   );
   const botOrderMs = botOrderTimeMs(unsortedBots, Date.parse(now));
-  const bots = useMemo(() => sortBotThreads(unsortedBots, botOrderMs), [unsortedBots, botOrderMs]);
+  const botOrderKeyOf = useAtomValue(botOrder.orderKeyOfAtom);
+  const bots = useMemo(
+    () => sortBotThreads(unsortedBots, botOrderMs, botOrderKeyOf),
+    [unsortedBots, botOrderMs, botOrderKeyOf],
+  );
   // The bot rows render just after the card starts out, not in the frame that has to start it.
   const deferredOpen = useDeferredValue(modalOpen);
   const botsMounted = target === "bots" || deferredOpen;

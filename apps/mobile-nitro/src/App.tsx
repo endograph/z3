@@ -33,6 +33,7 @@ import { ForgeListScreen } from "./features/forge/forgeList.tsx";
 import { SettingsTab } from "./features/settings/SettingsTab.tsx";
 import { installIncomingShareRuntime } from "./features/sharing/incomingShareRuntime.ts";
 import { installAgentPreferences } from "./features/home/agentPreferences.ts";
+import { botOrder } from "./features/home/botOrder.ts";
 import { installAppShortcuts } from "./features/shortcuts/appShortcutsRuntime.ts";
 import { installAppIntents } from "./features/intents/intentsRuntime.ts";
 import { GlobalVoiceInputControl } from "./features/voice/GlobalVoiceInputControl.tsx";
@@ -205,11 +206,13 @@ function OpenApp() {
     const stopAgentPreferences = installAgentPreferences();
     const stopMovedThreadDrafts = installMovedThreadDrafts();
     const stopIdleThreadPages = installIdleThreadPages();
+    const stopBotOrder = botOrder.start();
     const stopImageWarmer = installImageWarmer();
     const stopStoreUpdateChecks = installStoreUpdateChecks();
     return () => {
       stopMovedThreadDrafts();
       stopIdleThreadPages();
+      stopBotOrder();
       stopImageWarmer();
       stopStoreUpdateChecks();
       stopDraftFlush();

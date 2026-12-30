@@ -157,8 +157,10 @@ import { useClientSettings } from "../hooks/useSettings";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import { useSidebarBotStatus } from "./sidebar/useSidebarBotStatus";
-import { useSidebarBots } from "../sidebarBotsStore";
+import { moveSidebarBot, useSidebarBots } from "../sidebarBotsStore";
 import { SidebarBotsHeader } from "./sidebar/SidebarBotsHeader";
+import type { ThreadMoveDestination } from "@t3tools/client-runtime/state/thread-order";
+import { type MoveBot, SidebarBotList, SortableBotRow } from "./sidebar/SidebarBotSorting";
 import { SidebarTide } from "./sidebar/StatusRailPopover";
 import {
   useEnvironmentIdentities,
@@ -326,7 +328,6 @@ import {
 } from "./sidebar/SidebarSearchResults";
 import {
   SidebarRowTargetsGroup,
-  SidebarThreadRow,
   SortableThreadRow,
   type SidebarProviderEntry,
   type SidebarRowPage,
@@ -3707,6 +3708,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     revealBotsRouteThread(scopedThreadKey(threadRef));
     navigateToThreadStable(threadRef);
   });
+  const handleMoveBot: MoveBot = useStableCallback(
+    (threadKey: string, destination: ThreadMoveDestination) =>
+      moveSidebarBot(botThreads, threadKey, destination),
+  );
   const markThreadsBotWithSideEffects = useStableCallback(
     (threadsToUpdate: readonly EnvironmentThreadShell[], nextIsBot: boolean) => {
       if (threadsToUpdate.length === 0) return;
@@ -3791,6 +3796,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         const isSnoozed = snoozedThreadKeysRef.current.has(threadKey) || botLifecycle === "snoozed";
         const isPinned = thread.pinnedAt != null;
         const isBot = botThreadKeysRef.current.has(threadKey);
+        const botIndex = botThreads.findIndex((bot) => threadShellKey(bot) === threadKey);
         const snoozePresets = resolveSnoozePresets(
           new Date(),
           timestampFormat,
@@ -3815,6 +3821,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 isSnoozed,
                 canSnoozeNow: canSnooze(thread, { now: new Date().toISOString() }),
                 isBot,
+                ...(botIndex >= 0
+                  ? {
+                      botPlace: { first: botIndex === 0, last: botIndex === botThreads.length - 1 },
+                    }
+                  : {}),
                 isRegeneratingTitle,
                 isRunning: !threadRuntimeCanArchive(thread.runtime),
                 hasCompletedRun: canMarkLatestRunUnread(thread.latestRun, thread.source),
@@ -3858,6 +3869,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           return;
         if (clicked.value === "bot:toggle") {
           markThreadsBotWithSideEffects([thread], !isBot);
+          return;
+        }
+        if (clicked.value === "bot:up" || clicked.value === "bot:down") {
+          handleMoveBot(threadKey, clicked.value === "bot:up" ? "up" : "down");
           return;
         }
         if (clicked.value?.startsWith("snooze:")) {
@@ -4475,7 +4490,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             </div>
           ) : null}
           {showThreadList && botThreads.length > 0 ? (
-            <ul role="presentation" className="mb-1 flex flex-col gap-px">
+            <SidebarBotList
+              threadKeys={visibleBotThreads.map(threadShellKey)}
+              autoScroll={SIDEBAR_AUTO_SCROLL}
+              onMove={handleMoveBot}
+              divided={pinnedThreads.length + activeThreads.length > 0}
+            >
               <SidebarBotsHeader
                 collapsed={botsCollapsed}
                 members={botThreads}
@@ -4483,14 +4503,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 projectByKey={projectByKey}
                 onToggle={handleToggleBotsCollapsed}
                 onSelectThread={handleSelectBotThread}
+                onMove={handleMoveBot}
                 onContextMenu={handleBotsHeaderContextMenu}
               />
               {visibleBotThreads.map((thread) => {
                 const threadKey = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
                 const lifecycle = botLifecycleByKey.get(threadKey) ?? "active";
                 return (
-                  <SidebarThreadRow
+                  <SortableBotRow
                     key={threadKey}
+                    threadKey={threadKey}
+                    // Collapsed, the list holds only the bots with news, so places in it say little.
+                    sortableDisabled={botsCollapsed || renamingThreadKey === threadKey}
                     thread={thread}
                     variant="compact"
                     layout={rowLayout}
@@ -4558,10 +4582,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   />
                 );
               })}
-              {pinnedThreads.length + activeThreads.length > 0 ? (
-                <li aria-hidden className="mx-2 my-1 h-px list-none bg-sidebar-border/50" />
-              ) : null}
-            </ul>
+            </SidebarBotList>
           ) : null}
           {showThreadList ? (
             <DndContext

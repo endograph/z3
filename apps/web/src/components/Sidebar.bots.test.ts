@@ -5,6 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   BOTS_STATUS_COOLDOWN_MS,
   computeBotsFacepileSlotCapacity,
+  decodeLocalSidebarBotsState,
   isBotActiveInStatusMode,
   partitionBotStatusThreads,
   prunePendingBotAssignments,
@@ -13,9 +14,15 @@ import {
   resolveRetainedBotThreads,
   selectDesktopBotThreads,
   selectDesktopActivity,
+  setLocalBotOrder,
+  setPendingBotAssignments,
   type BotsStatusRetentionState,
 } from "../sidebarBots";
-import { buildThreadActionMenuItems, threadActionRequiresOperate } from "./threadActionMenu.logic";
+import {
+  buildSidebarThreadMenuItems,
+  buildThreadActionMenuItems,
+  threadActionRequiresOperate,
+} from "./threadActionMenu.logic";
 
 type TestBotThread = Parameters<typeof isBotActiveInStatusMode>[0] & {
   readonly id: ThreadId;
@@ -64,6 +71,23 @@ describe("sidebarBots", () => {
       maxAgeMs: 7 * 24 * 60 * 60 * 1000,
     });
     expect(Object.keys(pruned)).toEqual(["env-1:still-pending"]);
+  });
+
+  it("reads state stored before bots had an order, and drops an unmarked bot's place", () => {
+    const stored = decodeLocalSidebarBotsState('{"version":1,"collapsed":true,"pending":{}}');
+    expect(stored.collapsed).toBe(true);
+    expect(stored.order).toBeUndefined();
+
+    const placed = setLocalBotOrder(stored, { "env-1:a": "g", "env-1:b": "n" });
+    const at = "2026-12-08T00:00:00.000Z";
+    expect(decodeLocalSidebarBotsState(JSON.stringify(placed)).order).toEqual({
+      "env-1:a": "g",
+      "env-1:b": "n",
+    });
+    expect(setPendingBotAssignments(placed, ["env-1:a"], false, at).order).toEqual({
+      "env-1:b": "n",
+    });
+    expect(setPendingBotAssignments(placed, ["env-1:a"], true, at).order).toEqual(placed.order);
   });
 
   it("partitions Bots Status mode with cooldown, latching, and dismiss-on-collapse", () => {
@@ -168,6 +192,18 @@ describe("sidebarBots", () => {
     const botItems = buildThreadActionMenuItems({ ...baseState, isBot: true });
     expect(botItems.find((item) => item.id === "bot:toggle")?.label).toBe("Unmark as bot");
     expect(threadActionRequiresOperate("bot:toggle")).toBe(false);
+
+    const firstBot = buildSidebarThreadMenuItems({
+      ...baseState,
+      grouped: false,
+      confirmsDelete: true,
+      canOperate: false,
+      isBot: true,
+      botPlace: { first: true, last: false },
+    });
+    // Moving someone else's bot changes only this device.
+    expect(firstBot.find((item) => item.id === "bot:up")?.disabled).toBe(true);
+    expect(firstBot.find((item) => item.id === "bot:down")?.disabled).toBe(false);
   });
 
   it("resolves per-bot status dots", () => {
@@ -328,7 +364,21 @@ describe("sidebarBots", () => {
     expect(activity.groups.unread).toHaveLength(2);
 
     const botThreadKeys = new Set(["env-1:run-proj-b-bot", "env-1:quiet-bot", "env-1:pinned-bot"]);
-    const bots = selectDesktopBotThreads({ threads, botThreadKeys, serverConfigs, now });
+    const bots = selectDesktopBotThreads({
+      threads,
+      botThreadKeys,
+      serverConfigs,
+      now,
+      orderKeyOf: () => null,
+    });
     expect(bots.map((thread) => thread.id)).toEqual(["quiet-bot", "run-proj-b-bot"]);
+    const placed = selectDesktopBotThreads({
+      threads,
+      botThreadKeys,
+      serverConfigs,
+      now,
+      orderKeyOf: (thread) => (thread.id === "run-proj-b-bot" ? "n" : null),
+    });
+    expect(placed.map((thread) => thread.id)).toEqual(["run-proj-b-bot", "quiet-bot"]);
   });
 });
