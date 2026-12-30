@@ -1,5 +1,4 @@
 import { distribution } from "@t3tools/shared/distribution";
-import { repairZ3Service, runZ3Update } from "./z3Update.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   CLI_RELEASE_BASE_URL_ENV,
@@ -434,6 +433,8 @@ const z3UpdateCommand = Command.make("update", {
           cause: "Choose one of --when-idle, --interrupt, --cancel or --repair.",
         });
       }
+      // Loaded here because it signs in: ServerEnvironment reads this file, and sign-in reads that.
+      const { repairZ3Service, runZ3Update } = yield* Effect.promise(() => import("./z3Update.ts"));
       if (flags.repair)
         return yield* repairZ3Service(config).pipe(
           Effect.provide([ProcessRunner.layer, ManagedPolicy.layer]),
