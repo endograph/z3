@@ -25,6 +25,8 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import * as IosBuilder from "../z3/scripts/ios-builder.ts";
+
 export type NativePlatform = "ios" | "android";
 const NativeClientRecord = Schema.Struct({ fingerprint: Schema.String, binary: Schema.String });
 const encodeRecord = Schema.encodeEffect(Schema.fromJsonString(NativeClientRecord));
@@ -172,9 +174,21 @@ const ClientApp = Context.Reference<ClientApp>("nativeClient/App", {
   defaultValue: () => clientApps.expo,
 });
 
+const IosLock = Context.Reference<number | null>("nativeClient/IosLock", {
+  defaultValue: () => null,
+});
+const IosWorktree = Context.Reference<string | null>("nativeClient/IosWorktree", {
+  defaultValue: () => null,
+});
+const localStep = <A>(run: () => A) =>
+  Effect.try({
+    try: run,
+    catch: (error) => new NativeClientError({ message: describe(error) }),
+  });
+
 const roots = Effect.gen(function* () {
   const path = yield* Path.Path;
-  const repo = yield* path.fromFileUrl(new URL("../", import.meta.url));
+  const repo = (yield* IosWorktree) ?? (yield* path.fromFileUrl(new URL("../", import.meta.url)));
   return { repo, app: path.join(repo, (yield* ClientApp).directory) };
 });
 /** The savings dashboard groups by task, so each app's clients report under their own name. */
@@ -245,11 +259,23 @@ const command = Effect.fn("nativeClient.command")(function* (
     ),
   );
   const log = inherit ? yield* BuildLog : null;
-  const spawn = yield* resolveSpawnCommand(program === "adb" ? yield* resolveAdb : program, args);
+  const lock = yield* IosLock;
+  const spawn =
+    lock === null
+      ? yield* resolveSpawnCommand(program === "adb" ? yield* resolveAdb : program, args)
+      : yield* resolveSpawnCommand("nice", [
+          "-n",
+          "10",
+          program,
+          ...args,
+          ...(args[0] === "xcodebuild" ? ["-jobs", "4", "COMPILER_INDEX_STORE_ENABLE=NO"] : []),
+        ]);
   const sdk = yield* androidSdk;
   const child = yield* spawner.spawn(
     ChildProcess.make(spawn.command, spawn.args, {
       shell: spawn.shell,
+      // If this process dies, an active compiler must still own the worktree until it exits.
+      additionalFds: lock === null ? undefined : { fd3: lock },
       cwd: cwd ?? (yield* roots).app,
       env: {
         ...environment,
@@ -800,9 +826,19 @@ const buildExpo = Effect.fn("nativeClient.buildExpo")(function* (
       path.join(staging, artifactNames.android),
     );
   }
-  yield* prebuild;
-  const output = yield* fs.makeTempDirectoryScoped({ prefix: "t3-native-client-" });
-  yield* command("pod", ["install"], true, path.join(app, "ios"));
+  const builder = yield* IosWorktree;
+  const config = builder ? yield* command("vp", ["exec", "expo", "config", "--json"]) : "";
+  const ready = builder
+    ? yield* localStep(() => IosBuilder.expoProject(builder, config))
+    : undefined;
+  if (!builder || ready) {
+    yield* prebuild;
+    yield* command("pod", ["install"], true, path.join(app, "ios"));
+    if (ready) yield* localStep(ready);
+  }
+  const output = builder
+    ? path.join(builder, "../expo-build")
+    : yield* fs.makeTempDirectoryScoped({ prefix: "t3-native-client-" });
   // One device-independent arm64 simulator build installs on every iPhone and iPad simulator.
   yield* command(
     "xcrun",
@@ -896,7 +932,14 @@ const build = Effect.fn("nativeClient.build")(function* (
   yield* Effect.gen(function* () {
     yield* ((yield* ClientApp).name === "nitro" ? buildNitro : buildExpo)(platform, abi, staging);
     // Native edits during the build would publish this binary under a fingerprint it doesn't match.
-    if ((yield* fingerprint(platform)) !== expected)
+    const current = fingerprint(platform);
+    const hashes = yield* Effect.all(
+      (yield* IosWorktree)
+        ? [current, current.pipe(Effect.provideService(IosWorktree, null))]
+        : [current],
+      { concurrency: 2 },
+    );
+    if (hashes.some((hash) => hash !== expected))
       return yield* new NativeClientError({
         message: "Native inputs changed during the build, so it was discarded. Run this again.",
       });
@@ -1136,6 +1179,38 @@ const buildOnBlacksmith = Effect.fn("nativeClient.buildOnBlacksmith")(
   Effect.orElseSucceed(() => false),
 );
 
+export const withIosBuilder = Effect.fn("nativeClient.withIosBuilder")(function* <A, E, R>(
+  root: string,
+  label: string,
+  cached: Effect.Effect<boolean, E, R>,
+  shared: Effect.Effect<A, E, R>,
+  fallback: Effect.Effect<A, E, R>,
+) {
+  const acquire = Effect.gen(function* () {
+    let waiting;
+    while (true) {
+      const lock = yield* localStep(() => IosBuilder.tryLock(root, label));
+      if (lock.release) return lock;
+      if (waiting !== lock.holder) yield* Console.error(`Waiting for ${lock.holder}.`);
+      waiting = lock.holder;
+      yield* Effect.sleep("3 seconds");
+    }
+  });
+  const lock = yield* Effect.acquireRelease(acquire, (lock) => Effect.sync(lock.release), {
+    interruptible: true,
+  });
+  if (yield* cached) return "local" as const;
+  yield* shared.pipe(
+    Effect.catch((error) =>
+      Console.error(
+        `Shared iOS builder unavailable (${describe(error)}). Building in this checkout.`,
+      ).pipe(Effect.andThen(fallback)),
+    ),
+    Effect.provideService(IosLock, lock.fd),
+  );
+  return "build" as const;
+}, Effect.scoped);
+
 /**
  * Local artifact, then the shared cache, then a Blacksmith build when this user can start one,
  * then a build here that is shared back when credentials allow. Remote-only machines stop before
@@ -1204,10 +1279,30 @@ export const resolveArtifact = Effect.fn("nativeClient.resolveArtifact")(functio
   yield* Console.error(
     `No cached client for ${key}. Building it here once for every machine (5-15 min)${log ? `. Log: ${log}` : ""}`,
   );
-  const started = yield* Clock.currentTimeMillis;
-  yield* build(platform, abi, directory, fingerprint);
-  yield* writeBuildMs(directory, (yield* Clock.currentTimeMillis) - started);
-  yield* prune(path.dirname(directory), fingerprint);
+  const compile = Effect.gen(function* () {
+    const started = yield* Clock.currentTimeMillis;
+    yield* build(platform, abi, directory, fingerprint);
+    yield* writeBuildMs(directory, (yield* Clock.currentTimeMillis) - started);
+    yield* prune(path.dirname(directory), fingerprint);
+  });
+  if (platform === "ios" && !(yield* HostProcess.Environment).CI && (yield* hasXcode)) {
+    const root = path.join(home, ".cache/t3code/native-clients/ios-builder");
+    const { repo } = yield* roots;
+    const shared = Effect.gen(function* () {
+      const builder = yield* localStep(() => IosBuilder.syncBuilder(repo, root));
+      const installed = yield* localStep(() => IosBuilder.dependencies(builder));
+      if (installed) {
+        yield* command("pnpm", IosBuilder.installArgs, true, builder);
+        yield* localStep(installed);
+      }
+      yield* compile.pipe(Effect.provideService(IosWorktree, builder));
+    });
+    const label = `${key} in ${path.basename(repo)}`;
+    const source = yield* withIosBuilder(root, label, fs.exists(artifact.file), shared, compile);
+    if (source === "local") return { ...artifact, source, buildMs: yield* readBuildMs(directory) };
+  } else {
+    yield* compile;
+  }
   if (remote && (yield* HostProcess.Environment).T3_NATIVE_CLIENT_CACHE !== "read") {
     // The Blacksmith workflow exists to share the client: there a failed upload fails the run.
     const required = (yield* HostProcess.Environment).T3_NATIVE_CLIENT_SHARE === "required";
