@@ -298,6 +298,7 @@ import {
   type ComposerStopHandle,
 } from "./ComposerPrimaryActions";
 import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
+import { ComposerThreadPlace } from "./ComposerThreadPlace";
 import { FileLinkOpenerContext } from "../files/fileLinkOpener";
 import { openFileLinkFromChat } from "../files/FilePreviewDialog";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
@@ -538,6 +539,8 @@ export interface ChatComposerProps {
   routeKind: "server" | "draft";
   routeThreadRef: ScopedThreadRef;
   draftId: DraftId | null;
+  /** Auto balance has not picked the draft's machine yet, so `environmentId` is only a stand-in. */
+  environmentUndecided: boolean;
   multipleModelSelections: ReadonlyArray<ModelSelection> | null;
   supportsMultipleModels: boolean;
   onMultipleModelSelectionsChange: React.Dispatch<
@@ -774,6 +777,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     routeKind,
     routeThreadRef,
     draftId,
+    environmentUndecided,
     multipleModelSelections,
     supportsMultipleModels,
     onMultipleModelSelectionsChange: setMultipleModelSelections,
@@ -5110,6 +5114,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     : shortcutLabelForCommand(keybindings, "thread.stop", {
         context: { composerEmpty: true, turnRunning: true },
       });
+  const threadPlace = environmentUndecided ? null : (
+    <ComposerThreadPlace
+      threadRef={routeThreadRef}
+      isDraft={routeKind === "draft"}
+      className={isComposerCollapsedMobile ? undefined : "absolute end-2.5 top-3 sm:top-3.5"}
+    />
+  );
   const composerForm = (
     <form
       ref={composerFormRef}
@@ -5275,6 +5286,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     gt`Ask anything...`
                   )}
                 </button>
+                {/* Send has the corner of the one-row composer, so it ends the text here. */}
+                {threadPlace}
                 {collapsedComposerImagePreviews}
                 <CollapsedComposerStopAction
                   key={`${environmentId}:${activeThreadId ?? "new"}`}
@@ -5340,7 +5353,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               }}
               data-chat-composer-body="true"
               className={cn(
-                "relative px-4 pb-2",
+                // The end padding keeps text and attachments clear of the icon in the corner.
+                "relative ps-4 pe-11 pb-2",
                 "pt-3.5 sm:pt-4",
                 isComposerCollapsedMobile && "hidden",
               )}
@@ -5522,7 +5536,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 {showMobilePendingAnswerActions ? (
                   <div
                     data-chat-composer-mobile-pending-actions="true"
-                    className="absolute bottom-0 right-0 flex items-center justify-end gap-1"
+                    className="absolute bottom-0 -end-7 flex items-center justify-end gap-1"
                   >
                     <ComposerPrimaryActions
                       compact
@@ -5542,6 +5556,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   </div>
                 ) : null}
               </div>
+              {isComposerCollapsedMobile ? null : threadPlace}
             </div>
 
             {keys.length > 0 ? (

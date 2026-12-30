@@ -41,15 +41,19 @@ function collapsedEditorInset(text: ScaledTextRole): number {
   return Math.max(0, Math.round(COLLAPSED_EDITOR_DEFAULT_INSET - shift));
 }
 
-const EXPANDED_EDITOR_INSET = 14;
+export const EXPANDED_EDITOR_INSET = 14;
 // Room under the expanded editor for the toolbar row.
 const EXPANDED_EDITOR_BOTTOM = 52;
 
-/** `hasContent`: a draft, or a placeholder that wraps (`placeholderHint`), so it may need the row. */
+/**
+ * `hasContent`: a draft, or a placeholder that wraps (`placeholderHint`), so it may need the row.
+ * `endReserve`: room every line leaves at its end, for what is drawn over the editor's corner.
+ */
 export function useCompactComposerEditor(
   text: ScaledTextRole,
   hasContent: boolean,
   animate: boolean,
+  endReserve = 0,
 ) {
   const [contentSize, setContentSize] = useState({ width: 0, height: 0 });
   const [compactWidth, setCompactWidth] = useState(0);
@@ -144,7 +148,7 @@ export function useCompactComposerEditor(
       if (!isExpanded) {
         editorX.set(event.nativeEvent.layout.x);
         editorWidth.set(event.nativeEvent.layout.width);
-        setCompactWidth(Math.max(0, event.nativeEvent.layout.width - 8));
+        setCompactWidth(Math.max(0, event.nativeEvent.layout.width - 8 - endReserve));
       }
     },
     editorProps: {
@@ -154,8 +158,10 @@ export function useCompactComposerEditor(
       onContentSizeChange: (size: { width: number; height: number }) => {
         setContentSize(size);
       },
-      style: { flex: 1 },
+      style: { flex: 1, marginEnd: endReserve },
     },
+    /** The middle of the first line, from the top of the editor. */
+    firstLineCenter: minimum / 2,
   };
 }
 
