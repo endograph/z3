@@ -402,6 +402,10 @@ function CommonsBlock() {
                 key={member.id}
                 icon="person"
                 title={member.name}
+                chevron
+                onPress={() =>
+                  navigation.push("MemberProfile", { environmentId, memberId: member.id })
+                }
               />
             ))}
         </GroupedSection>

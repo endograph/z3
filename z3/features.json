@@ -17,6 +17,7 @@
     "follow-threads": "Bring updates from another thread into a conversation, locally or across a link. Joining threads sets up passive follows in both directions.",
     "own-environments": "Give settings, projects and other owner controls a shared selection of environments where the user has their own access.",
     "share-thread": "Share one thread by email or anonymous link.",
-    "workspaces": "Saved filters by person, project and environment, with a workspace menu on every client."
+    "workspaces": "Saved filters by person, project and environment, with a workspace menu on every client.",
+    "environment-page": "Open an environment from a thread, see who is working there and inspect member profiles."
   }
 }
