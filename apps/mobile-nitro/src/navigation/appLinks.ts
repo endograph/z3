@@ -1,5 +1,6 @@
 import { promptLinkSearchFromQuery } from "../features/prompt-links/prompt-link-model.ts";
 import type { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
+import { parseOwnDestinationLink } from "@t3tools/shared/destinationLinks";
 
 import type { ServerSettingsPage, SettingsRoutes } from "../routes.ts";
 
@@ -9,6 +10,8 @@ import type { ServerSettingsPage, SettingsRoutes } from "../routes.ts";
  */
 export type AppLink =
   | { readonly kind: "chats" }
+  /** The chat list, showing one environment's threads. */
+  | { readonly kind: "environment"; readonly environmentId: string }
   | { readonly kind: "explore" }
   | { readonly kind: "usage" }
   | { readonly kind: "wrapped" }
@@ -163,8 +166,8 @@ export type SettingsLinkScreen =
       >;
     };
 
-/** Custom schemes (`t3nitro`, `t3nitro-dev`, `t3code`, `t3code-dev`, `t3code-preview`) and hosted universal links. */
-const APP_SCHEME = /^(?:t3nitro(?:-dev)?|t3code(?:-dev|-preview)?):\/*/i;
+/** Custom schemes (`z3`, `t3nitro`, `t3nitro-dev`, `t3code`, `t3code-dev`, `t3code-preview`) and hosted universal links. */
+const APP_SCHEME = /^(?:z3|t3nitro(?:-dev)?|t3code(?:-dev|-preview)?):\/*/i;
 const HOSTED_UNIVERSAL_LINK = /^https:\/\/app\.t3\.codes(?:\/|$|\?|#)/i;
 const IGNORED_LIFECYCLE_LINK =
   /:\/\/(?:expo-development-client|expo-sharing|incoming-share)(?:\/|$|\?|#)/i;
@@ -232,11 +235,14 @@ function withHost<A extends object>(link: A, host: string | null): A & { readonl
 }
 
 /**
- * The screen `href` opens: a `t3nitro://`, `t3code://`, or `https://app.t3.codes/...` URL, or an
- * app path such as a notification's `/threads/<environmentId>/<threadId>`. `null` for unsupported URLs.
+ * The screen `href` opens: a `z3://`, `t3nitro://`, `t3code://`, or `https://app.t3.codes/...` URL,
+ * a plain link on one of `origins`, or an app path such as a notification's
+ * `/threads/<environmentId>/<threadId>`. `null` for unsupported URLs.
  */
-export function parseAppLink(href: string): AppLink | null {
+export function parseAppLink(href: string, origins: ReadonlyArray<string> = []): AppLink | null {
   const trimmed = href.trim();
+  const plain = parseOwnDestinationLink(trimmed, origins);
+  if (plain !== null) return plain;
   const routeOnly = trimmed.split(/[?#]/)[0] ?? "";
   if (IGNORED_LIFECYCLE_LINK.test(routeOnly)) return null;
 
@@ -276,6 +282,10 @@ export function parseAppLink(href: string): AppLink | null {
       const runId = decode(segments[2]);
       if (!environmentId || !runId || segments.length !== 3) return null;
       return { kind: "workflow-run", environmentId, runId };
+    }
+    case "environments": {
+      const environmentId = decode(segments[1]);
+      return environmentId && segments.length === 2 ? { kind: "environment", environmentId } : null;
     }
     case "threads": {
       const environmentId = decode(segments[1]);

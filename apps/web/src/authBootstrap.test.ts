@@ -396,6 +396,88 @@ describe("resolveInitialServerAuthGateState", () => {
     expect(testApi.calls.browserSession).toEqual([]);
   });
 
+  describe("a plain link's destination", () => {
+    const stored = new Map<string, string>();
+    beforeEach(() => {
+      stored.clear();
+      vi.stubGlobal("sessionStorage", {
+        getItem: (key: string) => stored.get(key) ?? null,
+        setItem: (key: string, value: string) => void stored.set(key, value),
+        removeItem: (key: string) => void stored.delete(key),
+      });
+    });
+    const visit = async (path: string, input: Parameters<typeof installAuthApi>[0] = {}) => {
+      const { __resetServerAuthBootstrapForTests, resolveInitialServerAuthGateState } =
+        await import("./environments/primary");
+      await disposeHttpTest?.();
+      __resetServerAuthBootstrapForTests();
+      await installAuthApi({
+        commons: true,
+        session: () => unauthenticatedSession(LOOPBACK_AUTH),
+        browserSession: () => Effect.succeed(browserSession(["orchestration:read"])),
+        ...input,
+      });
+      installTestBrowser(`http://localhost${path}`);
+      return resolveInitialServerAuthGateState();
+    };
+
+    it.each([
+      ["/threads/env-1/a%252Fb", { kind: "thread", environmentId: "env-1", threadId: "a%2Fb" }],
+      ["/environments/env-1", { kind: "environment", environmentId: "env-1" }],
+    ])("is kept through a commons sign-in: %s", async (path, destination) => {
+      const signIn = {
+        status: "requires-auth",
+        commons: { name: "Example Studio", token: "z3m_auto", url: "http://localhost/join" },
+      };
+      expect(await visit(`${path}?prompt=hi#later`)).toMatchObject({
+        ...signIn,
+        commons: { ...signIn.commons, destination },
+      });
+      // Confirming an email comes back to the pairing page.
+      expect(await visit("/pair")).toMatchObject({ commons: { destination } });
+      const { takeSignInPath } = await import("./signInDestination");
+      expect(takeSignInPath()).toBe(path);
+      expect(takeSignInPath()).toBe("/");
+    });
+
+    it("is kept for a personal server's pairing form too", async () => {
+      const state = await visit("/threads/env-1/thread-1", { commons: false });
+      expect(state).toEqual({ status: "requires-auth", auth: LOOPBACK_AUTH });
+      const { takeSignInPath } = await import("./signInDestination");
+      expect(takeSignInPath()).toBe("/threads/env-1/thread-1");
+    });
+
+    it("gives way to an invitation, another page and a signed-in visit", async () => {
+      const { readSignInDestination } = await import("./signInDestination");
+      for (const [path, input] of [
+        ["/pair#token=one-time", {}],
+        ["/settings", {}],
+        ["/threads/env-1/thread-2", { session: () => authenticatedSession(LOOPBACK_AUTH) }],
+      ] as const) {
+        await visit("/threads/env-1/thread-1");
+        expect(readSignInDestination()).not.toBeNull();
+        await visit(path, input);
+        expect(readSignInDestination()).toBeNull();
+      }
+    });
+
+    it.each([
+      "https://evil.example/threads/env-1/thread-1",
+      "//evil.example",
+      "/threads/env-1/..",
+      "/threads/env-1/%2E%2E",
+      "/threads/env-1/thread-1?prompt=hi",
+      "/threads/env-1/thread-1#later",
+      "/settings",
+    ])("is never a stored %s", async (value) => {
+      const { holdSignInDestination, takeSignInPath } = await import("./signInDestination");
+      holdSignInDestination({ kind: "environment", environmentId: EnvironmentId.make("env-1") });
+      const [key] = stored.keys();
+      stored.set(key!, value);
+      expect(takeSignInPath()).toBe("/");
+    });
+  });
+
   it.each([true, false])(
     "never redeems a thread invitation as a pairing code, in a commons: %s",
     async (commons) => {

@@ -68,13 +68,15 @@ Then choose **Share**. It is at the top of the commons's page, in **People** and
 
 1. Type or paste the email addresses, one or a whole list. Commas, spaces and new lines all separate them, and `Sam Lee <sam@example.com>` works too. People who are already here are left out, and anything that is not an address stays in the field for you to correct.
 2. Check the suggested names, which everyone here sees, and add them. If someone could not be added, they stay in the list with the reason.
-3. Choose **Copy link** and send it to them. No email is sent. The link is the commons's `/join` URL: it is the same for everyone, keeps working, and lets in only people you added, so you can post it in a group chat.
+3. Choose **Copy join link** and send it to them. No email is sent. The link is the commons's `/join` URL: it is the same for everyone, keeps working, and lets in only people you added, so you can post it in a group chat.
 
 To add someone without an email address, choose **Invite someone without an email**. They get a link of their own, which works once for a day; send it privately. If email sign-in is not set up on the commons, this is the way to add everyone. Under **More options** you can also require such a link in addition to the email, or pin the public keys of one person.
 
 **People with access** lists everyone. Until someone joins, they show as **Not connected yet**. Only the owner sees the email addresses there. Each address belongs to one person, so remove that person before you add it again under another name. What you can do with someone is in the menu beside their name; on the phone, tap them. **New link** replaces a one-time link that got lost.
 
-Everyone in the commons can open **Share** to see who is there and copy the link, but only the owner can add and remove people.
+Everyone in the commons can open **Share** to see who is there and copy the join link, but only the owner can add and remove people.
+
+To point people who are already here to the commons or to one of its threads, choose [**Copy link**](./prompt-links.md#thread-and-environment-links) on its page or in the thread's menu instead. That link lets nobody in. Someone who is signed out signs in first and then lands on the page it names.
 
 When you get such a link, open it. If the app doesn't open by itself, a page says which commons it is and asks where you want to use it. Nothing joins until you choose:
 

@@ -174,7 +174,7 @@ function CommonsLink({
         title={m(msg("Who can join"))}
         footer={m(whoCanJoin(people.canManage, byEmail))}
       >
-        <CopyLinkRow onPress={() => copyText(url)} />
+        <CopyLinkRow kind="join" onPress={() => copyText(url)} />
         <ShareLinkRow onPress={() => shareUrl(url)} />
       </GroupedSection>
       {address.isLocalOnly ? <LocalOnly /> : null}
@@ -211,7 +211,7 @@ function MemberLink({
             : m(msg("It pairs one device, once. Send it to that person only."))
         }
       >
-        <CopyLinkRow onPress={() => copyText(url)} />
+        <CopyLinkRow kind="invitation" onPress={() => copyText(url)} />
         <ShareLinkRow onPress={() => shareUrl(url)} />
       </GroupedSection>
     </View>

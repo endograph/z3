@@ -26,6 +26,7 @@ import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import * as Option from "effect/Option";
 import { appAtomRegistry } from "../state/atom-registry";
 import { assetEnvironment } from "../state/assets";
+import { readEnvironmentOrigins } from "../state/copyLinks";
 import { environmentSession } from "../state/session";
 import { environmentThreadShells } from "../state/threads";
 import { workspaceConnections } from "../state/workspace";
@@ -121,6 +122,7 @@ export async function importComposerContextClipboard(
       linkedEnvironments.has(record.environmentId)
         ? record.contextId
         : undefined,
+    readEnvironmentOrigins(),
   );
   const source =
     copied?.source ??

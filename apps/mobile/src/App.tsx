@@ -60,6 +60,7 @@ import { installAgentPreferences } from "./features/threads/agentPreferences";
 import { RootStack, rootPathnameFromState, workspaceLocationFromState } from "./Stack";
 import { I18nProvider } from "./i18n/I18nProvider";
 import { appAtomRegistry } from "./state/atom-registry";
+import { plainLinkNavigationUrl } from "./state/copyLinks";
 import {
   moveComposerDraftContent,
   subscribeComposerDraftModelReconciliation,
@@ -196,7 +197,7 @@ const appLinking = {
       if (Platform.OS === "android" && rootNavigationRef.isReady()) {
         takeCachedAndroidNotificationPath(Linking, url);
       }
-      listener(pairingNavigationUrl(url));
+      listener(plainLinkNavigationUrl(url) ?? pairingNavigationUrl(url));
     });
     return () => subscription.remove();
   },
@@ -209,7 +210,9 @@ const appLinking = {
       cloudConfigured: hasCloudPublicConfig(),
       isAndroid: Platform.OS === "android",
     });
-    return url == null ? launchWorkspaceURL() : pairingNavigationUrl(url);
+    return url == null
+      ? launchWorkspaceURL()
+      : (plainLinkNavigationUrl(url) ?? pairingNavigationUrl(url));
   },
   getActionFromState: (
     state: Parameters<typeof getActionFromState>[0],
