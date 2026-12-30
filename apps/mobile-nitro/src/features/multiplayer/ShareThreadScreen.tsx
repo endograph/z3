@@ -217,7 +217,7 @@ function Warning(props: { readonly children: string }) {
   );
 }
 
-function LocalOnly() {
+export function LocalOnly() {
   const m = useMessages();
   return (
     <Warning>
@@ -230,11 +230,11 @@ function LocalOnly() {
   );
 }
 
-function CopyLinkRow(props: { readonly disabled?: boolean; readonly onPress: () => void }) {
+export function CopyLinkRow(props: { readonly disabled?: boolean; readonly onPress: () => void }) {
   return <GroupedRow icon="doc.on.doc" title={useMessages()(msg("Copy link"))} {...props} />;
 }
 
-function ShareLinkRow(props: { readonly disabled?: boolean; readonly onPress: () => void }) {
+export function ShareLinkRow(props: { readonly disabled?: boolean; readonly onPress: () => void }) {
   const m = useMessages();
   return (
     <GroupedRow
@@ -477,7 +477,7 @@ function InvitedRow({
   );
 }
 
-/** Who works in the commons, which its owner decides in another app. */
+/** Who works in the commons, which its own Share page decides. */
 function Everyone({
   threadRef,
   commons,
