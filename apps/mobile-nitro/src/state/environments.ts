@@ -8,6 +8,7 @@ import {
 import { createMcpFailuresAtom } from "@t3tools/client-runtime/tools-settings";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
+import * as Atom from "effect/reactivity/Atom";
 
 import { connectionAtomRuntime } from "../connection/runtime.ts";
 import { environmentCatalog } from "./environmentCatalog.ts";
@@ -63,6 +64,17 @@ export const connectExpectedPairingUrl = createRuntimeCommand(connectionAtomRunt
       Effect.flatMap((onboarding) => onboarding.registerPairing(input)),
     ),
 });
+
+/** What answers at an address someone is asked to join. Only the question is sent. */
+export const environmentAtAddressAtom = Atom.family((host: string) =>
+  connectionAtomRuntime
+    .atom(
+      ConnectionOnboarding.ConnectionOnboarding.pipe(
+        Effect.flatMap((onboarding) => onboarding.describe(host)),
+      ),
+    )
+    .pipe(Atom.withLabel("nitro:environment-at-address")),
+);
 
 export const reachesEnvironment = createRuntimeCommand(connectionAtomRuntime, {
   label: "nitro:connection:reaches-environment",

@@ -1,5 +1,10 @@
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
+import {
+  readCanOperateThread,
+  useOtherPersonsThread,
+  useCanOperateThread,
+} from "~/state/multiplayer";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
 import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
@@ -632,9 +637,8 @@ export function SortableThreadRow(
   },
 ) {
   const { sortableId, sortableDisabled, contextDrag, ...rowProps } = props;
-  const canOperateThread = useEnvironmentScope(
-    rowProps.thread.environmentId,
-    AuthOrchestrationOperateScope,
+  const canOperateThread = useCanOperateThread(
+    scopeThreadRef(rowProps.thread.environmentId, rowProps.thread.id),
   );
   const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: sortableId,
@@ -1189,11 +1193,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   };
   const handleKeyDown = (event: ReactKeyboardEvent) => {
     if (event.target !== event.currentTarget) return;
-    if (
-      event.key === "F2" &&
-      !isRenaming &&
-      readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope)
-    ) {
+    if (event.key === "F2" && !isRenaming && readCanOperateThread(threadRef)) {
       event.preventDefault();
       onStartRename(threadRef, thread.title);
       return;
@@ -1204,7 +1204,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   };
   const handleDoubleClick = (event: ReactMouseEvent) => {
     if (
-      !readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope) ||
+      !readCanOperateThread(threadRef) ||
       isRenaming ||
       event.metaKey ||
       event.ctrlKey ||

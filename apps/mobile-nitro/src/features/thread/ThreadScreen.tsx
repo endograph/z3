@@ -1,3 +1,4 @@
+import { multiplayerEnvironment } from "../../state/multiplayer.ts";
 import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
 import { cutOffRun } from "@t3tools/client-runtime/state/thread-history-merge";
 import { hasPendingMergeBack } from "@t3tools/client-runtime/state/thread-workflows";
@@ -173,6 +174,7 @@ import { Composer, insertComposerCitation, useComposerQuoteLocked } from "./Comp
 import { useThreadContentInsets, useTimelineEmbedWidth } from "./embedWidth.ts";
 import { GitOverviewScreen } from "./git/GitOverviewScreen.tsx";
 import { useThreadGitMenu } from "./git/useThreadGitMenu.ts";
+import { otherMemberOf } from "@t3tools/client-runtime/state/multiplayer";
 import { useThreadTitleMenu } from "./useThreadTitleMenu.ts";
 import { LinkedThreadScreen } from "./LinkedThreadScreen.tsx";
 import { threadLinkStep } from "./messageLinks.ts";
@@ -695,7 +697,10 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
         }
       : {}),
   });
+  const commons = useAtomValue(multiplayerEnvironment.stateAtom(environmentId));
+  const otherPerson = otherMemberOf(commons, threadId);
   const terminalMenuItems = useThreadTerminalMenu({
+    enabled: !otherPerson,
     threadRef,
     navigation,
     ...(canUseInspectorColumn
@@ -757,7 +762,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
   const sideChats = useAtomValue(environmentThreadShells.sideChatsAtom(threadRef));
   const pendingSideChats = sideChats.filter(resolveThreadRequest);
   const backgroundTasks = shell?.pendingBackgroundTasks ?? [];
-  const hasComposer = !isProviderSubagent && !handoffClosesComposer;
+  const hasComposer = !isProviderSubagent && !handoffClosesComposer && !otherPerson;
   // Work waiting on the user always shows its own line; the toggle is for the rest.
   const canShowBackground =
     hasComposer && backgroundTasks.some((task) => task.needsUserAction !== true);

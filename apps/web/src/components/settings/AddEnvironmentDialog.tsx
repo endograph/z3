@@ -17,6 +17,10 @@ import * as Option from "effect/Option";
 
 import { cn } from "../../lib/utils";
 import { formatDesktopSshTarget } from "./EnvironmentRow";
+import { COMMONS_SIGN_IN_CODE } from "@t3tools/shared/remote";
+import { joinFailure } from "@t3tools/client-runtime/member-join";
+import { followJoinLink, isMemberPairingUrl } from "@t3tools/client-runtime/member-link";
+import { SharedEnvironmentNote } from "../multiplayer/SharedEnvironmentNote";
 import { Input } from "../ui/input";
 import { CommandShortcut } from "../ui/command";
 import {
@@ -49,7 +53,9 @@ import { useEnvironmentQuery } from "~/state/query";
 import { desktopSshHostsStateAtom, filterDiscoveredSshHosts } from "~/state/desktopSshHosts";
 import { type EnvironmentPresentation, useRelayEnvironmentDiscovery } from "~/state/environments";
 import type { AddEnvironmentPrefill } from "~/state/linkedThreadView";
+import { requestConfirmDialog } from "../../confirmDialog";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { serverPairingUrl } from "../multiplayer/pairingLinks";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import {
   resolveShortcutCommand,
@@ -95,6 +101,9 @@ export function AddEnvironmentDialog({
   const desktopBridge = window.desktopBridge;
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const connectPairing = useAtomCommand(connectPairingAtom, { reportFailure: false });
+  const [commonsInvite, setCommonsInvite] = useState(false);
+  /** The pasted link behind both fields, until either is edited. */
+  const [pastedLink, setPastedLink] = useState<string | null>(null);
   const connectSshEnvironment = useAtomCommand(connectSshEnvironmentAtom, {
     reportFailure: false,
   });
@@ -161,6 +170,8 @@ export function AddEnvironmentDialog({
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) {
       savedBackendSessionRef.current += 1;
+      setCommonsInvite(false);
+      setPastedLink(null);
       setSavedBackendMode("remote");
       setSavedBackendHost(prefill?.host ?? "");
       setSavedBackendPairingCode("");
@@ -253,6 +264,27 @@ export function AddEnvironmentDialog({
       return;
     }
 
+    if (pastedLink !== null && desktopBridge) {
+      const link = await followJoinLink(pastedLink, desktopBridge.webLinks.readJoinRedirect);
+      if (session !== savedBackendSessionRef.current) {
+        setIsAddingSavedBackend(false);
+        return;
+      }
+      const followed = link === pastedLink ? null : parsePairingUrlFields(link);
+      if (followed) {
+        const origin = followed.host;
+        const confirmed = await requestConfirmDialog(
+          gt`Join the commons at ${{ origin }}?`,
+          { details: <SharedEnvironmentNote joining /> },
+        );
+        if (!confirmed || session !== savedBackendSessionRef.current) {
+          setIsAddingSavedBackend(false);
+          return;
+        }
+        remotePairingInput = followed;
+      }
+    }
+
     const expected = routeTarget ?? prefill;
     const result = await connectPairing({
       ...remotePairingInput,
@@ -261,10 +293,13 @@ export function AddEnvironmentDialog({
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);
+        const plain = commonsInvite ? joinFailure(error) : null;
         const message =
-          error instanceof Error
-            ? (thrownErrorMessage(error, m) ?? error.message)
-            : gt`Failed to add backend.`;
+          plain !== null
+            ? m(plain)
+            : error instanceof Error
+              ? (thrownErrorMessage(error, m) ?? error.message)
+              : gt`Failed to add backend.`;
         onErrorChange(message);
         toastManager.add(
           stackedThreadToast({
@@ -375,7 +410,11 @@ export function AddEnvironmentDialog({
 
   // A pasted pairing URL fills both fields, whichever one it lands in.
   const fillFromPairingUrl = (value: string): boolean => {
-    const parsedPairingUrl = parsePairingUrlFields(value);
+    const url = serverPairingUrl(value);
+    const parsedPairingUrl = parsePairingUrlFields(url);
+    const invited = parsedPairingUrl !== null && isMemberPairingUrl(url);
+    setPastedLink(parsedPairingUrl === null ? null : url);
+    setCommonsInvite(invited);
     if (!parsedPairingUrl) return false;
     setSavedBackendHost(parsedPairingUrl.host);
     setSavedBackendPairingCode(parsedPairingUrl.pairingCode);
@@ -454,14 +493,15 @@ export function AddEnvironmentDialog({
           </span>
           <Input
             data-broadcast-field
-            value={savedBackendPairingCode}
+            value={savedBackendPairingCode === COMMONS_SIGN_IN_CODE ? "" : savedBackendPairingCode}
             onChange={(event) => handleSavedBackendPairingCodeChange(event.target.value)}
-            placeholder={gt`PAIRCODE`}
+            placeholder={savedBackendPairingCode === COMMONS_SIGN_IN_CODE ? "" : gt`PAIRCODE`}
             disabled={isAddingSavedBackend}
             spellCheck={false}
           />
         </label>
       </div>
+      {commonsInvite ? <SharedEnvironmentNote joining /> : null}
       <div>
         <span className="mt-1 block text-2xs text-muted-foreground">
           <T>Paste a full pairing URL here to fill both fields automatically.</T>

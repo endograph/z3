@@ -530,6 +530,14 @@ export function createEnvironmentThreadShellAtoms(input: {
   ) => Atom.Atom<ReadonlyArray<string> | null>;
   /** The environment's Thread groups setting. While off, its threads read as having no group. */
   readonly threadGroupsEnabledAtom: (environmentId: EnvironmentId) => Atom.Atom<boolean>;
+  /** Marks threads with when someone else's they follow had news; keeps each row's identity. */
+  readonly withFollowedActivityAtom?: (
+    environmentId: EnvironmentId,
+  ) => Atom.Atom<
+    (
+      threads: ReadonlyArray<OrchestrationV2ThreadShell>,
+    ) => ReadonlyArray<OrchestrationV2ThreadShell>
+  >;
 }) {
   type ChildWork = "remote" | "nested";
   // Point reads and aggregate lists share values without keeping an atom alive
@@ -631,6 +639,9 @@ export function createEnvironmentThreadShellAtoms(input: {
           if (!copy) ungrouped.set(thread, (copy = { ...thread, group: null }));
           return copy;
         });
+      }
+      if (input.withFollowedActivityAtom !== undefined) {
+        threads = get(input.withFollowedActivityAtom(environmentId))(threads);
       }
       // A family changes the list and its visibility filter together. Publish inside
       // the batch so subscribers never see new children with the old hidden keys.

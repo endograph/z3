@@ -159,6 +159,12 @@ export function useEnvironmentConnectedWithConfig(environmentId: EnvironmentId |
   );
 }
 
+export function useCommonsLabel(environmentId: EnvironmentId) {
+  return useAtomValue(environmentPresentations.presentationAtom(environmentId), (presentation) =>
+    presentation?.serverConfig?.environment.commons ? presentation.entry.target.label : null,
+  );
+}
+
 /** The machine kind the environment reports, for its icon. Unrelated config updates do not re-render. */
 export function useEnvironmentMachineKind(environmentId: EnvironmentId | null) {
   return useAtomValue(
