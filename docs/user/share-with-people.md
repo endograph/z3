@@ -117,9 +117,11 @@ In a project sent this way, `origin` on the commons is a hub that Z3 keeps there
 
 After you send newer commits, someone on the commons has to pull them into the checkout there.
 
-## Let Claude in Slack read along
+## Let Claude in Slack read and comment
 
-The owner of a commons can let [Claude in Slack](https://claude.com/docs/claude-tag/overview) read it, so you can ask @Claude what is going on there. Claude appears under **People** as itself, not as one of you. It can list, search and read what people and agents wrote. It also sees whose thread it is, which agent and model it uses, and whether it is running or waiting for someone, and can find a thread by its project, branch or pull request. It cannot send messages, start work, or open files, terminals or settings.
+The owner of a commons can let [Claude in Slack](https://claude.com/docs/claude-tag/overview) read it, so you can ask @Claude what is going on there. Claude appears under **People** as itself, not as one of you. It can list, search and read what people and agents wrote. It also sees whose thread it is, which agent and model it uses, and whether it is running or waiting for someone, and can find a thread by its project, branch or pull request. It cannot start work, or open files, terminals or settings.
+
+If you allow it, Claude can also leave comments in threads, for example when someone in Slack asks it to pass something on. A comment stands in the thread under Claude's name and marks an idle thread unread. It starts and interrupts nothing. The thread's agent reads it together with the next message its person sends, and is told that it comes from Claude and not from that person.
 
 **Everyone who can ask Claude can learn what is in the threads**, including anything private that was pasted or quoted there. Use a private Slack channel with only people of the commons in it.
 
@@ -128,9 +130,11 @@ You need a Claude Team or Enterprise plan with Claude set up in Slack, and a com
 1. In the browser you will use, sign in to the commons as its owner.
 2. In Claude's organization settings, open **Claude Tag**, then the page of that Slack channel. Adding the connector there keeps it out of your other channels.
 3. Add a custom connector of the type **MCP Connector**, with the address of your commons followed by `/mcp`, such as `https://commons.example.com/mcp`.
-4. Choose to sign in, and approve it on the page your commons shows. Only approve a sign-in you just started.
+4. Choose to sign in, and approve it on the page your commons shows, where you choose between **Can comment** and **Can read**. Only approve a sign-in you just started.
 
-The sign-in lasts 30 days. Then connect it again the same way. To end it sooner, choose **Disconnect** beside Claude under **People**.
+The sign-in lasts 30 days. Then connect it again the same way. To end it sooner, choose **Disconnect** beside Claude under **People**. Its comments then stay in their threads, but agents are not told the ones they have not read yet. To change what it may do, disconnect it and connect it again. A Claude you connected before comments existed can only read until then.
+
+A thread takes at most five comments that its agent has not read, each up to 4,000 characters, and Claude can leave 60 an hour.
 
 ## Work beside each other
 

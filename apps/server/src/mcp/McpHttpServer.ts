@@ -123,6 +123,8 @@ import * as ThreadMetadataMcpService from "./ThreadMetadataMcpService.ts";
 import * as McpSessionRegistry from "./McpSessionRegistry.ts";
 import * as ThreadMessages from "./ThreadMessages.ts";
 import * as PreviewAutomationBroker from "./PreviewAutomationBroker.ts";
+import * as CommentHandlers from "./toolkits/comment/handlers.ts";
+import { CommentToolkit } from "./toolkits/comment/tools.ts";
 import * as OrchestratorHandlers from "./toolkits/orchestrator/handlers.ts";
 import { OrchestratorToolkit } from "./toolkits/orchestrator/tools.ts";
 import * as PreviewHandlers from "./toolkits/preview/handlers.ts";
@@ -1824,6 +1826,9 @@ const layerEnvironmentToolkit = servedToolkitRegistration(
 
 export const layerSharingToolkit = servedToolkitRegistration(SharingToolkit, SharingHandlers.layer);
 
+/** Outside `layerTools`, since the commons apps it serves are neither agents nor clients of those. */
+const layerCommentToolkit = servedToolkitRegistration(CommentToolkit, CommentHandlers.layer);
+
 const layerFollowToolkit = servedToolkitRegistration(FollowToolkit, FollowHandlers.layer);
 
 const layerThemeToolkit = servedToolkitRegistration(ThemeToolkit, ThemeHandlers.layer).pipe(
@@ -2251,7 +2256,11 @@ const layerCommonsApps = McpServer.visibility(
 );
 
 export const layer = layerMcpTransport(
-  Layer.mergeAll(layerTools, layerToolSearch, layerMilestoneEvents, layerCommonsApps).pipe(
-    Layer.provide(ToolFailures.layer),
-  ),
+  Layer.mergeAll(
+    layerTools,
+    layerToolSearch,
+    layerCommentToolkit,
+    layerMilestoneEvents,
+    layerCommonsApps,
+  ).pipe(Layer.provide(ToolFailures.layer)),
 );

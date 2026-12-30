@@ -5,6 +5,7 @@ import {
   ProjectId,
   RunId,
   ThreadId,
+  TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -41,7 +42,11 @@ const testLayer = Layer.mergeAll(
   ),
 );
 
-const setup = Effect.fn(function* (name: string, runStatus: "completed" | "running") {
+const setup = Effect.fn(function* (
+  name: string,
+  runStatus: "completed" | "running",
+  later?: "queued" | "rolled_back",
+) {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const store = yield* ProjectionStore.ProjectionStoreV2;
   const threadId = ThreadId.make(`thread:${name}`);
@@ -61,29 +66,35 @@ const setup = Effect.fn(function* (name: string, runStatus: "completed" | "runni
   });
   const earlier = DateTime.subtract(yield* DateTime.now, { minutes: 5 });
   const runId = RunId.make(`run:${name}`);
-  yield* store.apply({
-    id: EventId.make(`event:${runId}`),
-    type: "run.created",
+  const created = (
+    id: RunId,
+    ordinal: number,
+    status: typeof runStatus | NonNullable<typeof later>,
+  ) => ({
+    id: EventId.make(`event:${id}`),
+    type: "run.created" as const,
     threadId,
     occurredAt: earlier,
     payload: {
-      id: runId,
+      id,
       threadId,
-      ordinal: 1,
+      ordinal,
       providerInstanceId: instanceId,
       modelSelection,
       providerThreadId: null,
-      userMessageId: MessageId.make(`message:${runId}`),
+      userMessageId: MessageId.make(`message:${id}`),
       rootNodeId: null,
       activeAttemptId: null,
-      status: runStatus,
+      status,
       requestedAt: earlier,
-      startedAt: earlier,
-      completedAt: runStatus === "completed" ? earlier : null,
+      startedAt: status === "queued" ? null : earlier,
+      completedAt: status === "completed" || status === "rolled_back" ? earlier : null,
       checkpointId: null,
       contextHandoffId: null,
     },
   });
+  yield* store.apply(created(runId, 1, runStatus));
+  if (later !== undefined) yield* store.apply(created(RunId.make(`later:${name}`), 2, later));
   // The user has already seen everything up to now.
   yield* orchestrator.dispatch({
     type: "thread.visit",
@@ -161,5 +172,74 @@ it.layer(testLayer)("message.external.post", (it) => {
         ["first", "second"],
       );
     }),
+  );
+});
+
+const comment = (threadId: ThreadId, key: string) => ({
+  type: "thread.comment.post" as const,
+  commandId: CommandId.make(`comment:${key}`),
+  threadId,
+  itemId: TurnItemId.make(`turn-item:comment:${key}`),
+  author: "Claude",
+  text: "Sam asks whether this covers refunds",
+});
+
+it.layer(testLayer)("thread.comment.post", (it) => {
+  it.effect("adds an item and nothing else, and marks an idle thread unread", () =>
+    Effect.gen(function* () {
+      const { orchestrator, store, threadId, runId, earlier } = yield* setup("read", "completed");
+      yield* orchestrator.dispatch(comment(threadId, "read"));
+      const projection = yield* store.getThreadProjection(threadId);
+      assert.deepEqual(projection.messages, []);
+      assert.deepEqual(
+        projection.runs.map((run) => [run.id, run.status]),
+        [[runId, "completed"]],
+      );
+      const [item, ...others] = projection.turnItems;
+      assert.deepEqual(others, []);
+      assert.deepInclude(item, {
+        type: "notification",
+        runId,
+        source: { kind: "comment", author: "Claude" },
+        summary: "Claude commented",
+        detail: "Sam asks whether this covers refunds",
+      });
+      assert.equal(
+        DateTime.toEpochMillis(projection.thread.lastVisitedAt!),
+        DateTime.toEpochMillis(earlier) - 1,
+      );
+    }),
+  );
+
+  it.effect("leaves a running thread's run and visit marker alone", () =>
+    Effect.gen(function* () {
+      const { orchestrator, store, threadId, runId } = yield* setup("working", "running");
+      const before = (yield* store.getThreadProjection(threadId)).thread.lastVisitedAt;
+      yield* orchestrator.dispatch(comment(threadId, "working"));
+      const projection = yield* store.getThreadProjection(threadId);
+      assert.deepEqual(projection.messages, []);
+      assert.deepEqual(
+        projection.runs.map((run) => [run.id, run.status]),
+        [[runId, "running"]],
+      );
+      assert.equal(projection.turnItems.length, 1);
+      assert.deepEqual(projection.thread.lastVisitedAt, before);
+    }),
+  );
+
+  it.effect.each(["queued", "rolled_back"] as const)(
+    "stands in the last work its person sees, not in a %s run",
+    (later) =>
+      Effect.gen(function* () {
+        const name = `later-${later}`;
+        const { orchestrator, store, threadId, runId } = yield* setup(name, "completed", later);
+        yield* orchestrator.dispatch(comment(threadId, name));
+        const { turnItems, visibleTurnItems } = yield* store.getThreadProjection(threadId);
+        assert.deepEqual(
+          turnItems.map((item) => item.runId),
+          [runId],
+        );
+        assert.equal(visibleTurnItems.length, 1);
+      }),
   );
 });

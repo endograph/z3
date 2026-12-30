@@ -11,24 +11,36 @@ import { isOfferedTo } from "./McpInvocationContext.ts";
 
 const here = EnvironmentId.make("here");
 
-it("an outside app in a commons gets its tools and nothing registered beside them", () => {
-  const app = {
+const app = (canComment: boolean) =>
+  ({
     sessionId: "s",
     label: "Claude",
     access: "read-only",
-    commonsApp: "Claude",
-  } as const;
-  const targets = ["t3_thread_read", "t3_thread_send", "t3_environment_read", "a_later_tool"];
-  expect(targets.filter((target) => isOfferedTo(app, target))).toEqual(["t3_thread_read"]);
-  expect(targets.filter((target) => isCommonsAppCall(here, target, {}))).toEqual([
+    commonsApp: { name: "Claude", canComment },
+  }) as const;
+
+it("an outside app in a commons gets its tools and nothing registered beside them", () => {
+  const targets = [
     "t3_thread_read",
-  ]);
-  const { commonsApp: _, ...other } = app;
+    "t3_thread_comment",
+    "t3_thread_send",
+    "t3_environment_read",
+    "a_later_tool",
+  ];
+  const offered = (canComment: boolean) =>
+    targets.filter((target) => isOfferedTo(app(canComment), target));
+  const served = (canComment: boolean) =>
+    targets.filter((target) => isCommonsAppCall(app(canComment), here, target, {}));
+  expect(offered(false)).toEqual(["t3_thread_read"]);
+  expect(served(false)).toEqual(["t3_thread_read"]);
+  expect(offered(true)).toEqual(["t3_thread_read", "t3_thread_comment"]);
+  expect(served(true)).toEqual(["t3_thread_read", "t3_thread_comment"]);
+  const { commonsApp: _, ...other } = app(true);
   expect(targets.every((target) => isOfferedTo(other, target))).toBe(true);
 });
 
 it("reads messages here, and neither activity nor another environment", () => {
-  const read = (params: object) => isCommonsAppCall(here, "t3_thread_read", params);
+  const read = (params: object) => isCommonsAppCall(app(true), here, "t3_thread_read", params);
   expect(read({ threadId: "t" })).toBe(true);
   expect(read({ threadId: "t", view: "messages", environmentId: "here" })).toBe(true);
   expect(read({ threadId: "t", view: "activity" })).toBe(false);
