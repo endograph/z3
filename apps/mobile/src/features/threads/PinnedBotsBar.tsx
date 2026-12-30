@@ -18,7 +18,6 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import { layoutBotRow } from "@t3tools/client-runtime/state/bots";
 import {
   botsAreaExtent,
-  botsAreaListShift,
   botsAreaOpensOnRelease,
   botsAreaStretch,
 } from "@t3tools/client-runtime/state/bots-area";
@@ -49,6 +48,9 @@ import {
   useWindowDimensions,
   View,
   type LayoutChangeEvent,
+  type ScrollViewInstance,
+  type StyleProp,
+  type ViewStyle,
 } from "react-native";
 import {
   GestureDetector,
@@ -58,8 +60,12 @@ import {
 import Reanimated, {
   cancelAnimation,
   runOnJS,
+  scrollTo,
   type SharedValue,
+  useAnimatedReaction,
+  useAnimatedRef,
   useAnimatedStyle,
+  useScrollOffset,
   useSharedValue,
   withSpring,
 } from "react-native-reanimated";
@@ -83,11 +89,14 @@ import { useAppearancePreferences } from "../settings/appearance/AppearancePrefe
 import { ThreadFace } from "./ThreadFace";
 import { BOT_DOT_CLASS_NAME, BOT_ROW_DOT_STYLE } from "./botStatusDot";
 import { resolveBotStatusDot } from "./botThreads";
-import { BOTS_AREA_CLOSED, type BotsArea } from "./botsArea";
+import type { BotsArea } from "./botsArea";
 import {
   BAR_FACE_GAP,
+  BOTS_AREA_FOOT,
   BOTS_AREA_LEFT_PADDING,
   BOTS_AREA_RIGHT_PADDING,
+  computeBotsAreaClosedHeight,
+  computeBotsAreaRowsTop,
   computeHeaderRowAvatarOffsetY,
   computePinnedBotsBarHeight,
   computeStatusRailCurtainMetrics,
@@ -195,8 +204,11 @@ function resolveModalStatusPill(
   return null;
 }
 
-/** The bar's size for its pane, which lists need for their top inset. Put `onLayout` on the pane. */
-export function usePinnedBotsBarLayout(botCount: number) {
+/**
+ * The closed area's size for its pane, which lists need for their top inset: the faces and
+ * `activeRowsHeight` of rows. Put `onLayout` on the pane.
+ */
+export function usePinnedBotsBarLayout(botCount: number, activeRowsHeight: number) {
   const { fontScale, width: windowWidth, height: windowHeight } = useWindowDimensions();
   const [paneWidth, setPaneWidth] = useState(windowWidth);
   const [paneHeight, setPaneHeight] = useState(windowHeight);
@@ -210,86 +222,99 @@ export function usePinnedBotsBarLayout(botCount: number) {
     paneHeight,
     faceSize,
     slotsPerRow,
-    barHeight: botCount > 0 ? computePinnedBotsBarHeight(faceSize) : 0,
+    closedHeight: botCount > 0 ? computeBotsAreaClosedHeight(faceSize, activeRowsHeight) : 0,
     onLayout,
   };
 }
 
-/**
- * Full-width frosted header mist from the pane's top past the title row and the bots row, with a
- * soft feathered gradient fade into the scrollable list below (no hard box or seam).
- */
-export const HeaderFrostBackdrop = memo(function HeaderFrostBackdrop(props: {
-  readonly topInset: number;
-  readonly rowHeight: number;
-  /** More of the same surface above the pane, for the bots area to slide down. */
-  readonly hiddenHeight: number;
-  readonly pane: "screen" | "sidebar";
+/** The tint over the blur. Android has no blur here, so its surface is opaque. */
+const FROST_OPACITY = Platform.OS === "ios" ? 0.4 : 1;
+const EDGE_STOPS = [
+  [0, FROST_OPACITY],
+  [BOTS_AREA_FOOT / (BOTS_AREA_FOOT + HEADER_FROST_FEATHER), Platform.OS === "ios" ? 0.3 : 0.7],
+  [1, 0],
+] as const;
+/** What to lay over the area's own tint so that the two add up to `opacity`. */
+const overFrost = (opacity: number) => 1 - (1 - opacity) / (1 - FROST_OPACITY);
+const TITLE_STOPS = [
+  [0, overFrost(0.92)],
+  [0.8, overFrost(0.84)],
+  [1, 0],
+] as const;
+
+function useFrostColor(pane: "screen" | "sidebar"): string {
+  const { themeVariables } = useAppearancePreferences();
+  return String(themeVariables[pane === "sidebar" ? "--color-drawer" : "--color-screen"]);
+}
+
+function FrostGradient(props: {
+  readonly height: number;
+  readonly color: string;
+  readonly stops: ReadonlyArray<readonly [offset: number, opacity: number]>;
 }) {
   const gradientId = useId();
-  const { themeAppearance, themeVariables } = useAppearancePreferences();
-  const isDarkMode = themeAppearance === "dark";
-  const surfaceColor = String(
-    props.pane === "sidebar" ? themeVariables["--color-drawer"] : themeVariables["--color-screen"],
+  return (
+    <Svg width="100%" height={props.height}>
+      <Defs>
+        <LinearGradient id={gradientId} x1="0%" x2="0%" y1="0%" y2="100%">
+          {props.stops.map(([offset, opacity]) => (
+            <Stop key={offset} offset={offset} stopColor={props.color} stopOpacity={opacity} />
+          ))}
+        </LinearGradient>
+      </Defs>
+      <Rect width="100%" height="100%" fill={`url(#${gradientId})`} />
+    </Svg>
   );
-  const frostHeight = props.topInset + props.rowHeight + HEADER_FROST_FEATHER;
-  const blurHeight = Math.max(0, props.hiddenHeight + props.topInset + props.rowHeight - 2);
-  const topOpacity = Platform.OS === "ios" ? 0.92 : 1;
+}
 
+/** The bots area's frosted glass: one clear tint down to its foot, then a soft fade into the list. */
+const BotsAreaFrost = memo(function BotsAreaFrost(props: {
+  /** Without the fade below the area's edge. */
+  readonly height: number;
+  readonly pane: "screen" | "sidebar";
+}) {
+  const color = useFrostColor(props.pane);
+  const isDarkMode = useAppearancePreferences().themeAppearance === "dark";
   return (
     <View
       pointerEvents="none"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      style={{
-        position: "absolute",
-        top: 0,
-        left: 0,
-        right: 0,
-        height: props.hiddenHeight + frostHeight,
-      }}
+      className="absolute inset-x-0 top-0"
     >
       {Platform.OS === "ios" ? (
         <BlurView
           pointerEvents="none"
           intensity={42}
           tint={isDarkMode ? "dark" : "light"}
-          style={{
-            position: "absolute",
-            top: 0,
-            left: 0,
-            right: 0,
-            height: blurHeight,
-          }}
+          style={{ position: "absolute", top: 0, left: 0, right: 0, height: props.height - 2 }}
         />
       ) : null}
       <View
-        style={{ height: props.hiddenHeight, backgroundColor: surfaceColor, opacity: topOpacity }}
+        style={{
+          height: props.height - BOTS_AREA_FOOT,
+          backgroundColor: color,
+          opacity: FROST_OPACITY,
+        }}
       />
-      <Svg width="100%" height={frostHeight}>
-        <Defs>
-          <LinearGradient id={gradientId} x1="0%" x2="0%" y1="0%" y2="100%">
-            <Stop offset="0%" stopColor={surfaceColor} stopOpacity={topOpacity} />
-            <Stop
-              offset="58%"
-              stopColor={surfaceColor}
-              stopOpacity={Platform.OS === "ios" ? 0.84 : 1}
-            />
-            <Stop
-              offset="80%"
-              stopColor={surfaceColor}
-              stopOpacity={Platform.OS === "ios" ? 0.76 : 1}
-            />
-            <Stop
-              offset="92%"
-              stopColor={surfaceColor}
-              stopOpacity={Platform.OS === "ios" ? 0.36 : 0.7}
-            />
-            <Stop offset="100%" stopColor={surfaceColor} stopOpacity={0} />
-          </LinearGradient>
-        </Defs>
-        <Rect width="100%" height="100%" fill={`url(#${gradientId})`} />
-      </Svg>
+      <FrostGradient
+        height={BOTS_AREA_FOOT + HEADER_FROST_FEATHER}
+        color={color}
+        stops={EDGE_STOPS}
+      />
+    </View>
+  );
+});
+
+/** Keeps the title row denser than the area, whose surface slides behind it. */
+const TitleFrost = memo(function TitleFrost(props: {
+  readonly height: number;
+  readonly pane: "screen" | "sidebar";
+}) {
+  const color = useFrostColor(props.pane);
+  return (
+    <View pointerEvents="none" className="absolute inset-x-0 top-0">
+      <FrostGradient height={props.height} color={color} stops={TITLE_STOPS} />
     </View>
   );
 });
@@ -758,10 +783,6 @@ export const StatusGlassBackdrop = memo(function StatusGlassBackdrop(props: {
 const SETTLE_SPRING = { stiffness: 320, damping: 32, mass: 1 } as const;
 /** The finger's travel before a touch on the area counts as a pull and stops being a tap. */
 const PULL_SLOP = 4;
-/** Between the faces and the first row. */
-const ROWS_GAP = 6;
-/** The open area's lower end, which holds the grabber. */
-const FOOT_HEIGHT = 20;
 /** Surface above the pane, so a pull past the open height never shows its upper end. */
 const SURFACE_SLACK = 48;
 
@@ -781,30 +802,35 @@ function useBotsAreaPan(input: {
   const caught = useSharedValue(false);
   const pulling = useSharedValue(false);
   // A new config resets the recognizer, and the pull that mounts the rows renders this again.
-  const config = useMemo<PanGestureConfig>(
-    () => ({
+  const config = useMemo<PanGestureConfig>(() => {
+    const follow = (y: number) => {
+      "worklet";
+      const from = start.get();
+      stretch.set(botsAreaStretch(from.stretch + y - from.y, extent));
+    };
+    return {
       enabled,
       maxPointers: 1,
       activeOffsetY: [-PULL_SLOP, PULL_SLOP],
       failOffsetX: [-12, 12],
-      onBegin: () => {
+      onBegin: (event) => {
         "worklet";
         pulling.set(false);
         const moving = stretch.get() !== (open.get() ? extent : 0);
         caught.set(moving);
         if (moving) cancelAnimation(stretch);
+        // The window's coordinates: the grabber moves along with the finger.
+        start.set({ y: event.absoluteY, stretch: stretch.get() });
       },
       onActivate: (event) => {
         "worklet";
         pulling.set(true);
-        // The window's coordinates: the grabber moves along with the finger.
-        start.set({ y: event.absoluteY, stretch: stretch.get() });
+        follow(event.absoluteY);
         runOnJS(onPull)();
       },
       onUpdate: (event) => {
         "worklet";
-        const from = start.get();
-        stretch.set(botsAreaStretch(from.stretch + event.absoluteY - from.y, extent));
+        follow(event.absoluteY);
       },
       onDeactivate: (event) => {
         "worklet";
@@ -826,9 +852,8 @@ function useBotsAreaPan(input: {
           settleBotsArea(stretch, open.get() ? extent : 0, 0, onClosed);
         }
       },
-    }),
-    [enabled, extent, open, stretch, start, caught, pulling, onPull, onSettle, onClosed],
-  );
+    };
+  }, [enabled, extent, open, stretch, start, caught, pulling, onPull, onSettle, onClosed]);
   return usePanGesture(config);
 }
 
@@ -846,59 +871,73 @@ function settleBotsArea(
   );
 }
 
-export const PinnedBotsBar = memo(function PinnedBotsBar(props: {
+interface PinnedBotsBarProps<Row> {
   readonly area: BotsArea;
   readonly bots: ReadonlyArray<EnvironmentThreadShell>;
-  /** Draws a row for every bot, each `rowHeight` tall. */
-  readonly renderRows: () => ReactNode;
+  /** A row for every bot. The closed area shows the first `activeCount`. */
+  readonly rows: ReadonlyArray<Row>;
+  readonly activeCount: number;
+  /** Draws a row that is `rowHeight` tall. */
+  readonly renderRow: (row: Row) => ReactNode;
   readonly rowHeight: number;
-  /** The height of the rows the list shows for bots while the area is closed. */
-  readonly previewHeight: number;
+  readonly rowsStyle?: StyleProp<ViewStyle>;
   readonly topInset: number;
   /** What the area must stay clear of below: the safe area and the tab bar. */
   readonly bottomInset: number;
   readonly paneHeight: number;
   readonly faceSize: number;
   readonly slotsPerRow: number;
-  readonly barHeight: number;
+  readonly closedHeight: number;
   readonly pane?: "screen" | "sidebar";
   readonly projectByKey: ReadonlyMap<string, EnvironmentProject>;
   readonly onSelectThread: (thread: EnvironmentThreadShell) => void;
-}) {
+}
+
+export const PinnedBotsBar = memo(function PinnedBotsBar<Row extends { readonly key: string }>(
+  props: PinnedBotsBarProps<Row>,
+) {
   const gt = useGT();
   const {
     area,
     bots,
+    rows,
+    activeCount,
     rowHeight,
-    previewHeight,
     topInset,
     faceSize,
     slotsPerRow,
-    barHeight,
+    closedHeight,
     projectByKey,
     onSelectThread,
     pane = "screen",
   } = props;
   const { stretch } = area;
   const avatarTopPad = computeHeaderRowAvatarOffsetY(faceSize);
-  const rowsTop = avatarTopPad + faceSize + ROWS_GAP;
+  const rowsTop = computeBotsAreaRowsTop(faceSize);
   const { extent, rowsScroll } = botsAreaExtent({
-    rowCount: bots.length,
+    rowCount: rows.length,
     rowHeight,
-    chrome: rowsTop + FOOT_HEIGHT - barHeight,
-    available: props.paneHeight - topInset - barHeight - props.bottomInset,
+    chrome: rowsTop + BOTS_AREA_FOOT - closedHeight,
+    available: props.paneHeight - topInset - closedHeight - props.bottomInset,
   });
+  // With only active bots, the closed area already shows them all.
+  const canOpen = extent > 0;
 
   const [expanded, setExpanded] = useState(false);
-  // The rows exist from the start of a pull until the area has closed.
-  const [showsRows, setShowsRows] = useState(false);
+  // The other rows exist from the start of a pull until the area has closed.
+  const [showsAll, setShowsAll] = useState(false);
   const open = useSharedValue(false);
-  const handlePull = useCallback(() => setShowsRows(true), []);
-  const handleClosed = useCallback(() => setShowsRows(false), []);
+  const handlePull = useCallback(() => setShowsAll(true), []);
+  const handleClosed = useCallback(() => {
+    // An open area also closes when the bots only its open state showed are gone.
+    open.set(false);
+    setExpanded(false);
+    setShowsAll(false);
+  }, [open]);
   const toggle = () => {
     const next = !expanded;
     setExpanded(next);
-    if (next) setShowsRows(true);
+    if (next) setShowsAll(true);
     open.set(next);
     scheduleOnUI(settleBotsArea, stretch, next ? extent : 0, 0, handleClosed);
   };
@@ -910,20 +949,17 @@ export const PinnedBotsBar = memo(function PinnedBotsBar(props: {
     onSettle: setExpanded,
     onClosed: handleClosed,
   };
-  const facesPan = useBotsAreaPan({ ...pan, enabled: true });
-  const rowsPan = useBotsAreaPan({ ...pan, enabled: !rowsScroll });
-  const grabberPan = useBotsAreaPan({ ...pan, enabled: true });
+  const scrollsRows = rowsScroll && expanded;
+  const facesPan = useBotsAreaPan({ ...pan, enabled: canOpen });
+  const rowsPan = useBotsAreaPan({ ...pan, enabled: canOpen && !scrollsRows });
+  const grabberPan = useBotsAreaPan({ ...pan, enabled: canOpen });
 
-  const setSettled = useAtomSet(area.settled);
-  const listInset = showsRows ? botsAreaListShift(extent, previewHeight) : 0;
+  const setListInset = useAtomSet(area.listInset);
+  const listInset = showsAll ? extent : 0;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands the list its scroll room without rendering the screen that holds both
   useLayoutEffect(() => {
-    setSettled({ open: expanded, listInset });
-  }, [expanded, listInset, setSettled]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the list reads this on the UI thread
-  useLayoutEffect(() => {
-    area.previewHeight.set(previewHeight);
-  }, [area, previewHeight]);
+    setListInset(listInset);
+  }, [listInset, setListInset]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an open area grows and shrinks with its bots and its pane
   useEffect(() => {
     if (open.get()) scheduleOnUI(settleBotsArea, stretch, extent, 0, handleClosed);
@@ -932,9 +968,22 @@ export const PinnedBotsBar = memo(function PinnedBotsBar(props: {
   useEffect(
     () => () => {
       stretch.set(0);
-      setSettled(BOTS_AREA_CLOSED);
+      setListInset(0);
     },
-    [setSettled, stretch],
+    [setListInset, stretch],
+  );
+
+  // Rows that were scrolled come back to their top as the area closes, where the active bots are.
+  const rowsRef = useAnimatedRef<ScrollViewInstance>();
+  const rowsOffset = useScrollOffset(rowsRef);
+  useAnimatedReaction(
+    () => Math.min(stretch.get(), extent),
+    (shown, previous) => {
+      if (previous === null || shown >= previous || rowsOffset.get() <= 0) return;
+      const offset = (rowsOffset.get() * shown) / previous;
+      rowsOffset.set(offset);
+      scrollTo(rowsRef, 0, offset, false);
+    },
   );
 
   // The surface keeps its size and slides, and what it holds slides back by as much. Its lower
@@ -942,7 +991,8 @@ export const PinnedBotsBar = memo(function PinnedBotsBar(props: {
   const surfaceStyle = useAnimatedStyle(() => ({ transform: [{ translateY: stretch.get() }] }));
   const contentStyle = useAnimatedStyle(() => ({ transform: [{ translateY: -stretch.get() }] }));
   const hiddenHeight = extent + SURFACE_SLACK;
-  const rowsHeight = extent + barHeight - rowsTop - FOOT_HEIGHT;
+  const surfaceHeight = hiddenHeight + topInset + closedHeight;
+  const rowsHeight = extent + closedHeight - rowsTop - BOTS_AREA_FOOT;
 
   const { visibleCount, overflowCount } = layoutBotRow(bots.length, slotsPerRow);
   const hitSlop = { top: 8, bottom: 8, left: BAR_FACE_GAP / 2, right: BAR_FACE_GAP / 2 };
@@ -960,57 +1010,55 @@ export const PinnedBotsBar = memo(function PinnedBotsBar(props: {
             top: -hiddenHeight,
             left: 0,
             right: 0,
-            height: hiddenHeight + topInset + barHeight + HEADER_FROST_FEATHER,
+            height: surfaceHeight + HEADER_FROST_FEATHER,
           },
           surfaceStyle,
         ]}
       >
-        <HeaderFrostBackdrop
-          topInset={topInset}
-          rowHeight={barHeight}
-          hiddenHeight={hiddenHeight}
-          pane={pane}
-        />
-        {showsRows ? (
-          <View
-            pointerEvents="box-none"
-            style={{
-              position: "absolute",
-              top: 0,
-              left: 0,
-              right: 0,
-              // The rows end above the grabber, where the surface starts to fade.
-              bottom: HEADER_FROST_FEATHER + FOOT_HEIGHT,
-              overflow: "hidden",
-            }}
-          >
-            <GestureDetector gesture={rowsPan}>
-              <Reanimated.View
-                collapsable={false}
-                style={[
-                  {
-                    position: "absolute",
-                    top: hiddenHeight + topInset + rowsTop,
-                    left: 0,
-                    right: 0,
-                    height: rowsHeight,
-                  },
-                  contentStyle,
-                ]}
+        <BotsAreaFrost height={surfaceHeight} pane={pane} />
+        <View
+          pointerEvents="box-none"
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            right: 0,
+            // The rows end above the grabber, where the surface starts to fade.
+            bottom: HEADER_FROST_FEATHER + BOTS_AREA_FOOT,
+            overflow: "hidden",
+          }}
+        >
+          <GestureDetector gesture={rowsPan}>
+            <Reanimated.View
+              collapsable={false}
+              style={[
+                {
+                  position: "absolute",
+                  top: hiddenHeight + topInset + rowsTop,
+                  left: 0,
+                  right: 0,
+                  height: rowsHeight,
+                },
+                contentStyle,
+              ]}
+            >
+              <ScrollView
+                ref={rowsRef}
+                scrollEnabled={scrollsRows}
+                scrollEventThrottle={16}
+                alwaysBounceVertical={false}
+                scrollsToTop={false}
+                contentInsetAdjustmentBehavior="never"
+                contentContainerStyle={props.rowsStyle}
+                showsVerticalScrollIndicator={scrollsRows}
               >
-                <ScrollView
-                  scrollEnabled={rowsScroll}
-                  alwaysBounceVertical={false}
-                  scrollsToTop={false}
-                  contentInsetAdjustmentBehavior="never"
-                  showsVerticalScrollIndicator={rowsScroll}
-                >
-                  {props.renderRows()}
-                </ScrollView>
-              </Reanimated.View>
-            </GestureDetector>
-          </View>
-        ) : null}
+                {(showsAll ? rows : rows.slice(0, activeCount)).map((row) => (
+                  <View key={row.key}>{props.renderRow(row)}</View>
+                ))}
+              </ScrollView>
+            </Reanimated.View>
+          </GestureDetector>
+        </View>
         <GestureDetector gesture={facesPan}>
           <Reanimated.View
             collapsable={false}
@@ -1020,12 +1068,15 @@ export const PinnedBotsBar = memo(function PinnedBotsBar(props: {
                 top: hiddenHeight + topInset,
                 left: 0,
                 right: 0,
-                height: barHeight,
+                height: activeCount > 0 ? rowsTop : closedHeight,
               },
               contentStyle,
             ]}
           >
             <Pressable
+              // Without anything to open, a screen reader goes to the faces inside.
+              accessible={canOpen}
+              disabled={!canOpen}
               accessibilityRole="button"
               accessibilityState={{ expanded }}
               accessibilityLabel={
@@ -1087,6 +1138,7 @@ export const PinnedBotsBar = memo(function PinnedBotsBar(props: {
                       }
                       hitSlop={hitSlop}
                       onPress={toggle}
+                      disabled={!canOpen}
                       className="items-center justify-center rounded-full bg-foreground/12"
                       style={({ pressed }) => ({
                         width: faceSize,
@@ -1104,14 +1156,16 @@ export const PinnedBotsBar = memo(function PinnedBotsBar(props: {
                     </Pressable>
                   </View>
                 ) : null}
-                <View className="ml-auto">
-                  <SymbolView
-                    name={expanded ? "chevron.up" : "chevron.down"}
-                    size={12}
-                    tintColorClassName="accent-foreground-secondary"
-                    type="monochrome"
-                  />
-                </View>
+                {canOpen ? (
+                  <View className="ml-auto">
+                    <SymbolView
+                      name={expanded ? "chevron.up" : "chevron.down"}
+                      size={12}
+                      tintColorClassName="accent-foreground-secondary"
+                      type="monochrome"
+                    />
+                  </View>
+                ) : null}
               </View>
             </Pressable>
           </Reanimated.View>
@@ -1119,14 +1173,16 @@ export const PinnedBotsBar = memo(function PinnedBotsBar(props: {
         <GestureDetector gesture={grabberPan}>
           <View
             collapsable={false}
-            pointerEvents={showsRows ? "auto" : "none"}
+            // Below the faces alone it would cover their lower end.
+            pointerEvents={canOpen && (showsAll || activeCount > 0) ? "auto" : "none"}
             className="absolute right-0 left-0 items-center justify-end pb-0.5"
-            style={{ bottom: HEADER_FROST_FEATHER, height: FOOT_HEIGHT }}
+            style={{ bottom: HEADER_FROST_FEATHER, height: BOTS_AREA_FOOT }}
           >
-            <View className="h-[3px] w-8 rounded-full bg-foreground/15" />
+            {canOpen ? <View className="h-[3px] w-8 rounded-full bg-foreground/15" /> : null}
           </View>
         </GestureDetector>
       </Reanimated.View>
+      {Platform.OS === "ios" ? <TitleFrost height={topInset} pane={pane} /> : null}
     </View>
   );
-});
+}) as <Row extends { readonly key: string }>(props: PinnedBotsBarProps<Row>) => ReactNode;

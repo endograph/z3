@@ -42,7 +42,6 @@ import { edgeScrollBegan, edgeScrollMoved, setEdgeSwipeOpen } from "../threads/e
 import { useAtomValue } from "@effect/atom-react";
 import { appAtomRegistry } from "../../state/atom-registry";
 import {
-  Fragment,
   use,
   useEffect,
   useLayoutEffect,
@@ -123,7 +122,6 @@ import {
   ThreadListWorkingShelfHeader,
 } from "../threads/thread-list-items";
 import {
-  BotPreviewRow,
   BotsAreaContext,
   BotsAreaListSpacer,
   BotsAreaScrollView,
@@ -229,10 +227,7 @@ interface HomeScreenProps {
 
 const ESTIMATED_THREAD_LIST_ROW_HEIGHT = 72;
 
-type HomeListItem =
-  | ThreadListRowItem
-  | ThreadListShelfSpacerItem
-  | { readonly type: "list-shared"; readonly key: "list-shared" };
+type HomeListItem = ThreadListRowItem | ThreadListShelfSpacerItem;
 // Rows away from the viewport skip their swipe actions (see
 // swipe-row-activation), so render further ahead: a fast fling then reaches
 // rows that are already built instead of rows still being rebuilt.
@@ -272,15 +267,13 @@ function HomeTopContentSpacer() {
 function HomeScrollView(props: ComponentProps<typeof ScrollView>) {
   const primaryColumn = use(NativePrimaryColumnContext);
   const sidebarSurface = usePaneRole() === "sidebar" && primaryColumn !== null;
-  const restInset = props.contentInset?.top ?? 0;
-  if (Platform.OS !== "ios") return <BotsAreaScrollView {...props} restInset={restInset} />;
+  if (Platform.OS !== "ios") return <BotsAreaScrollView {...props} />;
 
   // Register the scroll view explicitly; layout and header siblings hide it from UIKit.
   return (
     <ScrollViewMarker style={{ flex: 1 }}>
       <BotsAreaScrollView
         {...props}
-        restInset={restInset}
         // UIKit's scroll-edge material needs the scroll view's own surface color.
         className={cn(props.className, sidebarSurface ? "bg-drawer" : "bg-screen")}
       />
@@ -414,9 +407,11 @@ function WorkspaceThreadList(props: HomeScreenProps) {
     });
   });
   useScrollToTopOnReselect("threads", () => {
-    const { listInset } = appAtomRegistry.get(botsArea.settled);
     void listRef.current?.scrollToOffset({
-      offset: Platform.OS === "ios" ? -listTopInsetRef.current - listInset : 0,
+      offset:
+        Platform.OS === "ios"
+          ? -listTopInsetRef.current - appAtomRegistry.get(botsArea.listInset)
+          : 0,
       animated: true,
     });
   });
@@ -612,12 +607,13 @@ function WorkspaceThreadList(props: HomeScreenProps) {
     items: threadListItems,
     botThreads,
     botItems,
-    previewBotCount,
+    activeBotCount,
     contentOnlyThreadKeys,
     olderSettledShelf,
     olderSettledFailed,
   } = useThreadList({
     botCandidates: props.botCandidates,
+    botsAreaInset: botsArea.listInset,
     threads: props.threads,
     pendingTasks: props.pendingTasks,
     environmentId: props.selectedEnvironmentId,
@@ -660,7 +656,8 @@ function WorkspaceThreadList(props: HomeScreenProps) {
     }
     onSelectThread(thread);
   };
-  const visibleThreads = threadListItems.flatMap((item) =>
+  const shownItems = [...botItems.slice(0, activeBotCount), ...threadListItems];
+  const visibleThreads = shownItems.flatMap((item) =>
     item.type === "list-thread" ? [item.item.thread] : [],
   );
   const { selectionMode, selectedThreadKeys, startSelection, toggleSelection, selectionBar } =
@@ -679,19 +676,7 @@ function WorkspaceThreadList(props: HomeScreenProps) {
     });
   const hasSharedWithYou =
     useAtomValue(sharedWithYouAtom, (rows) => rows.length > 0) && showInvitations(props.filter);
-  // The bots area covers the preview rows when it opens, so nothing else may come before them.
-  const sharedFollowsBots = hasSharedWithYou && previewBotCount > 0;
-  const homeListItems = insertThreadListShelfSpacer<
-    Exclude<HomeListItem, ThreadListShelfSpacerItem>
-  >(
-    sharedFollowsBots
-      ? [
-          ...threadListItems.slice(0, previewBotCount),
-          { type: "list-shared", key: "list-shared" },
-          ...threadListItems.slice(previewBotCount),
-        ]
-      : threadListItems,
-  );
+  const homeListItems = insertThreadListShelfSpacer(threadListItems);
   const hasOnlyInvitations = useHasOnlyInvitations();
   const nothingShared = useNothingShared();
   const hasAnyThreads =
@@ -725,18 +710,19 @@ function WorkspaceThreadList(props: HomeScreenProps) {
         : undefined,
     );
   }
+  const botRowsHeight = botRowHeight(useThreadRowMetrics());
   const { onLayout: onBotsPaneLayout, ...botsBarLayout } = usePinnedBotsBarLayout(
     botThreads.length,
+    activeBotCount * botRowsHeight,
   );
   const showPinnedBotsBar = !hasSearchQuery && botThreads.length > 0;
-  const pinnedBotsBarHeight = showPinnedBotsBar ? botsBarLayout.barHeight : 0;
-  const botRowsHeight = botRowHeight(useThreadRowMetrics());
+  const botsAreaHeight = showPinnedBotsBar ? botsBarLayout.closedHeight : 0;
   const rowsSidePadding = {
     paddingLeft: (contentSideInsets?.left ?? 0) + (sidebarSurface ? 8 : 0) + androidListGutter,
     paddingRight: (contentSideInsets?.right ?? 0) + (sidebarSurface ? 8 : 0) + androidListGutter,
   };
-  const listTopInset = contentTopInset + pinnedBotsBarHeight;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps scroll offset callbacks in sync with the pinned Bots bar inset
+  const listTopInset = contentTopInset + botsAreaHeight;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps scroll offset callbacks in sync with the bots area's height
   useEffect(() => {
     listTopInsetRef.current = listTopInset;
   }, [listTopInset]);
@@ -761,7 +747,7 @@ function WorkspaceThreadList(props: HomeScreenProps) {
     () => listRef.current?.getState(),
   );
   const jumpHintByKey = useThreadJumpShortcuts(
-    threadListItems,
+    shownItems,
     props.visible && tabActive,
     selectThread,
     props.onSelectPendingTask,
@@ -775,30 +761,25 @@ function WorkspaceThreadList(props: HomeScreenProps) {
     if (previous.type === "list-shelf-spacer" && item.type === "list-shelf-spacer") {
       return true;
     }
-    if (previous.type === "list-shared" && item.type === "list-shared") return true;
     if (isThreadListRowItem(previous) && isThreadListRowItem(item)) {
       return threadListRowsAreEqual(previous, item);
     }
     return false;
   };
 
-  const renderItem = ({ item }: { readonly item: HomeListItem }) => {
+  const renderItem = ({ item }: { readonly item: HomeListItem }) => renderHintedRow(item);
+  const renderHintedRow = (item: HomeListItem, inBotsArea = false) => {
     // Pending rows place their own hint, below the section divider they may start with.
     const jumpHint = item.type === "list-pending" ? undefined : jumpHintByKey?.get(item.key);
     // Always a fragment, so the hint coming and going never remounts the row under it.
     return (
       <>
-        {item.type === "list-thread" && item.item.variant === "compact" ? (
-          <BotPreviewRow>{renderRow(item)}</BotPreviewRow>
-        ) : (
-          renderRow(item)
-        )}
+        {renderRow(item, inBotsArea)}
         {jumpHint ? <ThreadJumpHintBadge label={jumpHint} /> : null}
       </>
     );
   };
-  const renderRow = (item: HomeListItem, inBotsArea = false) => {
-    if (item.type === "list-shared") return <SharedWithYou onSelectThread={selectThread} />;
+  const renderRow = (item: HomeListItem, inBotsArea: boolean) => {
     if (item.type === "list-shelf-spacer") {
       return <ThreadListShelfSpacer store={shelfAnchor.store} />;
     }
@@ -1166,7 +1147,7 @@ function WorkspaceThreadList(props: HomeScreenProps) {
     );
 
   const listHeader =
-    hasSharedWithYou && !hasSearchQuery && !sharedFollowsBots ? (
+    hasSharedWithYou && !hasSearchQuery ? (
       <>
         {topSpacer}
         <SharedWithYou onSelectThread={selectThread} />
@@ -1243,7 +1224,7 @@ function WorkspaceThreadList(props: HomeScreenProps) {
   return (
     <View className={containerClassName}>
       <ScreenContent surface="screen">
-        <BotsAreaContext value={botsArea}>
+        <BotsAreaContext value={{ ...botsArea, closedHeight: botsAreaHeight }}>
           <View
             ref={bindContainer}
             onLayout={onBotsPaneLayout}
@@ -1317,7 +1298,6 @@ function WorkspaceThreadList(props: HomeScreenProps) {
                   {...scrollGateHandlers}
                   scrollEventThrottle={16}
                   contentContainerStyle={{
-                    paddingTop: Platform.OS === "ios" ? 0 : pinnedBotsBarHeight,
                     ...rowsSidePadding,
                     paddingBottom: listPaddingBottom,
                   }}
@@ -1330,15 +1310,11 @@ function WorkspaceThreadList(props: HomeScreenProps) {
                 <PinnedBotsBar
                   area={botsArea}
                   bots={botThreads}
-                  renderRows={() => (
-                    <View style={rowsSidePadding}>
-                      {botItems.map((item) => (
-                        <Fragment key={item.key}>{renderRow(item, true)}</Fragment>
-                      ))}
-                    </View>
-                  )}
+                  rows={botItems}
+                  activeCount={activeBotCount}
+                  renderRow={(item) => renderHintedRow(item, true)}
                   rowHeight={botRowsHeight}
-                  previewHeight={previewBotCount * botRowsHeight}
+                  rowsStyle={rowsSidePadding}
                   topInset={Platform.OS === "ios" ? contentTopInset : 0}
                   bottomInset={
                     Platform.OS === "ios"

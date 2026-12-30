@@ -1,4 +1,3 @@
-import { visibleMobileBots } from "@t3tools/client-runtime/state/thread-activity";
 import { foldSearchText } from "@t3tools/shared/path";
 import {
   buildBoringProjectFolderScopes,
@@ -24,6 +23,8 @@ import {
 } from "@t3tools/client-runtime/state/thread-list";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { SnoozeMenuSettings } from "@t3tools/client-runtime/state/thread-settled";
+import { useAtomValue } from "@effect/atom-react";
+import type * as Atom from "effect/reactivity/Atom";
 import { useLocale, useMessages } from "gt-react-native";
 import { useMemo, useState, useSyncExternalStore } from "react";
 
@@ -37,7 +38,12 @@ import {
   botOrderTimeMs,
   sortBotThreads,
 } from "@t3tools/client-runtime/state/bots";
-import { partitionBotThreads } from "./botThreads";
+import {
+  applyBotsAreaOrder,
+  partitionBotThreads,
+  resolveBotsAreaOrder,
+  sameBotsAreaOrder,
+} from "./botThreads";
 
 /**
  * Screens' select handlers read the content-only key set; a fresh one per list rebuild gave
@@ -165,6 +171,20 @@ function observeInbox(
   return threadListInboxReturns.observe(threads);
 }
 
+/** The bots in the order of the area's rows, which holds still until the area has closed. */
+function useBotsAreaBots(
+  areaListInset: Atom.Atom<number>,
+  bots: ReadonlyArray<EnvironmentThreadShell>,
+) {
+  const latest = useMemo(() => resolveBotsAreaOrder(bots), [bots]);
+  const [order, setOrder] = useState(latest);
+  const changed = !sameBotsAreaOrder(order, latest);
+  // Selecting on `changed` keeps a pull from rendering the screen when no change waits for it.
+  const held = useAtomValue(areaListInset, (listInset) => changed && listInset > 0);
+  if (changed && !held) setOrder(latest);
+  return useMemo(() => applyBotsAreaOrder(bots, order), [bots, order]);
+}
+
 /**
  * Shelf callbacks prevent compiler caching across the whole derivation, so each stage keeps
  * its own memo boundary to preserve the list's identity during unrelated navigation renders.
@@ -172,6 +192,8 @@ function observeInbox(
 export function useThreadList(input: {
   readonly threads: LayoutInput["threads"];
   readonly botCandidates?: LayoutInput["threads"];
+  /** `BotsArea.listInset`, which is above 0 while the area is moving or open. */
+  readonly botsAreaInset: Atom.Atom<number>;
   readonly pendingTasks: ReadonlyArray<PendingNewTask>;
   readonly environmentId: EnvironmentId | null;
   readonly projectRefs: LayoutInput["projectRefs"];
@@ -418,7 +440,6 @@ export function useThreadList(input: {
     input.activeReorderEnvironmentIds,
     activeReorderDisabled,
   );
-  const previewBots = useMemo(() => visibleMobileBots(botThreads), [botThreads]);
   const items = useMemo(() => {
     const visibleReorderEnvironmentIds = visibleReorderEnvironmentIdsForMask(
       layout.items,
@@ -426,7 +447,6 @@ export function useThreadList(input: {
     );
     return buildThreadListRowItems({
       items: layout.items,
-      visibleBots: previewBots,
       pendingTasks,
       projectFolders: layout.projectFolders,
       workingCount: layout.workingCount,
@@ -450,7 +470,6 @@ export function useThreadList(input: {
     });
   }, [
     layout,
-    previewBots,
     pendingTasks,
     input.workingShelfExpanded,
     input.snoozedShelfExpanded,
@@ -463,24 +482,25 @@ export function useThreadList(input: {
     input.shelfPreferencesLoaded,
     messages,
   ]);
-  // Every bot as a row, for the open bots area.
+  const areaBots = useBotsAreaBots(input.botsAreaInset, botThreads);
   const botItems = useMemo(
     () =>
       buildThreadListRowItems({
         items: [],
-        visibleBots: botThreads,
+        visibleBots: areaBots.bots,
         pendingTasks: [],
         queuedThreadKeys: input.queuedThreadKeys,
         resolve: messages,
       }),
-    [botThreads, input.queuedThreadKeys, messages],
+    [areaBots.bots, input.queuedThreadKeys, messages],
   );
   return {
     layout,
     items,
     botThreads,
+    /** The rows of the bots area. The closed area shows the first `activeBotCount`. */
     botItems,
-    previewBotCount: previewBots.length,
+    activeBotCount: areaBots.activeCount,
     contentOnlyThreadKeys,
     olderSettledShelf,
     olderSettledFailed,

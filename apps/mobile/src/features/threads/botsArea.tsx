@@ -4,7 +4,7 @@
  * parts here are what the list needs. The rules are in `client-runtime/state/bots-area`.
  */
 import { useAtomValue } from "@effect/atom-react";
-import { botsAreaListOffset, botsAreaListShift } from "@t3tools/client-runtime/state/bots-area";
+import { botsAreaListOffset } from "@t3tools/client-runtime/state/bots-area";
 import * as Atom from "effect/reactivity/Atom";
 import {
   createContext,
@@ -13,7 +13,6 @@ import {
   useMemo,
   useState,
   type ComponentPropsWithRef,
-  type ReactNode,
 } from "react";
 import { Platform, ScrollView, type ScrollViewInstance } from "react-native";
 import Reanimated, {
@@ -29,50 +28,37 @@ import Reanimated, {
 export interface BotsArea {
   /** How far the area reaches below its closed height. */
   readonly stretch: SharedValue<number>;
-  /** The height of the list's leading rows for bots that need attention. */
-  readonly previewHeight: SharedValue<number>;
   readonly listOffset: SharedValue<number>;
-  readonly settled: Atom.Writable<BotsAreaSettled>;
+  /**
+   * The scroll room the list needs for the stretched area. It is set from the start of a pull
+   * until the area has closed, and 0 otherwise.
+   */
+  readonly listInset: Atom.Writable<number>;
 }
 
-/** What changes only when a pull starts or the area comes to rest. */
-interface BotsAreaSettled {
-  readonly open: boolean;
-  /** The scroll room the list needs above its first row while the area is stretched. */
-  readonly listInset: number;
-}
-
-export const BOTS_AREA_CLOSED: BotsAreaSettled = { open: false, listInset: 0 };
-
-export const BotsAreaContext = createContext<BotsArea | null>(null);
+export const BotsAreaContext = createContext<(BotsArea & { readonly closedHeight: number }) | null>(
+  null,
+);
 
 export function useBotsArea(): BotsArea {
   const stretch = useSharedValue(0);
-  const previewHeight = useSharedValue(0);
   // Until the list reports a scroll it rests at its top, wherever its insets put that.
   const listOffset = useSharedValue(Number.NEGATIVE_INFINITY);
-  const [settled] = useState(() => Atom.make(BOTS_AREA_CLOSED));
-  return useMemo(
-    () => ({ stretch, previewHeight, listOffset, settled }),
-    [stretch, previewHeight, listOffset, settled],
-  );
+  const [listInset] = useState(() => Atom.make(0));
+  return useMemo(() => ({ stretch, listOffset, listInset }), [stretch, listOffset, listInset]);
 }
 
 /** A thread list's scroll view, which keeps its first thread right below the bots area. */
-export function BotsAreaScrollView({
-  ref,
-  restInset,
-  ...props
-}: ComponentPropsWithRef<typeof ScrollView> & {
-  /** How far above the content a list at its top rests: the bar and the closed area. iOS only. */
-  readonly restInset: number;
-}) {
+export function BotsAreaScrollView({ ref, ...props }: ComponentPropsWithRef<typeof ScrollView>) {
   const area = use(BotsAreaContext);
   if (area === null) throw new Error("The list is outside a BotsAreaContext.");
-  const { stretch, previewHeight, listOffset } = area;
+  const { stretch, listOffset } = area;
+  // LegendList follows a new `contentInset` itself. On Android the spacer holds the closed height.
+  const restInset = props.contentInset?.top ?? 0;
+  const spacerHeight = Platform.OS === "ios" ? 0 : area.closedHeight;
   const animatedRef = useAnimatedRef<ScrollViewInstance>();
   useScrollOffset(animatedRef, listOffset);
-  const listInset = useAtomValue(area.settled, (settled) => settled.listInset);
+  const listInset = useAtomValue(area.listInset);
   const setRef = useCallback(
     (node: ScrollViewInstance | null) => {
       if (node) animatedRef(node);
@@ -82,7 +68,7 @@ export function BotsAreaScrollView({
     [animatedRef, ref],
   );
   useAnimatedReaction(
-    () => botsAreaListShift(stretch.get(), previewHeight.get()),
+    () => spacerHeight + stretch.get(),
     (shift, previousShift) => {
       if (previousShift === null || shift === previousShift) return;
       const offset = listOffset.get();
@@ -104,10 +90,7 @@ export function BotsAreaScrollView({
       ref={setRef}
       {...(Platform.OS === "ios"
         ? {
-            contentInset: {
-              ...props.contentInset,
-              top: (props.contentInset?.top ?? 0) + listInset,
-            },
+            contentInset: { ...props.contentInset, top: restInset + listInset },
             // The first frames of a pull scroll past the inset, which React sets a moment later.
             scrollToOverflowEnabled: true,
           }
@@ -120,29 +103,7 @@ export function BotsAreaScrollView({
 export function BotsAreaListSpacer() {
   const area = use(BotsAreaContext);
   if (area === null) throw new Error("The list is outside a BotsAreaContext.");
-  const { stretch, previewHeight } = area;
-  const style = useAnimatedStyle(() => ({
-    height: botsAreaListShift(stretch.get(), previewHeight.get()),
-  }));
+  const { stretch, closedHeight } = area;
+  const style = useAnimatedStyle(() => ({ height: closedHeight + stretch.get() }));
   return <Reanimated.View style={style} />;
-}
-
-/** A row the closed area leaves in the list. The open one covers it and shows the bot itself. */
-export function BotPreviewRow(props: { readonly children: ReactNode }) {
-  const area = use(BotsAreaContext);
-  if (area === null) throw new Error("The list is outside a BotsAreaContext.");
-  const { stretch, previewHeight } = area;
-  const open = useAtomValue(area.settled, (settled) => settled.open);
-  const style = useAnimatedStyle(() => ({
-    opacity: stretch.get() > 0 && stretch.get() >= previewHeight.get() ? 0 : 1,
-  }));
-  return (
-    <Reanimated.View
-      accessibilityElementsHidden={open}
-      importantForAccessibility={open ? "no-hide-descendants" : "auto"}
-      style={style}
-    >
-      {props.children}
-    </Reanimated.View>
-  );
 }

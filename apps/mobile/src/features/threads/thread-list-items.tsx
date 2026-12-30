@@ -2793,7 +2793,8 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   );
 
   const selectionHint = multiSelected ? gt`Deselects this thread.` : gt`Selects this thread.`;
-  const rowBackgroundClassName = rowAppearance.className;
+  // The glass of the bots area shows through its rows.
+  const rowBackgroundClassName = isCompact ? undefined : rowAppearance.className;
   const cardStyle =
     multiSelected && !selected
       ? { ...rowAppearance.cardStyle, backgroundColor: theme["--color-thread-hover"] }
@@ -2801,7 +2802,9 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   const slimStyle =
     multiSelected && !selected
       ? { ...rowAppearance.style, backgroundColor: theme["--color-thread-hover"] }
-      : rowAppearance.style;
+      : isCompact && !selected
+        ? { ...rowAppearance.style, backgroundColor: undefined }
+        : rowAppearance.style;
 
   // Without a swipeable, Pressable treats a drag across the row as a tap.
   const pressStartX = useRef<number | null>(null);
@@ -3163,7 +3166,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         <ThreadSwipeable
           dormant={dormant}
           threadKey={`${thread.environmentId}:${thread.id}`}
-          backgroundColor={rowAppearance.swipeBackgroundColor}
+          backgroundColor={isCompact ? "transparent" : rowAppearance.swipeBackgroundColor}
           compactActions={variant !== "card"}
           containerStyle={swipeContainerStyle}
           enableTrackpadSwipe
