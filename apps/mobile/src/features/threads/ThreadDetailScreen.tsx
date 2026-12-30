@@ -1,3 +1,4 @@
+import { useFocusEffect, useIsFocused, useNavigation } from "@react-navigation/native";
 import { leadingBoundary } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
@@ -30,7 +31,7 @@ import type { useMissingWorkspace } from "./useThreadWorkspace";
 import { UsageLimitRecoveryCard } from "./UsageLimitRecoveryCard";
 import { threadHandoffClosesComposer } from "@t3tools/client-runtime/state/peerLinks";
 import { ThreadHandoffCard } from "./ThreadHandoffCard";
-import { useFocusEffect, useIsFocused, useNavigation } from "@react-navigation/native";
+import { watchReader } from "../../state/threadWatches";
 import { useStableCallback } from "../../lib/useStableCallback";
 import { useAppActive } from "../../lib/appState";
 import {
@@ -398,12 +399,16 @@ const ComposerPanels = Platform.OS === "android" ? Animated.ScrollView : Animate
 
 // A child, so focus and app state changes do not re-render the thread body.
 // The native stack keeps covered screens mounted, so gate on focus too.
-function ThreadViewEffects(props: { readonly threadRef: ScopedThreadRef | null }) {
+function ThreadViewEffects(props: {
+  readonly threadRef: ScopedThreadRef | null;
+  readonly reading: boolean;
+}) {
   const screenIsFocused = useIsFocused();
   const appIsActive = useAppActive();
   const threadRef = screenIsFocused && appIsActive ? props.threadRef : null;
   const config = useEnvironmentServerConfig(threadRef?.environmentId ?? null);
   const theme = useHtmlRenderTheme();
+  useAtomMount(watchReader(props.reading ? threadRef : null));
   useAtomMount(threadStreamHaptics(threadRef));
   useAtomMount(
     previewEnvironment.htmlPreviewTheme(
@@ -1909,7 +1914,10 @@ function ThreadDetailBody(
 
   return (
     <View className="flex-1" onLayout={handleScreenLayout}>
-      <ThreadViewEffects threadRef={props.selectedThreadDetailRef} />
+      <ThreadViewEffects
+        threadRef={props.selectedThreadDetailRef}
+        reading={showContent && !props.draftMode}
+      />
       {!usesNativeWorkspaceColumns ? <NativeLayoutObserver onChange={setScreenMetrics} /> : null}
       {props.draftMode ? (
         props.draftMode.content(

@@ -87,6 +87,7 @@ export function createMobileMultiplayer<E>(threadStateAtom: ThreadStateAtom<E>) 
         }).pipe(Atom.withLabel(`mobile-quiet-snapshot:${environmentId}`)),
       ),
     peopleAtom: server.peopleAtom,
+    watchSync: server.watchSync,
     run: server.run,
   };
 }

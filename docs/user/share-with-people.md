@@ -108,6 +108,7 @@ In **Settings → Sharing & access → People** of the commons on your computer,
 Every thread belongs to one person and runs their agent. You work in your own threads and can read everyone's.
 
 - Someone else's thread is read-only, and reading it is quiet. You can **Stop** what its agent is doing now, or fork it.
+- To keep up across your devices, choose [**Watch thread**](./thread-sidebar.md#watch-a-thread) from the thread's title menu. Watched threads appear alongside yours. An @name and an eye beside the provider mark a thread you’re watching that belongs to someone else. Watching never starts work, creates a thread or sends anything to your agent.
 - Threads in the same folder share its files. Nobody can switch its branch while another thread's agent works in it, restore its files to an earlier point, or remove a worktree that someone's thread still uses.
 - Questions and approvals notify only the person whose agent asks, and only they can answer. Others see that the agent waits for them.
 
