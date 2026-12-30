@@ -237,6 +237,7 @@ It is not used for what T3 Code runs itself, which keeps the ordinary home: its 
 
 What it cannot tell apart:
 
+- **Antigravity** can share one process across threads. In that case the launcher gets no thread.
 - **OpenCode and Grok Build** use one process for many threads, so the launcher gets no thread.
 - **Codex** uses one process for all threads of a person, so the launcher gets no thread.
 - An agent that has T3 Code run its shell commands, as some from the ACP registry do, starts through the launcher, but those commands do not.

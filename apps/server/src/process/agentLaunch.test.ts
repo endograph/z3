@@ -27,7 +27,7 @@ const setUp = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = (yield* Path.Path).join((yield* ServerConfig.ServerConfig).baseDir, "launcher");
   const scope = yield* AgentScope;
-  const start = (name = "claude") =>
+  const start = (name = "claude", shared = false) =>
     Effect.gen(function* () {
       const env = {
         ...process.env,
@@ -38,7 +38,7 @@ const setUp = Effect.gen(function* () {
         T3CODE_THREAD_ID: name === "claude" ? "thread" : undefined,
       };
       const args = ["-c", SCRIPT, "agent", "two words", '$HOME "'];
-      const launch = yield* scope.wrap({ command: "sh", args, name, env });
+      const launch = yield* scope.wrap({ command: "sh", args, name, env, shared });
       const child = yield* ChildProcess.make(launch.command, launch.args, { env });
       const [stdout, stderr, code] = yield* Effect.all(
         [
@@ -75,6 +75,9 @@ it.effect("starts work through the launcher, for a person, with its arguments un
     });
     // It names no thread, and still starts for the person whose copy of the provider it is.
     expect((yield* start("cursor-sdk").pipe(runAs(bob))).stdout).toBe(
+      `launched|bob|${bob.name}|${rest}|${BOBS_FOLDERS}`,
+    );
+    expect((yield* start("acp", true).pipe(runAs(bob))).stdout).toBe(
       `launched|bob|${bob.name}|${rest}|${BOBS_FOLDERS}`,
     );
     // T3 Code's own checks do not go through it.

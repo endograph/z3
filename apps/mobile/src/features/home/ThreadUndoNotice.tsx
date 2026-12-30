@@ -6,7 +6,6 @@ import { useAtomValue, useAtom } from "@effect/atom-react";
 import { linkNoticeAtom } from "../../state/linkNotice";
 import { useAndroidFloatingTabs } from "../settings/appearance/AppearancePreferencesProvider";
 import { type ReactNode, use, useRef, useState } from "react";
-import { useKeyboardState } from "react-native-keyboard-controller";
 import { Platform, View } from "react-native";
 import { part, plural, useGT, useLocale } from "gt-react-native";
 import { isIndefiniteSnooze } from "@t3tools/client-runtime/state/thread-settled";
@@ -18,6 +17,7 @@ import {
   useNativeLayoutMetrics,
   useNativeColumnLayoutMetrics,
 } from "../../native/native-layout-metrics";
+import { usePageKeyboardHeight } from "../keyboard/usePageKeyboardHeight";
 import { workspaceSearchBottomClearance } from "../layout/workspace/workspace-tabs-state";
 import {
   useWorkspaceTabControls,
@@ -60,7 +60,7 @@ export function ThreadUndoNotice(props: {
   const workspace = useWorkspaceTabControls();
   const threadsTab = useWorkspaceTabsSelector((state) => state.tabs.threads);
   const deviceType = useDeviceType();
-  const keyboardHeight = useKeyboardState((keyboard) => keyboard.height);
+  const keyboardHeight = usePageKeyboardHeight();
   const fabTop = use(FabTopContext);
   const horizontalInsets =
     Platform.OS === "ios"

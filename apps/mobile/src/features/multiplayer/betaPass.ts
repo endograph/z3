@@ -13,6 +13,7 @@ import * as Linking from "expo-linking";
 import * as SecureStore from "expo-secure-store";
 import { AppState, Platform } from "react-native";
 
+import { liveFetch } from "../../lib/liveFetch";
 import { whenProtectedDataAvailable } from "../../lib/protectedData";
 import { consumeAndroidLaunchIntent } from "../../native/androidLaunchIntent";
 import { signerLayer } from "../cloud/dpop";
@@ -50,7 +51,7 @@ export const betaPass = makeBetaPass({
     const result = await openAuthSessionAsync(url, BETA_PASS_NATIVE_CALLBACK);
     if (result.type === "success") await betaSignIn.accept(result.url);
   },
-  fetch: (input, init) => globalThis.fetch(input, init),
+  fetch: liveFetch,
 });
 
 export const betaSignIn = makeBetaSignIn(betaPass, { browserReturns: true });

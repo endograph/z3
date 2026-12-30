@@ -50,6 +50,7 @@ import {
   useThreadGitMenuDefinition,
   type ThreadGitControlsProps,
 } from "./ThreadGitControls";
+import { useThreadServersMenu } from "./useThreadServersMenu";
 
 const MIN_WIDTH_FOR_SHARE_AND_FILES = 500;
 
@@ -150,6 +151,7 @@ export function ThreadHeader(props: {
   const openInEditor = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
   const filesVisible = props.inspectorMode === "files" && panes.auxiliaryPaneVisible;
   const ref = { environmentId, threadId: ThreadId.make(String(props.gitControls.threadId)) };
+  const serversMenu = useThreadServersMenu(ref, terminalMenu !== null && !isInvited);
   const threadRef = props.draft || !ref.threadId ? null : ref;
   const actions: AppBarAction[] = [];
   const shareAction = useShareAction(threadRef);
@@ -242,7 +244,12 @@ export function ThreadHeader(props: {
     });
   const personMenu = useThreadPersonMenu(ref);
   if (personMenu) titleMenu.push(personMenu);
-  const menus = [threadMenu, terminalMenu].filter((menu): menu is AppBarMenu => menu != null);
+  const menus = [
+    threadMenu,
+    terminalMenu && serversMenu
+      ? { ...terminalMenu, items: [...terminalMenu.items, serversMenu] }
+      : terminalMenu,
+  ].filter((menu): menu is AppBarMenu => menu != null);
 
   const bar = (
     <AppBar

@@ -110,6 +110,7 @@ export const layer = Layer.effect(
       wrap: Effect.fn("AgentLaunch.wrap")(function* (input) {
         if (
           !NAMES_NO_THREAD.has(input.name) &&
+          !(input.name === "acp" && input.shared) &&
           (input.threadId ?? input.env?.[AGENT_THREAD_ENV]) === undefined
         ) {
           return yield* base.wrap(input);

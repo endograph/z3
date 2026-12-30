@@ -725,7 +725,10 @@ function ThreadContent(props: { readonly inspectorPreview?: ThreadInspectorPrevi
         }
       : {}),
   });
+  const { commons, people } = useThreadPeople(threadRef);
+  const otherPerson = otherMemberOf(commons, threadId);
   const terminalMenuItems = useThreadTerminalMenu({
+    enabled: !isInvited && !otherPerson,
     threadRef,
     navigation,
     ...(canUseInspectorColumn
@@ -738,8 +741,6 @@ function ThreadContent(props: { readonly inspectorPreview?: ThreadInspectorPrevi
       : {}),
   });
   const canShare = useAtomValue(canShareThreadAtom(environmentId));
-  const { commons, people } = useThreadPeople(threadRef);
-  const otherPerson = otherMemberOf(commons, threadId);
   const { totalCount: linkedPullRequests, hasOverflow: hasLinkedPullRequestOverflow } =
     gitMenu.linkedPullRequests;
   const hasSubagents = useThreadHasSubagents(threadRef) && !isInvited;

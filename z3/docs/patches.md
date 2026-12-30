@@ -32,6 +32,10 @@ read has to come off that list, or its changes won't be built.
 changes and what was edited in merges. `z3-features.py <feature>` has the details. Look there before a
 merge, and when upstream builds its own version of something.
 
+For a merge between releases, fetch `upstream main` before running the feature check. It uses the
+common ancestor with `upstream/main` to recognize upstream commits past the last tag. The release
+builder still requires a tagged release.
+
 Every commit of ours ends with the features it belongs to, usually one:
 
 ```

@@ -29,10 +29,16 @@ def git(root, *args):
                           encoding='utf-8', stdout=subprocess.PIPE).stdout.strip('\n')
 
 
-def releases(root, commit):
-    """The upstream releases in `commit`, newest first."""
-    return git(root, 'for-each-ref', f'--merged={commit}', '--sort=-creatordate', '--format=%(refname)',
+def upstream_bases(root, commit):
+    """The upstream history in `commit`, newest first, including a merge between releases."""
+    tags = git(root, 'for-each-ref', f'--merged={commit}', '--sort=-creatordate', '--format=%(refname)',
                *RELEASES).split()
+    upstream = git(root, 'for-each-ref', '--format=%(objectname)', 'refs/remotes/upstream/main')
+    if upstream:
+        shared = git(root, 'merge-base', commit, upstream)
+        if not tags or git(root, 'rev-list', '-1', shared, '--not', *tags):
+            return [shared, *tags]
+    return tags
 
 
 def load(root, commit):
@@ -48,7 +54,7 @@ def our_commits(root, commit, known):
     # Python's strip() would take the \x1f of an empty trailer with it.
     log = git(root, 'log', '--reverse', '--topo-order',
               '--format=%H%x1f%P%x1f%s%x1f%(trailers:key=Z3-Feature,valueonly,separator=%x2C)%x1e',
-              commit, '--not', *releases(root, commit))
+              commit, '--not', *upstream_bases(root, commit))
     for entry in filter(None, (part.strip('\n') for part in log.split('\x1e'))):
         sha, parents, subject, trailer = entry.split('\x1f')
         merge = len(parents.split()) > 1
@@ -115,9 +121,9 @@ def report(root, feature=None, commit='HEAD'):
         raise RuntimeError(f'{commit} has no {FILE}')
     if feature and feature not in known['features']:
         raise RuntimeError(f'{feature} is not a feature. {FILE} has: {", ".join(known["features"])}')
-    release = releases(root, commit)[0]
+    base = upstream_bases(root, commit)[0]
     differs = dict(reversed(line.split('\t')) for line in
-                   git(root, 'diff', '--no-renames', '--name-status', release, commit).splitlines())
+                   git(root, 'diff', '--no-renames', '--name-status', base, commit).splitlines())
     commits = our_commits(root, commit, known)
     owner = owners(commits)
 
@@ -145,7 +151,7 @@ def report(root, feature=None, commit='HEAD'):
                 for file in edited:
                     print(f'  {file}')
         return
-    print(f'{commit} on T3 Code {release.removeprefix("refs/tags/v")}\n')
+    print(f'{commit} on T3 Code {base.removeprefix("refs/tags/v")}\n')
     print(f'{"feature":<18}{"commits":>8}{"T3 files":>10}{"own files":>11}')
     for name in known['features']:
         changed, new = files(name)
