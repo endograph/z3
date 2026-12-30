@@ -3,7 +3,23 @@
 ## Branches and builds
 
 Develop on `main` or a branch off it. Land each feature or fix as one commit that explains what
-must stay true. Between rewrites, merge upstream releases.
+must stay true. Between rewrites, [merge upstream releases](#merging-an-upstream-release).
+
+`current` and the immutable `deployed/*` tags name what is deployed. The old tools history is on `archive/tools-main`.
+
+`z3/scripts/t3-mcp-build.py` builds the server and the web, desktop and Linux clients of release V
+from one commit: `$Z3_STACK` if set, else the branch `nightly/<build>` if there is one, else `main`.
+Only committed files count. To test a feature branch, set `Z3_STACK=HEAD`.
+`t3-mcp-build.py stack V` prints the commit it would use.
+
+The builder takes the runtime dependencies from T3 Code's published V, so the commit has to contain
+V's tag and no newer release. A later upstream commit needs the dependency check below. Keep the `upstream` remote and its tags fetched.
+
+A build is cached under a key made from the files that go into it. Changes to the phone apps, docs, tests
+and `z3/` rebuild nothing, except the smoke test (server) and `z3/brand` (everything). Changes to
+`apps/web` and `packages/client-runtime` rebuild only the clients, so they don't restart a server.
+`NOT_BUILT` and `NOT_SERVER` in the builder list what is left out: a folder that a build starts to
+read has to come off that list, or its changes won't be built.
 
 ## What Z3 changes
 
@@ -11,6 +27,13 @@ must stay true. Between rewrites, merge upstream releases.
 `z3/scripts/z3-features.py` ties the two together: for each feature, its commits, the T3 Code files it
 changes and what was edited in merges. `z3-features.py <feature>` has the details. Look there before a
 merge, and when upstream builds its own version of something.
+
+For an upstream commit between releases, fetch `upstream main` before running the feature check. It uses the
+common ancestor with `upstream/main` to recognize upstream commits past the last tag. A build takes
+its dependencies from the last tagged release, so the builder refuses it by default. If `git diff
+<release tag> <upstream commit> -- pnpm-lock.yaml pnpm-workspace.yaml patches '*package.json'` changes
+nothing outside the mobile apps, build with `Z3_CHECKED_UPSTREAM=<full upstream commit>`. Otherwise
+wait for the next release and merge that.
 
 Every commit of ours ends with the features it belongs to, usually one:
 
@@ -59,6 +82,31 @@ for text size. The phone's PNGs are renders of them. Tab icons have no tile eith
 `assets/foxnet/z3` are renders of the two SVGs there, and the step puts a version in their address so
 that browsers fetch a changed one. Home screen, installed web app and Dock icons keep the dark tile.
 
+## Link hosts for a commons
+
+`Z3_JOIN_HOST` and `Z3_SHARED_HOST` in `z3/.env` are the bare hostnames behind tappable
+links into a commons. The iOS scripts export them to `app.config.ts`; the web and desktop builds get
+them as `VITE_Z3_JOIN_HOST` and `VITE_Z3_SHARED_HOST`. They are in the client builds' cache
+key and in the iOS fingerprint, so changing one rebuilds the clients, and the iOS app
+natively. The server build doesn't depend on them.
+
+Pairing and enrollment links are sent as `https://<join host>/join#token=…&shared=1`. The
+link host only has to list `/join` in its `apple-app-site-association` file and send
+browsers on to the same path on the host of the commons, where the server redirects it to `/pair`.
+
+A commons prints its own links as `/join#token=…&shared=1` too, on its own address, because the
+server doesn't know the link host. For a link that opens the iPhone app when tapped, mint it with
+`t3 auth pairing create --base-url https://<join host>`.
+
+`/pair` never joins a commons by itself. It asks the server, whose public
+`/.well-known/t3/environment` says `commons: true`, so links without `shared=1` wait too. Clients
+newer than their server still go by `shared=1`. **Open the app** is only offered on iPhone, iPad and
+Mac: Z3 has no build for other systems, so add them in `z3App.ts` when it does.
+
+The web page and both phone apps share their note and error texts in
+`packages/client-runtime/src/memberJoin.ts`. The phone apps read the name of the commons from the same
+public address and send the code only on **Join**.
+
 ## The private beta
 
 `T3CODE_BETA_PASS_ISSUER` and `T3CODE_BETA_PASS_PUBLIC_KEYS` in `z3/.env` turn on the sign-in of the
@@ -67,6 +115,85 @@ cache keys of all of these, so changing one rebuilds everything. Set both or nei
 build has no gate. An app with them still works with servers that have none.
 
 The sign-in service and its keys are described in `infra/relay/email-attester.md`.
+
+## A commons on Linux
+
+`z3/scripts/t3-mcp-build.py linux-prepare V` builds a shared server for arm64 Linux.
+For x86-64, append `--linux-arch x64`. Both builds combine the validated server bundle
+and Z3's web client with upstream's native Linux modules and Node's Linux release.
+The builder checks both downloads against their published checksums. That client
+includes People settings, which the published client lacks.
+
+The command prints the path to a self-contained folder in `~/.t3/foxnet-linux/`. Its `manifest.json`
+has the commit it was built from, the archives' checksums and one for the whole tree.
+
+Copy the folder to a place on the Linux machine that is owned by root, and run the smoke
+test there, as an ordinary account:
+`python3 t3-mcp-smoke.py <dir>/node/bin/node <dir>/runtime`.
+Then run `<dir>/bin/t3 serve --commons` as an account of its own; see
+`docs/user/share-with-people.md`. `serve` prints a pairing
+code at each start unless you supply `--owner`. Keep pairing secrets out of the system journal.
+
+## Merging an upstream release
+
+For routine updates, merge a published release.
+Work in a worktree of its own, so `main` stays usable. V has no leading v, and `<build>` is its last
+number.
+
+1. Fetch the release and merge it into a branch from an up-to-date, committed `main`.
+
+   ```sh
+   git fetch upstream main tag vV
+   git worktree add --no-track -b nightly/<build> ../z3-nightly-<build> main
+   cd ../z3-nightly-<build>
+   git merge --no-ff vV
+   ```
+
+2. Resolve the conflicts ([patterns](#conflict-patterns)) and commit. `git merge --abort` starts over.
+   Put later corrections in commits of their own, where a reviewer can see them. Then run
+   `z3/scripts/z3-features.py check`: it lists the features whose files the merge edited. Add them to its
+   message as a `Z3-Feature` line with `git commit --amend`, before anything is pushed.
+3. Read what merged without a conflict too. That is where mistakes hide, because Git compares lines
+   and not meaning:
+   - Upstream renamed, moved or un-exported something Z3's own files use. Typechecking finds most of
+     these. A changed option value or default can still pass.
+   - A local name now means something else, such as a `now` that became `nowMs`.
+   - Both sides added the same import, case or test, or upstream deleted a file that Z3 changed.
+   - Upstream built its own version of something Z3 has. Keep one.
+   - New upstream code gets around the rules of a commons
+     ([checklist](#merging-with-multiplayer)).
+4. Never change, reorder or renumber a migration that has already run, on either side. Databases
+   remember what ran and don't run it again. Take upstream's files as they are, and put what Z3 needs
+   in a new migration after them.
+5. Regenerate what is generated instead of resolving it by hand:
+   - Translations: take upstream's catalogs (`src/i18n/translations`) exactly as they are, with
+     `git checkout vV -- <folder>` in each app. Then run `vp run i18n:generate` in `apps/web` and
+     `apps/mobile`, resolve what it reports in `translations-z3`, and run `vp run i18n:check`. See
+     [Z3's own texts](../../docs/internals/14_i18n.md#z3s-own-texts).
+   - `pnpm-lock.yaml` with `pnpm install`, and `agentContextBudget.json` as described below.
+6. Check. With the release's Node version, run `corepack pnpm install --frozen-lockfile`, then
+   `node_modules/.bin/effect-tsgo tsc -p apps/<server|web|mobile|mobile-nitro>/tsconfig.json --noEmit`
+   for each app, and compare with the known errors below. Run the tests of what conflicted and
+   `python3 -m unittest discover -s z3/scripts/tests`.
+7. Build in that worktree: `z3/scripts/t3-mcp-build.py prepare V`, then `desktop-prepare V`.
+   `T3_MCP_TESTS=1` also runs Z3's focused tests. If the brand step stops, upstream changed a text it
+   replaces: update `z3/brand`.
+8. If `main` moved on meanwhile, merge it into the branch and repeat the checks. Then fast-forward
+   `main` with `git merge --ff-only nightly/<build>` and push normally.
+   Delete the branch and its worktree: while `nightly/<build>` exists, builds of V
+   use it and ignore later commits on `main`.
+9. **Back up the database before a server moves to the new release.** Its migrations can stop the
+   older build from starting, so going back means restoring that copy.
+10. After the rollout, tag the exact deployed commit as `deployed/<date>-<build>` and update
+    `current`. Use a new tag for each rollout and keep the old ones.
+
+To go back to an older release after `main` has moved on, build its `deployed/*` tag with `Z3_STACK`.
+
+**Known type errors** (`.6911`): web has five in `threadAvatars.ts` and
+`ThreadAvatarDialog.tsx`, plus upstream's own in
+`packages/client-runtime/src/connection/routes.ts`; mobile has only the last one.
+The server has four: one in `WorkflowStore.ts` and three in
+`packages/source-control-tanstack-source`.
 
 ## Merging with multiplayer
 
@@ -121,3 +248,19 @@ signs in once under **Settings → Providers**. Threads continue from what was s
 because the provider's own session stays in the old folder. Sign the old accounts out and
 delete the folders once nobody needs them. Sign-ins are in `accounts/<id>` in the data
 folder. Older builds ignore it, so going back needs nothing but signing in as before.
+
+## Conflict patterns
+
+- **An upstream component was restructured:** take upstream's side of every
+  conflict and add the feature back. That has been quicker than merging hunk by
+  hunk.
+- **Upstream moved code to another file:** apply our change where the code went.
+- **React Compiler churn:** upstream keeps removing `useCallback`, `useMemo` and
+  dependency arrays, which conflicts wherever Z3 touches them.
+- **It merges but the build fails:** the first `PARSE_ERROR` in the build log
+  names a clash with upstream's own new code, such as the same import added twice.
+- **`.6820`:** upstream removed the `@t3tools/contracts` barrel, so imports name a
+  module, and a contracts module we add needs its own line in
+  `packages/contracts/package.json` `exports`.
+- **`.6885`:** its database migrations stop an older build from starting on the same
+  database.
