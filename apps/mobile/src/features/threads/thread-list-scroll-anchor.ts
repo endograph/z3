@@ -70,7 +70,7 @@ export function isSimpleActiveInsertion<ItemT extends ScrollAnchorItem>(
     } else if (
       seenShelf ||
       item.type !== "list-thread" ||
-      (item.item.variant !== "card" && item.item.variant !== "folder") ||
+      item.item.variant === "slim" ||
       item.item.pinned ||
       item.item.snoozed
     ) {

@@ -1,26 +1,19 @@
-/**
- * Pure layout and screen-space shared-element flight geometry for the unified frosted header bots
- * row and the floating Liquid Glass modal it morphs into on pull-down.
- */
-
-export const STATUS_MODAL_MARGIN_X = 12;
-export const STATUS_MODAL_DROP_Y = 10;
-export const STATUS_MODAL_RADIUS = 28;
 export const HEADER_FROST_FEATHER = 14;
 
 export const BOTS_AREA_LEFT_PADDING = 16;
 export const BOTS_AREA_RIGHT_PADDING = 16;
 export const BAR_FACE_GAP = 14;
 const DEFAULT_BAR_SLOTS = 7;
+/** Between the faces and the first row. */
+const BOTS_AREA_ROWS_GAP = 6;
+/** The area's lower end below its rows, where the surface starts to fade. It holds the grabber. */
+export const BOTS_AREA_FOOT = 20;
 
 export const MODAL_HEADER_HEIGHT = 48;
 export const MODAL_ROW_HEIGHT = 84;
 export const MODAL_ROW_MIN_HEIGHT = 84;
 export const MODAL_EMPTY_HEIGHT = 84;
 export const MODAL_HANDLE_HEIGHT = 24;
-export const MODAL_ROW_AVATAR_X = 17;
-export const MODAL_ROW_AVATAR_SIZE = 30;
-export const MODAL_ROW_AVATAR_Y_OFFSET = 12;
 
 export function computePinnedBotsBarHeight(faceSize: number): number {
   return Math.round(faceSize + 20);
@@ -29,6 +22,18 @@ export function computePinnedBotsBarHeight(faceSize: number): number {
 /** Vertical offset of the avatars (leaves space at bottom for subtle grabber). */
 export function computeHeaderRowAvatarOffsetY(faceSize: number): number {
   return Math.max(4, Math.round((computePinnedBotsBarHeight(faceSize) - faceSize - 6) / 2));
+}
+
+/** Where the bots area's rows start below its top. */
+export function computeBotsAreaRowsTop(faceSize: number): number {
+  return computeHeaderRowAvatarOffsetY(faceSize) + faceSize + BOTS_AREA_ROWS_GAP;
+}
+
+/** The closed bots area: the faces, and the rows of the bots that need attention, if any. */
+export function computeBotsAreaClosedHeight(faceSize: number, rowsHeight: number): number {
+  return rowsHeight > 0
+    ? computeBotsAreaRowsTop(faceSize) + rowsHeight + BOTS_AREA_FOOT
+    : computePinnedBotsBarHeight(faceSize);
 }
 
 /** How many fixed avatar slots fit inside the Bots zone of the header row. */
@@ -56,62 +61,6 @@ export function computeStatusRailCurtainMetrics(
     maxCurtainHeight - MODAL_HEADER_HEIGHT - handleHeight,
   );
   return { bodyHeight, maxCurtainHeight, scrollViewportHeight };
-}
-
-export interface BotFlightSlot {
-  readonly index: number;
-  readonly fromX: number;
-  readonly fromY: number;
-  readonly toX: number;
-  readonly toY: number;
-  readonly toScale: number;
-  readonly isOverflow: boolean;
-  readonly visibleInModal: boolean;
-  readonly staggerDelay: number;
-}
-
-/** Computes pixel-exact screen-local start (header row) and end (glass modal row) flight coords. */
-export function computeBotFlightSlots(input: {
-  readonly botCount: number;
-  readonly visibleCount: number;
-  readonly faceSize: number;
-  readonly topInset: number;
-  readonly scrollOffsetY: number;
-  readonly scrollViewportHeight: number;
-}): ReadonlyArray<BotFlightSlot> {
-  const { botCount, visibleCount, faceSize, topInset, scrollOffsetY, scrollViewportHeight } = input;
-  const railAvatarY = topInset + computeHeaderRowAvatarOffsetY(faceSize);
-  const pitch = faceSize + BAR_FACE_GAP;
-  const modalTop = topInset + STATUS_MODAL_DROP_Y;
-  const modalAvatarX = STATUS_MODAL_MARGIN_X + MODAL_ROW_AVATAR_X;
-  const toScale = faceSize > 0 ? MODAL_ROW_AVATAR_SIZE / faceSize : 1;
-  const slots: BotFlightSlot[] = [];
-  for (let index = 0; index < botCount; index += 1) {
-    const isOverflow = index >= visibleCount;
-    // Bots without a face of their own fly out of the `+N` slot after the last one.
-    const railSlot = Math.min(index, visibleCount);
-    const toY =
-      modalTop +
-      MODAL_HEADER_HEIGHT +
-      index * MODAL_ROW_HEIGHT +
-      MODAL_ROW_AVATAR_Y_OFFSET -
-      scrollOffsetY;
-    const visibleInModal =
-      toY + MODAL_ROW_AVATAR_SIZE > modalTop + MODAL_HEADER_HEIGHT &&
-      toY < modalTop + MODAL_HEADER_HEIGHT + scrollViewportHeight;
-    slots.push({
-      index,
-      fromX: BOTS_AREA_LEFT_PADDING + railSlot * pitch,
-      fromY: railAvatarY,
-      toX: modalAvatarX,
-      toY,
-      toScale,
-      isOverflow,
-      visibleInModal,
-      staggerDelay: Math.min(0.18, index * 0.028),
-    });
-  }
-  return slots;
 }
 
 export const STATUS_ORB_SIZE = 44;
