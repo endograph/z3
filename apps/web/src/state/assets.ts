@@ -2,6 +2,7 @@ import type { ProjectFaviconTarget } from "@t3tools/client-runtime/project-favic
 import {
   createAssetEnvironmentAtoms,
   createProjectFaviconUrlAtomFamily,
+  createThreadAvatarImageAtomFamily,
 } from "@t3tools/client-runtime/state/assets";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import * as Atom from "effect/reactivity/Atom";
@@ -9,6 +10,7 @@ import * as Atom from "effect/reactivity/Atom";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { projectFaviconCache } from "../assets/projectFaviconCache";
+import { threadAvatarCache } from "../assets/threadAvatarCache";
 import { isElectron } from "../env";
 import { primaryEnvironmentIdAtom } from "./primaryEnvironment";
 import { environmentProjectClonesAtom } from "./projectClones";
@@ -34,6 +36,13 @@ export const projectFaviconUrlAtom = createProjectFaviconUrlAtomFamily({
   runtime: connectionAtomRuntime,
   imageCache: projectFaviconCache,
   projectClones: environmentProjectClonesAtom,
+});
+
+/** A thread's uploaded avatar as an image source; see `createThreadAvatarImageAtomFamily`. */
+export const threadAvatarImageAtom = createThreadAvatarImageAtomFamily({
+  createUrl: assetEnvironment.createUrl,
+  preparedConnectionValueAtom: environmentSession.preparedConnectionValueAtom,
+  cache: threadAvatarCache,
 });
 
 /**
