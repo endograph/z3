@@ -8,13 +8,12 @@ import {
 } from "@t3tools/contracts/multiplayer";
 import {
   EMAIL_ATTESTATION_REQUEST_TYP,
-  importAttester,
   verifyEmailAttestation,
 } from "@t3tools/shared/emailAttestation";
 import { hostKeyThumbprint } from "@t3tools/shared/hostRequest";
 import { isThreadInviteToken } from "@t3tools/shared/remote";
 import { verifyMemberChallenge } from "@t3tools/shared/memberIdentity";
-import * as Config from "effect/Config";
+import { readRelayJwtKeyId } from "@t3tools/shared/relayJwt";
 import * as Context from "effect/Context";
 import * as Clock from "effect/Clock";
 import * as Signature from "effect/crypto/Signature";
@@ -35,6 +34,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { AdmissionDenied, admit, isAdmissionDenied } from "./grants.ts";
 import { MEMBER_SCOPES } from "./Multiplayer.ts";
 import * as MultiplayerStore from "./MultiplayerStore.ts";
+import { emailAttesters } from "./signInService.ts";
 import { admitInvited, anyoneInvited, isInvited } from "./threadInvites.ts";
 
 const ChallengeClaims = Schema.fromJsonString(
@@ -102,17 +102,13 @@ const make = Effect.gen(function* () {
     : undefined;
   // Per-process: a challenge never initializes a persistent signing key.
   const signer = yield* PayloadSigner.fromSecret(crypto.getRandomValues(new Uint8Array(32)));
-  const url = yield* Config.String("T3CODE_EMAIL_ATTESTER_URL").pipe(Config.withDefault(""));
-  const pem = yield* Config.String("T3CODE_EMAIL_ATTESTER_PUBLIC_KEY").pipe(Config.withDefault(""));
-  const origins = yield* emailOrigins;
-  const pin =
-    url && pem && /^https:\/\/[^/?#@]+\/?$/u.test(url)
-      ? yield* importAttester(new URL(url).origin, pem)
-      : undefined;
-  if ((url || pem) && !pin) return yield* new AdmissionDenied();
-  if (pin && !origins.size)
+  const attesters = yield* emailAttesters;
+  // All of them have the same one.
+  const issuer = attesters[0]?.issuer;
+  const { origins, isMissing } = yield* emailOrigins;
+  if (issuer !== undefined && isMissing)
     yield* Effect.logWarning(
-      "Email sign-in disabled. Configure T3CODE_EMAIL_ORIGINS with the trusted public origins of this environment.",
+      "Nobody can be invited to this commons by email, as it does not know the address people open. Start it with --public-url https://commons.example.com, or set T3CODE_PUBLIC_URL, using your own address, or none if it has none.",
     );
   const challenge = Effect.fn("Enrollment.challenge")(function* (
     input?: MemberChallengeInput,
@@ -129,7 +125,7 @@ const make = Effect.gen(function* () {
     }).pipe(Effect.orDie);
     let attesterRequest: string | undefined;
     if (
-      pin &&
+      issuer !== undefined &&
       Option.isSome(signingKey) &&
       envKeySpki !== undefined &&
       input?.origin !== undefined &&
@@ -149,7 +145,7 @@ const make = Effect.gen(function* () {
           .sign({
             typ: EMAIL_ATTESTATION_REQUEST_TYP,
             payload: {
-              aud: pin.issuer,
+              aud: issuer,
               envId: environmentId,
               envKey: envKeySpki,
               origin: canonicalOrigin,
@@ -173,7 +169,7 @@ const make = Effect.gen(function* () {
         ...(attesterRequest ? (["email"] as const) : []),
       ],
       keyAlgorithms: ["mldsa65", "mldsa87", "es384"],
-      ...(pin ? { attesterUrl: pin.issuer + "/attest" } : {}),
+      ...(issuer === undefined ? {} : { attesterUrl: issuer + "/attest" }),
       ...(attesterRequest !== undefined ? { attesterRequest } : {}),
     };
   });
@@ -204,6 +200,8 @@ const make = Effect.gen(function* () {
             catch: () => new AdmissionDenied(),
           })
         : undefined;
+      const kid = body.emailJwt ? yield* readRelayJwtKeyId(body.emailJwt) : undefined;
+      const pin = attesters.find((attester) => attester.kid === kid);
       if (body.emailJwt && (!pin || !envKey)) return yield* new AdmissionDenied();
       const identity =
         body.emailJwt && pin && envKey

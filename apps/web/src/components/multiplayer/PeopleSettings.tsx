@@ -1,3 +1,4 @@
+import { EMAIL_NEEDS_ADDRESS } from "@t3tools/client-runtime/commons-share";
 import { COMMONS_LINK_NOTE } from "@t3tools/client-runtime/member-join";
 import {
   commonsAppDescription,
@@ -90,10 +91,9 @@ export function PeopleSettings({
       }
     >
       {access?.emailOriginMissing && (
-        <p
-          role="alert"
-          className="text-xs text-destructive"
-        >{gt`Set T3CODE_EMAIL_ORIGINS on the server to enable email sign-in.`}</p>
+        <p role="alert" className="text-xs text-destructive">
+          {m(EMAIL_NEEDS_ADDRESS)}
+        </p>
       )}
       {error && (
         <p role="alert" className="text-xs text-destructive">
