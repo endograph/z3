@@ -639,6 +639,12 @@ function ChatsStartupTrace() {
   return null;
 }
 
+let scrollToFirstRow: (() => void) | undefined;
+
+export function reselectThreads() {
+  scrollToFirstRow?.();
+}
+
 function ChatsContent() {
   // Chats stays mounted under a thread and behind other tabs. What changes often is read only
   // while it is focused, which is also when its keyboard commands are registered.
@@ -1472,10 +1478,24 @@ function ChatsContent() {
   useLayoutEffect(() => spacing?.subscribe(), [spacing]);
   const gap = spacing === null ? 0 : shelfGap;
   const renderers = spacing?.renderers ?? chatRenderers;
+  const [topRow, setTopRow] = useState<Pick<ListItem<Rows>, "key" | "type">>();
+  useLayoutEffect(() => {
+    if (!focused) return;
+    scrollToFirstRow = () => {
+      if (rows.itemCount > 0) {
+        const { key, type } = rows.getItem(0);
+        setTopRow({ key, type });
+      }
+    };
+    return () => {
+      scrollToFirstRow = undefined;
+    };
+  }, [focused, rows]);
   const chatsList = useMemo(
     () => (
       <List
         dataSource={rows}
+        {...(topRow ? { anchorItem: topRow, onScroll: () => setTopRow(undefined) } : {})}
         renderers={renderers}
         estimatedItemSize={72}
         contentPadding={{
@@ -1487,7 +1507,7 @@ function ChatsContent() {
         layout={{ flex: 1 }}
       />
     ),
-    [rows, renderers, horizontalInsets.left, horizontalInsets.right, listBottomPadding],
+    [rows, topRow, renderers, horizontalInsets.left, horizontalInsets.right, listBottomPadding],
   );
 
   const hasAnyThreads =

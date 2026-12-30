@@ -32,6 +32,9 @@ export const WorkspaceTabsContext = createContext<{
   readonly recordScrollOffset: (tab: WorkspaceSearchTab, offset: number) => void;
   /** Leaves search and returns the list to where it was when search began. */
   readonly cancelSearch: (tab: WorkspaceSearchTab) => void;
+  /** Runs `scroll` when the selected tab is tapped again. Returns how to stop. */
+  readonly onTabReselected: (tab: WorkspaceTab, scroll: () => void) => () => void;
+  readonly reselectTab: (tab: WorkspaceTab) => void;
 } | null>(null);
 
 const noWorkspaceTabsAtom = Atom.make<WorkspaceTabsState | null>(null);
@@ -89,6 +92,7 @@ function createWorkspaceTabsModel(selectedTab?: WorkspaceTab) {
     usage: 0,
     settings: 0,
   };
+  const reselectListeners = new Map<WorkspaceTab, Set<() => void>>();
   return {
     stored,
     resolved: Atom.make((get) =>
@@ -98,6 +102,12 @@ function createWorkspaceTabsModel(selectedTab?: WorkspaceTab) {
     recordScrollOffset: (tab: WorkspaceSearchTab, offset: number) => {
       scrollOffsets[tab] = offset;
     },
+    onTabReselected: (tab: WorkspaceTab, scroll: () => void) => {
+      const listeners = reselectListeners.get(tab) ?? new Set();
+      reselectListeners.set(tab, listeners.add(scroll));
+      return () => void listeners.delete(scroll);
+    },
+    reselectTab: (tab: WorkspaceTab) => reselectListeners.get(tab)?.forEach((scroll) => scroll()),
   };
 }
 
@@ -124,6 +134,8 @@ export function WorkspaceTabsProvider(props: {
     settingsOpen: props.settingsOpen ?? false,
     getScrollOffset: model.getScrollOffset,
     recordScrollOffset: model.recordScrollOffset,
+    onTabReselected: model.onTabReselected,
+    reselectTab: model.reselectTab,
     cancelSearch: (tab: WorkspaceSearchTab) => {
       model.recordScrollOffset(tab, registry.get(model.resolved).tabs[tab].searchEntryOffset);
       dispatch({ type: "cancel", tab });
