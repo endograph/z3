@@ -80,6 +80,7 @@ const state: MultiplayerState = applyMultiplayerEvent(null, {
     members: [member(OWNER_MEMBER_ID, "Alice"), member(bob, "Bob")],
     instructions: "Be kind.",
     links: [],
+    apps: [],
   },
   threads: [
     { threadId: root, memberId: OWNER_MEMBER_ID },
