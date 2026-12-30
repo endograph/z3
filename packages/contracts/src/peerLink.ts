@@ -1,7 +1,13 @@
 import * as Schema from "effect/Schema";
 
 import { AuthEnvironmentScope, AuthMcpClientAccess } from "./auth.ts";
-import { EnvironmentId, ThreadId, TrimmedNonEmptyString, TurnItemId } from "./baseSchemas.ts";
+import {
+  AuthSessionId,
+  EnvironmentId,
+  ThreadId,
+  TrimmedNonEmptyString,
+  TurnItemId,
+} from "./baseSchemas.ts";
 
 /**
  * A link from this environment to another one (the peer). This environment
@@ -15,6 +21,7 @@ export const PeerLink = Schema.Struct({
   /** Addresses the peer was linked at, tried in order. */
   urls: Schema.Array(TrimmedNonEmptyString),
   access: AuthMcpClientAccess,
+  enrollDevices: Schema.optionalKey(Schema.Boolean),
   linkedAt: Schema.DateTimeUtc,
   expiresAt: Schema.DateTimeUtc,
   lastReachedAt: Schema.NullOr(Schema.DateTimeUtc),
@@ -29,6 +36,8 @@ export type PeerLinkStatus = typeof PeerLinkStatus.Type;
 export const PeerLinkSummary = Schema.Struct({
   ...PeerLink.fields,
   status: PeerLinkStatus,
+  /** The link's session at the peer, by which both sides know it is the same link. No secret. */
+  sessionId: Schema.optionalKey(AuthSessionId),
 });
 export type PeerLinkSummary = typeof PeerLinkSummary.Type;
 
@@ -57,6 +66,10 @@ export const PeerLinkCreateInput = Schema.Struct({
   expectedEnvironmentId: Schema.optionalKey(EnvironmentId),
   /** What the user calls that environment, to name it when it cannot be reached. */
   expectedLabel: Schema.optionalKey(TrimmedNonEmptyString),
+  enrollDevices: Schema.optionalKey(Schema.Boolean),
+  /** Fails with `already_linked` instead of replacing a link that has not expired. */
+  keepExisting: Schema.optionalKey(Schema.Boolean),
+  replaceSessionId: Schema.optionalKey(AuthSessionId),
 });
 export type PeerLinkCreateInput = typeof PeerLinkCreateInput.Type;
 
@@ -82,6 +95,7 @@ export class PeerLinkError extends Schema.TaggedError<PeerLinkError>()("PeerLink
     "unknown_link",
     "storage",
     "disabled",
+    "already_linked",
   ]),
   message: Schema.String,
   /** The environment that answered at the addresses of the one the user picked, when one did. */
@@ -187,6 +201,7 @@ export type PeerLinkClientPairingInput = typeof PeerLinkClientPairingInput.Type;
  */
 export const PeerLinkLinkPairingInput = Schema.Struct({
   environmentId: EnvironmentId,
+  sourceEnvironmentId: Schema.optionalKey(EnvironmentId),
   /** The access the new link will have. */
   access: AuthMcpClientAccess,
 });
@@ -237,7 +252,12 @@ export const PeerLinkClientPairingRequest = Schema.Struct({
    * Set when the pairing is for a link from another environment, not for the client itself: the
    * credential is then a link pairing code at this access, and `scopes` is not used.
    */
-  link: Schema.optionalKey(Schema.Struct({ access: AuthMcpClientAccess })),
+  link: Schema.optionalKey(
+    Schema.Struct({
+      access: AuthMcpClientAccess,
+      sourceEnvironmentId: Schema.optionalKey(EnvironmentId),
+    }),
+  ),
 });
 export type PeerLinkClientPairingRequest = typeof PeerLinkClientPairingRequest.Type;
 
