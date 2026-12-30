@@ -1,3 +1,4 @@
+import { matchesLocation } from "@t3tools/client-runtime/state/thread-workspaces";
 import { useGT } from "gt-react-native";
 import { AndroidHomeFabLayout } from "../home/AndroidHomeFab";
 import {
@@ -63,7 +64,6 @@ import {
   isWorkspaceListPath,
   nativeInspectorColumnWidth,
 } from "../../lib/layout";
-import type { ThreadListFilters } from "../../persistence/mobile-preferences";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useProjects } from "../../state/entities";
 import { readNewThreadProject } from "../../state/new-thread-project";
@@ -268,7 +268,6 @@ export function AdaptiveWorkspaceLayout(props: {
     <AdaptiveWorkspaceLayoutContent
       {...props}
       projectGroupingMode={groupingSettings.sidebarProjectGroupingMode}
-      savedThreadListFilters={preferencesResult.value.threadListFilters}
     />
   );
 }
@@ -281,7 +280,6 @@ function AdaptiveWorkspaceLayoutContent(
     readonly workspaceRouteName: string | undefined;
   } & {
     readonly projectGroupingMode: SidebarProjectGroupingMode;
-    readonly savedThreadListFilters?: ThreadListFilters | undefined;
   },
 ) {
   const gt = useGT();
@@ -663,19 +661,31 @@ function AdaptiveWorkspaceLayoutContent(
         .filter((environment) => environment.connectionState === "connected")
         .map((environment) => environment.environmentId),
     );
+    const filter = listFilters?.active;
+    const selected =
+      filter?.projects.length === 1 && !filter.or?.length
+        ? projects.find(
+            (p) =>
+              p.archivedAt == null &&
+              connectedEnvironmentIds.has(p.environmentId) &&
+              matchesLocation(filter, { environmentId: p.environmentId, projectId: p.id }),
+          )
+        : undefined;
     const destination = newTaskDestination({
       projects,
       requestId: uuidv4(),
       useLastProject: saved?.useLastProjectForNewThreads,
       currentProject: environmentId && projectId ? { environmentId, projectId } : undefined,
-      filteredProject: filteredScope
-        ? newTaskFilteredProject(
-            filteredScope,
-            listEnvironmentId,
-            connectedEnvironmentIds,
-            saved?.lastThreadProject,
-          )
-        : undefined,
+      filteredProject: selected
+        ? { environmentId: selected.environmentId, projectId: selected.id }
+        : filteredScope
+          ? newTaskFilteredProject(
+              filteredScope,
+              listEnvironmentId,
+              connectedEnvironmentIds,
+              saved?.lastThreadProject,
+            )
+          : undefined,
       lastProject: saved?.lastThreadProject,
       onReadyMachine: readNewThreadProject,
     });
@@ -1014,10 +1024,7 @@ function AdaptiveWorkspaceLayoutContent(
   );
   if (nativeWorkspace) {
     return (
-      <HomeListOptionsProvider
-        projectGroupingMode={projectGroupingMode}
-        savedFilters={props.savedThreadListFilters}
-      >
+      <HomeListOptionsProvider projectGroupingMode={projectGroupingMode}>
         <AdaptiveWorkspaceContext value={contextValue}>
           <WorkspacePaneStateContext value={paneState}>
             <NativeWorkspaceInspectorContext
@@ -1205,10 +1212,7 @@ function AdaptiveWorkspaceLayoutContent(
   );
 
   return (
-    <HomeListOptionsProvider
-      projectGroupingMode={projectGroupingMode}
-      savedFilters={props.savedThreadListFilters}
-    >
+    <HomeListOptionsProvider projectGroupingMode={projectGroupingMode}>
       <AdaptiveWorkspaceContext value={contextValue}>
         <WorkspacePaneStateContext value={paneState}>
           <WindowHingeContext value={windowHinge}>

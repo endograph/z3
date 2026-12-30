@@ -14,8 +14,10 @@ export function EdgeCardPanels(props: {
   readonly target: EdgeTarget;
   readonly attentionHeight: number;
   readonly botsHeight: number;
+  readonly workspacesHeight: number;
   readonly attention: ReactNode;
   readonly bots: ReactNode;
+  readonly workspaces: ReactNode;
 }) {
   const { page, target, attentionHeight, botsHeight } = props;
   const reduceMotion = useReducedMotion();
@@ -33,6 +35,12 @@ export function EdgeCardPanels(props: {
           opacity: 1,
           transform: [{ translateY: at < 0 ? -at * botsHeight : -at * attentionHeight }],
         };
+  });
+  const workspacesStyle = useAnimatedStyle(() => {
+    const shown = Math.max(0, page.get());
+    return reduceMotion
+      ? { opacity: shown, transform: [{ translateY: 0 }] }
+      : { opacity: 1, transform: [{ translateY: (1 - shown) * attentionHeight }] };
   });
   const panel = (
     name: EdgeTarget,
@@ -53,6 +61,7 @@ export function EdgeCardPanels(props: {
     <View className="flex-1 overflow-hidden">
       {panel("attention", attentionHeight, attentionStyle, props.attention)}
       {panel("bots", botsHeight, botsStyle, props.bots)}
+      {panel("workspaces", props.workspacesHeight, workspacesStyle, props.workspaces)}
     </View>
   );
 }
