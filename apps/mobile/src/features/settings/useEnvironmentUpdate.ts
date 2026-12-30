@@ -1,7 +1,7 @@
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { allowsServerUpdate } from "@t3tools/client-runtime/connection";
 import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
-import { environmentUpdateView } from "@t3tools/client-runtime/environment-page";
+import { environmentUpdateView, z3ReleaseCheck } from "@t3tools/client-runtime/environment-page";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
@@ -73,7 +73,7 @@ export function useEnvironmentUpdate(input: {
       const described = await describe(environmentId);
       if (AsyncResult.isFailure(described)) throw squashAtomCommandFailure(described);
       return allowsServerUpdate(described.value.capabilities)
-        ? described.value.serverVersion
+        ? (z3ReleaseCheck(described.value.capabilities) ?? described.value.serverVersion)
         : null;
     });
   };
@@ -84,7 +84,16 @@ export function useEnvironmentUpdate(input: {
           input: { targetVersion },
           fromVersion: check?.fromVersion ?? "",
         })
-      : await updateServer({ environmentId, input: { targetVersion } });
+      : await updateServer({
+          environmentId,
+          input: {
+            targetVersion,
+            ...(config?.environment.capabilities.z3Version &&
+            config.environment.capabilities.serverSelfUpdate === "boot-service"
+              ? { z3Action: "when-idle" as const }
+              : {}),
+          },
+        });
     if (result._tag === "Success") setInstalled(targetVersion);
     else if (!isAtomCommandInterrupted(result)) {
       showReason(
@@ -98,8 +107,14 @@ export function useEnvironmentUpdate(input: {
   const install = (targetVersion: string) =>
     void Dialog.confirm({
       title: gt`Update ${{ environment: label }}?`,
-      message:
-        !outdated && config?.environment.capabilities.serverSelfUpdate === "desktop-managed"
+      message: (
+        outdated
+          ? check?.waitForIdle
+          : config?.environment.capabilities.z3Version &&
+            config.environment.capabilities.serverSelfUpdate === "boot-service"
+      )
+        ? gt`The server will restart when work and terminals finish.`
+        : !outdated && config?.environment.capabilities.serverSelfUpdate === "desktop-managed"
           ? gt`Install ${{ product: "T3 Code" }} ${{ version: targetVersion }}. The desktop app will close and relaunch. Running threads may be interrupted.`
           : gt`Install ${{ product: "T3 Code" }} ${{ version: targetVersion }}. The server will restart and reconnect. Running threads may be interrupted.`,
       confirmText: gt({ context: "verb, install an update" })`Update`,
@@ -115,12 +130,29 @@ export function useEnvironmentUpdate(input: {
             m,
           )
         : gt`This connection does not have permission to manage the environment.`;
+  const waiting =
+    allowed && config?.z3Update?.phase === "waiting" ? config.z3Update.latest : undefined;
+  const sendDecision = useAtomCommand(serverEnvironment.stageServerUpdate);
+  const decide = (z3Action: "cancel" | "interrupt-waiting") => {
+    if (!waiting) return;
+    const send = () =>
+      void sendDecision({ environmentId, input: { targetVersion: waiting, z3Action } });
+    if (z3Action === "cancel") send();
+    else
+      void Dialog.confirm({
+        title: gt`Interrupt work and update now`,
+        message: gt`Interrupt everyone’s work and restart the server now?`,
+        confirmText: gt`Interrupt work and update now`,
+        onConfirm: send,
+      });
+  };
   const mayCheck =
     (outdated && config === null) ||
     (allowsServerUpdate(config?.environment.capabilities) &&
       (outdated ||
         (allowed &&
           config !== null &&
+          !config.environment.capabilities.z3Version &&
           managedUpdatesDenial(config.managedPolicy, m) === undefined)));
   const checkOnce = useEffectEvent(runCheck);
   const checked = useRef(false);
@@ -147,5 +179,6 @@ export function useEnvironmentUpdate(input: {
     ),
     check: mayCheck ? runCheck : undefined,
     install,
+    decide: waiting ? decide : undefined,
   };
 }

@@ -11,7 +11,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as CliError from "effect/cli/CliError";
 
-import packageJson from "../package.json" with { type: "json" };
+import { releaseVersion } from "./cliVersion.ts";
 import { pointServicePathAtRuntime, resolveLauncherPath } from "./cloud/pinnedRuntime.ts";
 import * as ServerConfig from "./config.ts";
 import { isCommons } from "./multiplayer/isCommons.ts";
@@ -46,7 +46,7 @@ const layerServer = Layer.unwrap(
     // fixPath rewrites PATH, so pin the launcher the shell chose before it does.
     const invokedAs = (yield* resolveLauncherPath) ?? (yield* HostProcess.InvokedAs);
     // Before fixPath: its login shell probe inherits PATH.
-    yield* pointServicePathAtRuntime(config.baseDir, packageJson.version);
+    yield* pointServicePathAtRuntime(config.baseDir, releaseVersion);
     // The login shell runs while the application's modules load. Nothing in the application may be
     // built before both finish: its services copy the environment.
     const modulesLoaded = yield* Deferred.make<void>();

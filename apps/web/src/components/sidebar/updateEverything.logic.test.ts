@@ -1,7 +1,8 @@
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ServerSelfUpdateCapability } from "@t3tools/contracts/environment";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
-import { describe, expect, it } from "vite-plus/test";
+import * as Distribution from "@t3tools/shared/distribution";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   collectChannelSwitchTargets,
@@ -94,6 +95,40 @@ describe("resolveFleetTargetVersion", () => {
 });
 
 describe("collectServerUpdateTargets", () => {
+  it("never offers the Mac app's date version to stock servers or old Z3 homes", () => {
+    using _brand = vi.spyOn(Distribution, "distribution", "get").mockReturnValue({
+      serverPublicKey: "test",
+    } as Distribution.Distribution);
+    using _features = vi.spyOn(Distribution, "hasFeature").mockReturnValue(false);
+    const signed = machine("signed", "0.1.19", "boot-service");
+    const config = signed.serverConfig!;
+    const { targets, skipped } = collectServerUpdateTargets(
+      [
+        machine("stock", "0.1.19", "boot-service"),
+        machine("manual", "0.1.19", undefined),
+        {
+          ...signed,
+          serverConfig: {
+            ...config,
+            environment: {
+              ...config.environment,
+              capabilities: {
+                ...config.environment.capabilities,
+                z3Version: "2026.1229.1",
+              },
+            },
+            z3Update: { phase: "idle", latest: "2026.1229.2" },
+          },
+        },
+      ],
+      "2026.1229.3",
+    );
+    expect(targets.map(({ serverLabel, targetVersion }) => [serverLabel, targetVersion])).toEqual([
+      ["signed", "2026.1229.2"],
+    ]);
+    expect(skipped).toEqual([]);
+  });
+
   it("updates remote servers that can move to the target and names every skipped one", () => {
     const { targets, skipped } = collectServerUpdateTargets(
       [

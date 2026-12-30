@@ -82,7 +82,7 @@ export const describeOutdatedHost = (environmentId: EnvironmentId) =>
 export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutdatedHost")(
   function* (
     environmentId: EnvironmentId,
-    input: ServerSelfUpdateInput,
+    requested: ServerSelfUpdateInput,
     onStage: (stage: OutdatedHostUpdateStage) => Effect.Effect<void>,
   ) {
     const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
@@ -104,11 +104,20 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
     // rejected with 426, so there is nothing to update.
     if (isCompatibleDescriptor(descriptor)) {
       yield* clearBlock;
-      return { targetVersion: descriptor.serverVersion };
+      return { targetVersion: descriptor.capabilities.z3Version ?? descriptor.serverVersion };
     }
 
     const capabilities = descriptor.capabilities;
-    if (!canSelfUpdate(capabilities)) {
+    const input =
+      capabilities.z3Version && capabilities.z3Latest
+        ? {
+            targetVersion: capabilities.z3Latest,
+            ...(capabilities.serverSelfUpdate === "boot-service"
+              ? { z3Action: "when-idle" as const }
+              : {}),
+          }
+        : requested;
+    if (!canSelfUpdate(capabilities) || (capabilities.z3Version && !capabilities.z3Latest)) {
       return yield* new OutdatedHostUpdateError({
         environmentId,
         ...translatableMessage(
@@ -240,7 +249,10 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
     }
 
     yield* clearBlock;
-    return { ...result, targetVersion: resumed.value.serverVersion };
+    return {
+      ...result,
+      targetVersion: resumed.value.capabilities.z3Version ?? resumed.value.serverVersion,
+    };
   },
 );
 
