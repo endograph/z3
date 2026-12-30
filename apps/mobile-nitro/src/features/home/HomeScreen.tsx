@@ -139,6 +139,7 @@ import type { Preferences } from "../../state/preferences.logic.ts";
 import { preferencesAtom, readPreferences, savePreferences } from "../../state/preferences.ts";
 import {
   shownEnvironmentOperateScopesAtom,
+  ownEnvironmentsAtom,
   threadGroupEnvironmentIdsAtom,
   threadShellSyncAtom,
   threadListEnvironmentsAtom,
@@ -714,7 +715,7 @@ function ChatsContent() {
   const pendingOrder = useAtomValue(pendingThreadOrderAtom);
   const projects = useAtomValueWhileVisible(environmentProjects.projectsAtom, focused);
   const workspaceState = useAtomValue(workspaceStateAtom);
-  const environments = useAtomValueWhileVisible(workspaceConnections.environmentsAtom, focused);
+  const environments = useAtomValueWhileVisible(ownEnvironmentsAtom, focused);
   const listEnvironments = useAtomValueWhileVisible(threadListEnvironmentsAtom, focused);
   const operateScopes = useAtomValueWhileVisible(shownEnvironmentOperateScopesAtom, focused);
   const threadGroupEnvironmentIds = useAtomValueWhileVisible(

@@ -53,6 +53,7 @@ import {
   resolveNewTaskScratchOption,
 } from "./new-task-project-selection";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
+import { useOwn } from "../../state/invitations";
 
 type NewTaskRouteParams = {
   readonly incomingShareId?: string | string[];
@@ -231,7 +232,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
           project.id === incomingShare.destination?.projectId,
       ) ?? null)
     : null;
-  const { connectedEnvironments } = useRemoteConnectionStatus();
+  const connectedEnvironments = useOwn(useRemoteConnectionStatus().connectedEnvironments);
   const connectedEnvironmentIds = new Set(
     connectedEnvironments
       .filter((environment) => environment.connectionState === "connected")

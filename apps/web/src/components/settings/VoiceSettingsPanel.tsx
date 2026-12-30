@@ -90,10 +90,8 @@ import {
   resolveAppModelSelectionState,
 } from "../../modelSelection";
 import { useTextGenerationTargets } from "../../textGenerators";
-import {
-  useEnvironmentProvidersIgnoringCheckedAt,
-  useEnvironments,
-} from "../../state/environments";
+import { useEnvironmentProvidersIgnoringCheckedAt } from "../../state/environments";
+import { useOwnEnvironments } from "../../state/multiplayer";
 import { useEnvironmentScope, usePreparedConnection } from "../../state/session";
 import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
 import {
@@ -1468,7 +1466,7 @@ export function VoiceSettingsPanel() {
     provider: CloudSpeechProvider;
     environmentId: EnvironmentId;
   } | null>(null);
-  const { environments } = useEnvironments();
+  const { environments } = useOwnEnvironments();
   const [microphones, setMicrophones] = useState<BrowserMicrophone[]>([]);
   // Before the first mic press picks it, the same-machine environment is what dictation will use.
   const localDefaultPrepared = Option.getOrNull(

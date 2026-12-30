@@ -25,7 +25,7 @@ import { newChatFallbackProject } from "../../state/newThreadProject.ts";
 import { preferencesAtom } from "../../state/preferences.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment, useEnvironmentScope } from "../../state/server.ts";
-import { workspaceConnections } from "../../state/threadList.ts";
+import { ownEnvironmentsAtom } from "../../state/threadList.ts";
 import { environmentProjects, environmentThreadShells } from "../../state/threads.ts";
 import { vcsEnvironment } from "../../state/vcs.ts";
 
@@ -39,7 +39,7 @@ const NO_PROJECT_WORKSPACE_MODE = Atom.make("local" as const).pipe(
 
 /** Every enabled environment, as apps/mobile's new task offers; an offline one queues the thread. */
 export const newChatTargetsAtom = Atom.make((get) =>
-  get(workspaceConnections.environmentsAtom).flatMap((environment) =>
+  get(ownEnvironmentsAtom).flatMap((environment) =>
     environment.isEnabled
       ? [
           {
