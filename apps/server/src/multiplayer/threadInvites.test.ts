@@ -670,6 +670,14 @@ it.live("a member of a commons who was also invited signs in as the one their li
       detail: `${email} is already here as Sam. Use New link on them in People.`,
     });
     const member = yield* joinCommons;
+    const sam = Effect.fnUntraced(function* (caller: Parameters<typeof multiplayer.people>[0]) {
+      const { members } = yield* multiplayer.people(caller);
+      return members.find(({ id }) => id === member.memberId);
+    });
+    expect(yield* sam(owner)).toMatchObject({ email });
+    expect(
+      yield* sam({ memberId: member.memberId, scopes: Multiplayer.MEMBER_SCOPES }),
+    ).not.toHaveProperty("email");
     // One email is one person, also with a link of their own, until they are removed.
     for (const link of [false, true]) {
       expect(yield* refusal("Other Sam", link)).toMatchObject({

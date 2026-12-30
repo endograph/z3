@@ -47,7 +47,7 @@ import { GetTheApp } from "./SharedPairing";
 import { useMultiplayerAction } from "./useMultiplayerAction";
 import { COMMONS_APP_NAME, commonsAppLink, readClientOs, whenAppStaysClosed } from "./z3App";
 
-const useBetaSignIn = () => useSyncExternalStore(betaSignIn.subscribe, betaSignIn.view);
+export const useBetaSignIn = () => useSyncExternalStore(betaSignIn.subscribe, betaSignIn.view);
 
 function HeldLinks() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the browser hands the finished sign-in to the desktop bridge

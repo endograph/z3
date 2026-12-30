@@ -127,8 +127,11 @@ const joinedThreadAtom = createJoinedThreadAtom({
 export const useJoinedThread = (ref: ScopedThreadRef | null) =>
   useAtomValue(ref === null ? NOTHING : joinedThreadAtom(ref));
 
-/** Runs a sharing action and tells the person when the server refuses it. */
-export function useMultiplayerAction(environmentId: EnvironmentId) {
+/** Runs a sharing action and tells the person when the server refuses it, or `onRefused` instead. */
+export function useMultiplayerAction(
+  environmentId: EnvironmentId,
+  onRefused?: (reason: string) => void,
+) {
   const gt = useGT();
   const m = useMessages();
   const run = useAtomCommand(multiplayerEnvironment.run, { reportFailure: false });
@@ -136,10 +139,9 @@ export function useMultiplayerAction(environmentId: EnvironmentId) {
     const result = await run({ environmentId, input });
     if (result._tag === "Success") return result.value;
     if (!isAtomCommandInterrupted(result)) {
-      Dialog.alert(
-        gt`That did not work`,
-        errorDisplayMessage(squashAtomCommandFailure(result), m) ?? gt`Try again.`,
-      );
+      const reason = errorDisplayMessage(squashAtomCommandFailure(result), m) ?? gt`Try again.`;
+      if (onRefused) onRefused(reason);
+      else Dialog.alert(gt`That did not work`, reason);
     }
     return null;
   };

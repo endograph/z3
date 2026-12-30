@@ -224,7 +224,7 @@ function SharePage({ route }: { route: { name: string; params: ScopedThreadRef }
   );
 }
 
-function LocalOnly() {
+export function LocalOnly() {
   const gt = useGT();
   return (
     <Notice

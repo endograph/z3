@@ -15,6 +15,7 @@ import { useHardwareBack } from "../../lib/backHandler";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
 import { exploreAtom } from "../../state/explore";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
+import { sharedEnvironmentsAtom } from "../multiplayer/useMultiplayer";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { openSettings } from "../settings/settings-navigation";
 
@@ -48,6 +49,11 @@ function Directory() {
   });
   const sections = exploreSections(items, query, chosen);
   const memberId = chosen?.memberId;
+  const commons = useAtomValue(sharedEnvironmentsAtom);
+  const sharedId =
+    chosen?.kind === "environments" && commons.has(chosen.environmentId)
+      ? chosen.environmentId
+      : null;
   return (
     <ScreenScrollView
       key={chosen?.key ?? "root"}
@@ -80,6 +86,19 @@ function Directory() {
               }
             >
               <AppText className="text-base text-primary">{gt`View profile`}</AppText>
+            </Pressable>
+          ) : null}
+          {sharedId !== null ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={gt({ context: "verb, lets people into a commons" })`Share`}
+              className="min-h-11 flex-row items-center gap-2"
+              onPress={() => navigation.navigate("ShareCommons", { environmentId: sharedId })}
+            >
+              <SymbolView name="person.badge.plus" size={16} tintColorClassName="accent-primary" />
+              <AppText className="text-base text-primary">
+                {gt({ context: "verb, lets people into a commons" })`Share`}
+              </AppText>
             </Pressable>
           ) : null}
         </View>

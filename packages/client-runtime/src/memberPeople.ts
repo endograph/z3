@@ -4,6 +4,7 @@ import type { MemberLink } from "@t3tools/contracts/multiplayer";
 import type {
   CommonsApp,
   Member,
+  MemberId,
   MultiplayerAction,
   MultiplayerActionResult,
   MultiplayerPeople,
@@ -31,13 +32,20 @@ export function memberActions(people: MultiplayerPeople, member: Member) {
 export interface NewMemberLink {
   readonly name: string;
   readonly token: string;
+  readonly memberId?: MemberId;
+  /** Of a new person, whose ID is not in the answer that has their link. */
+  readonly email?: string;
   /** How many devices they had, which one more tells apart from. */
   readonly devices: number;
 }
 
-// By name, since a new person's ID is not in the answer that has their link.
-const devicesOf = (people: MultiplayerPeople, name: string) =>
-  people.members.reduce((sum, member) => sum + (member.name === name ? member.devices : 0), 0);
+/** Names repeat, so they only count where nothing better tells people apart. */
+function devicesOf(people: MultiplayerPeople, who: Omit<NewMemberLink, "token" | "devices">) {
+  const count = (isThem: (member: Member) => boolean) =>
+    people.members.reduce((sum, member) => sum + (isThem(member) ? member.devices : 0), 0);
+  if (who.memberId !== undefined) return count(({ id }) => id === who.memberId);
+  return count(({ name }) => name === who.name);
+}
 
 /** Null when the server's answer has no link to send. */
 export function newMemberLink(
@@ -48,18 +56,30 @@ export function newMemberLink(
 ): NewMemberLink | null {
   const token =
     result.token ?? (action.type === "member.invite" ? COMMONS_SIGN_IN_CODE : undefined);
-  return token === undefined ? null : { name, token, devices: devicesOf(people, name) };
+  if (token === undefined) return null;
+  const who = {
+    name,
+    ...(action.type === "device.link" ? { memberId: action.memberId ?? people.me } : {}),
+    ...(action.type === "member.invite" && action.email !== null ? { email: action.email } : {}),
+  };
+  return { ...who, token, devices: devicesOf(people, who) };
 }
 
-/** It works once, so it is used when that person has one more device. */
-export const isMemberLinkUsed = (people: MultiplayerPeople, link: NewMemberLink) =>
-  devicesOf(people, link.name) > link.devices;
+/**
+ * A one-time link is used when that person has one more device. The one that only opens sign-in is
+ * the same for everyone and never is.
+ */
+export function isMemberLinkUsed(people: MultiplayerPeople, link: NewMemberLink) {
+  if (isSignInLink(link.token)) return false;
+  // Someone new starts without devices. Older servers send no emails with members.
+  const invited = listedMembers(people).find(
+    ({ email }) => email !== undefined && email === link.email,
+  );
+  return invited ? invited.devices > 0 : devicesOf(people, link) > link.devices;
+}
 
 /** Whether a link only opens sign-in, and the invited email or key is what lets someone in. */
 export const isSignInLink = (token: string) => token === "" || token.startsWith("z3m_");
-
-/** With no email or key to check, only a secret link can let someone in. */
-export const invitationNeedsLink = (email: string, keys: string) => !email.trim() && !keys.trim();
 
 export function memberLinkDescription(link: Pick<MemberLink, "access" | "enrollDevices">, m: M) {
   const levels = {
