@@ -3923,6 +3923,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               threadTitle: thread.title,
               current: getThreadAvatar(threadKey, currentTags),
               environmentId: threadRef.environmentId,
+              threadId: threadRef.threadId,
               projectCwd: threadProjectGroup?.workspaceRoot ?? null,
               projectName: threadProjectGroup?.displayName ?? null,
               canUploadAsset: canWriteTags,

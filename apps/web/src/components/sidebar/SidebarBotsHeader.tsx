@@ -137,6 +137,7 @@ export const SidebarBotsHeader = memo(function SidebarBotsHeader(props: {
                       <ThreadAvatar
                         avatar={resolvedAvatar.avatar}
                         environmentId={thread.environmentId}
+                        threadId={thread.id}
                         project={null}
                         showProjectBadge={false}
                         className="size-[32px]"

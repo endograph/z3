@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ThreadAvatar } from "@t3tools/contracts/threadAvatarTag";
 
 /**
@@ -13,6 +13,7 @@ export interface ThreadAvatarDialogRequest {
   readonly threadTitle: string;
   readonly current: ThreadAvatar | null;
   readonly environmentId?: EnvironmentId | undefined;
+  readonly threadId?: ThreadId | undefined;
   readonly projectCwd?: string | null | undefined;
   readonly projectName?: string | null | undefined;
   readonly canUploadAsset?: boolean | undefined;
@@ -57,6 +58,7 @@ export function requestThreadAvatar(input: {
   readonly threadTitle: string;
   readonly current: ThreadAvatar | null;
   readonly environmentId?: EnvironmentId | undefined;
+  readonly threadId?: ThreadId | undefined;
   readonly projectCwd?: string | null | undefined;
   readonly projectName?: string | null | undefined;
   readonly canUploadAsset?: boolean | undefined;
@@ -67,6 +69,7 @@ export function requestThreadAvatar(input: {
       threadTitle: input.threadTitle,
       current: input.current,
       environmentId: input.environmentId,
+      threadId: input.threadId,
       projectCwd: input.projectCwd,
       projectName: input.projectName,
       canUploadAsset: input.canUploadAsset,

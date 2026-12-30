@@ -693,6 +693,7 @@ function StatusDialogBody({
                               <ThreadAvatar
                                 avatar={resolvedAvatar.avatar}
                                 environmentId={thread.environmentId}
+                                threadId={thread.id}
                                 project={null}
                                 showProjectBadge={false}
                                 className="size-4.5"
