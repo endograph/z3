@@ -21,6 +21,10 @@ import { IssueTrackerKind } from "@t3tools/contracts/issue";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
+import {
+  CLASSIC_STORED_SIDEBAR_ROW_LAYOUT,
+  DEFAULT_STORED_SIDEBAR_ROW_LAYOUT,
+} from "@t3tools/shared/sidebarRowLayout";
 import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -1219,13 +1223,14 @@ describe("sidebar thread card layout", () => {
   const RUNNING_TERMINALS = ["term-1"];
   // Heights per thread state, in the order above, including the li's py-0.5.
   it.each([
-    { name: "default", layout: {}, heights: [82, 82, 82, 82, 82] },
+    { name: "default", layout: {}, heights: [64, 64, 64, 64, 64] },
+    { name: "Classic", layout: CLASSIC_STORED_SIDEBAR_ROW_LAYOUT, heights: [82, 82, 82, 82, 82] },
     // Heights are measured back at the 16px default, so the card must scale with its contents.
     {
       name: "default, 20px interface font",
       layout: {},
       fontSize: 20,
-      heights: [82, 82, 82, 82, 82],
+      heights: [64, 64, 64, 64, 64],
     },
     {
       name: "everything on one line",
@@ -1599,6 +1604,156 @@ describe("sidebar thread card layout", () => {
       await userEvent.hover(card);
       expect(overflowingParts(card), `${state} hovered`).toEqual([]);
     }
+  });
+
+  // Row controls replace the time on hover. They must not take room from the badges, which would
+  // move or disappear under the pointer.
+  it.each([
+    { name: "Compact", layout: {}, showsNumber: false },
+    {
+      name: "Compact with the pull request number",
+      layout: {
+        ...DEFAULT_STORED_SIDEBAR_ROW_LAYOUT,
+        top: DEFAULT_STORED_SIDEBAR_ROW_LAYOUT.top.map((item) =>
+          item === "pullRequest:compact" ? "pullRequest" : item,
+        ),
+      },
+      showsNumber: true,
+    },
+  ])("keeps every badge in place on hover, and drops badges whole: $name", async (row) => {
+    await using _viewport = await useDesktopViewport();
+    using stack = new DisposableStack();
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarRowLayout: row.layout });
+    const proj = project("t3code");
+    vi.mocked(useEnvironmentIdentities).mockReturnValue([
+      { environmentId: proj.environmentId, label: "This Mac" },
+    ]);
+    stack.defer(() => vi.mocked(useEnvironmentIdentities).mockRestore());
+    const linkedAt = "2026-01-01T00:00:00.000Z";
+    const pullRequest = {
+      host: "github.com",
+      repository: "pingdotgg/t3code",
+      number: 4242,
+      url: "https://github.com/pingdotgg/t3code/pull/4242",
+      source: "manual" as const,
+      linkedAt,
+      snapshot: null,
+      stack: null,
+    };
+    const issue = {
+      tracker: IssueTrackerKind.make("linear"),
+      host: "linear.app",
+      scope: "example",
+      key: "SHOP-318",
+      projectId: proj.id,
+      url: "https://linear.app/example/issue/SHOP-318",
+      source: "manual" as const,
+      linkedAt,
+      displayKey: "SHOP-318",
+      title: "Login redirect loops",
+    };
+    const thread = (id: string, traits: Partial<Parameters<typeof makeThreadFixture>[0]>) =>
+      makeThreadFixture({
+        environmentId: proj.environmentId,
+        id: ThreadId.make(id),
+        projectId: proj.id,
+        title: `Thread ${id}`,
+        pullRequests: [pullRequest],
+        ...traits,
+      });
+    const threads = [
+      thread("pr", {}),
+      thread("pr-issue", { issues: [issue] }),
+      thread("crowded", {
+        issues: [issue],
+        pinnedAt: linkedAt,
+        runningSubagentCount: 3,
+        runtime: {
+          status: "running",
+          activeRunId: RunId.make("run-active"),
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          providerName: "codex",
+          lastError: null,
+          updatedAt: linkedAt,
+        },
+      }),
+    ];
+    vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([proj.environmentId]));
+    vi.mocked(useProjects).mockReturnValue([proj]);
+    vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    await using screen = await render(
+      <SidebarProvider>
+        <div data-testid="frame" className="flex w-64 min-w-0 flex-col overflow-hidden">
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </div>
+      </SidebarProvider>,
+    );
+    const badges = (card: HTMLElement) =>
+      [
+        ...card.querySelectorAll<HTMLElement>(
+          '[aria-label^="PR #"], [aria-label^="Issue "], [aria-label*="subagents"]',
+        ),
+      ].map((badge) => {
+        const { left, width, bottom } = badge.getBoundingClientRect();
+        const icon = badge.querySelector("svg")!.getBoundingClientRect();
+        // Past its one-line box, a wrapped icon is clipped away.
+        const iconShows = icon.top < bottom && width > 0;
+        if (iconShows) expect(icon.right, "icon cut").toBeLessThanOrEqual(left + width + 0.5);
+        return { label: badge.getAttribute("aria-label"), left, width, iconShows };
+      });
+    for (const { id } of threads) {
+      const card = () =>
+        screen.container.querySelector<HTMLElement>(
+          `[data-thread-item$="${id}"] [data-testid=sidebar-row-card]`,
+        )!;
+      await expect.poll(card).not.toBeNull();
+      const settle = card().querySelector<HTMLElement>('[aria-label="Settle thread"]')!;
+      const controls = settle.parentElement!;
+      await userEvent.unhover(card());
+      expect(getComputedStyle(controls).opacity, id).toBe("0");
+      const atRest = badges(card());
+      expect(atRest.length, id).toBe({ pr: 1, "pr-issue": 2, crowded: 3 }[id as string]);
+      await userEvent.hover(card());
+      expect(getComputedStyle(controls).opacity, id).toBe("1");
+      expect(badges(card()), id).toEqual(atRest);
+      const badge = card().querySelector<HTMLElement>('[aria-label^="PR #4242"]')!;
+      if (!row.showsNumber) {
+        expect(badge.textContent, id).toBe("");
+        expect(atRest.find(({ label }) => label?.startsWith("PR #"))?.iconShows, id).toBe(true);
+      } else if (id === "pr") {
+        const number = badge.querySelector<HTMLElement>("span > span")!;
+        expect(number.scrollWidth).toBeLessThanOrEqual(number.clientWidth);
+        expect(number.getBoundingClientRect().top).toBeLessThan(
+          number.closest("a")!.getBoundingClientRect().bottom - 2,
+        );
+      }
+    }
+    const frame = screen.getByTestId("frame").element() as HTMLElement;
+    let droppedIssues = 0;
+    const cards = [
+      ...screen.container.querySelectorAll<HTMLElement>("[data-testid=sidebar-row-card]"),
+    ];
+    for (let width = 208; width <= 320; width += 4) {
+      frame.style.width = `${width}px`;
+      cards.forEach((card) => {
+        const shown = badges(card);
+        const issue = shown.at(-1)!;
+        // A dropped issue leaves no gap, which would cost the badges before it their room.
+        if (issue.label?.startsWith("Issue ") && issue.width === 0) {
+          const before = shown.at(-2)!;
+          expect(issue.left, `gap at ${width}px`).toBeLessThan(before.left + before.width + 1);
+          droppedIssues++;
+        }
+      });
+    }
+    expect(droppedIssues).toBeGreaterThan(0);
   });
 
   it("shows the running subagents badge on a Working thread with no pending background tasks", async () => {
