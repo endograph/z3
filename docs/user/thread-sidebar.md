@@ -4,9 +4,23 @@ Use a separate thread for each task. Choose **New worktree** when a task needs i
 
 ## Filter the thread list
 
-On web and desktop, open **Projects** beside Search. If you have multiple environments, expand **All environments** and uncheck the ones you want to hide. This also hides their drafts and search results. Check **All environments** to show everything again.
+On web and desktop, click the workspace name at the left of the search row or press **⌘⌥J** on Mac or **Ctrl+Alt+J** on Windows and Linux. You can also search for a saved workspace by name in the command palette. Switching workspaces keeps the current thread open and updates the sidebar and its search results. Choose **Home** to clear the filters. Bots and Attention stay global.
+
+Choose a project in the workspace picker for a quick **Custom** view, or click **Custom filters** between Search and New thread to combine people, projects and environments. If you have multiple environments, expand **All environments** and uncheck the ones you want to hide. This also hides their drafts and search results. Check **All environments** to show everything again.
 
 The app remembers your choices on this device. New environments appear by default. If you hide the last environment that contains your selected project, the filter switches to **All projects**. If you uncheck every environment, the app remembers the project and restores it when you select an environment that contains it.
+
+On mobile, tap the filter beside Search.
+
+**Me** includes your threads and the ones you watch, across all projects and environments. Choose **Everyone** to include other people's threads, or select individual people. Choose projects and environments to narrow the list, then tap **Apply**.
+
+Choose **Add OR group** to include threads that match another set of filters. A thread must match all three fields in at least one group. For example, choose **Everyone** and a project in the first group, then choose **Everyone** and a commons under **Environments** in the second. Threads that match both appear once. **Remove group** drops one set of filters, and **Reset** returns to a single **Me** group.
+
+On mobile, to keep a view on this device, choose **Save as workspace**, accept or edit the suggested name and tap **Apply**. Tap the workspace name next to **z3** to switch views. Unsaved filters appear as **Custom** until you change filters or switch workspaces. **Home** restores the original view. On iPhone and iPad, you can also pull the Attention handle inward and down to open Workspaces. The bots row stays visible across workspaces. Deleting a workspace leaves its threads and watches alone.
+
+You can also ask an agent on your server to create, list, rename, change or delete saved chat workspaces. For example, “Save a chat workspace called Launch with everyone’s threads in the Storefront project or the Design commons.” The server where you ask owns the workspace. Server workspaces appear on desktop, web and mobile. When you have multiple servers, the picker shows which one owns each workspace. Ask an agent on that server to change it. Your phone can be offline while the agent works.
+
+Selecting a workspace affects only that device. If the agent changes the selected workspace, its filters update when the device syncs. Deleting it returns that device to **Home**. The agent can’t see or change workspaces you saved only on your device.
 
 ## Start a thread
 

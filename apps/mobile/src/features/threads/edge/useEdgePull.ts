@@ -104,7 +104,7 @@ export function useEdgePull(input: {
       "worklet";
       progress.set(edgeDragProgress(false, dx, span));
       const current = target.get();
-      const next = resolveEdgeTarget({ current, dx, dy: Math.min(dy, 0), ...room() });
+      const next = resolveEdgeTarget({ current, dx, dy, ...room() });
       if (next !== current) {
         show(next, true);
         guideShown.set(true);
@@ -121,7 +121,7 @@ export function useEdgePull(input: {
       const current = target.get();
       const next = pull.canceled
         ? current
-        : resolveReleasedEdgeTarget({ current, ...pull, dy: Math.min(pull.dy, 0), ...room() });
+        : resolveReleasedEdgeTarget({ current, ...pull, ...room() });
       if (next !== current) {
         show(next, true);
         runOnJS(onTarget)(next);

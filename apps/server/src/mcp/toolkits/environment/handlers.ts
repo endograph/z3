@@ -8,9 +8,13 @@ import type {
 import type { ProjectId, SecretRef } from "@t3tools/contracts/baseSchemas";
 import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
-import type { ServerSettings } from "@t3tools/contracts/settings";
+import { CurrentPerson } from "../../../multiplayer/CurrentPerson.ts";
+import { OWNER_MEMBER_ID } from "@t3tools/contracts/multiplayer";
+import type { SavedChatWorkspace, ServerSettings } from "@t3tools/contracts/settings";
 import { mcpServerStartsEagerly } from "@t3tools/shared/agentTools";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import * as Environment from "../../../environment/ServerEnvironment.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
@@ -306,7 +310,87 @@ const access = Effect.gen(function* () {
     });
   return { ...context, descriptor, settings: yield* Settings.ServerSettingsService };
 });
+const invalidWorkspace = (message: string) =>
+  new OrchestratorMcpFailure({ code: "invalid_request", message });
+const workspaceAccess = Effect.gen(function* () {
+  const { scope, settings } = yield* access;
+  const person = yield* CurrentPerson;
+  if (scope.client?.linked || (person && person.id !== OWNER_MEMBER_ID))
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: "Only the server owner can manage saved chat workspaces here.",
+    });
+  return settings;
+});
+const changeWorkspace = Effect.fn("ChatWorkspaces.change")(function* (
+  input: { id?: string; name?: string; groups?: SavedChatWorkspace["groups"] },
+  id: string,
+  remove: boolean,
+  check: Effect.Effect<
+    unknown,
+    OrchestratorMcpFailure,
+    Effect.Services<ReturnType<typeof readCaller>>
+  >,
+) {
+  const scope = yield* McpInvocationContext.McpInvocationContext;
+  const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+  const write = Effect.gen(function* () {
+    yield* check;
+    const settings = yield* workspaceAccess;
+    const { chatWorkspaces: current } = yield* settings.getSettings.pipe(
+      Effect.mapError(unavailable),
+    );
+    const previous = current.find((w) => w.id === input.id);
+    if (input.id !== undefined && !previous)
+      return yield* invalidWorkspace("Unknown workspace. Call t3_chat_workspace_list.");
+    const name = input.name?.trim() ?? previous?.name;
+    const groups = input.groups ?? previous?.groups;
+    if (!name || !groups)
+      return yield* invalidWorkspace("Supply a name and at least one group to create a workspace.");
+    if (!remove && current.some((w) => w.id !== id && w.name.toLowerCase() === name.toLowerCase()))
+      return yield* invalidWorkspace("A workspace already has that name.");
+    if (!previous && current.length >= 100)
+      return yield* invalidWorkspace("This server has reached its workspace limit.");
+    const workspace = { id, name, groups };
+    const next = remove
+      ? current.filter((w) => w.id !== id)
+      : previous
+        ? current.map((w) => (w.id === id ? workspace : w))
+        : [...current, workspace];
+    const saved = yield* settings
+      .updateSettings({ chatWorkspaces: next }, (snapshot) =>
+        Equal.equals(snapshot.chatWorkspaces, current),
+      )
+      .pipe(Effect.mapError(unavailable));
+    if (!Equal.equals(saved.chatWorkspaces, next))
+      return yield* invalidWorkspace("Workspaces changed. List them again before retrying.");
+    return workspace;
+  });
+  return yield* scope.thread ? executor.withLock(scope.thread.threadId, write) : write;
+});
 export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
+  t3_chat_workspace_list: McpToolAccess.reads(() =>
+    Effect.gen(function* () {
+      const settings = yield* workspaceAccess;
+      return {
+        workspaces: (yield* settings.getSettings.pipe(Effect.mapError(unavailable))).chatWorkspaces,
+      };
+    }),
+  ),
+  t3_chat_workspace_set: McpToolAccess.writesEnvironment(
+    (input, check) =>
+      Effect.gen(function* () {
+        const random = yield* SecureRandom.SecureRandom;
+        const id = input.id ?? (yield* random.uuidV4().pipe(Effect.orDie));
+        return { workspace: yield* changeWorkspace(input, id, false, check) };
+      }),
+    { people: "owner" },
+  ),
+  t3_chat_workspace_delete: McpToolAccess.writesEnvironment(
+    (input, check) =>
+      changeWorkspace(input, input.id, true, check).pipe(Effect.as({ id: input.id })),
+    { people: "owner" },
+  ),
   t3_environment_read: McpToolAccess.reads(() =>
     Effect.gen(function* () {
       const { descriptor, settings } = yield* access;

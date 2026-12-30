@@ -1,4 +1,15 @@
-import { MACHINE_SYMBOLS } from "@t3tools/client-runtime/machine-symbols";
+import {
+  activeFilter,
+  applyFilter,
+  showInvitations,
+  filterOwnTasks,
+  workspaceRows,
+  workspaceIndex,
+  workspaceLabel,
+  defaultFilter,
+} from "@t3tools/client-runtime/state/thread-workspaces";
+import { partitionBotThreads, sortBotThreads } from "@t3tools/client-runtime/state/bots";
+import { sharedPeople } from "./WorkspacesScreen.tsx";
 import { foldSearchText } from "@t3tools/shared/path";
 import { peerNoticeMessage } from "@t3tools/client-runtime/member-people";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -69,14 +80,10 @@ import {
   homeProjectIconFallbacksByKey,
   resolveHomeProjectFilterScope,
   resolveProjectFolderNewThreadProject,
-  sortHomeProjectScopes,
   toProjectFolderGroups,
   type HomeProjectScope,
 } from "@t3tools/client-runtime/state/home-project-scopes";
-import {
-  pickableProjectGroups,
-  sameProjects,
-} from "@t3tools/client-runtime/state/project-grouping";
+import { sameProjects } from "@t3tools/client-runtime/state/project-grouping";
 import { createThreadRowProviderInstanceResolver } from "@t3tools/client-runtime/state/thread-provider-instance";
 import {
   MOBILE_DEFAULT_STORED_LAYOUT,
@@ -157,22 +164,19 @@ import {
   searchThreadShellsAtom,
   quietThreadSyncAtom,
   steadyNavigationThreadShellsAtom,
+  navigationShells,
   staleThreadRowEnvironmentIdsAtom,
   syncingThreadsEnvironmentIdsAtom,
   useSidebarRowThreadKey,
   useThreadListOnScreen,
 } from "../../state/threads.ts";
 import { type ChipButton, MenuChips } from "../../ui/MenuChips.tsx";
-import {
-  type FilterGroup,
-  filterGroup,
-  filterMenu,
-  NavigationBar,
-  useSearchField,
-} from "../../ui/NavigationBar.tsx";
+import { type FilterGroup, NavigationBar, useSearchField } from "../../ui/NavigationBar.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { ACCESS_ENDED, ACCESS_ENDED_DETAIL } from "@t3tools/client-runtime/state/thread-access";
+
 import { threadWatches } from "../../state/threadWatches.ts";
+
 import { impactHaptic, isListScrolling, waitForScrollIdle } from "../../ui/uikit.ts";
 import {
   SharedWithYou,
@@ -186,6 +190,7 @@ import { ThreadListSelectionBar } from "./ThreadListSelectionBar.tsx";
 import { ThreadSearchRecents } from "./ThreadSearchRecents.tsx";
 import {
   openAppLink,
+  openWorkspaces,
   openNewChatWithDraft,
   useSelectedSplitDetail,
 } from "../../navigation/rootNavigation.ts";
@@ -701,19 +706,44 @@ function ChatsContent() {
   // Results read live rows, so the held list is off screen and catches up meanwhile.
   useThreadListOnScreen(focused && !searching);
   const shells = useAtomValueWhileVisible(
-    searching
-      ? searchThreadShellsAtom
-      : steadyNavigationThreadShellsAtom,
+    searching ? searchThreadShellsAtom : navigationShells,
     focused,
   );
   const launching = useAtomValueWhileVisible(launchingChatsAtom, focused);
-  const threads = useMemo(() => withLaunchingThreads(shells, launching), [shells, launching]);
+  const watched = useAtomValueWhileVisible(threadWatches.rowsAtom, focused);
+  const preferences = useAtomValueWhileVisible(preferencesAtom, focused);
+  const shared = useAtomValueWhileVisible(sharedPeople, focused);
+  const filter = activeFilter(preferences.threadListFilters);
+  const workspaceData = useMemo(
+    () => workspaceRows(filter, withLaunchingThreads(shells, launching), shared, watched),
+    [filter, shells, launching, shared, watched],
+  );
+  const now = useThreadListNow(workspaceData.threads, focused);
+  const { bots, nonBots: threads } = useMemo(
+    () =>
+      searching
+        ? { bots: [], nonBots: workspaceData.threads }
+        : partitionBotThreads({ ...workspaceData, now, environmentId: null }),
+    [workspaceData, now, searching],
+  );
+  const botChips = useMemo(
+    () =>
+      sortBotThreads(bots, Date.parse(now)).map((thread) => ({
+        id: JSON.stringify([thread.environmentId, thread.id]),
+        label: thread.title,
+        icon: "bolt.fill",
+        onPress: () =>
+          openAppLink({ kind: "thread", environmentId: thread.environmentId, threadId: thread.id }),
+      })),
+    [bots, now],
+  );
   const activeDraftKey = useAtomValue(newChatDraftAtom, (draft) =>
     inSidebar && selectedSplitDetail?.name === "NewChat" && draft !== null
       ? `${draft.environmentId}:${draft.threadId}`
       : undefined,
   );
-  const allPendingTasks = useAtomValueWhileVisible(pendingTasksAtom(activeDraftKey), focused);
+  const tasks = useAtomValueWhileVisible(pendingTasksAtom(activeDraftKey), focused);
+  const allPendingTasks = useMemo(() => filterOwnTasks(filter, tasks), [filter, tasks]);
   const pendingOrder = useAtomValue(pendingThreadOrderAtom);
   const projects = useAtomValueWhileVisible(environmentProjects.projectsAtom, focused);
   const workspaceState = useAtomValue(workspaceStateAtom);
@@ -724,7 +754,6 @@ function ChatsContent() {
     threadGroupEnvironmentIdsAtom,
     focused,
   );
-  const preferences = useAtomValueWhileVisible(preferencesAtom, focused);
   const connectionStatus = useConnectionStatus();
   const changeQuery = useCallback((text: string) => {
     setActiveThreadSearch(text);
@@ -733,7 +762,6 @@ function ChatsContent() {
   const searchField = useSearchField();
   const [searchOpen, setSearchOpen] = useState(false);
 
-  // apps/mobile's list chips: one machine or all, one project group or all, saved across launches.
   const connectedEnvironments = environments.filter(
     (environment) => environment.connectionState === "connected",
   );
@@ -750,6 +778,8 @@ function ChatsContent() {
     [environments],
   );
   const savedFilters = preferences.threadListFilters;
+  const selectedWorkspace = workspaceIndex(savedFilters);
+  const home = m(msg("Home"));
   const environmentFilter: EnvironmentId | "all" =
     savedFilters.environmentId !== null &&
     filterEnvironments.some(
@@ -770,70 +800,13 @@ function ChatsContent() {
       ),
     [projects, environmentFilter, projectGroupingMode, m],
   );
-  const projectOptions = useMemo(
-    () =>
-      pickableProjectGroups(
-        sortHomeProjectScopes({
-          scopes: projectScopes,
-          threads,
-          pendingTasks: [],
-          projectSortOrder: "updated_at",
-        }),
-      ),
-    [projectScopes, threads],
-  );
   const projectScope = resolveHomeProjectFilterScope(projectScopes, projects, {
     selectedProjectKey: savedFilters.projectKey,
     projectGroupingMode,
   });
   const projectFilter = projectScope?.key ?? "all";
   const projectRefs = projectScope?.projectRefs ?? null;
-  const saveFilters = useCallback(
-    (patch: Partial<typeof savedFilters>) =>
-      void savePreferences({
-        threadListFilters: { ...readPreferences().threadListFilters, ...patch },
-      }),
-    [],
-  );
   const machineByEnvironmentId = listEnvironments.machineByEnvironmentId;
-  const { chipGroups, chipsKey } = useMemo(() => {
-    const chipGroups = [
-      filterGroup(
-        m(msg({ context: "filter menu heading" })`Environment`),
-        [
-          { value: "all" as const, label: m(msg("All environments")) },
-          ...filterEnvironments.map((environment) => ({
-            value: environment.environmentId,
-            label: environment.environmentLabel,
-            systemImage:
-              MACHINE_SYMBOLS[machineByEnvironmentId.get(environment.environmentId) ?? "server"],
-          })),
-        ],
-        environmentFilter,
-        (value) => saveFilters({ environmentId: value === "all" ? null : value }),
-      ),
-      filterGroup(
-        m(msg({ context: "filter menu heading" })`Project`),
-        [
-          { value: "all", label: m(msg("All projects")) },
-          ...projectOptions.map((scope) => ({ value: scope.key, label: scope.title })),
-        ],
-        projectFilter,
-        (value) => saveFilters({ projectKey: value === "all" ? null : value }),
-      ),
-    ];
-    return { chipGroups, chipsKey: JSON.stringify(chipGroups.map((group) => group.items)) };
-  }, [
-    environmentFilter,
-    filterEnvironments,
-    m,
-    machineByEnvironmentId,
-    projectFilter,
-    projectOptions,
-    saveFilters,
-  ]);
-  const listChips: ReadonlyArray<FilterGroup | ChipButton> = chipGroups;
-
   const searchEnvironmentIds =
     environmentFilter === "all"
       ? connectedEnvironments.map((environment) => environment.environmentId)
@@ -919,7 +892,7 @@ function ChatsContent() {
 
   const [settledVisibleCount, setSettledVisibleCount] = useState(THREAD_LIST_SETTLED_INITIAL_COUNT);
   const [selection, setSelection] = useState<ThreadSelectionState>(IDLE_THREAD_SELECTION);
-  const settledResetKey = `${environmentFilter}:${projectFilter}:${searchQuery}`;
+  const settledResetKey = JSON.stringify([filter, projectFilter, searchQuery]);
   const [lastSettledResetKey, setLastSettledResetKey] = useState(settledResetKey);
   const resetSelection = lastSettledResetKey !== settledResetKey;
   if (resetSelection) {
@@ -927,7 +900,6 @@ function ChatsContent() {
     setSettledVisibleCount(THREAD_LIST_SETTLED_INITIAL_COUNT);
   }
 
-  const now = useThreadListNow(threads, focused);
   const layoutTime = threadListLayoutTime({ threads, now, searchQuery: query });
   const workingShelfEnabled = preferences.workingShelfEnabled;
   const boringSidebarEnabled = preferences.boringSidebarEnabled;
@@ -1277,12 +1249,12 @@ function ChatsContent() {
   }, [visibleKeys]);
 
   const hasVisibleThreads = visibleThreads.length > 0;
+
   const sharedRows = useAtomValueWhileVisible(sharedWithYouAtom, focused);
-  const showsShared = sharedRows.length > 0 && !searching;
+  const showsShared = sharedRows.length > 0 && !searching && showInvitations(filter);
   const { rowChips, rowChipsKey } = useMemo(() => {
     const groups: ReadonlyArray<FilterGroup | ChipButton> = hasVisibleThreads
       ? [
-          ...listChips,
           {
             id: "select-threads",
             label: m(msg({ context: "verb, enters multi-select mode for threads" })`Select`),
@@ -1291,13 +1263,14 @@ function ChatsContent() {
             onPress: selectionMode ? cancelSelection : () => startMultiSelect(),
           },
         ]
-      : listChips;
+      : [];
     return {
-      rowChips: groups,
-      rowChipsKey: `${chipsKey}:select=${hasVisibleThreads ? (selectionMode ? "on" : "off") : "none"}`,
+      rowChips: Platform.OS === "android" || environmentCount === 0 ? [] : groups,
+      rowChipsKey: `select=${hasVisibleThreads ? (selectionMode ? "on" : "off") : "none"}`,
     };
   }, [
     environmentCount,
+
     hasVisibleThreads,
     m,
     selectionMode,
@@ -1531,6 +1504,8 @@ function ChatsContent() {
   );
 
   const hasAnyThreads =
+    Boolean(savedFilters.saved?.length || savedFilters.active) ||
+    bots.length > 0 ||
     sharedRows.length > 0 ||
     threads.some((thread) => thread.archivedAt === null) ||
     allPendingTasks.length > 0 ||
@@ -1556,7 +1531,7 @@ function ChatsContent() {
   useLayoutEffect(() => {
     if (!focused || !hasAnyThreads) return;
     const chips =
-      environmentCount > 0 && rowChips.length > 0
+      rowChips.length > 0
         ? [
             {
               type: "chips" as const,
@@ -1770,8 +1745,7 @@ function ChatsContent() {
     }
     changeQuery(text);
   };
-  // Android keeps Environment and Project in this menu; iOS shows them as chips above the list.
-  const headerFilterGroups = Platform.OS === "android" && environmentCount > 0 ? chipGroups : [];
+
   const searchHistory = preferences.threadSearchHistory;
   const showSearchRecents = searchOpen && query === "" && searchHistory.length > 0;
   const openEnvironments = () =>
@@ -1825,7 +1799,13 @@ function ChatsContent() {
       environmentFilter === "all" ? null : environmentFilter,
     );
     if (next === null) return false;
-    saveFilters({ environmentId: next, projectKey: null });
+    void savePreferences({
+      threadListFilters: applyFilter(savedFilters, {
+        users: filter.users,
+        environments: [next],
+        projects: [],
+      }),
+    });
     return true;
   });
 
@@ -1927,8 +1907,33 @@ function ChatsContent() {
       {focused ? null : <HiddenInboxObserver searching={searching} />}
       <NavigationBar
         title={{
-          text: "T3 Code",
-          brand: true,
+          text: "z3  " + workspaceLabel(savedFilters, { home, custom: m(msg("Custom")) }),
+          menu: {
+            items: [
+              { id: "home", title: home, group: "workspaces", on: selectedWorkspace === 0 },
+              ...(savedFilters.saved ?? []).map(({ name, serverLabel }, i) => ({
+                id: String(i),
+                title: name,
+                ...(serverLabel ? { subtitle: serverLabel } : {}),
+                group: "workspaces",
+                on: selectedWorkspace === i + 1,
+              })),
+              { id: "manage", title: m(msg("Workspaces")), group: "manage", on: false },
+            ],
+            onSelect: (id) => {
+              if (id === "manage") return openWorkspaces();
+              const next = id === "home" ? defaultFilter : savedFilters.saved?.[Number(id)]?.filter;
+              if (next)
+                void savePreferences({
+                  threadListFilters: applyFilter(
+                    savedFilters,
+                    next,
+                    undefined,
+                    savedFilters.saved?.[Number(id)]?.serverKey,
+                  ),
+                });
+            },
+          },
           ...(connectionStatus === null
             ? {}
             : {
@@ -1946,7 +1951,19 @@ function ChatsContent() {
           onActiveChange: setSearchOpen,
           field: searchField,
         }}
-        {...(headerFilterGroups.length > 0 ? { filters: filterMenu(headerFilterGroups) } : {})}
+        actions={{
+          items: [
+            {
+              id: "filters",
+              title: m(msg("Filter threads")),
+              systemImage:
+                selectedWorkspace === 0
+                  ? "line.3.horizontal.decrease.circle"
+                  : "line.3.horizontal.decrease.circle.fill",
+            },
+          ],
+          onSelect: () => stackNavigation.push("ThreadFilters", undefined),
+        }}
         {...(Platform.OS === "android" && hasVisibleThreads && !selectionMode
           ? {
               menu: {
@@ -1964,6 +1981,8 @@ function ChatsContent() {
           : {})}
         railCompose
       />
+      {botChips.length ? <MenuChips groups={botChips} inset={20} /> : null}
+
       {hasAnyThreads ? (
         chatsList
       ) : (
@@ -1977,6 +1996,7 @@ function ChatsContent() {
             : {})}
         />
       )}
+
       {showSearchRecents ? (
         <View
           layout={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}

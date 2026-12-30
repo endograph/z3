@@ -1,5 +1,3 @@
-import type { AppBarMenuItem } from "../../../components/ui/AppBar.types";
-
 /** The header of the workspace thread list, on Home and in the sidebar column. */
 export interface WorkspaceListHeaderProps {
   /** Spoken for the brand title, such as "T3 Code, Threads". */
@@ -13,10 +11,7 @@ export interface WorkspaceListHeaderProps {
     readonly placeholder: string;
     readonly accessibilityLabel: string;
   };
-  readonly filter: {
-    readonly customized: boolean;
-    readonly items: ReadonlyArray<AppBarMenuItem>;
-  };
+  readonly customized: boolean;
   /** iOS: a settings button. Android reaches Settings from the workspace navigation. */
   readonly onOpenSettings?: () => void;
   /**

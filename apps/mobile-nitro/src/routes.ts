@@ -23,6 +23,7 @@ import type { SourceControlProviderKind } from "@t3tools/contracts/sourceControl
 
 /** The root stack: just the tabs. `Tabs` params open a screen in a tab's stack. */
 export type RootRoutes = {
+  Workspaces: undefined;
   Tabs:
     | {
         readonly screen: keyof TabRoutes;
@@ -268,6 +269,7 @@ export type DetailRoutes = AddProjectRoutes & {
   };
   NativeChildWork: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
   ThreadGroupEdit: ThreadGroup;
+  ThreadFilters: undefined;
   ThreadArrangement: undefined;
   /** apps/mobile's composer `/usage`: the limits behind the thread's current provider. */
   /** A linked environment's thread, read-only through `viaEnvironmentId`'s link. */
