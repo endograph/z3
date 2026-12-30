@@ -947,12 +947,7 @@ export const layerWithOptions = (
         Option.isNone(personalToolsRelay) ||
         Option.isNone(multiplayer)
           ? Effect.succeed(NO_PERSONAL_SERVERS)
-          : personalServersOf(
-              multiplayer.value,
-              personalToolsRelay.value,
-              settings,
-              thread,
-            );
+          : personalServersOf(multiplayer.value, personalToolsRelay.value, settings, thread);
       const withPersonal = (fingerprint: string, personal: ReadonlyMap<string, string>) =>
         personal.size === 0 ? fingerprint : `${fingerprint} ${JSON.stringify([...personal])}`;
       const mcpPrepareLock = yield* KeyedLock.make<ThreadId>();
