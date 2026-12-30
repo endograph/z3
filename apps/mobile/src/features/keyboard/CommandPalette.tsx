@@ -1,7 +1,10 @@
+import { useNavigation } from "@react-navigation/native";
+import { watchLabel } from "@t3tools/client-runtime/state/thread-watches";
+import { threadWatches } from "../../state/threadWatches";
+import { appAtomRegistry } from "../../state/atom-registry";
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { uuidv4 } from "../../lib/uuid";
-import { useNavigation } from "@react-navigation/native";
 import {
   filterSearchableThreads,
   leadFor,
@@ -251,6 +254,7 @@ export function CommandPalette(props: {
 }) {
   const navigation = useNavigation();
   const gt = useGT();
+  const m = useMessages();
   const selectTab = useSelectWorkspaceTab();
   const { themeVariables } = useAppearancePreferences();
   const selectDetail = useSelectWorkspaceDetail();
@@ -323,6 +327,7 @@ export function CommandPalette(props: {
     serverConfigs.get(triageEnvironmentId)?.environment.capabilities.triage === true;
   const canShareWithGuest = useCanShareWithGuest(activeThreadRef?.environmentId ?? null);
   const canMoveThreads = useCanMoveThreads(activeThreadRef?.environmentId ?? null);
+  const watching = useAtomValue(threadWatches.watching(activeThreadRef));
   const canMoveWorkspace = useCanMoveThreadWorkspace(activeThreadRef?.environmentId ?? null);
   const contentMatchByKey = useMemo(
     () =>
@@ -488,6 +493,18 @@ export function CommandPalette(props: {
       });
     }
     if (activeThreadRef) {
+      if (watching !== null)
+        actions.push({
+          key: "threadWatch",
+          kind: "action",
+          title: m(watchLabel(watching)),
+          searchTerms: ["watch", "unwatch"],
+          run: () =>
+            appAtomRegistry.set(
+              threadWatches.status(activeThreadRef),
+              watching ? "unwatch" : "watch",
+            ),
+        });
       const threadActions = [
         ["files", gt`Go to file`, ["open", "files", "browse", "search"]],
         ["agents", gt`Agents`, ["subagents", "agents", "workers"]],
@@ -607,8 +624,10 @@ export function CommandPalette(props: {
     return [...actions, ...projectItems, ...threadItems];
   }, [
     selectTab,
+    m,
     activeThread,
     activeThreadRef,
+    watching,
     boringSidebarEnabled,
     savePreferences,
     environments.length,

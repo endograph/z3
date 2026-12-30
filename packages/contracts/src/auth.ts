@@ -48,6 +48,11 @@ export const AuthAccessWriteScope = "access:write" as const;
 export const AuthRelayReadScope = "relay:read" as const;
 export const AuthRelayWriteScope = "relay:write" as const;
 export const AuthRelayConfigureScope = "relay:configure" as const;
+/**
+ * What someone invited to single threads holds instead of `orchestration:read`, so that everything
+ * else refuses them. It stands in no client's set and cannot be granted by a pairing link.
+ */
+export const AuthThreadWatchScope = "thread:watch" as const;
 export const AuthEnvironmentScope = Schema.Literals([
   AuthOrchestrationReadScope,
   AuthOrchestrationOperateScope,
@@ -67,13 +72,16 @@ export const AuthEnvironmentScope = Schema.Literals([
   AuthRelayReadScope,
   AuthRelayWriteScope,
   AuthRelayConfigureScope,
+  AuthThreadWatchScope,
 ]);
 export type AuthEnvironmentScope = typeof AuthEnvironmentScope.Type;
 export const AuthEnvironmentScopes = Schema.Array(AuthEnvironmentScope);
 export type AuthEnvironmentScopes = typeof AuthEnvironmentScopes.Type;
 
 export const AuthGrantScope = Schema.Literals(
-  AuthEnvironmentScope.literals.filter((scope) => scope !== AuthReviewWriteScope),
+  AuthEnvironmentScope.literals.filter(
+    (scope) => scope !== AuthReviewWriteScope && scope !== AuthThreadWatchScope,
+  ),
 );
 export type AuthGrantScope = typeof AuthGrantScope.Type;
 export const AuthGrantScopes = Schema.Array(AuthGrantScope);
@@ -118,7 +126,10 @@ export function authScopeRequiredResponse(requiredPermission: AuthEnvironmentSco
     requiredScope:
       requiredPermission === AuthRelayConfigureScope
         ? AuthRelayWriteScope
-        : (legacyParents[requiredPermission] ?? requiredPermission),
+        : requiredPermission === AuthThreadWatchScope
+          ? // Not a `legacyParents` entry: reading everything never stands for this one.
+            AuthOrchestrationReadScope
+          : (legacyParents[requiredPermission] ?? requiredPermission),
     requiredPermission,
   };
 }

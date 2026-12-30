@@ -1,3 +1,4 @@
+import { useFocusEffect, useIsFocused, useNavigation } from "@react-navigation/native";
 import { leadingBoundary } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
@@ -30,7 +31,7 @@ import type { useMissingWorkspace } from "./useThreadWorkspace";
 import { UsageLimitRecoveryCard } from "./UsageLimitRecoveryCard";
 import { threadHandoffClosesComposer } from "@t3tools/client-runtime/state/peerLinks";
 import { ThreadHandoffCard } from "./ThreadHandoffCard";
-import { useFocusEffect, useIsFocused, useNavigation } from "@react-navigation/native";
+import { watchReader } from "../../state/threadWatches";
 import { useStableCallback } from "../../lib/useStableCallback";
 import { isAppActive, subscribeAppState, useAppActive } from "../../lib/appState";
 import {
@@ -408,6 +409,7 @@ function ThreadViewEffects(props: {
   const threadRef = screenIsFocused && appIsActive ? props.threadRef : null;
   const config = useEnvironmentServerConfig(threadRef?.environmentId ?? null);
   const theme = useHtmlRenderTheme();
+  useAtomMount(watchReader(props.visitRef ? threadRef : null));
   useAtomMount(threadStreamHaptics(threadRef));
   // The tracker follows focus and the app state itself, so returning is not a new open.
   const navigation = useNavigation();

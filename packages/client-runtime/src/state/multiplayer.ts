@@ -9,6 +9,7 @@ import {
   type MemberThread,
   MultiplayerEvent,
   type MultiplayerPeople,
+  type ThreadWatchAction,
   OWNER_MEMBER_ID,
 } from "@t3tools/contracts/multiplayer";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
@@ -18,11 +19,13 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcSubscriptionAtomFamily,
+  runAtomCommand,
 } from "./runtime.ts";
 
 /** Who shares an environment, and whose each thread is. */
@@ -43,6 +46,8 @@ export function applyMultiplayerEvent(
         people: event.people,
         threads: new Map(event.threads.map((thread) => [thread.threadId, thread])),
       };
+    case "watch":
+      return state;
     case "people":
       return state && { ...state, people: event.people };
     case "thread":
@@ -103,6 +108,32 @@ export function recallMultiplayer(text: string | null): MultiplayerState | null 
   return snapshot === null ? null : applyMultiplayerEvent(null, snapshot);
 }
 
+export interface MemberWatches {
+  readonly memberId: MemberId;
+  readonly seen: ReadonlyMap<ThreadId, number>;
+}
+
+export function applyWatchEvent(
+  previous: MemberWatches | null,
+  event: MultiplayerEvent,
+): MemberWatches | null {
+  if (isUnknownUnionMember(event)) return previous;
+  if (event.type === "snapshot") {
+    return event.watches === undefined
+      ? null
+      : {
+          memberId: event.people.me,
+          seen: new Map(event.watches.map(({ threadId, seen }) => [threadId, seen])),
+        };
+  }
+  if (event.type !== "watch" || !previous) return previous;
+  if ((previous.seen.get(event.threadId) ?? null) === event.seen) return previous;
+  const seen = new Map(previous.seen);
+  if (event.seen === null) seen.delete(event.threadId);
+  else seen.set(event.threadId, event.seen);
+  return { memberId: previous.memberId, seen };
+}
+
 /**
  * Asks only servers that say they can share. Until one says what it can do, what this device
  * remembers of it counts.
@@ -131,9 +162,11 @@ export function createMultiplayerAtoms<R, ER>(
         Stream.scan(
           (): {
             state: MultiplayerState | null;
-          } => ({ state: null }),
+            watches: MemberWatches | null;
+          } => ({ state: null, watches: null }),
           (previous, event) => ({
             state: applyMultiplayerEvent(previous.state, event),
+            watches: applyWatchEvent(previous.watches, event),
           }),
         ),
         Stream.drop(1),
@@ -179,5 +212,17 @@ export function createMultiplayerAtoms<R, ER>(
     /** Also set in a personal environment. */
     peopleAtom,
     run,
+    watchSync: {
+      watchesAtom: Atom.family((environmentId: EnvironmentId) =>
+        Atom.make((get) => get(liveAtom(environmentId))?.watches ?? null),
+      ),
+      permissionAtom: (environmentId: EnvironmentId) =>
+        run.permissionAtom(environmentId, { type: "thread.watch" }),
+      change: (
+        registry: AtomRegistry.AtomRegistry,
+        environmentId: EnvironmentId,
+        input: ThreadWatchAction,
+      ) => runAtomCommand(registry, run, { environmentId, input }),
+    },
   };
 }

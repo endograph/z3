@@ -105,6 +105,30 @@ function makeHarness(environmentIds: ReadonlyArray<EnvironmentId> = [environment
 }
 
 describe("v2 thread shell lists", () => {
+  it("keeps hidden imports out of watches and member profiles, including older settled threads", () => {
+    const { registry, threads, snapshotAtom, hiddenThreadTagsAtom, threadFamilyAtom } =
+      makeHarness();
+    const ref = { environmentId, threadId: v2ThreadShell.id };
+    const imported = {
+      ...v2ThreadShell,
+      tags: ["private"],
+      movedFrom: { environmentId: remoteEnvironmentId, threadId: ThreadId.make("original") },
+    };
+    registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: [imported] });
+    registry.set(hiddenThreadTagsAtom(environmentId), ["private"]);
+    expect(registry.get(threads.quietThreadShellAtom(ref))?.id).toBe(ref.threadId);
+    expect(registry.get(threads.visibleThreadShellAtom(ref))).toBeNull();
+    expect(registry.get(threads.watchedThreadShellAtom(ref))).toBeNull();
+    registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: [] });
+    registry.set(
+      threadFamilyAtom(environmentId, ref.threadId),
+      AsyncResult.success({ snapshotSequence: 1, threads: [imported] }),
+    );
+    expect(registry.get(threads.watchedThreadShellAtom(ref))).toBeNull();
+    registry.set(hiddenThreadTagsAtom(environmentId), null);
+    expect(registry.get(threads.watchedThreadShellAtom(ref))?.id).toBe(ref.threadId);
+  });
+
   it("reads a machine's threads as ungrouped while its Thread groups setting is off", () => {
     const { registry, threads, snapshotAtom, threadGroupsEnabledAtom } = makeHarness([
       environmentId,
@@ -153,6 +177,9 @@ describe("v2 thread shell lists", () => {
 
     registry.set(hiddenThreadTagsUnreadAtom(environmentId), true);
     expect(listed()).toEqual(["plain"]);
+    const ref = { environmentId, threadId: ThreadId.make("private") };
+    expect(registry.get(threads.visibleThreadShellAtom(ref))).toBeNull();
+    expect(registry.get(threads.watchedThreadShellAtom(ref))).toBeNull();
     expect(registry.get(threads.hiddenThreadKeysAtom).size).toBe(0);
 
     registry.set(hiddenThreadTagsUnreadAtom(environmentId), false);
