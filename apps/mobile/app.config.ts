@@ -70,9 +70,10 @@ const PREVIEW_ASSETS = {
   androidNotificationColor: "#7565C7",
 } as const;
 
+// Foxnet production iOS uses Argon Script Pipe (01-blue); keep the shared PNG for other surfaces.
 const RELEASE_ASSETS = {
-  appIcon: fromRepoRoot(BRAND_ASSET_PATHS.productionIosIconPng),
-  iosIcon: fromRepoRoot(BRAND_ASSET_PATHS.productionIconComposerProject),
+  appIcon: fromRepoRoot("assets/foxnet/z3/z3-ios-1024.png"),
+  iosIcon: fromRepoRoot("assets/foxnet/z3/app-icon.icon"),
   androidAdaptiveForeground,
   androidAdaptiveBackgroundColor: "#000000",
   androidAdaptiveBackgroundImage: undefined,
@@ -99,8 +100,9 @@ const VARIANT_CONFIG = {
     assets: PREVIEW_ASSETS,
   },
   production: {
-    appName: "T3 Code",
-    scheme: "t3code",
+    appName: "Z3",
+    // Its own scheme, so links don't land in the App Store "T3 Code" (t3code://).
+    scheme: "z3",
     iosBundleIdentifier: "com.t3tools.t3code",
     androidPackage: "com.t3tools.t3code",
     relyingParty: "clerk.t3.codes",

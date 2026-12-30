@@ -27,6 +27,7 @@ import {
 } from "@t3tools/client-runtime/welcome-motion";
 
 import { useLaunchSplashHidden } from "../../lib/launch-splash";
+import { UnofficialNotice } from "../UnofficialNotice";
 import { useControlTheme } from "./useControlTheme";
 
 // Backgrounds match the native splash and the edges of the welcome artwork.
@@ -53,7 +54,7 @@ const sources = {
   dark: {
     horizon: require("../../../assets/welcome-motion/horizon.jpg"),
     orbits: require("../../../assets/welcome-motion/orbits.png"),
-    mark: require("../../../assets/welcome-motion/mark.png"),
+    mark: require("../../../assets/welcome-motion/z3-mark.png"),
     light: require("../../../assets/welcome-motion/light.png"),
     trail: require("../../../assets/welcome-motion/trail.png"),
     spark: require("../../../assets/welcome-motion/spark.png"),
@@ -61,7 +62,7 @@ const sources = {
   light: {
     horizon: require("../../../assets/welcome-motion/light/horizon.jpg"),
     orbits: require("../../../assets/welcome-motion/light/orbits.png"),
-    mark: require("../../../assets/welcome-motion/light/mark.png"),
+    mark: require("../../../assets/welcome-motion/light/z3-mark.png"),
     light: require("../../../assets/welcome-motion/light/light.png"),
     trail: require("../../../assets/welcome-motion/light/trail.png"),
     spark: require("../../../assets/welcome-motion/light/spark.png"),
@@ -233,6 +234,7 @@ export function WelcomeIntro({ children }: { children: ReactNode }) {
       </View>
       <Animated.View className="mt-4 w-full max-w-[432px] items-center px-6" style={contentStyle}>
         {children}
+        <UnofficialNotice color={welcomePalettes[colorScheme].muted} />
       </Animated.View>
     </>
   );
