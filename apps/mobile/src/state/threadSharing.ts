@@ -35,15 +35,17 @@ export const useIsMarkedShared = (threadRef: ScopedThreadRef | null): boolean =>
   useAtomValue(threadRef === null ? NOT_MARKED : markedSharedAtom(threadRef));
 
 /** Who can open a thread besides the viewer. */
-export function useThreadPeople(threadRef: ScopedThreadRef | null) {
+export function useThreadPeople(threadRef: ScopedThreadRef | null, isDraft = false) {
   const environmentId = threadRef?.environmentId;
   const commons = useAtomValue(
     environmentId === undefined ? NOTHING : multiplayerEnvironment.stateAtom(environmentId),
   );
   const access = useAtomValue(
-    environmentId === undefined ? NOTHING : multiplayerEnvironment.accessAtom(environmentId),
+    isDraft || environmentId === undefined
+      ? NOTHING
+      : multiplayerEnvironment.accessAtom(environmentId),
   );
-  const guestShare = useThreadGuestShare(threadRef);
+  const guestShare = useThreadGuestShare(isDraft ? null : threadRef);
   const now = useNowMinuteMs(
     guestShare !== null || (access?.entries.some(({ expiresAt }) => expiresAt !== null) ?? false),
   );
@@ -51,7 +53,7 @@ export function useThreadPeople(threadRef: ScopedThreadRef | null) {
     commons,
     access,
     people:
-      threadRef === null
+      isDraft || threadRef === null
         ? []
         : threadPeople({ threadId: threadRef.threadId, commons, access, guestShare, now }),
   };
