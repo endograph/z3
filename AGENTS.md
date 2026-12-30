@@ -21,6 +21,10 @@ automation. After tool changes run `python3 -m unittest discover -s z3/scripts/t
 The smoke test is part of the server cache key. Typecheck merges before building.
 Keep deployment tags immutable. Changing `main` does not deploy a release.
 
+Z3's work on `apps/mobile-nitro` is paused (December 2026). Build phone features in
+`apps/mobile` only, without Nitro parity, builds or live checks. This overrides the
+upstream guidance below. Shared code must still pass Nitro's typecheck.
+
 The following upstream guidance applies to application work.
 
 # T3 Code
