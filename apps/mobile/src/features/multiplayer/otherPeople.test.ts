@@ -1,3 +1,4 @@
+import type { SharedTimelineEntry } from "@t3tools/client-runtime/state/follows";
 import {
   applyMultiplayerEvent,
   type MultiplayerState,
@@ -15,6 +16,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { makeRawThreadShell } from "../../test-fixtures";
 import {
   idleThreadShell,
+  mergeSharedMessages,
   myThreads,
   quietOtherPeople,
   threadMemberId,
@@ -123,3 +125,18 @@ describe("thread filter", () => {
   });
 });
 
+describe("mergeSharedMessages", () => {
+  const entry = (entryId: string, createdAt: string) =>
+    ({ id: entryId, createdAt }) as SharedTimelineEntry;
+  const row = (rowId: string, createdAt: string) => ({ id: rowId, createdAt });
+
+  it("places messages by time and working agents last", () => {
+    const rows = [row("a", "2026-01-01T00:00:01Z"), row("c", "2026-01-01T00:00:03Z")];
+    const merged = mergeSharedMessages(rows, [
+      entry("b", "2026-01-01T00:00:02Z"),
+      entry("d", "9999"),
+    ]);
+    expect(merged.map(({ id }) => id)).toEqual(["a", "b", "c", "d"]);
+    expect(mergeSharedMessages(rows, [])).toBe(rows);
+  });
+});

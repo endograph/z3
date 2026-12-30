@@ -1,3 +1,11 @@
+import { followedThreadLabel } from "@t3tools/client-runtime/state/follows";
+import { useOtherPersonsThread } from "../multiplayer/useMultiplayer";
+import {
+  memberHandle,
+  watchingLabel,
+  threadByline,
+} from "@t3tools/client-runtime/state/thread-watches";
+import { threadWatches } from "../../state/threadWatches";
 import * as Atom from "effect/reactivity/Atom";
 import {
   threadGroupRowLayout,
@@ -27,6 +35,7 @@ import { threadArrangementOpenAtom } from "../../state/thread-order";
 import {
   captainRequestThreadsAtom,
   environmentThreadShells,
+  followedThreadLines,
   staleThreadRowEnvironmentIdsAtom,
   threadEnvironment,
 } from "../../state/threads";
@@ -1605,6 +1614,12 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     onStartMultiSelect,
     onToggleMultiSelect,
   } = props;
+  const ref = { environmentId: thread.environmentId, threadId: thread.id };
+  const owner = useOtherPersonsThread(ref);
+  const watch = useAtomValue(threadWatches.indicator(ref));
+  const links = useAtomValue(
+    followedThreadLines(props.preview || props.selectionMode ? null : ref),
+  );
   const snoozedRow = props.snoozed === true;
   const pinnedRow = props.pinned === true;
   const selectionMode = props.selectionMode === true;
@@ -2863,6 +2878,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
           <View>
             <View className={THREAD_LIST_ROW_CONTENT_CLASS_NAME}>{selectableCardContent}</View>
             {THREAD_LIST_ROW_DIVIDERS &&
+            links.length === 0 &&
             props.showTrailingDivider !== false &&
             (!grouped || props.groupEnd) ? (
               <View className="ml-5 h-px bg-border-subtle" />
@@ -3026,11 +3042,60 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       </RowPressable>
     );
 
+  const withLinks = (row: ReactNode) =>
+    links.length === 0 ? (
+      row
+    ) : (
+      <View>
+        {row}
+        <View className={sidebarPane ? "pl-6 pr-3 pb-1" : "pl-11 pr-5 pb-1.5"}>
+          {links.map((line) => {
+            const target = line.thread;
+            const label = followedThreadLabel(line, gt`Untitled thread`);
+            return (
+              <Pressable
+                key={line.key}
+                accessibilityRole="button"
+                accessibilityLabel={gt`Followed threads` + ", " + label}
+                disabled={!target}
+                onPress={() => target && onSelectThread(target)}
+                className="min-h-9 flex-row items-center gap-2 active:opacity-60 disabled:opacity-50"
+              >
+                <SymbolView
+                  name="link"
+                  size={14}
+                  tintColorClassName={rowAppearance.mutedIconTintClassName}
+                />
+                <Text
+                  numberOfLines={1}
+                  className={cn("flex-1 text-sm", rowAppearance.mutedForegroundClassName)}
+                >
+                  {label}
+                </Text>
+                {target ? (
+                  <SymbolView
+                    name="chevron.right"
+                    size={11}
+                    tintColorClassName={rowAppearance.tertiaryIconTintClassName}
+                  />
+                ) : null}
+              </Pressable>
+            );
+          })}
+        </View>
+        {!sidebarPane &&
+        THREAD_LIST_ROW_DIVIDERS &&
+        props.showTrailingDivider !== false &&
+        (!grouped || props.groupEnd) ? (
+          <View className="ml-5 h-px bg-border-subtle" />
+        ) : null}
+      </View>
+    );
   if (props.preview || selectionMode || !canUseMenu)
-    return (
+    return withLinks(
       <View style={swipeContainerStyle}>
         {rowContent(() => {}, selectionMode ? undefined : rowAccessibility())}
-      </View>
+      </View>,
     );
 
   const withMenu = (close: () => void, swipe?: ThreadSwipeAccessibility) => {
@@ -3051,7 +3116,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       </Menu>
     );
   };
-  return (
+  return withLinks(
     <View collapsable={false} onTouchStart={refreshSnoozeMinute}>
       {customSnoozeOpen && (
         <CustomSnoozeSheet onClose={() => setCustomSnoozeOpen(false)} onSnooze={handleSnooze} />
@@ -3085,7 +3150,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
           {withMenu}
         </ThreadSwipeable>
       )}
-    </View>
+    </View>,
   );
 }, rowPropsEqual);
 
