@@ -108,6 +108,8 @@ import * as EnvironmentHandlers from "./toolkits/environment/handlers.ts";
 import { ThemeToolkit } from "./toolkits/theme/tools.ts";
 import * as SharingHandlers from "./toolkits/sharing/handlers.ts";
 import { SharingToolkit } from "./toolkits/sharing/tools.ts";
+import * as GitBridgeHandlers from "./toolkits/gitBridge/handlers.ts";
+import { GitBridgeToolkit } from "./toolkits/gitBridge/tools.ts";
 import * as FollowHandlers from "./toolkits/follow/handlers.ts";
 import { FollowToolkit } from "./toolkits/follow/tools.ts";
 import * as ThemeHandlers from "./toolkits/theme/handlers.ts";
@@ -1963,6 +1965,7 @@ export const layerTools = Layer.mergeAll(
   layerEnvironmentToolkit,
   layerSharingToolkit,
   layerFollowToolkit,
+  servedToolkitRegistration(GitBridgeToolkit, GitBridgeHandlers.layer),
   layerThemeToolkit,
   layerHomeWidgetToolkit,
   layerPreviewControlsRegistration,

@@ -237,6 +237,9 @@ import * as MultiplayerHttp from "./multiplayer/http.ts";
 import * as MultiplayerStore from "./multiplayer/MultiplayerStore.ts";
 import * as PersonalAccounts from "./multiplayer/PersonalAccounts.ts";
 import * as GuestHttp from "./guest/http.ts";
+import * as PeerGitBridge from "./peer/gitBridge/PeerGitBridge.ts";
+import * as LinkGitHttp from "./peer/gitBridge/linkGitHttp.ts";
+import * as CommonsGitHubs from "./peer/gitBridge/CommonsGitHubs.ts";
 import * as LinkThreadHttp from "./peer/linkThreadHttp.ts";
 import * as CloudLink from "./cloud/CloudLink.ts";
 import * as HostEnrollment from "./cloud/HostEnrollment.ts";
@@ -1101,6 +1104,7 @@ const layerMakeRoutes = Layer.mergeAll(
     GuestHttp.layer,
     MultiplayerHttp.layer,
     LinkThreadHttp.layer,
+    LinkGitHttp.layer.pipe(HttpRouter.provideRequest(CommonsGitHubs.layer)),
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,
     PreviewTunnel.routeLayer,
@@ -1182,6 +1186,7 @@ const layerMakeRoutes = Layer.mergeAll(
     Layer.mergeAll(
       PeerForwarding.layer,
       PeerThreadRelay.layer,
+      PeerGitBridge.layer,
       PeerClientPairing.layer,
       LinkedFollows.layer,
     ).pipe(Layer.provideMerge(PeerMcpClient.layer), Layer.provideMerge(MemberLinks.layerPeerLinks)),

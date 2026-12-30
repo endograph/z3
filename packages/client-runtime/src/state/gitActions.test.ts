@@ -1,6 +1,11 @@
 import type { VcsStatusResult } from "@t3tools/contracts/git";
 import { describe, expect, it } from "vite-plus/test";
-import { buildMenuItems, getGitActionDisabledReason, resolveQuickAction } from "./gitActions.ts";
+import {
+  buildMenuItems,
+  getGitActionDisabledReason,
+  hubPushNote,
+  resolveQuickAction,
+} from "./gitActions.ts";
 
 function status(overrides: Partial<VcsStatusResult> = {}): VcsStatusResult {
   return {
@@ -76,5 +81,25 @@ describe("git action copy", () => {
         false,
       ),
     ).toMatchObject({ kind: "show_hint", disabled: true });
+  });
+
+  it("names the commons hub as where a push goes, and offers no PR there", () => {
+    const hub = status({ pushesToHub: true, aheadCount: 1, aheadOfDefaultCount: 1 });
+    expect(buildMenuItems(hub, false).map((item) => item.label)).toEqual([
+      "Commit",
+      "Push to commons hub",
+    ]);
+    expect(hubPushNote(hub)).toContain("not to GitHub");
+    expect(hubPushNote(status())).toBeNull();
+    const push = { kind: "run_action", action: "push", label: "Push to commons hub" };
+    expect(resolveQuickAction(hub, false)).toMatchObject(push);
+    expect(resolveQuickAction({ ...hub, hasUpstream: false }, false)).toMatchObject(push);
+    expect(resolveQuickAction({ ...hub, hasWorkingTreeChanges: true }, false)).toMatchObject({
+      action: "commit_push",
+      label: "Commit & push to commons hub",
+    });
+    expect(resolveQuickAction({ ...hub, aheadCount: 0 }, false)).not.toMatchObject({
+      action: "create_pr",
+    });
   });
 });
