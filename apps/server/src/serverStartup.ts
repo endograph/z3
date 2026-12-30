@@ -1,5 +1,8 @@
 import * as NodeUtil from "node:util";
 
+import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import { hasFeature } from "@t3tools/shared/distribution";
+import * as Path from "effect/Path";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { PosixProbeTimeoutStart } from "@t3tools/shared/shell";
 import * as Deferred from "effect/Deferred";
@@ -27,6 +30,16 @@ const layerServer = Layer.unwrap(
     // A single telemetry setting cannot represent everyone's choice in a commons.
     if (isCommons(config.dbPath)) {
       (yield* HostProcess.Environment).T3CODE_TELEMETRY_ENABLED = "false";
+    }
+
+    // Keep the marker after shutdown. SSH pairs through this server's CLI, never the stock archive.
+    if (!hasFeature("serverUpdates")) {
+      const executable = yield* HostProcess.ExecutablePath;
+      const script = (yield* HostProcess.IsExecutable) ? "" : (yield* HostProcess.Arguments)[1];
+      yield* writeFileStringAtomically({
+        filePath: (yield* Path.Path).join(config.stateDir, "z3-server"),
+        contents: `${process.pid}\n${executable}\n${script ?? ""}\n`,
+      });
     }
 
     // fixPath rewrites PATH, so pin the launcher the shell chose before it does.

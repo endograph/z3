@@ -1,3 +1,4 @@
+import { hasFeature } from "@t3tools/shared/distribution";
 import * as Context from "effect/Context";
 import { resolveEntryType } from "@t3tools/shared/directoryEntries";
 import * as Effect from "effect/Effect";
@@ -104,7 +105,11 @@ export const make = Effect.gen(function* () {
 
   const serverRoot = environment.serverRoot;
   const needsExtraction = environment.isPackaged && environment.platform === "win32";
-  const treeRoot = join(environment.stateDir, "wsl-server-tree");
+  // The version alone cannot distinguish an upstream tree extracted in the same home.
+  const treeRoot = join(
+    environment.stateDir,
+    hasFeature("serverUpdates") ? "wsl-server-tree" : "z3-wsl-server-tree",
+  );
   const version = environment.appVersion;
   const versionDir = join(treeRoot, version);
 

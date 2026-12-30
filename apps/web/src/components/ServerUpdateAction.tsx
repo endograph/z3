@@ -1,4 +1,4 @@
-import { hasFeature } from "@t3tools/shared/distribution";
+import { allowsServerUpdate } from "@t3tools/client-runtime/connection";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -8,6 +8,7 @@ import {
 } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
+  ExecutionEnvironmentCapabilities,
   ServerInstallation,
   ServerSelfUpdateCapability,
 } from "@t3tools/contracts/environment";
@@ -59,15 +60,6 @@ export function serverUpdateStageLabel(
   resolve: MessageResolver = mSource,
 ): string {
   return resolve(UPDATE_STAGE_LABELS[stage]);
-}
-
-/** Why the environment's policy refuses server updates, read outside render. */
-function readUpdatesDenial(environmentId: EnvironmentId, m: M): string | undefined {
-  return managedUpdatesDenial(
-    appAtomRegistry.get(environmentPresentations.serverConfigsAtom).get(environmentId)
-      ?.managedPolicy,
-    m,
-  );
 }
 
 /** Hosts refuse a Stable/Nightly crossing outside a track switch, which checks the database first. */
@@ -165,7 +157,10 @@ export function useServerUpdate() {
     { quiet = false }: { readonly quiet?: boolean } = {},
   ): Promise<ServerUpdateOutcome> => {
     const { environmentId, serverLabel, selfUpdate, targetVersion } = target;
-    const denial = readUpdatesDenial(environmentId, m);
+    const config = appAtomRegistry
+      .get(environmentPresentations.serverConfigsAtom)
+      .get(environmentId);
+    const denial = managedUpdatesDenial(config?.managedPolicy, m);
     if (denial !== undefined) {
       if (!quiet) {
         toastManager.add({
@@ -177,7 +172,10 @@ export function useServerUpdate() {
       return { status: "failed", message: denial };
     }
     if (
-      !canUpdateServer(appAtomRegistry.get(environmentSession.sessionStateAtom(environmentId))) ||
+      !canUpdateServer(
+        appAtomRegistry.get(environmentSession.sessionStateAtom(environmentId)),
+        config?.environment.capabilities,
+      ) ||
       pendingUpdateEnvironmentIds.has(environmentId)
     )
       return { status: "skipped" };
@@ -232,6 +230,7 @@ export function ServerUpdatesAction({
   const [isPending, setIsPending] = useState(false);
   const eligible = targets.filter(
     (target) =>
+      allowsServerUpdate(serverConfigs.get(target.environmentId)?.environment.capabilities) &&
       target.selfUpdate !== null &&
       (target.selfUpdate !== "desktop-managed" || target.desktopAppUpdate) &&
       managedUpdatesDenial(serverConfigs.get(target.environmentId)?.managedPolicy, messages) ===
@@ -276,9 +275,9 @@ export function ServerUpdatesAction({
 
 export function canUpdateServer(
   result: AsyncResult.AsyncResult<AuthSessionState, unknown>,
+  capabilities?: ExecutionEnvironmentCapabilities,
 ): boolean {
-  // Updates install stock T3 Code, which would replace a server of this fork.
-  if (!hasFeature("serverUpdates")) return false;
+  if (!allowsServerUpdate(capabilities)) return false;
   if (result._tag !== "Success" || !result.value.authenticated) return false;
   return sessionGrantsScope(result.value, AuthEnvironmentMaintainScope);
 }
@@ -341,7 +340,8 @@ export function ServerUpdateAction({
   const serverVersion = serverConfig?.environment.serverVersion;
   const refusal = refusedUpdateReason(serverConfig, targetVersion);
   const sessionStateAtom = environmentSession.sessionStateAtom(environmentId);
-  const canUpdate = useAtomValue(sessionStateAtom, canUpdateServer);
+  const capabilities = serverConfig?.environment.capabilities;
+  const canUpdate = canUpdateServer(useAtomValue(sessionStateAtom), capabilities);
   const updatesDenial = managedUpdatesDenial(useManagedPolicy(environmentId), messages);
   const update = useServerUpdate();
   const updatesInstall =
@@ -378,7 +378,7 @@ export function ServerUpdateAction({
 
   const handleUpdate = async () => {
     if (
-      !canUpdateServer(appAtomRegistry.get(sessionStateAtom)) ||
+      !canUpdateServer(appAtomRegistry.get(sessionStateAtom), capabilities) ||
       pendingUpdateEnvironmentIds.has(environmentId)
     ) {
       return;
@@ -393,7 +393,7 @@ export function ServerUpdateAction({
         return;
       }
     }
-    if (!canUpdateServer(appAtomRegistry.get(sessionStateAtom))) return;
+    if (!canUpdateServer(appAtomRegistry.get(sessionStateAtom), capabilities)) return;
     await update({
       environmentId,
       serverLabel,
@@ -403,6 +403,7 @@ export function ServerUpdateAction({
     });
   };
 
+  if (!allowsServerUpdate(capabilities)) return null;
   if (updatesDenial !== undefined) {
     return appearance === "icon" ? (
       <ManagedControl reason={updatesDenial}>
@@ -444,6 +445,7 @@ export function ServerUpdateAction({
 
   const manualCommand =
     selfUpdate === null ? manualServerUpdateCommand(targetVersion, installation) : null;
+  if (selfUpdate === null && manualCommand === null) return null;
   const actionLabel =
     manualCommand !== null
       ? updatesInstall
@@ -534,7 +536,8 @@ export function OutdatedServerUpdateAction({
         : {}),
     });
   };
-  if (!hasFeature("serverUpdates")) return null;
+  // The caller only renders this for serverUpdateRequired. A fresh descriptor is checked again
+  // before opening the update socket, including when the saved route has changed hosts.
   if (fromVersion !== undefined && crossesReleaseTrack(fromVersion, targetVersion)) {
     return <CrossTrackNote />;
   }

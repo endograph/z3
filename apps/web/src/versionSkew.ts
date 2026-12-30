@@ -1,3 +1,4 @@
+import { allowsServerUpdate } from "@t3tools/client-runtime/connection";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
   ServerInstallation,
@@ -87,8 +88,7 @@ export function resolveServerConfigVersionMismatch(
   serverConfig: Pick<ServerConfig, "environment"> | null | undefined,
   resolve: MessageResolver = mSource,
 ): VersionMismatch | null {
-  // These mismatches offer a server update, including manual commands that install stock T3 Code.
-  if (!hasFeature("serverUpdates")) return null;
+  if (!allowsServerUpdate(serverConfig?.environment.capabilities)) return null;
   return resolveVersionMismatch(serverConfig?.environment.serverVersion, APP_VERSION, resolve);
 }
 
@@ -107,7 +107,8 @@ export function supportsDesktopAppUpdate(
 export function manualServerUpdateCommand(
   targetVersion: string,
   installation?: ServerInstallation,
-): string {
+): string | null {
+  if (!hasFeature("serverUpdates")) return null;
   const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
   if (installation?.kind === "npm-global") {
     return `npm install --global --prefix ${quote(installation.prefix)} t3@${targetVersion}`;
