@@ -8,6 +8,7 @@ import type {
   DesktopSshEnvironmentTarget,
 } from "@t3tools/contracts/ipc";
 import { waitForHttpReady as waitForHttpReadyShared } from "@t3tools/shared/httpReadiness";
+import { hasFeature } from "@t3tools/shared/distribution";
 import { cliReleaseDownloadBaseUrl } from "@t3tools/shared/cliRelease";
 import {
   DATABASE_MIGRATION_PROGRESS_MESSAGE,
@@ -665,9 +666,82 @@ t3_acquire_lock() {
   exit 1
 }`;
 
+// Older Z3 servers create shared_environment even in personal homes. Bound the fallback
+// read on machines without sqlite3 and include recent schema changes still in the WAL.
+const Z3_HOME = `Z3_DATA="$HOME/.t3/userdata"
+Z3_MARKER="$Z3_DATA/z3-server"
+z3_home() {
+  [ -e "$Z3_MARKER" ] || [ -d "$Z3_DATA/accounts" ] || [ -d "$Z3_DATA/people" ] && return 0
+  [ -f "$Z3_DATA/statev2.sqlite" ] || return 1
+  if command -v sqlite3 >/dev/null 2>&1 &&
+    (cd "$Z3_DATA" && sqlite3 -readonly 'file:statev2.sqlite?immutable=1' 'SELECT 1 FROM shared_environment LIMIT 0') >/dev/null 2>&1; then
+    return 0
+  fi
+  for file in "$Z3_DATA/statev2.sqlite" "$Z3_DATA/statev2.sqlite-wal"; do
+    if [ -f "$file" ] && head -c 1048576 "$file" | LC_ALL=C grep -aFq 'CREATE TABLE shared_environment'; then return 0; fi
+  done
+  return 1
+}
+z3_stopped() {
+  printf 'Start the Z3 server on the remote machine first, then reconnect.\\n' >&2
+  exit 1
+}`;
+
+function protectZ3Home(action: "launch" | "pair" | "stop" | "run") {
+  if (hasFeature("serverUpdates")) return "";
+  if (action === "run") {
+    return `${Z3_HOME}
+if z3_home; then z3_stopped; fi
+`;
+  }
+  if (action === "stop") {
+    return `${Z3_HOME}
+if z3_home; then echo '{"stopped":false}'; exit 0; fi
+`;
+  }
+  // The desktop checks HTTP readiness through its forward. Never take ownership of this PID,
+  // even if an old ssh-launch record says it was managed by this desktop.
+  return `${Z3_HOME}
+if z3_home; then
+  ${REMOTE_MANAGED_SERVER_RUNNING_SCRIPT}
+  Z3_RUNTIME="$Z3_DATA/server-runtime.json"
+  [ -f "$Z3_RUNTIME" ] || z3_stopped
+  Z3_INFO="$(sed -nE 's/^.*"pid":([0-9]+),.*"port":([0-9]+),"origin":"http:\\/\\/(127\\.0\\.0\\.1|localhost|\\[::1\\]):[0-9]+".*$/\\1 \\2 \\3/p' "$Z3_RUNTIME")"
+  [ -n "$Z3_INFO" ] || z3_stopped
+  IFS=' ' read -r Z3_PID Z3_PORT Z3_HOST <<EOF
+$Z3_INFO
+EOF
+  pid_ours "$Z3_PID" || z3_stopped
+  ${
+    action === "launch"
+      ? `HOST=127.0.0.1
+  if [ "$Z3_HOST" = "[::1]" ]; then HOST=::1; fi
+  printf '{"remotePort":%s,"remoteHost":"%s","serverKind":"external"}\\n' "$Z3_PORT" "$HOST"
+  exit 0`
+      : `if [ ! -f "$Z3_MARKER" ]; then
+    # Before the marker, only reuse the running Z3 bundle. Never guess from PATH or a version.
+    ARGS="$(ps -ww -o args= -p "$Z3_PID" 2>/dev/null)" || z3_stopped
+    EXE="\${ARGS%% *}"
+    SCRIPT="\${ARGS#* }"
+    SCRIPT="\${SCRIPT%% *}"
+    case "$EXE:$SCRIPT" in /*/node:/*/runtime/bin.mjs) ;; *) z3_stopped ;; esac
+    [ -f "\${SCRIPT%/runtime/bin.mjs}/manifest.json" ] &&
+      LC_ALL=C grep -aFq 'shared_environment' "\${SCRIPT%/*}"/*.mjs 2>/dev/null || z3_stopped
+    exec "$EXE" "$SCRIPT" auth pairing create --base-dir "$HOME/.t3" --json
+  fi
+  { IFS= read -r PID && IFS= read -r EXE && IFS= read -r SCRIPT; } <"$Z3_MARKER" || z3_stopped
+  [ "$PID" = "$Z3_PID" ] && [ -x "$EXE" ] || z3_stopped
+  set -- __z3-ssh-pair --base-dir "$HOME/.t3" --json
+  if [ -n "$SCRIPT" ]; then set -- "$SCRIPT" "$@"; fi
+  exec env ELECTRON_RUN_AS_NODE=1 "$EXE" "$@"`
+  }
+fi
+`;
+}
+
 const REMOTE_RUNNER_SCRIPT = `#!/bin/sh
 set -eu
-@@T3_NODE_ENV_SCRIPT@@
+@@Z3_RUN@@@@T3_NODE_ENV_SCRIPT@@
 T3_NODE_SCRIPT_PATH=@@T3_NODE_SCRIPT_PATH@@
 if [ -n "$T3_NODE_SCRIPT_PATH" ]; then
   # Dev mode: a source checkout on the remote. This is the only path that
@@ -813,7 +887,7 @@ const REMOTE_LAUNCH_SCRIPT = `set -eu
 # sh -s executes complete commands as they arrive. Parse the entire launch before
 # taking the lock, then exit without waiting for SSH to deliver EOF.
 {
-@@T3_NODE_ENV_SCRIPT@@
+@@Z3_LAUNCH@@@@T3_NODE_ENV_SCRIPT@@
 STATE_KEY="$1"
 LAUNCHER_ID="\${2:-}"
 STATE_DIR="$HOME/.t3/ssh-launch/$STATE_KEY"
@@ -1332,7 +1406,7 @@ exit 0
 `;
 
 const REMOTE_PAIRING_SCRIPT = `set -eu
-STATE_DIR="$HOME/.t3/ssh-launch/@@T3_STATE_KEY@@"
+@@Z3_PAIR@@STATE_DIR="$HOME/.t3/ssh-launch/@@T3_STATE_KEY@@"
 DEFAULT_SERVER_HOME="$HOME/.t3"
 RUNNER_FILE="$STATE_DIR/run-t3.sh"
 @@T3_ENSURE_T3_HOME_SCRIPT@@
@@ -1346,7 +1420,7 @@ PAIRING_BASE_DIR="$DEFAULT_SERVER_HOME"
 `;
 
 const REMOTE_STOP_SCRIPT = `set -eu
-STATE_DIR="$HOME/.t3/ssh-launch/@@T3_STATE_KEY@@"
+@@Z3_STOP@@STATE_DIR="$HOME/.t3/ssh-launch/@@T3_STATE_KEY@@"
 PID_FILE="$STATE_DIR/pid"
 PORT_FILE="$STATE_DIR/port"
 MANAGED_FILE="$STATE_DIR/managed"
@@ -1424,6 +1498,7 @@ export function buildRemoteT3RunnerScript(input?: RemoteT3RunnerOptions): string
   );
   return stripTrailingNewlines(
     applyScriptPlaceholders(REMOTE_RUNNER_SCRIPT, {
+      Z3_RUN: protectZ3Home("run"),
       T3_NODE_SCRIPT_PATH: shellSingleQuote(nodeScriptPath),
       T3_ARCHIVE_VERSION: shellSingleQuote(archiveVersion),
       T3_RELEASE_BASE_URL: shellSingleQuote(releaseBaseUrl),
@@ -1449,6 +1524,7 @@ export function buildRemoteNodeEnvScript(input?: RemoteT3RunnerOptions): string 
 
 export function buildRemoteLaunchScript(input?: RemoteT3RunnerOptions): string {
   return applyScriptPlaceholders(REMOTE_LAUNCH_SCRIPT, {
+    Z3_LAUNCH: protectZ3Home("launch"),
     T3_UPDATE_MARKER_FILE: DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE,
     T3_UPDATE_TTL_MS: String(DESKTOP_UPDATE_IN_PROGRESS_TTL_MS),
     T3_UPDATE_TTL_SECONDS: String(DESKTOP_UPDATE_IN_PROGRESS_TTL_MS / 1000),
@@ -1474,6 +1550,7 @@ export function buildRemoteLaunchScript(input?: RemoteT3RunnerOptions): string {
 
 function buildRemotePairingScript(stateKey: string, input?: RemoteT3RunnerOptions): string {
   return applyScriptPlaceholders(REMOTE_PAIRING_SCRIPT, {
+    Z3_PAIR: protectZ3Home("pair"),
     T3_STATE_KEY: stateKey,
     T3_ENSURE_T3_HOME_SCRIPT: REMOTE_ENSURE_T3_HOME_SCRIPT,
     T3_RUNNER_SCRIPT: stripTrailingNewlines(buildRemoteT3RunnerScript(input)),
@@ -1486,6 +1563,7 @@ const validLauncherId = (launcherId: string | null | undefined) =>
 
 function buildRemoteStopScript(stateKey: string, launcherId: string | null): string {
   return applyScriptPlaceholders(REMOTE_STOP_SCRIPT, {
+    Z3_STOP: protectZ3Home("stop"),
     T3_STATE_KEY: stateKey,
     T3_LAUNCHER_ID: launcherId ?? "",
     T3_MANAGED_SERVER_RUNNING_SCRIPT: REMOTE_MANAGED_SERVER_RUNNING_SCRIPT,

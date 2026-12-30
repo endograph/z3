@@ -14,6 +14,7 @@ import * as CliError from "effect/cli/CliError";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import { requireServerUpdates } from "../policy/managedUpdates.ts";
 import * as BootService from "../cloud/bootService.ts";
 import * as CliState from "../cloud/CliState.ts";
 import { CLOUD_ENDPOINT_RUNTIME_CONFIG, CLOUD_LINK_REVOKED } from "../cloud/config.ts";
@@ -524,6 +525,7 @@ export const upCommand = Command.make("up", {
     { command: "t3 status --json", description: "Read the settings from a script." },
   ]),
   Command.withHandler((flags) => runCloudCommand(flags, setUp(flags), { quietLogs: true })),
+  Command.provideEffectDiscard(requireServerUpdates),
 );
 
 export const connectCommand = Command.make("connect", {
@@ -568,6 +570,9 @@ export const connectCommand = Command.make("connect", {
       }),
       { quietLogs: true },
     ),
+  ),
+  Command.provideEffectDiscard((flags) =>
+    Option.isSome(flags.for) ? Effect.void : requireServerUpdates,
   ),
   Command.withSubcommands([...connectSubcommands, connectRequestCommand]),
 );

@@ -44,6 +44,7 @@ const STALE: KeybindingRule[] = [{ key: "mod+n", command: "chat.newWithoutProjec
 
 function config(rules: readonly KeybindingRule[], relayTracingAllowed?: boolean) {
   return {
+    environment: { capabilities: {} },
     keybindings: compileResolvedKeybindingsConfig(rules),
     providers: [],
     observability: { relayTracingAllowed },

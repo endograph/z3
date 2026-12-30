@@ -6,6 +6,8 @@ import {
   thrownErrorMessage,
   withI18nMessage,
 } from "../errors/translatable.ts";
+import { SERVER_UPDATE_DISABLED_REASON } from "@t3tools/shared/distribution";
+import { allowsServerUpdate } from "../connection/compatibility.ts";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { DesktopUpdateChannel } from "@t3tools/contracts/ipc";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
@@ -786,6 +788,9 @@ const runServerUpdate = Effect.fn("ServerUpdate.run")(function (options: ServerU
     yield* options.awaitQueuedConfigWrites;
     const result = yield* Effect.gen(function* () {
       const currentConfig = options.currentConfig();
+      if (!allowsServerUpdate(currentConfig?.environment.capabilities)) {
+        return yield* new ServerSelfUpdateError({ reason: SERVER_UPDATE_DISABLED_REASON });
+      }
       fromVersion = currentConfig?.environment.serverVersion ?? targetVersion;
       yield* setState({
         status: "running",
@@ -2075,6 +2080,10 @@ export function createServerEnvironmentAtoms<R, E>(
     stageServerUpdate: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:stage-update",
       tag: WS_METHODS.serverUpdateServer,
+      execute: (input, registry, environmentId) =>
+        allowsServerUpdate(registry.get(configValueAtom(environmentId))?.environment.capabilities)
+          ? requestGuarded(WS_METHODS.serverUpdateServer, input)
+          : Effect.fail(new ServerSelfUpdateError({ reason: SERVER_UPDATE_DISABLED_REASON })),
     }),
     upsertKeybinding: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:upsert-keybinding",

@@ -3,6 +3,7 @@ import {
   type EnvironmentUpdateCheck,
   environmentUpdateView,
 } from "@t3tools/client-runtime/environment-page";
+import { allowsServerUpdate } from "@t3tools/client-runtime/connection";
 import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -58,8 +59,9 @@ export function useEnvironmentUpdate(input: {
   const busy = useRef(false);
 
   const runCheck = async () => {
-    const known = appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId))?.environment
-      .serverVersion;
+    const known = appAtomRegistry.get(
+      serverEnvironment.configValueAtom(environmentId),
+    )?.environment;
     if (busy.current) return;
     busy.current = true;
     setChecking(true);
@@ -71,13 +73,16 @@ export function useEnvironmentUpdate(input: {
             reportFailure: false,
           })
         : null;
-    const fromVersion = described?._tag === "Success" ? described.value.serverVersion : known;
+    const host = described?._tag === "Success" ? described.value : known;
+    const fromVersion = allowsServerUpdate(host?.capabilities) ? host?.serverVersion : undefined;
     const found =
-      described?._tag === "Failure" || fromVersion === undefined
+      described?._tag === "Failure"
         ? described
-        : await runAtomCommand(appAtomRegistry, checkEnvironmentUpdate, fromVersion, {
-            reportFailure: false,
-          });
+        : fromVersion === undefined
+          ? null
+          : await runAtomCommand(appAtomRegistry, checkEnvironmentUpdate, fromVersion, {
+              reportFailure: false,
+            });
     busy.current = false;
     setChecking(false);
     if (found?._tag === "Failure") {
@@ -138,11 +143,13 @@ export function useEnvironmentUpdate(input: {
           )
         : m(msg("This connection does not have permission to manage the environment."));
   const mayCheck =
-    outdated ||
-    (connected &&
-      allowed &&
-      config !== null &&
-      managedUpdatesDenial(config.managedPolicy, m) === undefined);
+    (outdated && config === null) ||
+    (allowsServerUpdate(config?.environment.capabilities) &&
+      (outdated ||
+        (connected &&
+          allowed &&
+          config !== null &&
+          managedUpdatesDenial(config.managedPolicy, m) === undefined)));
   const checkOnce = useEffectEvent(() => void runCheck());
   const checked = useRef(false);
   // Looks for an update once, as soon as the open page's connection allows it.

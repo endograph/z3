@@ -425,7 +425,9 @@ export function runCli() {
   const args = process.argv.slice(2);
   // A child started over IPC (a service launcher) has no one to answer.
   const interactive =
-    Boolean(process.stdin.isTTY && process.stdout.isTTY) && process.send === undefined;
+    hasFeature("serverUpdates") &&
+    Boolean(process.stdin.isTTY && process.stdout.isTTY) &&
+    process.send === undefined;
   const maybeOfferInstall = !interactive
     ? Effect.succeed(true)
     : Effect.flatMap(HostProcess.Environment, (env) =>
