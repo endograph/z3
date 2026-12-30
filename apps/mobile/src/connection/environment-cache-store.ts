@@ -22,11 +22,9 @@ import * as Schema from "effect/Schema";
 import { compressText } from "../native/textCompression";
 import * as MobileDatabase from "../persistence/mobile-database";
 import { waitUntilScrollIdle } from "../lib/list-scroll-activity";
-import {
-  attachProjectFaviconDatabase,
-  projectFaviconDatabaseCache,
-} from "../lib/projectFaviconDatabaseCache";
-import { attachThreadAvatarDatabase, clearThreadAvatarCache } from "../lib/threadAvatarCache";
+import { attachImageDatabase } from "../lib/imageDatabase";
+import { projectFaviconDatabaseCache } from "../lib/projectFaviconDatabaseCache";
+import { threadAvatarCache } from "../lib/threadAvatarCache";
 import { attachEnvironmentCaches, clearEnvironmentCaches } from "../lib/environmentCacheHooks";
 
 const yieldToScrollIdle = yieldToHostTimer.pipe(Effect.andThen(waitUntilScrollIdle));
@@ -142,8 +140,7 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* (
   compress: (text: string) => Promise<string | Uint8Array> = compressText,
 ) {
   const database = yield* MobileDatabase.MobileDatabase;
-  attachProjectFaviconDatabase(database);
-  attachThreadAvatarDatabase(database);
+  attachImageDatabase(database);
   attachEnvironmentCaches(database);
   const encodeStoredShellSnapshot = makeStoredShellSnapshotEncoder({
     yieldToHost: yieldToScrollIdle,
@@ -183,7 +180,9 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* (
             : Option.none(),
       }).pipe(
         Effect.zipWith(
-          Effect.promise(() => projectFaviconDatabaseCache.hydrate()),
+          Effect.promise(() =>
+            Promise.all([projectFaviconDatabaseCache.hydrate(), threadAvatarCache.hydrate()]),
+          ),
           (snapshot) => snapshot,
           { concurrent: true },
         ),
@@ -369,11 +368,15 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* (
     clear: Effect.fn("MobileEnvironmentCache.clear")((environmentId) => {
       threadWriteOrder.clearEnvironment(environmentId);
       serverConfigReuse.forget(environmentId);
-      return Effect.promise(() => projectFaviconDatabaseCache.clearEnvironment(environmentId)).pipe(
+      return Effect.promise(() =>
+        Promise.all([
+          projectFaviconDatabaseCache.clearEnvironment(environmentId),
+          threadAvatarCache.clearEnvironment(environmentId),
+        ]),
+      ).pipe(
         Effect.andThen(database.clearEnvironmentCache(environmentId)),
         Effect.tap(() =>
           Effect.sync(() => {
-            clearThreadAvatarCache(environmentId);
             clearEnvironmentCaches(environmentId);
           }),
         ),
