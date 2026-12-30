@@ -9,6 +9,7 @@ import { foldSearchText } from "@t3tools/shared/path";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useMessages, Var } from "gt-react";
 import {
+  LinkIcon,
   MessagesSquareIcon,
   PlusIcon,
   SquarePenIcon,
@@ -23,6 +24,7 @@ import { openCommandPalette } from "~/commandPaletteBus";
 import { isElectron } from "~/env";
 import { pickHomeProject } from "~/homeDraft";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
+import { copyEnvironmentLink } from "~/lib/copyEnvironmentLink";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
 import { useProjects, useVisibleThreadShells } from "~/state/entities";
 import { useEnvironmentAvailability, useEnvironmentPageRows } from "~/state/environmentPage";
@@ -42,6 +44,7 @@ import { PullRequestSearchInput } from "../pullRequest/PullRequestListFilters";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SidebarInset } from "../ui/sidebar";
 import { Spinner } from "../ui/spinner";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../WorkspaceBreadcrumb";
@@ -239,22 +242,39 @@ export function EnvironmentPage({
             </WorkspaceBreadcrumbItem>
           </WorkspaceBreadcrumb>
           {availability === undefined ? null : <EnvironmentStatus availability={availability} />}
-          {availability === "online" && hasSnapshot && !isInvited ? (
+          {availability === undefined ? null : (
             <div className="ms-auto flex items-center gap-2">
-              {state === null ? null : (
-                <Button
-                  size="xs"
-                  variant="outline"
-                  aria-haspopup="dialog"
-                  onClick={() => shareCommonsDialog.open(environmentId)}
-                >
-                  <UserPlusIcon aria-hidden />
-                  {gt({ context: "verb, lets people into a commons" })`Share`}
-                </Button>
-              )}
-              <NewThreadHereButton environmentId={environmentId} />
+              <SharedTooltipTrigger
+                label={gt`Copy link`}
+                render={
+                  <Button
+                    size="icon-xs"
+                    variant="ghost-muted"
+                    aria-label={gt`Copy link`}
+                    onClick={() => void copyEnvironmentLink(environmentId)}
+                  >
+                    <LinkIcon aria-hidden />
+                  </Button>
+                }
+              />
+              {availability === "online" && hasSnapshot && !isInvited ? (
+                <>
+                  {state === null ? null : (
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      aria-haspopup="dialog"
+                      onClick={() => shareCommonsDialog.open(environmentId)}
+                    >
+                      <UserPlusIcon aria-hidden />
+                      {gt({ context: "verb, lets people into a commons" })`Share`}
+                    </Button>
+                  )}
+                  <NewThreadHereButton environmentId={environmentId} />
+                </>
+              ) : null}
             </div>
-          ) : null}
+          )}
         </WorkspacePageHeader>
         <div className="topbar-scroll-fade scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
           <WorkspacePageContainer width="expanded" className="min-h-full gap-4">

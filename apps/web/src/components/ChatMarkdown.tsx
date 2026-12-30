@@ -98,10 +98,12 @@ import React, {
 } from "react";
 import { parseAssistantCitationHref } from "@t3tools/shared/assistantCitations";
 import { parseComposerContextHref } from "@t3tools/shared/composerContextReferences";
-import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
+import { type LinkDestination, parseWebDestinationLink } from "@t3tools/shared/destinationLinks";
+import { parseThreadLinkHref, type ThreadLink } from "@t3tools/shared/threadLinks";
 import { parseWorkflowRunHref } from "@t3tools/shared/workflowRunLinks";
 import { Link } from "@tanstack/react-router";
 import { AssistantCitationEmbed } from "./chat/AssistantCitationChip";
+import { environmentOriginsAtom } from "../state/copyLinks";
 import { MarkdownThreadLink, threadLinkOrigins } from "./chat/MarkdownThreadLink";
 import { artifactTemplateFromHastProperties } from "@t3tools/shared/codexArtifactTemplates";
 import {
@@ -473,8 +475,14 @@ type MarkdownComponents = {
   >;
 };
 
-const parseChatThreadLinkHref = (href: string, environmentId: EnvironmentId | null) =>
-  parseThreadLinkHref(href, threadLinkOrigins(environmentId));
+const parseChatThreadLinkHref = (
+  href: string,
+  environmentId: EnvironmentId | null,
+  destination: LinkDestination | null,
+): ThreadLink | null =>
+  destination?.kind === "thread"
+    ? { ...destination, hosted: true }
+    : parseThreadLinkHref(href, threadLinkOrigins(environmentId));
 
 const NO_MARKDOWN_EDITORS: ReadonlyArray<EditorId> = [];
 
@@ -1662,6 +1670,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
       renderContextReference,
       windowsDrivePaths,
     } = use(ChatMarkdownRendererContext);
+    const environmentOrigins = useAtomValue(environmentOriginsAtom);
     const citation = href ? parseAssistantCitationHref(href) : null;
     const contextReference = href ? parseComposerContextHref(href) : null;
     // Only these embeds depend on the text around them. Reading it for every link would render
@@ -1678,12 +1687,17 @@ const CHAT_MARKDOWN_COMPONENTS = {
         <AssistantCitationEmbed citation={citation} leading={leadsBlock()} trailing={endsBlock()} />
       );
     }
-    const threadLink = href ? parseChatThreadLinkHref(href, environmentId) : null;
+    const destination = href ? parseWebDestinationLink(href, environmentOrigins) : null;
+    const threadLink = href ? parseChatThreadLinkHref(href, environmentId, destination) : null;
     if (threadLink) {
       const written = hastPlainTextDeep(node);
       // An autolink's text is its own URL, which is no label.
       const label =
-        written && parseChatThreadLinkHref(written, environmentId) === null ? written : null;
+        written &&
+        parseWebDestinationLink(written, environmentOrigins) === null &&
+        parseChatThreadLinkHref(written, environmentId, null) === null
+          ? written
+          : null;
       return environmentId ? (
         <MarkdownThreadLink
           environmentId={environmentId}
@@ -1706,6 +1720,18 @@ const CHAT_MARKDOWN_COMPONENTS = {
         })
       ) : (
         <span>{label}</span>
+      );
+    }
+    if (destination?.kind === "environment") {
+      return (
+        <Link
+          to="/environments/$environmentId"
+          params={{ environmentId: destination.environmentId }}
+          className={props.className}
+          data-markdown-image-link={!hastHasText(node) || undefined}
+        >
+          <MarkdownLinkContext value>{children}</MarkdownLinkContext>
+        </Link>
       );
     }
     const workflowRun = href ? parseWorkflowRunHref(href) : null;

@@ -36,7 +36,6 @@ import {
   workspaceRelativeFilePath,
 } from "@t3tools/shared/path";
 import {
-  hostedThreadLink,
   parseThreadLinkHref,
   type ThreadLink,
   threadLinkCandidates,
@@ -131,6 +130,8 @@ import {
   type ThreadInspectorPreviewTarget,
   useThreadInspectorPreviewOpener,
 } from "./threadInspectorContext.ts";
+import { openOutsideLink } from "../../navigation/rootNavigation.ts";
+import { copyDestinationLink, readEnvironmentOrigins } from "../../state/copyLinks.ts";
 import { hasThreadLinks, useThreadLinkChips } from "./threadLinkChips.ts";
 import { cachedImageDimensions, displaySize, rememberImageDimensions } from "./ViewedImages.tsx";
 
@@ -418,12 +419,15 @@ export function openThreadLink(navigation: Navigation, via: ScopedThreadRef, lin
   );
 }
 
-// The environment's own server serves T3 Code, so its thread routes open in the app.
+// The environments' own servers serve T3 Code, so their thread routes open in the app.
 function readEnvironmentAppOrigins(environmentId: EnvironmentId): ReadonlyArray<string> {
   const connection = appAtomRegistry.get(
     environmentSession.preparedConnectionValueAtom(environmentId),
   );
-  return connection._tag === "Some" ? [connection.value.httpBaseUrl] : [];
+  return [
+    ...(connection._tag === "Some" ? [connection.value.httpBaseUrl] : []),
+    ...readEnvironmentOrigins(),
+  ];
 }
 
 /**
@@ -446,6 +450,9 @@ function openMessageLink(
   switch (target.kind) {
     case "thread":
       openThreadLink(navigation, threadRef, target.link);
+      return;
+    case "environment":
+      openOutsideLink(target);
       return;
     case "workflowRun":
       navigation.push("WorkflowRun", { ...target.run, title: m(msg("Workflow")) });
@@ -691,7 +698,10 @@ function runLinkMenuAction(
       return;
     case "copy-thread-link":
       if (target.kind === "thread") {
-        copyText(hostedThreadLink(linkedThreadRef(target.link, threadRef.environmentId)));
+        copyDestinationLink({
+          kind: "thread",
+          ...linkedThreadRef(target.link, threadRef.environmentId),
+        });
       }
       return;
     case "copy-full-path":
@@ -947,7 +957,7 @@ function MessageMarkdownWithWorkspaceRoot(
  * every other row costs no subscription.
  */
 export const MessageMarkdown = memo(function MessageMarkdown(props: MessageMarkdownProps) {
-  if (hasThreadLinks(props.text) || hasMentionCandidates(props.text)) {
+  if (hasThreadLinks(props.text, readEnvironmentOrigins()) || hasMentionCandidates(props.text)) {
     return <LiveLinkMarkdown {...props} />;
   }
   return props.workspaceRoot === undefined ? (

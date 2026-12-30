@@ -109,11 +109,16 @@ export function liveThreadLinkMarkdown(
  */
 export function threadLinkEntries(
   markdown: string,
-  look: { readonly color: string; readonly fontFamily: string },
+  look: {
+    readonly color: string;
+    readonly fontFamily: string;
+    /** The saved environments' own servers. */
+    readonly origins?: ReadonlyArray<string>;
+  },
 ): ReadonlyArray<MarkdownLinkEntry> {
   const entries: MarkdownLinkEntry[] = [];
   for (const url of markdownLinkUrls(markdown)) {
-    if (parseThreadLinkHref(normalizeMarkdownLinkDestination(url)) === null) continue;
+    if (parseThreadLinkHref(normalizeMarkdownLinkDestination(url), look.origins) === null) continue;
     entries.push({
       url,
       color: look.color,

@@ -238,6 +238,35 @@ describe("parseAppLink", () => {
   });
 });
 
+describe("plain links", () => {
+  const own = ["https://links.example", "https://work.example"];
+
+  it("opens threads and environments, from the app scheme and this app's own hosts", () => {
+    const thread = { kind: "thread", environmentId: "env/1", threadId: "a%2Fb" };
+    const path = "/threads/env%2F1/a%252Fb";
+    expect(parseAppLink(`z3:/${path}`)).toEqual(thread);
+    expect(parseAppLink(`https://links.example/open#${path}`, own)).toEqual(thread);
+    expect(parseAppLink(`https://work.example${path}`, own)).toEqual(thread);
+    const environment = { kind: "environment", environmentId: "env-1" };
+    expect(parseAppLink("z3://environments/env-1")).toEqual(environment);
+    expect(parseAppLink("https://links.example/open#/environments/env-1", own)).toEqual(
+      environment,
+    );
+    expect(parseAppLink("https://work.example/environments/env-1", own)).toEqual(environment);
+  });
+
+  it.each([
+    "https://other.example/open#/threads/env-1/thread-1",
+    "https://other.example/threads/env-1/thread-1",
+    "https://work.example/threads/env-1/thread-1?prompt=hi",
+    "https://work.example/join",
+    "z3://environments",
+    "z3://environments/env-1/local-preview",
+  ])("does not open %s", (href) => {
+    expect(parseAppLink(href, own)).toBeNull();
+  });
+});
+
 describe("notificationLinkFromBody", () => {
   it("opens the relay's thread deep link, falling back to its ids", () => {
     expect(notificationLinkFromBody('{"deepLink":"/threads/e/t"}')).toEqual({

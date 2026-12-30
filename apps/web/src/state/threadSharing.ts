@@ -10,12 +10,13 @@ import type { EnvironmentThreadStructure } from "@t3tools/client-runtime/state/s
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ThreadGuestShare } from "@t3tools/contracts/guestShare";
-import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
+import { isLocalLoopbackHost, isTailnetHost } from "@t3tools/shared/hostClassification";
 import * as Atom from "effect/reactivity/Atom";
 
 import { useNowAfterDeadlines } from "../hooks/useDeadline";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { shareAddressesAtom } from "./copyLinks";
 import { readEnvironment, readPrimaryEnvironmentId } from "./environments";
-import { readReachableMachine } from "./memberLinks";
 import { primaryEnvironmentIdAtom } from "./primaryEnvironment";
 import { serverEnvironment } from "./server";
 import { environmentThreadDetails, multiplayerEnvironment } from "./threads";
@@ -68,9 +69,11 @@ export function useThreadPeople(threadRef: ScopedThreadRef) {
 export function readInviteAddress(environmentId: EnvironmentId): InviteAddress {
   const { hostname, origin, protocol } = window.location;
   const isServedHere = protocol.startsWith("http") && environmentId === readPrimaryEnvironmentId();
-  if (isServedHere && !isLocalLoopbackHost(hostname)) return { url: origin, isLocalOnly: false };
+  if (isServedHere && !isLocalLoopbackHost(hostname) && !isTailnetHost(hostname)) {
+    return { url: origin, isLocalOnly: false };
+  }
   return inviteAddress(
-    readReachableMachine(environmentId)?.urls ?? [],
+    appAtomRegistry.get(shareAddressesAtom(environmentId)),
     isServedHere ? origin : (readEnvironment(environmentId)?.displayUrl ?? origin),
   );
 }

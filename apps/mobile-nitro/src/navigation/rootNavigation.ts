@@ -1,4 +1,6 @@
 import { acceptMemberCallback } from "@t3tools/client-runtime/member-enrollment";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import { showEnvironment } from "@t3tools/client-runtime/state/thread-workspaces";
 import { useAtomValue } from "@effect/atom-react";
 import { sameChangeRequestRoute } from "@t3tools/client-runtime/change-request-routes";
 import {
@@ -29,11 +31,13 @@ import {
 import { t3Platform } from "../platform/native.ts";
 import { selectForgeList } from "../features/forge/forgeList.tsx";
 import type { TabRoutes } from "../routes.ts";
+import { LINK_ORIGINS, readEnvironmentOrigins } from "../state/copyLinks.ts";
 import { environmentCatalog, environmentPresentations } from "../state/environments.ts";
 import { beginNewChat } from "../state/newChat.ts";
+import { readPreferences, savePreferences } from "../state/preferences.ts";
 import { appAtomRegistry } from "../state/registry.ts";
 import { environmentProjects, environmentThreadShells } from "../state/threads.ts";
-import { setComposeTabHidden } from "../ui/uikit.ts";
+import { confirmAlert, setComposeTabHidden } from "../ui/uikit.ts";
 import { type AppLink, parseAppLink } from "./appLinks.ts";
 import { notificationLinkFromBody, threadDeepLinkOnScreen } from "./notificationLinks.ts";
 import { isPresentedRoute } from "./routePresentations.ts";
@@ -441,6 +445,15 @@ export function openAppLink(link: AppLink): void {
         );
       }
       return;
+    case "environment":
+      void savePreferences({
+        threadListFilters: showEnvironment(
+          readPreferences().threadListFilters,
+          EnvironmentId.make(link.environmentId),
+        ),
+      });
+      openThreadList();
+      return;
     case "wrapped":
       if (hasTab("UsageTab")) {
         openTabDetail("UsageTab", "Wrapped");
@@ -710,6 +723,68 @@ export function openAppLink(link: AppLink): void {
   }
 }
 
+type ReachedLink = Extract<AppLink, { readonly kind: "environment" | `thread${string}` }>;
+
+const reachesEnvironment = (link: AppLink): link is ReachedLink =>
+  link.kind === "environment" || link.kind.startsWith("thread");
+
+/** Opens `link`, or says why the environment it names cannot be reached from this app. */
+async function openReached(link: ReachedLink): Promise<void> {
+  const environmentId = EnvironmentId.make(link.environmentId);
+  const entry = appAtomRegistry.get(environmentCatalog.catalogValueAtom).entries.get(environmentId);
+  if (entry === undefined) {
+    const adds = await confirmAlert({
+      title: m(msg("Environment not added")),
+      message:
+        link.kind === "environment"
+          ? m(msg("Add it to see its threads."))
+          : m(msg("Add it to open this thread.")),
+      confirmTitle: m(msg("Add environment")),
+    });
+    if (adds) openAppLink({ kind: "settings", screen: { name: "AddEnvironment" } });
+    return;
+  }
+  if (!entry.enabled) {
+    const turnsOn = await confirmAlert({
+      title: m(msg`${{ environment: entry.target.label }} is switched off`),
+      message: m(msg("Turn it on to see its threads.")),
+      confirmTitle: m(msg({ context: "switch an environment on" })`Turn on`),
+    });
+    if (!turnsOn) return;
+    await runAtomCommand(appAtomRegistry, environmentCatalog.setEnabled, {
+      environmentId,
+      enabled: true,
+    });
+  }
+  openAppLink(link);
+}
+
+/** Opens a link from outside this app's own screens, which can name an environment it lacks. */
+export function openOutsideLink(link: AppLink): void {
+  if (!reachesEnvironment(link)) {
+    openAppLink(link);
+    return;
+  }
+  const catalog = environmentCatalog.catalogValueAtom;
+  if (appAtomRegistry.get(catalog).isReady) {
+    void openReached(link);
+    return;
+  }
+  // A cold start shows the thread at once, and takes it back if its environment is not there.
+  const opened = link.kind !== "environment";
+  if (opened) openAppLink(link);
+  const stop = appAtomRegistry.subscribe(catalog, ({ isReady, entries }) => {
+    if (!isReady) return;
+    stop();
+    if (opened) {
+      if (entries.get(EnvironmentId.make(link.environmentId))?.enabled) return;
+      queued = null;
+      openThreadList();
+    }
+    void openReached(link);
+  });
+}
+
 /** App's NavigationContainer `onStateChange`: suppresses foreground banners, tracks split selection & resolves prompt links. */
 export function recordRootNavigationState(): void {
   const route = container?.getCurrentRoute();
@@ -769,8 +844,11 @@ export function installAppLinks(): void {
   const platform = t3Platform();
   platform.setOpenURLListener((url) => {
     if (betaSignIn.accept(url) !== undefined || acceptMemberCallback(url)) return;
-    const link = parseAppLink(url.replace(/^z3:\/\/pair\?/u, "t3nitro://connections/new?"));
-    if (link !== null) betaSignIn.whenOpen(() => openAppLink(link));
+    const link = parseAppLink(url.replace(/^z3:\/\/pair\?/u, "t3nitro://connections/new?"), [
+      ...LINK_ORIGINS,
+      ...readEnvironmentOrigins(),
+    ]);
+    if (link !== null) betaSignIn.whenOpen(() => openOutsideLink(link));
   });
   platform.setNotificationResponseListener((body) => {
     const link = notificationLinkFromBody(body);

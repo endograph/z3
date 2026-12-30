@@ -58,7 +58,6 @@ import type { EnvironmentThreadSearchMatch } from "@t3tools/client-runtime/state
 import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
 import { shouldRecedeThreadListRow } from "@t3tools/client-runtime/state/thread-status";
 import { requestThreadMessageJump } from "@t3tools/client-runtime/thread-message-jump";
-import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import {
   isDefaultSidebarRowLayout,
   MOBILE_DEFAULT_STORED_LAYOUT,
@@ -117,6 +116,7 @@ import {
 } from "./threadGroupActions.ts";
 import { threadPrBadge } from "./threadPrBadge.ts";
 import { rememberActiveThreadSearch } from "./threadSearchHistory.ts";
+import { copyDestinationLink } from "../../state/copyLinks.ts";
 import { viewEnvironment } from "./viewEnvironment.ts";
 import {
   HISTORY_ICON_LAYOUT,
@@ -1457,14 +1457,11 @@ function ThreadListRowView(props: ThreadRowData) {
         selectSplitDetail<DetailRoutes, "NewChat">(navigation, splitRole, "NewChat", undefined);
         return;
       case "copy-thread":
-        copyText(
-          threadChipCopyTarget(
-            { environmentId: thread.environmentId, threadId: thread.id },
-            thread.title,
-            undefined,
-            m,
-          ).value,
-        );
+        copyDestinationLink({
+          kind: "thread",
+          environmentId: thread.environmentId,
+          threadId: thread.id,
+        });
         return;
       case "copy-thread-id":
         copyText(thread.id);
@@ -2139,7 +2136,7 @@ const SWIPE_BUTTONS = {
   },
   pin: { label: msg({ context: "verb, thread action" })`Pin`, icon: "pin" },
   unpin: { label: msg({ context: "verb, thread action" })`Unpin`, icon: "pin.slash" },
-  "copy-thread": { label: msg("Copy thread"), shortLabel: msg("Copy"), icon: "text.bubble" },
+  "copy-thread": { label: msg("Copy link"), shortLabel: msg("Copy"), icon: "link" },
   "mark-unread": {
     label: msg("Mark unread"),
     shortLabel: msg({ context: "short swipe button to mark a thread unread" })`Unread`,
@@ -2369,7 +2366,7 @@ function threadRowMenu(input: {
   ];
   const copy: RowMenuAction[] = [
     { id: "view-environment", title: m(msg("View environment")), image: "server.rack" },
-    { id: "copy-thread", title: m(msg("Copy thread")), image: "text.bubble" },
+    { id: "copy-thread", title: m(msg("Copy link")), image: "link" },
     { id: "copy-thread-id", title: m(msg("Copy thread ID")), image: "doc.on.doc" },
   ];
   const shared = {

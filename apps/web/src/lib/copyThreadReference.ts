@@ -4,6 +4,7 @@ import { formatFilePathForClipboard } from "@t3tools/client-runtime/media-action
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import {
   resolveThreadReferenceCopyTarget,
+  type CopyLinkWriter,
   threadChipCopyTarget,
   type ThreadReferenceCopyTarget,
 } from "@t3tools/client-runtime/thread-reference";
@@ -52,6 +53,8 @@ export interface ActiveReferenceCopyTarget {
   readonly paletteTitle: string;
   readonly paletteSearchTerms: ReadonlyArray<string>;
   readonly successTitle: string;
+  /** What the confirmation says instead of `description`. */
+  readonly successNote?: string;
   readonly failureTitle: string;
 }
 
@@ -70,7 +73,7 @@ export interface ResolveActiveReferenceCopyTargetInput {
     readonly pullRequests?: ReadonlyArray<ThreadPullRequestLink> | undefined;
     readonly linkedPullRequestUrl?: string | null | undefined;
   } | null;
-  readonly hostedAppUrl?: string | undefined;
+  readonly link?: CopyLinkWriter | undefined;
 }
 
 function pullRequestCopyTarget(url: string, resolve: MessageResolver): ActiveReferenceCopyTarget {
@@ -158,9 +161,10 @@ function threadCopyTarget(
       unavailableMessage: msg("Clipboard API is unavailable while copying thread."),
       failureMessage: msg("Failed to copy thread to the clipboard."),
     },
-    paletteTitle: resolve(msg("Copy thread")),
-    paletteSearchTerms: ["copy", "thread", "thread id", "link", "reference"],
+    paletteTitle: resolve(msg("Copy link")),
+    paletteSearchTerms: ["copy", "thread", "thread id", "link", "url", "reference"],
     successTitle: target.successTitle,
+    ...(target.successNote === undefined ? {} : { successNote: target.successNote }),
     failureTitle: target.failureTitle,
   };
 }
@@ -307,7 +311,7 @@ export function resolveActiveReferenceCopyTarget(
         if (input.panelEnvironmentId) {
           const ref = scopeThreadRef(input.panelEnvironmentId, activeSurface.threadId);
           return threadCopyTarget(
-            threadChipCopyTarget(ref, input.sideThreadTitle ?? "", input.hostedAppUrl, resolve),
+            threadChipCopyTarget(ref, input.sideThreadTitle ?? "", input.link, resolve),
             resolve,
           );
         }
@@ -316,10 +320,7 @@ export function resolveActiveReferenceCopyTarget(
       case "linked-thread": {
         const ref = scopeThreadRef(activeSurface.environmentId, activeSurface.threadId);
         const title = linkedThreadTitle(activeSurface, activeSurface.label);
-        return threadCopyTarget(
-          threadChipCopyTarget(ref, title, input.hostedAppUrl, resolve),
-          resolve,
-        );
+        return threadCopyTarget(threadChipCopyTarget(ref, title, input.link, resolve), resolve);
       }
       case "pull-requests":
       case "subagents":
@@ -341,7 +342,7 @@ export function resolveActiveReferenceCopyTarget(
       ...(input.thread.linkedPullRequestUrl === undefined
         ? {}
         : { linkedPullRequestUrl: input.thread.linkedPullRequestUrl }),
-      ...(input.hostedAppUrl === undefined ? {} : { hostedAppUrl: input.hostedAppUrl }),
+      ...(input.link === undefined ? {} : { link: input.link }),
     },
     resolve,
   );
@@ -366,7 +367,7 @@ function showCopySuccessToast(title: string, description: string): void {
 }
 
 export async function copyActiveReference(
-  target: ActiveReferenceCopyTarget,
+  target: Omit<ActiveReferenceCopyTarget, "kind" | "paletteTitle" | "paletteSearchTerms">,
   options?: CopyReferenceOptions,
 ): Promise<void> {
   const fragment = target.fragment ? encodeComposerContextFragment(target.fragment) : null;
@@ -377,7 +378,7 @@ export async function copyActiveReference(
       fragment ? { [COMPOSER_CONTEXT_CLIPBOARD_MIME]: fragment } : undefined,
     );
     if (didCopy && options?.notifySuccess) {
-      showCopySuccessToast(target.successTitle, target.description);
+      showCopySuccessToast(target.successTitle, target.successNote ?? target.description);
     }
   } catch (error) {
     console.error(error);
@@ -416,7 +417,7 @@ export async function copyThreadReference(
       fragment ? { [COMPOSER_CONTEXT_CLIPBOARD_MIME]: fragment } : undefined,
     );
     if (didCopy && options?.notifySuccess) {
-      showCopySuccessToast(target.successTitle, target.description);
+      showCopySuccessToast(target.successTitle, target.successNote ?? target.description);
     }
   } catch (error) {
     console.error(error);

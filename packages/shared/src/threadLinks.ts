@@ -26,6 +26,7 @@ import {
   SCRIPT_PUNCTUATION,
   UNFINISHED_DRIVE_PATH,
 } from "./markdownLinks.ts";
+import { hostedSegment, LAUNCHER_THREAD_LINK, parseLauncherLink } from "./destinationLinks.ts";
 import { scanRawHtmlAnchors } from "./markdownRawHtmlAnchors.ts";
 import { remarkKeepWindowsPaths } from "./markdownWindowsPaths.ts";
 import { parseUrl } from "./url.ts";
@@ -35,7 +36,6 @@ const V1_PREFIX = `${THREAD_LINK_PROTOCOL}://v1/`;
 const V2_PREFIX = `${THREAD_LINK_PROTOCOL}://v2/`;
 const HOSTED_PREFIX = `${DEFAULT_HOSTED_APP_URL}/threads/`;
 const HOSTED_SEGMENT = "[A-Za-z0-9_%-]+(?:\\.+[A-Za-z0-9_%-]+)*";
-const HOSTED_LINK = `${HOSTED_PREFIX.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}${HOSTED_SEGMENT}/${HOSTED_SEGMENT}`;
 // GFM autolinks drop these after a URL, so a `?` followed only by them ends a sentence.
 const TRAILING_PUNCTUATION = String.raw`[?!.,:;*_~'")]`;
 // A redirect target belongs to the surrounding URL. Do not shorten an unrecognized URL
@@ -46,11 +46,43 @@ const BARE_END = String.raw`(?!(?:\\?${TRAILING_PUNCTUATION}|&[A-Za-z]+;)*(?:[\w
 const CUSTOM_SEGMENT = "[A-Za-z0-9_%-]+(?:[.:]+[A-Za-z0-9_%-]+)*";
 const CUSTOM_LINK = String.raw`${THREAD_LINK_PROTOCOL}://(?:v1/|v2/${CUSTOM_SEGMENT}/)${CUSTOM_SEGMENT}(?:/${CUSTOM_SEGMENT})*`;
 const WHOLE_CUSTOM_LINK = new RegExp(`^${CUSTOM_LINK}$`);
-const HOSTED_AUTOLINK = new RegExp(`^${HOSTED_LINK}${BARE_END}`);
-const BARE_LINK = new RegExp(
-  `${BARE_START.source}(?:${HOSTED_LINK}|${CUSTOM_LINK})${BARE_END}`,
-  "g",
-);
+const LAUNCHER_LINK = new RegExp(`^${LAUNCHER_THREAD_LINK}$`);
+
+/** How links on the hosted app, a launcher and `appOrigins` look in Markdown. */
+const hostedPatterns = (appOrigins: ReadonlyArray<string>) => {
+  const prefixes = [
+    HOSTED_PREFIX,
+    ...appOrigins.flatMap((value) => {
+      const origin = parseUrl(value)?.origin;
+      return origin === undefined || origin === "null" ? [] : [`${origin}/threads/`];
+    }),
+  ];
+  const escaped = prefixes.map((prefix) => prefix.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&"));
+  const link = `(?:(?:${escaped.join("|")})${HOSTED_SEGMENT}/${HOSTED_SEGMENT}|${LAUNCHER_THREAD_LINK})`;
+  return {
+    startsAt: (source: string, offset: number) =>
+      prefixes.some((prefix) => source.startsWith(prefix, offset)) ||
+      LAUNCHER_START.test(source.slice(offset, offset + LAUNCHER_START_LENGTH)),
+    isIn: (source: string) =>
+      source.includes(LAUNCHER_PATH) || prefixes.some((prefix) => source.includes(prefix)),
+    autolink: new RegExp(`^${link}${BARE_END}`),
+    bare: new RegExp(`${BARE_START.source}(?:${link}|${CUSTOM_LINK})${BARE_END}`, "g"),
+  };
+};
+type HostedPatterns = ReturnType<typeof hostedPatterns>;
+const LAUNCHER_PATH = "/open#/threads/";
+// A host name is at most 253 characters.
+const LAUNCHER_START_LENGTH = 300;
+const LAUNCHER_START = /^https:\/\/[A-Za-z0-9.-]+(?::[0-9]{1,5})?\/open#\/threads\//;
+const DEFAULT_PATTERNS = hostedPatterns([]);
+// Every message and paste on a client reads the same few origins.
+let lastPatterns: { readonly key: string; readonly patterns: HostedPatterns } | undefined;
+function readHostedPatterns(appOrigins: ReadonlyArray<string>): HostedPatterns {
+  if (appOrigins.length === 0) return DEFAULT_PATTERNS;
+  const key = appOrigins.join(" ");
+  if (lastPatterns?.key !== key) lastPatterns = { key, patterns: hostedPatterns(appOrigins) };
+  return lastPatterns.patterns;
+}
 const BARE_CUSTOM_LINK = new RegExp(`${BARE_START.source}${CUSTOM_LINK}${BARE_END}`, "g");
 
 /** Plain text nodes only. Markdown source goes through replaceThreadLinks to skip code and links. */
@@ -78,13 +110,6 @@ export interface ThreadLink {
   readonly threadId: ThreadId;
   readonly hosted?: boolean;
 }
-
-// Escapes even URL-safe punctuation, so a sentence's closing period never reads as part of an id.
-const hostedSegment = (id: string) =>
-  encodeURIComponent(id).replace(
-    /[.!~*'()]/g,
-    (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
-  );
 
 /** Opens the thread from anywhere: the hosted app offers the desktop app, the mobile app, or itself. */
 export function hostedThreadLink(ref: ScopedThreadRef, origin = DEFAULT_HOSTED_APP_URL): string {
@@ -114,6 +139,7 @@ const NON_THREAD_SEGMENTS = new Set([
   "assets",
   "attachments",
   "draft",
+  "environments",
   "mcp",
   "oauth",
   "projects",
@@ -145,6 +171,16 @@ export function parseThreadLinkHref(
 ): ThreadLink | null {
   if (href.startsWith(HOSTED_PREFIX)) {
     return parseHostedThreadLinkPath(href.slice(HOSTED_PREFIX.length));
+  }
+  if (LAUNCHER_LINK.test(href)) {
+    const destination = parseLauncherLink(href);
+    return destination?.kind === "thread"
+      ? {
+          environmentId: destination.environmentId,
+          threadId: destination.threadId,
+          hosted: true,
+        }
+      : null;
   }
   if (appOrigins.length > 0 && /^https?:/i.test(href)) return parseAppThreadLink(href, appOrigins);
   if (href.startsWith(V1_PREFIX)) {
@@ -269,20 +305,22 @@ export function formatThreadLink(ref: ThreadLink, label?: string): string {
   return cleaned ? `[${cleaned}](${destination})` : `<${href}>`;
 }
 
-/** What a person copies out of T3 Code: a Markdown link that opens the thread anywhere. */
-export function formatHostedThreadLink(
-  ref: ScopedThreadRef,
-  label: string,
-  origin?: string,
-): string {
-  const href = hostedThreadLink(ref, origin);
+/** What a person copies out of T3 Code: a Markdown link to the thread at `href`. */
+export function formatCopiedThreadLink(href: string, label: string): string {
   const cleaned = linkLabel(label);
   return cleaned ? `[${cleaned}](${href})` : href;
 }
 
-export function hasThreadLinks(markdown: string): boolean {
-  return markdown.includes(`${THREAD_LINK_PROTOCOL}://v`) || markdown.includes(HOSTED_PREFIX);
+export function hasThreadLinks(markdown: string, appOrigins: ReadonlyArray<string> = []): boolean {
+  return (
+    markdown.includes(`${THREAD_LINK_PROTOCOL}://v`) ||
+    readHostedPatterns(appOrigins).isIn(markdown)
+  );
 }
+
+/** Whether a block is worth reading, whichever origins its links may be on. */
+const mayHoldThreadLinks = (text: string) =>
+  text.includes(`${THREAD_LINK_PROTOCOL}://v`) || text.includes("/threads/");
 
 /** Every thread the markdown's links can name, so their titles are keyed reads. */
 export function threadLinkRefs(
@@ -456,7 +494,7 @@ const blocks = markdown.configure([
         name: "ThreadProse",
         before: "Escape",
         parse(cx) {
-          return hasThreadLinks(cx.text) || cx.text.includes("<")
+          return mayHoldThreadLinks(cx.text) || cx.text.includes("<")
             ? cx.addElement(cx.elt("ThreadProse", cx.offset, cx.end))
             : cx.end;
         },
@@ -465,7 +503,7 @@ const blocks = markdown.configure([
   },
 ]);
 
-function* threadLinkNodes(source: string) {
+function* threadLinkNodes(source: string, hosted: HostedPatterns) {
   const nodes: InlineNode[] = [];
   const parser = parse({ extensions: parserExtensions(source) });
   // Use the renderer's full document grammar for definitions and math blocks.
@@ -475,7 +513,7 @@ function* threadLinkNodes(source: string) {
     source.includes("\\[") ||
     (source.includes("|") && source.includes("$"))
   ) {
-    appendInlineNodes(nodes, source, documentEvents(parser, source));
+    appendInlineNodes(nodes, source, documentEvents(parser, source), hosted);
     return nodes;
   }
   // Lezer splits lines on LF. Keep CRLF at its original width and read inline text from source.
@@ -510,7 +548,7 @@ function* threadLinkNodes(source: string) {
       .text({ line: 1, column: 1, offset })
       .write(preprocess()(text, undefined, true));
     if (text.includes("\\")) subtokenize(events);
-    appendInlineNodes(nodes, source, events);
+    appendInlineNodes(nodes, source, events, hosted);
   } while (range.next());
   return nodes;
 }
@@ -529,7 +567,7 @@ function documentEvents(parser: ReturnType<typeof parse>, source: string) {
       let last = token;
       while (last.next) last = last.next;
       const text = source.slice(token.start.offset, last.end.offset);
-      include = hasThreadLinks(text) || text.includes("<");
+      include = mayHoldThreadLinks(text) || text.includes("<");
     }
     if (include) inline.push(event);
   }
@@ -551,7 +589,12 @@ type InlineNode =
   | { type: "text"; start: number; end: number; autolink?: boolean }
   | { type: "link"; span?: ThreadLinkSpan };
 
-function labeledLink(source: string, events: Event[], index: number): InlineNode {
+function labeledLink(
+  source: string,
+  events: Event[],
+  index: number,
+  hosted: HostedPatterns,
+): InlineNode {
   const link = events[index]![1];
   let label = "";
   let href = "";
@@ -569,7 +612,7 @@ function labeledLink(source: string, events: Event[], index: number): InlineNode
     } else if (token.type === "resourceTitle") {
       return { type: "link" };
     } else if (token.type === "resourceDestinationString") {
-      if (source.startsWith(HOSTED_PREFIX, token.start.offset)) {
+      if (hosted.startsAt(source, token.start.offset)) {
         href = decodeMarkdownString(source.slice(token.start.offset, token.end.offset));
       } else {
         cursor = token.start.offset;
@@ -586,7 +629,12 @@ function labeledLink(source: string, events: Event[], index: number): InlineNode
   return { type: "link", span: { start: link.start.offset, end: link.end.offset, href, label } };
 }
 
-function appendInlineNodes(nodes: InlineNode[], source: string, events: Event[]) {
+function appendInlineNodes(
+  nodes: InlineNode[],
+  source: string,
+  events: Event[],
+  hosted: HostedPatterns,
+) {
   let skipUntil = 0;
   for (const [index, [kind, token]] of events.entries()) {
     const start = token.start.offset;
@@ -596,11 +644,11 @@ function appendInlineNodes(nodes: InlineNode[], source: string, events: Event[])
     const type: string = token.type;
     if (type === "link" || type === "image" || type === "gfmFootnoteCall") {
       skipUntil = end;
-      if (type === "link") nodes.push(labeledLink(source, events, index));
+      if (type === "link") nodes.push(labeledLink(source, events, index, hosted));
     } else if (type === "autolink") {
       nodes.push({ type: "link", span: { start, end, href: source.slice(start + 1, end - 1) } });
     } else if (type === "literalAutolink") {
-      if (source.startsWith(HOSTED_PREFIX, start)) {
+      if (hosted.startsAt(source, start)) {
         nodes.push({ type: "text", start, end, autolink: true });
       }
     } else if ((type === "emphasis" || type === "strong") && source[start] === "_") {
@@ -634,14 +682,18 @@ export interface ParsedThreadLinks {
 }
 
 /** Mobile yields between batches of blocks so large lists don't occupy the render thread. */
-export function* parseThreadLinks(markdown: string): Generator<void, ParsedThreadLinks> {
-  if (!hasThreadLinks(markdown)) return { markdown, spans: [] };
+export function* parseThreadLinks(
+  markdown: string,
+  appOrigins: ReadonlyArray<string> = [],
+): Generator<void, ParsedThreadLinks> {
+  if (!hasThreadLinks(markdown, appOrigins)) return { markdown, spans: [] };
   // Micromark omits a leading byte order mark from its offsets.
   const bom = markdown.startsWith("\uFEFF") ? 1 : 0;
   const source = markdown.slice(bom);
+  const hosted = readHostedPatterns(appOrigins);
   let nodes: InlineNode[];
   try {
-    nodes = yield* threadLinkNodes(source);
+    nodes = yield* threadLinkNodes(source, hosted);
   } catch (error) {
     // Deeply nested Markdown can exceed the parser's stack. Leave it as written.
     if (error instanceof RangeError) return { markdown, spans: [] };
@@ -651,7 +703,9 @@ export function* parseThreadLinks(markdown: string): Generator<void, ParsedThrea
   const { insideAnchor } = scanRawHtmlAnchors("html")({ children: nodes });
   const spans: ParsedSpan[] = [];
   const add = ({ start, end, href, label }: ThreadLinkSpan) => {
-    const link = parseThreadLinkHref(href);
+    // An origin's other two-segment paths could be anything, so only its `/threads/` links count.
+    if (/^https?:/i.test(href) && !hosted.startsAt(href, 0)) return;
+    const link = parseThreadLinkHref(href, appOrigins);
     if (link) spans.push({ start: start + bom, end: end + bom, link, label });
   };
   let count = 0;
@@ -665,11 +719,11 @@ export function* parseThreadLinks(markdown: string): Generator<void, ParsedThrea
       BARE_START.lastIndex = node.start;
       // GFM can leave the backslash in the URL while dropping the punctuation it escapes.
       const candidate = text.endsWith("\\") ? source.slice(node.start, node.end + 1) : text;
-      const href = BARE_START.test(source) && HOSTED_AUTOLINK.exec(candidate)?.[0];
+      const href = BARE_START.test(source) && hosted.autolink.exec(candidate)?.[0];
       if (href) add({ start: node.start, end: node.start + href.length, href });
       continue;
     }
-    for (const match of text.matchAll(BARE_LINK)) {
+    for (const match of text.matchAll(hosted.bare)) {
       const start = node.start + match.index;
       add({ start, end: start + match[0].length, href: match[0] });
     }
@@ -677,8 +731,8 @@ export function* parseThreadLinks(markdown: string): Generator<void, ParsedThrea
   return { markdown, spans };
 }
 
-function readThreadLinks(markdown: string) {
-  const task = parseThreadLinks(markdown);
+export function readThreadLinks(markdown: string, appOrigins?: ReadonlyArray<string>) {
+  const task = parseThreadLinks(markdown, appOrigins);
   let step = task.next();
   while (!step.done) step = task.next();
   return step.value;

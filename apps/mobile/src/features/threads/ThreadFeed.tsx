@@ -120,7 +120,8 @@ import type { WorkflowOpening } from "@t3tools/client-runtime/state/subagentRunt
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
 import { edgeScrollBegan, edgeScrollMoved } from "./edge/edgeActivity";
 import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
-import { hasThreadLinks, hostedThreadLink, parseThreadLinkHref } from "@t3tools/shared/threadLinks";
+import { parseWebDestinationLink } from "@t3tools/shared/destinationLinks";
+import { hasThreadLinks, parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import { PROMPT_LINK_MAX_PROMPT_LENGTH, sanitizeLinkedPrompt } from "@t3tools/shared/promptLinks";
 import { parseWorkflowRunHref } from "@t3tools/shared/workflowRunLinks";
 import {
@@ -232,6 +233,8 @@ import {
   subscribeClipboardWriteStart,
 } from "../../lib/clipboardWriteObserver";
 import { useDeadlinePassed } from "../../lib/clock";
+import { showLinkCopied } from "../../lib/copyFeedback";
+import { readEnvironmentOrigins, writeCopyLink } from "../../state/copyLinks";
 import { copyTextWithHaptic, tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { downloadAndShareAttachment } from "../../lib/attachmentDownload";
 import type { AttachPreviewFile } from "../../lib/mediaActionsSource";
@@ -3928,10 +3931,10 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     const connection = appAtomRegistry.get(
       environmentSession.preparedConnectionValueAtom(props.environmentId),
     );
-    return parseThreadLinkHref(
-      href,
-      Option.isSome(connection) ? [connection.value.httpBaseUrl] : [],
-    );
+    const destination = parseWebDestinationLink(href, readEnvironmentOrigins());
+    return destination?.kind === "thread"
+      ? { ...destination, hosted: true }
+      : parseThreadLinkHref(href, Option.isSome(connection) ? [connection.value.httpBaseUrl] : []);
   };
   const resolveLinkedThread = (href: string) => {
     const link = parseMessageThreadLink(href);
@@ -4141,6 +4144,11 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       if (target) openThreadLink(target);
       return;
     }
+    const destination = parseWebDestinationLink(href, readEnvironmentOrigins());
+    if (destination?.kind === "environment") {
+      navigation.navigate("EnvironmentLink", { environmentId: destination.environmentId });
+      return;
+    }
     const workflowRun = parseWorkflowRunHref(href);
     if (workflowRun) {
       navigation.navigate("WorkflowRun", workflowRun);
@@ -4341,7 +4349,9 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         if (actionId === "open-thread") onMarkdownLinkPress(href);
         else if (actionId === "copy-thread-link") {
           cancelPendingWorkRowCopy();
-          copyTextWithHaptic(hostedThreadLink(thread));
+          void tryCopyTextWithHaptic(writeCopyLink({ kind: "thread", ...thread })).then((didCopy) =>
+            showLinkCopied(didCopy, m),
+          );
         }
         return;
       }
