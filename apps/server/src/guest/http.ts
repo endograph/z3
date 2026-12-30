@@ -39,6 +39,7 @@ import { assetFileResponse, downloadContentDisposition } from "../http.ts";
 import type { GuestUpload } from "./guestAttachments.ts";
 import { GuestShareAccessError, GuestShareService } from "./GuestShareService.ts";
 
+const GUESTS_ONLY_WATCH: boolean = true;
 const NO_STORE = { "cache-control": "no-store" };
 // A file never runs as a page on this origin, whatever its bytes.
 const FILE_HEADERS = {
@@ -194,6 +195,8 @@ const submitRoute = HttpRouter.add(
     const shareId = requestedShareId(request);
     const session = sessionFor(request, shareId);
     yield* guestShares.check(session);
+    // Z3: people who are shown a thread only watch. What was sent before can still be answered.
+    if (GUESTS_ONLY_WATCH) return yield* new GuestShareAccessError({ reason: "rejected" });
     const submission = yield* readSubmission;
     if (submission === null || submission.fields.shareId !== shareId) return yield* badRequest;
     yield* guestShares.submit(session, submission.fields, submission.uploads);

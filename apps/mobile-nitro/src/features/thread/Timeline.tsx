@@ -132,7 +132,7 @@ import { HomeWidgetCard } from "./HomeWidgetCard.tsx";
 import { TimelineHtmlRender } from "./HtmlRender.tsx";
 import { TimelineMcpApp } from "./McpApp.tsx";
 import { useMcpSignIn } from "./McpSignInSheet.tsx";
-import { ThreadGuestPendingMessage } from "./ThreadGuestShareBar.tsx";
+import { ThreadGuestPendingMessage } from "./ThreadGuestShare.tsx";
 import {
   ContextDividerLabel,
   ThreadHandoffRow,

@@ -215,7 +215,12 @@ function StatusLine() {
   const retryInSeconds = useSecondClock(waiting && focused, (nowMs) =>
     retryAt === null || nowMs === 0 ? 0 : Math.ceil((retryAt - nowMs) / 1000),
   );
-  const line = environmentPageLine(presentation, access.route, waiting ? retryInSeconds : null, m);
+  const line = environmentPageLine(
+    { ...presentation, accessEnded: access.accessEnded },
+    access.route,
+    waiting ? retryInSeconds : null,
+    m,
+  );
   return (
     <Text
       fontSize={size}

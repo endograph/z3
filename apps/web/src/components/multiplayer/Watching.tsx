@@ -6,6 +6,7 @@ import { useGT, useMessages } from "gt-react";
 import { ChevronRightIcon, EyeIcon, EyeOffIcon, UsersIcon } from "lucide-react";
 import { useState } from "react";
 
+import { sharedWithYouAtom } from "~/state/sharedWithYou";
 import { changeWatch, threadWatches } from "~/state/threadWatches";
 import { textDirection } from "~/textDirection";
 import { Button } from "../ui/button";
@@ -49,3 +50,46 @@ export function WatchButton({
   );
 }
 
+/** The threads other people let this person into, which stand in none of their own lists. */
+export function SharedWithYou({ onOpen }: { readonly onOpen: (ref: ScopedThreadRef) => void }) {
+  const gt = useGT();
+  const rows = useAtomValue(sharedWithYouAtom);
+  const [open, setOpen] = useState(true);
+  if (!rows.length) return null;
+  return (
+    <div className="mb-1">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-xs font-medium text-muted-foreground hover:bg-accent/60"
+      >
+        <UsersIcon aria-hidden className="size-3.5" />
+        {gt`Shared with you`}
+        <ChevronRightIcon
+          aria-hidden
+          className={open ? "ml-auto size-3.5 rotate-90" : "ml-auto size-3.5"}
+        />
+      </button>
+      {open
+        ? rows.map(({ ref, thread, environment }) => (
+            <button
+              key={scopedThreadKey(ref)}
+              type="button"
+              onClick={() => onOpen(ref)}
+              className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/60"
+            >
+              <span className="min-w-0 flex-1">
+                <span dir={textDirection(thread.title)} className="block truncate">
+                  {thread.title}
+                </span>
+                <span dir="auto" className="block truncate text-xs text-muted-foreground">
+                  {environment}
+                </span>
+              </span>
+            </button>
+          ))
+        : null}
+    </div>
+  );
+}

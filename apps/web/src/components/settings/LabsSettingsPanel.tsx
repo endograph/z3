@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import {
   backgroundCompactionDescription,
   managedCapabilityDenial,
@@ -220,7 +221,7 @@ function GuestLinksRowWithSignIn() {
   return (
     <SettingsRow
       {...searchableSetting("guest-links")}
-      description={gt`Let guests watch and suggest messages. Sign in to T3 Connect to enable.`}
+      description={gt`Make anonymous links that let one browser read a thread for 24 hours. Sign in to T3 Connect to use guest links.`}
       control={
         <Button size="sm" variant="outline" onClick={openAuthPrompt}>
           <T>Sign in</T>
@@ -252,7 +253,16 @@ function GuestLinksRow() {
       settingKeys={["guestSharingEnabled"]}
       // Turning guest links off still works without T3 Connect.
       managed={settings.guestSharingEnabled ? undefined : connectDenial}
-      description={gt`Let guests watch and suggest messages.`}
+      description={
+        <T>
+          Make anonymous links that let one browser read a thread for 24 hours. Needs T3 Connect:
+          sign in and link this machine in{" "}
+          <Link to="/settings/access" className="underline underline-offset-2">
+            Sharing & access
+          </Link>
+          . Turning it off stops every guest link.
+        </T>
+      }
       control={
         <ScopedSwitch
           settingKeys={["guestSharingEnabled"]}

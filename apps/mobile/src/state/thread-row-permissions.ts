@@ -10,12 +10,10 @@ import type { ServerConfig } from "@t3tools/contracts/server";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 
-import { canShareWithGuest } from "@t3tools/client-runtime/state/guest-share";
-
 export interface ThreadRowPermissions {
   readonly canOperateThread: boolean;
   readonly triageOnly: boolean;
-  readonly canShareWithGuest: boolean;
+  readonly canShare: boolean;
   readonly canMoveThreads: boolean;
   /** The machine has Thread groups on and this connection may change its threads. */
   readonly canGroupThreads: boolean;
@@ -24,7 +22,7 @@ export interface ThreadRowPermissions {
 export const DEFAULT_THREAD_ROW_PERMISSIONS: ThreadRowPermissions = {
   canOperateThread: false,
   triageOnly: true,
-  canShareWithGuest: false,
+  canShare: false,
   canMoveThreads: false,
   canGroupThreads: false,
 };
@@ -33,7 +31,7 @@ function samePermissions(left: ThreadRowPermissions, right: ThreadRowPermissions
   return (
     left.canOperateThread === right.canOperateThread &&
     left.triageOnly === right.triageOnly &&
-    left.canShareWithGuest === right.canShareWithGuest &&
+    left.canShare === right.canShare &&
     left.canMoveThreads === right.canMoveThreads &&
     left.canGroupThreads === right.canGroupThreads
   );
@@ -56,7 +54,7 @@ export function createThreadRowPermissionsAtom(input: {
   readonly sessionStateAtom: (
     environmentId: EnvironmentId,
   ) => Atom.Atom<AsyncResult.AsyncResult<AuthSessionState, unknown>>;
-  readonly guestSharePermissionAtom: (environmentId: EnvironmentId) => Atom.Atom<boolean>;
+  readonly canShareThreadAtom: (environmentId: EnvironmentId) => Atom.Atom<boolean>;
   readonly moveThreadPermissionAtom: (environmentId: EnvironmentId) => Atom.Atom<boolean>;
 }): Atom.Atom<ReadonlyMap<EnvironmentId, ThreadRowPermissions>> {
   let previous = new Map<EnvironmentId, ThreadRowPermissions>();
@@ -73,10 +71,7 @@ export function createThreadRowPermissionsAtom(input: {
       return {
         canOperateThread,
         triageOnly,
-        canShareWithGuest: canShareWithGuest(
-          get(input.guestSharePermissionAtom(environmentId)),
-          config,
-        ),
+        canShare: get(input.canShareThreadAtom(environmentId)),
         canMoveThreads:
           get(input.moveThreadPermissionAtom(environmentId)) && offersLinkedEnvironments(config),
         canGroupThreads: canOperateThread && config?.settings.threadGroupsEnabled === true,

@@ -321,7 +321,8 @@ const layerAgentSessionScannerProvided = PersonalAccounts.perPerson(
   { over: PersonalAccounts.overOwnHome },
 ).pipe(Layer.provide(layerPersonalAccounts), Layer.provide(ProviderSessionRuntime.layer));
 const layerAgentSessionImporterProvided = AgentSessionImporter.layer.pipe(
-  Layer.provide(MultiplayerStore.layer),  Layer.provide(
+  Layer.provide(MultiplayerStore.layer),
+  Layer.provide(
     Layer.mergeAll(
       layerAgentSessionScannerProvided,
       layerProjectService,
@@ -525,7 +526,10 @@ export const layerProduction = Layer.mergeAll(
   layerThreadWorkspaceServiceProvided,
   layerSecretRequestsProvided,
   layerFeedbackStoreProvided,
-  GuestShareService.layer.pipe(Layer.provide(layerOrchestratorProvided)),
+  GuestShareService.layer.pipe(
+    Layer.provide(layerOrchestratorProvided),
+    Layer.provide(MultiplayerStore.layer),
+  ),
   UsageLimitRecoveryWorker.layer.pipe(
     Layer.provide(Layer.merge(layerThreadManagementProvided, layerOrchestratorProvided)),
   ),

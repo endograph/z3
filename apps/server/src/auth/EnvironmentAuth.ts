@@ -26,6 +26,7 @@ import {
   type AuthSessionId,
   type DpopFailureReason as DpopFailureReasonType,
   DpopFailureReason,
+  type ThreadId,
 } from "@t3tools/contracts/baseSchemas";
 import {
   EnvironmentAuthCredentialFailureReason,
@@ -51,6 +52,7 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerConfig from "../config.ts";
 import { isCommons } from "../multiplayer/isCommons.ts";
+import { isPersonSubject } from "../multiplayer/threadInvites.ts";
 import * as EnvironmentAuthPolicy from "./EnvironmentAuthPolicy.ts";
 import * as PairingGrantStore from "./PairingGrantStore.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
@@ -93,7 +95,7 @@ export interface IssuedBearerSession {
 }
 
 // MCP client tokens are restricted to /mcp; HTTP API and WebSocket RPC would bypass their access cap.
-const MCP_CLIENT_SUBJECT = "mcp-client";
+export const MCP_CLIENT_SUBJECT = "mcp-client";
 const MCP_CLIENT_SESSION_TTL = Duration.days(30);
 // A peer link's session moves back out to its full lifetime when a call finds it this far
 // short, so a used link never expires and a busy one writes at most once per step.
@@ -120,6 +122,8 @@ export interface McpClientSession {
   readonly peerLink: boolean;
   /** When a peer link's session ends unless it is used again; the linking side keeps this. */
   readonly linkExpiresAt?: DateTime.Utc;
+  /** Set for the link of someone invited to these threads: it follows them and does nothing else. */
+  readonly onlyThreads?: ReadonlyArray<ThreadId>;
 }
 
 /** What Connections calls a client session: its label, or its browser and system. */
@@ -569,6 +573,7 @@ export class EnvironmentAuth extends Context.Service<
       accessToken: string,
       proofKeyThumbprint: string,
       consumeProof: Effect.Effect<void, ServerAuthInvalidCredentialError | ServerAuthInternalError>,
+      beforeRenewal?: SessionStore.SessionCheck,
     ) => Effect.Effect<
       AuthAccessTokenResult,
       ServerAuthInvalidCredentialError | ServerAuthInternalError
@@ -695,6 +700,8 @@ export class EnvironmentAuth extends Context.Service<
     readonly authenticateMcpClient: (
       request: HttpServerRequest.HttpServerRequest,
       options?: { readonly keepLinkExpiry?: boolean },
+      /** A link's use renews its session, so what may refuse the link runs first. */
+      beforeRenewal?: SessionStore.SessionCheck,
     ) => Effect.Effect<McpClientSession, ServerAuthCredentialError | ServerAuthInternalError>;
     /** Ends the MCP client session `token` belongs to. False when it is no live MCP client token. */
     readonly revokeMcpClientToken: (
@@ -1090,7 +1097,7 @@ export const make = Effect.gen(function* () {
       .consume(credential, memberProof ? { proofKeyThumbprint: memberProof.thumbprint } : undefined)
       .pipe(Effect.mapError(toBootstrapExchangeError));
     if (memberProof) {
-      if (!grant.subject.startsWith("member:"))
+      if (!isPersonSubject(grant.subject))
         return yield* new ServerAuthInvalidCredentialError({
           diagnostic: "Only members can exchange a bound browser credential.",
         });
@@ -1204,13 +1211,14 @@ export const make = Effect.gen(function* () {
 
   const renewAccessToken: EnvironmentAuth["Service"]["renewAccessToken"] = Effect.fn(
     "EnvironmentAuth.renewAccessToken",
-  )(function* (accessToken, proofKeyThumbprint, consumeProof) {
+  )(function* (accessToken, proofKeyThumbprint, consumeProof, beforeRenewal) {
     const session = yield* sessions
       .renew(accessToken, {
         proofKeyThumbprint,
         ttl: RENEWABLE_ACCESS_TOKEN_TTL,
         renewalWindow: RENEWABLE_SESSION_WINDOW,
         consumeProof,
+        beforeRenewal,
       })
       .pipe(
         Effect.mapError((cause) =>
@@ -1254,7 +1262,7 @@ export const make = Effect.gen(function* () {
               const renewable =
                 input?.proofKeyThumbprint !== undefined &&
                 grant.method === "one-time-token" &&
-                grant.subject === PAIRING_LINK_SUBJECT;
+                (grant.subject === PAIRING_LINK_SUBJECT || isPersonSubject(grant.subject));
               if (renewable && input?.consumeProof !== undefined) {
                 yield* input.consumeProof;
               }
@@ -1775,6 +1783,7 @@ export const make = Effect.gen(function* () {
   const authenticateMcpClient: EnvironmentAuth["Service"]["authenticateMcpClient"] = (
     request,
     options,
+    beforeRenewal,
   ) => {
     const token = parseBearerToken(request);
     if (token === null) return Effect.fail(new ServerAuthMissingCredentialError({}));
@@ -1787,6 +1796,7 @@ export const make = Effect.gen(function* () {
               diagnostic: "Only MCP client sessions are accepted here.",
             });
           }
+          if (beforeRenewal) yield* beforeRenewal(session.sessionId);
           const client = {
             sessionId: session.sessionId,
             label: session.client.label ?? "MCP client",

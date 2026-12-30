@@ -76,7 +76,7 @@ import { MessageCopyButton } from "./MessageCopyButton";
 import { promptLinkFor } from "../promptLinks/copyPromptLink";
 import { PierreEntryIcon } from "./PierreEntryIcon";
 import { formatBytes } from "../../lib/formatBytes";
-import { useOtherPersonsThread } from "../../state/multiplayer";
+import { useIsInvited, useOtherPersonsThread } from "../../state/multiplayer";
 import {
   asKnownContextRecord,
   resolveUserMessageContext,
@@ -755,8 +755,12 @@ function UserTimelineRow({
     otherPerson !== null && ownMessage.attribution === null
       ? { ...ownMessage, attribution: "guest" as const, guestName: otherPerson.name }
       : ownMessage;
+  const isInvited = useIsInvited(ctx.threadRef?.environmentId ?? null);
   const ownerAuthor =
-    use(OwnerMessageAuthorContext) ?? gt({ context: "author of the user's own message" })`You`;
+    use(OwnerMessageAuthorContext) ??
+    (isInvited
+      ? gt({ context: "author of the thread owner's messages, on the guest page" })`Owner`
+      : gt({ context: "author of the user's own message" })`You`);
   const author = userMessage.attribution === "t3code" ? "T3 Code" : ownerAuthor;
   // Messages from other agents fold to one line so the user's own messages stay easy to find.
   const folded = userMessage.attribution === "agent";

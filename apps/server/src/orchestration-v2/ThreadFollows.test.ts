@@ -11,6 +11,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { a, b, c, layerFollowing, setUpFollowing } from "../../testkit/followingThreads.ts";
+import { revokeThreadLink } from "../guest/threadLinks.ts";
 import { FOLLOW_TURN_STALE_NOTE, FOLLOW_TURN_TEXT } from "./followedUpdates.ts";
 import * as ThreadFollows from "./ThreadFollows.ts";
 
@@ -273,6 +274,13 @@ it.effect("nothing reaches a thread while a guest can read it", () =>
       OrchestrationV2AppThread["guestShare"]
     >;
     expect(yield* turn(a, "Guest asks", { guestShare })).toBe("Guest asks");
+
+    const sql = yield* SqlClient.SqlClient;
+    const day = "2999-01-01T00:00:00.000Z";
+    yield* sql`INSERT INTO shared_thread_links (id, thread_id, number, host, created_at, expires_at)
+      VALUES ('link', ${a}, 1, 'box.example.com', ${day}, ${day})`;
+    expect(yield* turn(a, "Nobody opened it yet")).toBe("Nobody opened it yet");
+    yield* revokeThreadLink(sql, "link");
     expect(yield* turn(a, "Link closed")).toContain("Between us");
   }).pipe(Effect.scoped, Effect.provide(layerFollowing)),
 );
