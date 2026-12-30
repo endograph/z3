@@ -442,6 +442,7 @@ const SETTINGS_ROWS = [
       msg(
         "customize layout sidebar thread row card line branch worktree environment machine project pull request issues terminals agents hide move",
       ),
+      msg("row style compact classic custom old previous look T3 Code project name height"),
     ],
   },
   {
