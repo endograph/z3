@@ -245,6 +245,7 @@ import {
   claudeSettingSources,
   customClaudeApiEndpointHost,
   discoverClaudeSkills,
+  withCommonsSkills,
   readClaudeLaunchArgSettings,
   readClaudeSettingsEnv,
 } from "../../provider/Drivers/ClaudeSkills.ts";
@@ -7321,6 +7322,8 @@ export interface ClaudeAdapterOptions {
     ) => Effect.Effect<void>;
   };
   readonly installationGate?: ProviderInstallationGate.ProviderInstallationGate["Service"];
+  /** See `CommonsSkills.pluginDirectory`. */
+  readonly commonsSkills?: string | undefined;
   readonly resolveSettings?: typeof resolveClaudeSettings;
 }
 
@@ -7638,12 +7641,21 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     return "";
   });
 
-  const userInvocableSkills = (cwd: string | null, hookSkills?: Set<string>) =>
-    discoverClaudeSkills(
+  const settingsWithCommonsSkills = (cwd: string | null) =>
+    withCommonsSkills(
       adapterOptions.settings,
+      adapterOptions.commonsSkills,
       cwd ?? undefined,
       adapterOptions.environment,
     ).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+    );
+  const userInvocableSkills = (cwd: string | null, hookSkills?: Set<string>) =>
+    settingsWithCommonsSkills(cwd).pipe(
+      Effect.flatMap((settings) =>
+        discoverClaudeSkills(settings, cwd ?? undefined, adapterOptions.environment),
+      ),
       Effect.tap((skills) =>
         Effect.sync(() => {
           hookSkills?.clear();
@@ -17707,7 +17719,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               ? {}
               : { workspace: turnInput.runtimePolicy.workspace }),
             attachmentsDir,
-            settings: adapterOptions.settings,
+            settings: yield* settingsWithCommonsSkills(turnInput.runtimePolicy.cwd),
             promptSuggestions,
             ...(sdkSettings === undefined ? {} : { sdkSettings }),
             environment: claudeQueryEnvironment(
@@ -20806,6 +20818,7 @@ export const createClaudeAdapter = Effect.fn("ClaudeAdapterDriver.create")(
       | "onSessionInit"
       | "modelCatalog"
       | "routeModelCatalog"
+      | "commonsSkills"
     > = {},
   ) {
     const { instanceId, environment, enabled, config } = input;

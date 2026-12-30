@@ -1,0 +1,12 @@
+{
+  "name": "{{APP_NAME}}",
+  "url": "{{HOMEPAGE_URL}}",
+  "description": "{{DESCRIPTION}}",
+  "public": false,
+  "default_events": [],
+  "default_permissions": {
+    "contents": "write"
+  },
+  "request_oauth_on_install": false,
+  "redirect_url": "{{REDIRECT_URL}}"
+}
