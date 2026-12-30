@@ -120,6 +120,7 @@ const createTables = Effect.fn("MultiplayerStore.createTables")(function* (
       `CREATE TABLE IF NOT EXISTS shared_link_sessions (
         session_id TEXT PRIMARY KEY, member_id TEXT NOT NULL, environment_id TEXT NOT NULL,
         label TEXT NOT NULL, access TEXT NOT NULL)`,
+      `CREATE TABLE IF NOT EXISTS shared_app_sessions (session_id TEXT PRIMARY KEY, name TEXT NOT NULL)`,
     ],
     (statement) => sql.unsafe(statement),
     { discard: true },
@@ -215,6 +216,12 @@ const make = Effect.gen(function* () {
     access: string;
   }>`SELECT * FROM shared_link_sessions`) {
     linkSessions.set(row.session_id, toBinding(row));
+  }
+
+  const appSessions = new Map<string, string>();
+  for (const row of yield* sql<{ session_id: string; name: string }>`
+    SELECT session_id, name FROM shared_app_sessions`) {
+    appSessions.set(row.session_id, row.name);
   }
 
   const publish = (change: StoreChange) => Effect.asVoid(PubSub.publish(changes, change));
@@ -431,6 +438,12 @@ const make = Effect.gen(function* () {
       return rows.length > 0;
     }, Effect.orDie),
     linkSession: (sessionId) => linkSessions.get(sessionId),
+    bindAppSession: Effect.fn("MultiplayerStore.bindAppSession")(function* (sessionId, name) {
+      yield* sql`INSERT INTO shared_app_sessions (session_id, name) VALUES (${sessionId}, ${name})`;
+      appSessions.set(sessionId, name);
+      yield* peopleChanged;
+    }, Effect.orDie),
+    appSession: (sessionId) => appSessions.get(sessionId),
     isActive,
     watches,
     changeWatch,
@@ -490,6 +503,10 @@ export class MultiplayerStore extends Context.Service<
     readonly isLinkActive: (binding: LinkBinding) => Effect.Effect<boolean>;
     /** Kept once the session ends, so its threads stay their person's. */
     readonly linkSession: (sessionId: string) => LinkBinding | undefined;
+    /** Marks a session as an outside app the owner let in as itself. */
+    readonly bindAppSession: (sessionId: string, name: string) => Effect.Effect<void>;
+    /** The app's name here. Undefined for every other session. */
+    readonly appSession: (sessionId: string) => string | undefined;
     readonly isActive: (memberId: MemberId) => Effect.Effect<boolean>;
     /** How often a thread's agent has replaced its context with a summary. */
     readonly compactions: (threadId: ThreadId) => Effect.Effect<number>;

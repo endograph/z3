@@ -109,6 +109,21 @@ In **Settings → Sharing & access → People** of the commons on your computer,
 
 With a full-access link, an agent on your own computer can also send a committed local branch to the commons without signing the commons in to GitHub, and bring back branches pushed there for review before you push or open a pull request from your own computer. The first send of each branch asks for your approval because everyone in the commons can read its full reachable history. Uncommitted changes, Git LFS files and submodules are not sent. This suits a commons that lasts only as long as one piece of work. For a lasting one, [connect the commons to GitHub](#set-up-the-machine) instead. In a project sent this way, `git push origin` keeps going to the commons, not to GitHub.
 
+## Let Claude in Slack read along
+
+The owner of a commons can let [Claude in Slack](https://claude.com/docs/claude-tag/overview) read it, so you can ask @Claude what is going on there. Claude appears under **People** as itself, not as one of you. It can list, search and read what people and agents wrote. It also sees whose thread it is, which agent and model it uses, and whether it is running or waiting for someone, and can find a thread by its project, branch or pull request. It cannot send messages, start work, or open files, terminals or settings.
+
+**Everyone who can ask Claude can learn what is in the threads**, including anything private that was pasted or quoted there. Use a private Slack channel with only people of the commons in it.
+
+You need a Claude Team or Enterprise plan with Claude set up in Slack, and a commons that is reachable on the internet over HTTPS.
+
+1. In the browser you will use, sign in to the commons as its owner.
+2. In Claude's organization settings, open **Claude Tag**, then the page of that Slack channel. Adding the connector there keeps it out of your other channels.
+3. Add a custom connector of the type **MCP Connector**, with the address of your commons followed by `/mcp`, such as `https://commons.example.com/mcp`.
+4. Choose to sign in, and approve it on the page your commons shows. Only approve a sign-in you just started.
+
+The sign-in lasts 30 days. Then connect it again the same way. To end it sooner, choose **Disconnect** beside Claude under **People**.
+
 ## Work beside each other
 
 Every thread belongs to one person and runs their agent. You work in your own threads and can read everyone's.
@@ -222,6 +237,7 @@ It is not used for what T3 Code runs itself, which keeps the ordinary home: its 
 
 What it cannot tell apart:
 
+- **Antigravity** can share one process across threads. In that case the launcher gets no thread.
 - **OpenCode and Grok Build** use one process for many threads, so the launcher gets no thread.
 - **Codex** uses one process for all threads of a person, so the launcher gets no thread.
 - An agent that has T3 Code run its shell commands, as some from the ACP registry do, starts through the launcher, but those commands do not.

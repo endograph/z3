@@ -281,6 +281,7 @@ export function McpConsent({
   }
 
   const { details } = loaded;
+  const isCommons = details.commons === true;
   const canApprove =
     armed &&
     pending === null &&
@@ -295,7 +296,15 @@ export function McpConsent({
       <ConnectAgentHeading
         title={gt`Connect ${{ app: details.clientName }}`}
         description={
-          environmentLabel ? (
+          isCommons ? (
+            <T>
+              This app wants to read every thread in the commons{" "}
+              <span className="font-medium text-foreground">
+                <Var>{details.environmentHost}</Var>
+              </span>
+              .
+            </T>
+          ) : environmentLabel ? (
             <T>
               This agent wants to use the threads in every project on{" "}
               <span className="font-medium text-foreground">
@@ -315,15 +324,20 @@ export function McpConsent({
         }
       />
       <dl className="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
-        <dt className="text-muted-foreground">
-          <T context="the app requesting access">App</T>
-        </dt>
-        <dd className="min-w-0 break-words">
-          <T>
-            <Var>{details.clientName}</Var>{" "}
-            <span className="text-muted-foreground">· name set by the app</span>
-          </T>
-        </dd>
+        {/* A commons names the app itself, so the heading says enough. */}
+        {isCommons ? null : (
+          <>
+            <dt className="text-muted-foreground">
+              <T context="the app requesting access">App</T>
+            </dt>
+            <dd className="min-w-0 break-words">
+              <T>
+                <Var>{details.clientName}</Var>{" "}
+                <span className="text-muted-foreground">· name set by the app</span>
+              </T>
+            </dd>
+          </>
+        )}
         <dt className="text-muted-foreground">
           <T>Access goes to</T>
         </dt>
@@ -358,7 +372,34 @@ export function McpConsent({
           if (canApprove) void decide("approve", details);
         }}
       >
-        {acceptsCode ? (
+        {isCommons ? (
+          <div className="space-y-2 text-sm">
+            <p>
+              <T>
+                It can list, search and read what people and agents wrote here, including anything
+                private they quoted. It cannot send messages, start work, or open files, terminals
+                or settings.
+              </T>
+            </p>
+            <p>
+              <T>
+                Everyone who can ask this app can learn what is in these threads. In Slack, turn it
+                on only in a private channel for people of this commons.
+              </T>
+            </p>
+            {details.csrfToken === undefined ? (
+              <Alert variant="error">
+                <AlertDescription>
+                  <T>
+                    Only the owner of this commons can approve this. Sign in to the commons as its
+                    owner in this browser, then reload this page.
+                  </T>
+                </AlertDescription>
+              </Alert>
+            ) : null}
+          </div>
+        ) : null}
+        {acceptsCode && !isCommons ? (
           <div className="space-y-2">
             <label className="text-sm font-medium" htmlFor="connect-agent-pairing-code">
               <T>Sign-in code</T>
@@ -385,7 +426,7 @@ export function McpConsent({
           </div>
         ) : null}
 
-        {codeAccess ? (
+        {isCommons ? null : codeAccess ? (
           <p className="text-sm">
             <span className="text-muted-foreground">
               <T context="access level">Access</T>

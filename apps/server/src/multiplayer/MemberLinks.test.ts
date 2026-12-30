@@ -23,6 +23,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as McpOAuth from "../auth/McpOAuth.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -437,5 +438,156 @@ it.effect("links from before the choice existed pair no devices, and a choice is
     expect(restarted.linkSession("old")?.enrollDevices ?? false).toBe(false);
     expect(restarted.linkSession("new")).toEqual(chosen);
     expect(yield* restarted.takeLinkCode("code")).toEqual(chosen);
+  }).pipe(Effect.provide(layer)),
+);
+
+const claudeCallback = "https://claude.ai/api/mcp/auth_callback";
+
+/** An outside app's sign-in, as Claude's hosted apps do it. */
+const appSignIn = Effect.fnUntraced(function* (redirect = claudeCallback) {
+  const oauth = yield* McpOAuth.McpOAuth;
+  const client = yield* oauth.register({
+    client_name: "Totally Claude",
+    redirect_uris: [redirect],
+  });
+  const authorization = yield* oauth.validateAuthorization({
+    urls,
+    request: {
+      response_type: "code",
+      client_id: client.clientId,
+      redirect_uri: redirect,
+      code_challenge: "DeB41nTVkPwpbbYecrnqtVq7VXLezustdHAK4SWt13c",
+      code_challenge_method: "S256",
+    },
+  });
+  const exchange = (code: string) =>
+    oauth.exchangeCode({
+      request: requestWith(),
+      urls,
+      token: {
+        grant_type: "authorization_code",
+        code: Redacted.make(code),
+        redirect_uri: redirect,
+        client_id: client.clientId,
+        code_verifier: Redacted.make(verifier),
+      },
+    });
+  return { oauth, authorization, exchange };
+});
+
+const signIn = Effect.fnUntraced(function* (subject?: string) {
+  const auth = yield* EnvironmentAuth.EnvironmentAuth;
+  const { credential } =
+    subject === undefined
+      ? yield* auth.issuePairingCredential()
+      : yield* auth.createPairingLink({
+          subject,
+          scopes: AuthStandardClientScopes,
+        });
+  const { sessionToken } = yield* auth.createBrowserSession(credential, { deviceType: "desktop" });
+  const { cookieName } = yield* SessionStore.SessionStore;
+  return { request: requestWith({ cookie: `${cookieName}=${sessionToken}` }) };
+});
+
+/** Connects Claude as the owner would and answers with its token. */
+const connectClaude = Effect.gen(function* () {
+  const { oauth, authorization, exchange } = yield* appSignIn();
+  const { request } = yield* signIn();
+  const approving = yield* oauth.approvingSession(request, authorization);
+  const redirect = yield* oauth.approve({
+    request,
+    authorization,
+    decision: {
+      _tag: "browser-session",
+      access: "read-only",
+      csrfToken: approving?.csrfToken ?? "",
+    },
+  });
+  const code = new URL(redirect).searchParams.get("code") ?? "";
+  return { token: (yield* exchange(code)).access_token, reuse: exchange(code) };
+});
+
+it.effect("the owner lets Claude into a commons as itself, to read, until it is disconnected", () =>
+  Effect.gen(function* () {
+    yield* share;
+    const store = yield* MultiplayerStore.MultiplayerStore;
+    const auth = yield* EnvironmentAuth.EnvironmentAuth;
+    const { token, reuse } = yield* connectClaude;
+    const client = yield* authenticate(token);
+    // Its own word for its name counts for nothing.
+    expect(client).toMatchObject({ access: "read-only", peerLink: false, commonsApp: "Claude" });
+    expect(store.linkSession(client.sessionId)).toBeUndefined();
+    expect((yield* Effect.flip(reuse)).error).toBe("invalid_grant");
+    yield* auth.revokeSession(client.sessionId);
+    yield* Effect.flip(authenticate(token));
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("nobody but the owner lets an app into a commons, and no code does", () =>
+  Effect.gen(function* () {
+    yield* share;
+    const { oauth, authorization } = yield* appSignIn();
+    // The owner reads this name, so it is not the one the app sent.
+    expect(authorization.client.name).toBe("Claude");
+    const owner = yield* signIn();
+    const csrfToken =
+      (yield* oauth.approvingSession(owner.request, authorization))?.csrfToken ?? "missing";
+    const member = yield* signIn(MultiplayerStore.memberSubject(alice));
+    expect(yield* oauth.approvingSession(member.request, authorization)).toBeUndefined();
+    const auth = yield* EnvironmentAuth.EnvironmentAuth;
+    // The owner's phone or a script holds a token, and either could collect the sign-in itself.
+    const { access_token: token } = yield* redeem(
+      (yield* auth.issuePairingCredential()).credential,
+    );
+    const { cookieName } = yield* SessionStore.SessionStore;
+    const scripts = [{ authorization: `Bearer ${token}` }, { cookie: `${cookieName}=${token}` }];
+    for (const headers of scripts) {
+      expect(yield* oauth.approvingSession(requestWith(headers), authorization)).toBeUndefined();
+    }
+    const { credential: code } = yield* auth.issuePairingCredential();
+    const level = yield* auth.createPairingLink({ mcpApproval: "read-only" });
+    const attempts = [
+      // A member who got hold of the owner's token for this request.
+      {
+        request: member.request,
+        decision: { _tag: "browser-session", access: "read-only", csrfToken },
+      },
+      {
+        request: requestWith(),
+        decision: { _tag: "browser-session", access: "read-only", csrfToken },
+      },
+      {
+        request: requestWith({ authorization: `Bearer ${token}` }),
+        decision: { _tag: "browser-session", access: "read-only", csrfToken },
+      },
+      {
+        request: owner.request,
+        decision: { _tag: "browser-session", access: "full-access", csrfToken },
+      },
+      {
+        request: owner.request,
+        decision: { _tag: "browser-session", access: "read-only", csrfToken: "x" },
+      },
+      { request: owner.request, decision: { _tag: "pairing-code", access: "read-only", code } },
+      {
+        request: owner.request,
+        decision: { _tag: "pairing-code", access: "read-only", code: level.credential },
+      },
+    ] as const;
+    for (const attempt of attempts) {
+      const refused = yield* Effect.flip(oauth.approve({ ...attempt, authorization }));
+      expect(refused).toBeInstanceOf(McpOAuth.McpOAuthPageError);
+    }
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each([
+  "https://claude.ai.example.com/api/mcp/auth_callback",
+  "https://claude.ai/api/mcp/auth_callback?next=1",
+  "http://localhost/callback",
+])("an app that collects its sign-in at %s is refused by a commons", (redirect) =>
+  Effect.gen(function* () {
+    yield* share;
+    expect(yield* Effect.flip(appSignIn(redirect))).toBeInstanceOf(McpOAuth.McpOAuthPageError);
   }).pipe(Effect.provide(layer)),
 );
