@@ -9,8 +9,8 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   buildProviderInstanceOverridePatch,
   managedInstanceLocks,
-  canWriteProviderOverride,
   maySignInToProvider,
+  canWriteProviderOverride,
   resolveProviderInstanceEnablement,
   resolveRemoteOperateAccess,
 } from "./providerInstanceSettings.ts";
