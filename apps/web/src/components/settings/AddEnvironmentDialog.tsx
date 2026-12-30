@@ -1,6 +1,7 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { ChevronsLeftRightEllipsisIcon, PlusIcon, TerminalIcon } from "lucide-react";
+import { peerNoticeMessage } from "@t3tools/client-runtime/member-people";
 import { useAtomValue } from "@effect/atom-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { T, useGT, useMessages, Var } from "gt-react";
@@ -20,6 +21,7 @@ import { formatDesktopSshTarget } from "./EnvironmentRow";
 import { COMMONS_SIGN_IN_CODE } from "@t3tools/shared/remote";
 import { joinFailure } from "@t3tools/client-runtime/member-join";
 import { followJoinLink, isMemberPairingUrl } from "@t3tools/client-runtime/member-link";
+import { JoinOptions } from "../multiplayer/JoinOptions";
 import { Input } from "../ui/input";
 import { CommandShortcut } from "../ui/command";
 import {
@@ -51,6 +53,7 @@ import {
 import { useEnvironmentQuery } from "~/state/query";
 import { desktopSshHostsStateAtom, filterDiscoveredSshHosts } from "~/state/desktopSshHosts";
 import { type EnvironmentPresentation, useRelayEnvironmentDiscovery } from "~/state/environments";
+import { useLinkPersonalHubOnJoin, useEnrollmentSources } from "~/state/memberLinks";
 import type { AddEnvironmentPrefill } from "~/state/linkedThreadView";
 import { requestConfirmDialog } from "../../confirmDialog";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -98,11 +101,22 @@ export function AddEnvironmentDialog({
   const m = useMessages();
   const gt = useGT();
   const desktopBridge = window.desktopBridge;
+  const offers = useAtomValue(environmentCatalog.peerNotices);
+  const respond = useAtomCommand(environmentCatalog.respondToPeer);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const connectPairing = useAtomCommand(connectPairingAtom, { reportFailure: false });
+  const sources = useEnrollmentSources();
   const [commonsInvite, setCommonsInvite] = useState(false);
   /** The pasted link behind both fields, until either is edited. */
   const [pastedLink, setPastedLink] = useState<string | null>(null);
+  const [selectedSource, setSelectedSource] = useState<string | null | undefined>(undefined);
+  const showSources = routeTarget === null && commonsInvite && sources.length > 0;
+  const linkSource = showSources
+    ? (sources.find((source) =>
+        selectedSource === undefined ? source.local : source.environmentId === selectedSource,
+      ) ?? null)
+    : null;
+  const linkPersonalHub = useLinkPersonalHubOnJoin();
   const connectSshEnvironment = useAtomCommand(connectSshEnvironmentAtom, {
     reportFailure: false,
   });
@@ -171,6 +185,7 @@ export function AddEnvironmentDialog({
       savedBackendSessionRef.current += 1;
       setCommonsInvite(false);
       setPastedLink(null);
+      setSelectedSource(undefined);
       setSavedBackendMode("remote");
       setSavedBackendHost(prefill?.host ?? "");
       setSavedBackendPairingCode("");
@@ -316,6 +331,9 @@ export function AddEnvironmentDialog({
       return;
     }
     handleOpenChange(false);
+    if (linkSource && result.value?.commons) {
+      void linkPersonalHub(result.value.environmentId, linkSource);
+    }
     toastManager.add(
       routeTarget
         ? {
@@ -413,6 +431,7 @@ export function AddEnvironmentDialog({
     const invited = parsedPairingUrl !== null && isMemberPairingUrl(url);
     setPastedLink(parsedPairingUrl === null ? null : url);
     setCommonsInvite(invited);
+    if (!invited) setSelectedSource(undefined);
     if (!parsedPairingUrl) return false;
     setSavedBackendHost(parsedPairingUrl.host);
     setSavedBackendPairingCode(parsedPairingUrl.pairingCode);
@@ -471,6 +490,21 @@ export function AddEnvironmentDialog({
 
   const renderRemoteFields = () => (
     <div className="space-y-3">
+      {routeTarget === null &&
+        offers
+          .filter((row) => row.status !== "added")
+          .map((row) => (
+            <Button
+              key={row.via + row.environmentId}
+              type="button"
+              variant="outline"
+              disabled={row.status === "requested"}
+              onClick={() => void respond(row)}
+            >
+              {peerNoticeMessage(row, m)}
+              {row.status === "failed" ? " · " + gt`Retry` : ""}
+            </Button>
+          ))}
       <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_10rem]">
         <label className="block">
           <span className="mb-1.5 block text-xs font-medium text-foreground">
@@ -499,6 +533,14 @@ export function AddEnvironmentDialog({
           />
         </label>
       </div>
+      {showSources ? (
+        <JoinOptions
+          sources={sources}
+          selected={linkSource}
+          disabled={isAddingSavedBackend}
+          onChange={(source) => setSelectedSource(source?.environmentId ?? null)}
+        />
+      ) : null}
       <div>
         <span className="mt-1 block text-2xs text-muted-foreground">
           <T>Paste a full pairing URL here to fill both fields automatically.</T>

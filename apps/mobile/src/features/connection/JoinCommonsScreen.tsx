@@ -1,3 +1,6 @@
+import { unsupportedEnrollment } from "@t3tools/client-runtime/member-people";
+import { linkNoticeAtom } from "../../state/linkNotice";
+import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import {
@@ -24,6 +27,7 @@ import { environmentCatalog } from "../../connection/catalog";
 import { resetRootStack } from "../../lib/root-stack-reset";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { environmentAtAddressAtom } from "../../state/environmentAtAddress";
+import { useLinkPersonalHubOnJoin, useEnrollmentSources } from "../../state/memberLinks";
 import {
   environmentConnectedAtom,
   pairEnvironment,
@@ -67,6 +71,10 @@ export function JoinCommonsScreen({
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const openThreads = useOpenEnvironmentThreads();
+  const sources = useEnrollmentSources();
+  const [chosen, setChosen] = useState<string | null>(null);
+  const ownLinkSource = sources.find((source) => source.environmentId === chosen);
+  const linkPersonalHub = useLinkPersonalHubOnJoin();
   const { host, code } = parsePairingUrl(pairingUrl);
   const effectiveCode = code || COMMONS_SIGN_IN_CODE;
   const commons = AsyncResult.getOrElse(useAtomValue(environmentAtAddressAtom(host)), () => null);
@@ -89,6 +97,27 @@ export function JoinCommonsScreen({
         : Haptics.NotificationFeedbackType.Error,
     );
     if (outcome.ok) {
+      if (ownLinkSource) {
+        const attempt = async (replace = false) => {
+          const linked = await linkPersonalHub(outcome.environmentId, ownLinkSource, replace);
+          if (linked?.kind === "unsupported") {
+            appAtomRegistry.set(linkNoticeAtom, { message: m(unsupportedEnrollment) });
+            return;
+          }
+          if (linked?.kind === "linked") return;
+          const kept = linked?.kind === "kept";
+          appAtomRegistry.set(linkNoticeAtom, {
+            message: kept
+              ? gt`Update the existing link to add your other devices?`
+              : gt`Joined, but could not link ${{ source: ownLinkSource.label }}`,
+            action: {
+              label: kept ? gt`Replace link` : gt`Retry`,
+              onPress: () => void attempt(kept),
+            },
+          });
+        };
+        void attempt();
+      }
       if (navigation.isFocused()) openThreads(outcome.environmentId);
       return;
     }
@@ -149,6 +178,22 @@ export function JoinCommonsScreen({
               onPress={() => void join()}
             />
           )}
+          {!showOpen && sources.length > 0 ? (
+            <View className="gap-3">
+              {sources.map((source) => (
+                <View key={source.environmentId} className="flex-row items-center gap-3">
+                  <Text className="flex-1 text-sm">{gt`Add my other devices through ${{ source: source.label }}`}</Text>
+                  <ThemedSwitch
+                    accessibilityLabel={gt`Add my other devices through ${{ source: source.label }}`}
+                    disabled={joining}
+                    value={chosen === source.environmentId}
+                    onValueChange={(next) => setChosen(next ? source.environmentId : null)}
+                  />
+                </View>
+              ))}
+              <Text className="text-sm text-foreground-muted">{gt`Devices that can manage this computer can join as you. Agents need approval.`}</Text>
+            </View>
+          ) : null}
           <Text className="text-center text-sm leading-normal text-foreground-muted">
             {m(COMMONS_NOTE)}
           </Text>

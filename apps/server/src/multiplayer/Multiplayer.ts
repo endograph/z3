@@ -10,12 +10,14 @@ import {
   AuthDiagnosticsReadScope,
   AuthFilesystemReadScope,
   AuthFilesystemWriteScope,
+  AuthSettingsWriteScope,
   AuthSourceControlWriteScope,
   AuthStandardClientScopes,
   AuthTerminalOperateScope,
   AuthTerminalReadScope,
+  mcpClientScopes,
 } from "@t3tools/contracts/auth";
-import { CommandId } from "@t3tools/contracts/baseSchemas";
+import { CommandId, type AuthSessionId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   MemberId,
   type MultiplayerAction,
@@ -48,6 +50,7 @@ import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
+import { runAs } from "./CurrentPerson.ts";
 import * as MultiplayerStore from "./MultiplayerStore.ts";
 
 /** Everything needed to work together, and nothing that configures or shares the environment. */
@@ -66,6 +69,8 @@ export const MEMBER_SCOPES: ReadonlyArray<AuthEnvironmentScope> = [
 const DEVICE_LINK_TTL = Duration.minutes(15);
 /** Someone else has to get this one first. */
 const NEW_PERSON_LINK_TTL = Duration.days(1);
+/** The person's own environment redeems it as soon as it has it. */
+const LINK_CODE_TTL = Duration.minutes(3);
 
 type Caller = {
   readonly sessionId?: string;
@@ -169,7 +174,20 @@ export const layer = Layer.effect(
               ),
             }
           : {}),
-        links: [],
+        links: sessions.flatMap((session) => {
+          const link = store.linkSession(session.sessionId);
+          if (link?.memberId !== me) return [];
+          const { environmentId, label, access } = link;
+          return [
+            {
+              environmentId,
+              label,
+              access,
+              sessionId: session.sessionId,
+              enrollDevices: link.enrollDevices === true,
+            },
+          ];
+        }),
       } satisfies MultiplayerPeople;
     });
 
@@ -267,10 +285,15 @@ export const layer = Layer.effect(
 
     const cutOff = Effect.fn("Multiplayer.cutOff")(function* (memberId: MemberId) {
       const subject = MultiplayerStore.memberSubject(memberId);
+      yield* store.dropLinkCodes(memberId);
       yield* endPairingLinks(memberId);
       const sessions = yield* auth.listSessions();
       yield* Effect.forEach(
-        sessions.filter((session) => session.subject === subject),
+        sessions.filter(
+          (session) =>
+            session.subject === subject ||
+            store.linkSession(session.sessionId)?.memberId === memberId,
+        ),
         (session) => auth.revokeSession(session.sessionId),
         { discard: true },
       );
@@ -370,10 +393,15 @@ export const layer = Layer.effect(
             .withTransaction(revokeKey(sql, action.memberId, action.keyId))
             .pipe(Effect.mapError(() => fail("Cannot remove the last required key.")));
           yield* store.peopleChanged;
+          const links = yield* sql<{
+            session_id: AuthSessionId;
+          }>`SELECT session_id FROM shared_link_sessions WHERE member_id=${action.memberId} AND key_id=${action.keyId}`.pipe(
+            Effect.orDie,
+          );
           const results = yield* Effect.all(
             [
               ...removed.pairings.map((row) => auth.revokePairingLink(row.pairing_id)),
-              ...removed.sessions.map((row) => auth.revokeSession(row.session_id)),
+              ...[...removed.sessions, ...links].map((row) => auth.revokeSession(row.session_id)),
             ],
             { mode: "result" },
           );
@@ -437,6 +465,15 @@ export const layer = Layer.effect(
             yield* store.peopleChanged;
             return {};
           }
+          case "link.revoke": {
+            if (!canEnrollDevices(caller) || store.linkSession(action.sessionId)?.memberId !== me)
+              return yield* fail("You can only revoke your own links from a trusted device.");
+            yield* auth
+              .revokeSession(action.sessionId)
+              .pipe(Effect.mapError(() => fail("Could not revoke this link.")));
+            yield* store.peopleChanged;
+            return {};
+          }
           case "device.link": {
             const memberId = action.memberId ?? me;
             // The owner's own link is as good as the owner, so it takes a device that may share.
@@ -454,6 +491,46 @@ export const layer = Layer.effect(
               enrollment ??
               (yield* pairingFor(memberId, me === memberId ? yield* sourceKey : undefined))
             );
+          }
+          case "link.begin": {
+            if (!store.isShared()) return yield* fail("This environment is not a commons.");
+            if (action.enrollDevices && !canEnrollDevices(caller))
+              return yield* fail("This device cannot enroll other devices.");
+            // A link is one more way to use what this session may do. Non-owners never hold
+            // settings:write, and environment-settings tools enforce owner-only separately.
+            const requiredScopes =
+              me === OWNER_MEMBER_ID
+                ? mcpClientScopes(action.access)
+                : mcpClientScopes(action.access).filter(
+                    (scope) => scope !== AuthSettingsWriteScope,
+                  );
+            if (!requiredScopes.every((scope) => caller.scopes.includes(scope))) {
+              return yield* fail("This device cannot start work here, so a link cannot either.");
+            }
+            if (action.environmentId === (yield* environment.getDescriptor).environmentId) {
+              return yield* fail("An environment cannot link to itself.");
+            }
+            const issued = yield* auth
+              .issuePairingCredential({
+                access: action.access,
+                purpose: "peer-link",
+                label: `Link · ${action.label}`,
+              })
+              .pipe(Effect.mapError((error) => fail(error.message)));
+            const keyId = yield* sourceKey;
+            yield* store.bindLinkCode(
+              MultiplayerStore.hashLinkCode(issued.credential),
+              {
+                memberId: me,
+                ...(keyId ? { keyId } : {}),
+                enrollDevices: action.enrollDevices === true,
+                environmentId: action.environmentId,
+                label: action.label,
+                access: action.access,
+              },
+              LINK_CODE_TTL,
+            );
+            return { token: issued.credential, expiresAt: DateTime.formatIso(issued.expiresAt) };
           }
         }
       },

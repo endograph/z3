@@ -1,3 +1,4 @@
+import { memberLinkDescription } from "@t3tools/client-runtime/member-people";
 import { useGT, useMessages } from "gt-react-native";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
@@ -156,7 +157,7 @@ export function LinkedEnvironmentsSection(props: {
       ) : (
         links.data.links.map((link) => {
           const health = peerLinkHealth(link, now);
-          const status = peerLinkStatusText(health, m);
+          const status = `${memberLinkDescription(link, m)} · ${peerLinkStatusText(health, m)}`;
           const healthy = health.kind === "reachable" && health.expiresInDays === null;
           return (
             <ListRow

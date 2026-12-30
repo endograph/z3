@@ -1,3 +1,4 @@
+import { memberLinkDescription } from "@t3tools/client-runtime/member-people";
 import { useAtomValue } from "@effect/atom-react";
 import {
   linkBackBlockLabel,
@@ -46,7 +47,6 @@ import {
   usePreparedConnection,
 } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { accessConfig } from "../auth/ConnectAgentSurface";
 import { ConnectionStatusDot } from "../ConnectionStatusDot";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
@@ -215,7 +215,7 @@ function LinkedEnvironmentRow({
             </h3>
           </div>
           <p className="text-xs text-muted-foreground">
-            {m(accessConfig[link.access].label)} · {status}
+            {memberLinkDescription(link, m)} · {status}
           </p>
           <p className="truncate text-xs text-muted-foreground/80">{link.urls.join(", ")}</p>
         </div>
@@ -328,6 +328,7 @@ export function LinkEnvironmentDialog({
   const [pasted, setPasted] = useState({ key: "", code: "" });
   // The target the user chose to paste a code for while this app could not create one.
   const [manualFor, setManualFor] = useState<string | null>(null);
+  const [enrollDevices, setEnrollDevices] = useState(false);
   const [access, setAccess] = useState<AuthMcpClientAccess>("approval-required");
   const [busy, setBusy] = useState(false);
   // Machines whose minting already failed, so the dialog asks for a code instead.
@@ -438,7 +439,7 @@ export function LinkEnvironmentDialog({
   ) => {
     const asked = await pairThrough({
       environmentId: target.viaEnvironmentId,
-      input: { environmentId: target.environmentId, access },
+      input: { environmentId: target.environmentId, access, sourceEnvironmentId: environmentId },
     });
     if (asked._tag === "Success" && asked.value.type === "credential") {
       // A link the source has stays at its own addresses, not the other machine's.
@@ -480,6 +481,13 @@ export function LinkEnvironmentDialog({
     if (inFlight.current || !ready || url === undefined) return;
     inFlight.current = true;
     setBusy(true);
+    const enrollment =
+      enrollDevices &&
+      through === null &&
+      access === "full-access" &&
+      source?.serverConfig?.environment.capabilities.commonsEnrollment
+        ? { enrollDevices: true }
+        : {};
     const throughInput =
       through === null
         ? null
@@ -492,7 +500,7 @@ export function LinkEnvironmentDialog({
       through !== null
         ? throughInput === null
           ? null
-          : await link({ environmentId, input: { ...throughInput, access } })
+          : await link({ environmentId, input: { ...throughInput, access, ...enrollment } })
         : code === null
           ? null
           : await link({
@@ -510,6 +518,7 @@ export function LinkEnvironmentDialog({
                         expectedLabel: prefilledExpected.label,
                       }
                     : {}),
+                ...enrollment,
                 pairingCode: code,
                 access,
               },
@@ -699,6 +708,18 @@ export function LinkEnvironmentDialog({
               </label>
             )}
             <LinkAccessPicker value={access} onChange={setAccess} disabled={busy} />
+            {through === null &&
+            access === "full-access" &&
+            source?.serverConfig?.environment.capabilities.commonsEnrollment ? (
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox
+                  checked={enrollDevices}
+                  disabled={busy}
+                  onCheckedChange={setEnrollDevices}
+                />
+                {gt`Add other devices automatically`}
+              </label>
+            ) : null}
             {machine === null || source === null ? null : backOffer.kind === "offered" ? (
               <label className="flex cursor-pointer items-start gap-2.5 text-sm has-data-disabled:cursor-default">
                 <Checkbox
