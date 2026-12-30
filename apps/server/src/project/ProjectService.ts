@@ -21,10 +21,14 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
+import { isPeerGitProjectId } from "@t3tools/contracts/peerLink";
+import * as ServerConfig from "../config.ts";
 import { withCommandMetrics } from "../observability/Metrics.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -209,6 +213,7 @@ export class ProjectService extends Context.Service<
 const FOLDER_SYNC_INTERVAL_MS = 30_000;
 
 export const make = Effect.gen(function* () {
+  const { stateDir } = yield* ServerConfig.ServerConfig;
   const projects = yield* ProjectStore.ProjectStoreV2;
   const projectEnrichment = yield* ProjectEnrichmentService.ProjectEnrichmentService;
   const workspacePaths = yield* WorkspacePaths.WorkspacePaths;
@@ -220,6 +225,7 @@ export const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner);
   const isManagedWorktreePath = yield* makeIsManagedWorktreePath;
   const isWorktreeContainer = yield* makeIsWorktreeContainer.pipe(
     Effect.provide(ProcessRunner.layer),
@@ -1026,6 +1032,38 @@ export const make = Effect.gen(function* () {
       yield* commit({ type: "project.delete", commandId: input.commandId, projectId });
       if (isFirstDelete) {
         yield* clearProjectSettingsOverrides(projectId);
+        if (
+          isPeerGitProjectId(projectId) &&
+          (yield* fileSystem.lstat(path.join(stateDir, "peer-git-hubs")).pipe(
+            Effect.map((info) => info.type === "Directory"),
+            Effect.orElseSucceed(() => false),
+          ))
+        ) {
+          const hubDir = path.join(stateDir, "peer-git-hubs", projectId + ".git");
+          if (
+            Option.isSome(spawner) &&
+            (yield* fileSystem.exists(hubDir).pipe(Effect.orElseSucceed(() => false))) &&
+            (yield* fileSystem
+              .exists(existing.value.workspaceRoot)
+              .pipe(Effect.orElseSucceed(() => false)))
+          ) {
+            // Remove the local hub redirect so the remaining checkout does not point at a deleted path.
+            yield* spawner.value
+              .spawn(
+                ChildProcess.make(
+                  "git",
+                  ["config", "--local", "--remove-section", `url.${hubDir}`],
+                  { cwd: existing.value.workspaceRoot },
+                ),
+              )
+              .pipe(
+                Effect.flatMap((child) => child.exitCode),
+                Effect.scoped,
+                Effect.ignore,
+              );
+          }
+          yield* fileSystem.remove(hubDir, { recursive: true, force: true }).pipe(Effect.ignore);
+        }
       }
       yield* projectEnrichment.invalidate([existing.value.workspaceRoot]);
       return yield* readCommitted(projectId);

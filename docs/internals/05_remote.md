@@ -44,6 +44,14 @@ side lists and revokes it in Sharing & access like any other session, and owns i
 - **Clients read linked threads as standard thread streams.**
   [`PeerThreadRelay`](../../apps/server/src/peer/PeerThreadRelay.ts) proxies the same stream format
   read-only so there is no second transcript schema to maintain.
+- **A commons receives Git through a full-access member link.** Only the personal environment
+  initiates transfers. The first send of each target branch on a link requires approval of the exact
+  commit, keyed to the link's `linkedAt` timestamp so unlinking and relinking withdraws prior
+  approval. Receiving creates a separate review ref and never grants send approval. Quarantine runs
+  the remote fetch without `alternates`, seeded only with shared anchor refs fetched locally, so
+  thin-pack delta resolution cannot reach unshared private objects; `alternates` is attached only
+  after fetch succeeds to compute merge-base and diffstat, then removed before promotion.
+
 
 ## Hosted web is a client
 
