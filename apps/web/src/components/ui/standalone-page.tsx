@@ -16,6 +16,8 @@ export function StandalonePageHeader({
   title,
   description,
 }: {
+  /** On a page about another app than the one this page belongs to. */
+  readonly appName?: string;
   readonly context?: ReactNode;
   readonly title: ReactNode;
   readonly description: ReactNode;

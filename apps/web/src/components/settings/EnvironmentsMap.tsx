@@ -1201,7 +1201,9 @@ function environmentStatusText(
     case "error":
       return gt`Links could not be loaded`;
     case "off":
-      return gt`Linked environments is off`;
+      return environment?.serverConfig?.environment.commons
+        ? gt`Incoming links only`
+        : gt`Linked environments is off`;
     case "unknown":
       return gt`Links not readable from here`;
     case "loaded":

@@ -45,6 +45,7 @@ import {
   installAgentNotificationNavigation,
   setAgentNotificationPathname,
 } from "./features/agent-awareness/notificationNavigation";
+import { isOthersThreadLink } from "./features/multiplayer/useMultiplayer";
 import {
   installAppShortcuts,
   republishAppShortcuts,
@@ -81,6 +82,7 @@ import {
   shouldHandleAppLink,
   takeCachedAndroidNotificationPath,
 } from "./lib/appLinking";
+import { pairingNavigationUrl } from "./features/multiplayer/pairingLinks";
 import { consumeAndroidLaunchIntent } from "./native/androidLaunchIntent";
 import { consumeIosLaunchURL } from "./native/iosLaunchURL";
 import { hasCloudPublicConfig } from "./features/cloud/publicConfig";
@@ -194,12 +196,13 @@ async function readInitialURL(): Promise<string | null> {
     cloudConfigured: hasCloudPublicConfig(),
     isAndroid: Platform.OS === "android",
   });
-  return url ?? (await launchWorkspaceURL());
+  return url == null ? launchWorkspaceURL() : pairingNavigationUrl(url);
 }
 
 const appLinking = {
   prefixes: [
     Linking.createURL("/"),
+    "z3://",
     "t3code://",
     "t3code-dev://",
     "t3code-preview://",
@@ -207,15 +210,15 @@ const appLinking = {
   ],
   config: { initialRouteName: "Home" },
   filter: (url: string) => shouldHandleAppLink(url, hasCloudPublicConfig()),
-  ...(Platform.OS === "android" && {
-    subscribe(listener: (url: string) => void) {
-      const subscription = Linking.addEventListener("url", ({ url }) => {
-        if (rootNavigationRef.isReady()) takeCachedAndroidNotificationPath(Linking, url);
-        listener(url);
-      });
-      return () => subscription.remove();
-    },
-  }),
+  subscribe(listener: (url: string) => void) {
+    const subscription = Linking.addEventListener("url", ({ url }) => {
+      if (Platform.OS === "android" && rootNavigationRef.isReady()) {
+        takeCachedAndroidNotificationPath(Linking, url);
+      }
+      listener(pairingNavigationUrl(url));
+    });
+    return () => subscription.remove();
+  },
   // Not async: React Navigation renders nothing until a promise resolves.
   getInitialURL: () => {
     const launch = knownLaunchURL();
@@ -329,7 +332,7 @@ const appServiceDisposers = [
   installIdleThreadPages(),
   installComposerAttachmentUploads(),
   startIncomingShareInbox(),
-  installAgentNotificationNavigation(linkToAppPath),
+  installAgentNotificationNavigation(linkToAppPath, isOthersThreadLink),
   installAppShortcuts(linkToAppPath),
   installAppUpdateChecks(),
   installStoreUpdateChecks(),

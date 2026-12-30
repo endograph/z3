@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import type { MemberKeyProof } from "./multiplayer.ts";
 import type { DatabaseMigrationProgress } from "./server.ts";
 import type { PreviewCaptureFailureEncoded } from "./previewCapture.ts";
 
@@ -1207,6 +1208,9 @@ export interface DesktopBridge {
   getLocalEnvironmentBearerToken: (rejectedToken?: string) => Promise<string>;
   getClientSettings: () => Promise<ClientSettings | null>;
   setClientSettings: (settings: ClientSettings) => Promise<void>;
+  memberIdentity?: (
+    binding: { environmentId: string; nonce: string; dpopJkt: string } | null,
+  ) => Promise<{ id: string; proof?: MemberKeyProof } | null>;
   getConnectionCatalog: () => Promise<string | null>;
   setConnectionCatalog: (catalog: string, sshTunnelClaim?: string) => Promise<boolean>;
   discoverSshHosts: () => Promise<readonly DesktopDiscoveredSshHost[]>;
@@ -1315,6 +1319,8 @@ export interface DesktopBridge {
     addToPath: () => Promise<DesktopCliCommandState>;
   };
   webLinks: {
+    /** Where an `https` `/join` address redirects, or null. A page cannot read that itself. */
+    readJoinRedirect: (joinUrl: string) => Promise<string | null>;
     setReady: (ready: boolean) => Promise<void>;
     onOpen: (listener: (url: string) => void) => () => void;
   };

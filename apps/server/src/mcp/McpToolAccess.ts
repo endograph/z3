@@ -1,4 +1,5 @@
 import type { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { OWNER_MEMBER_ID } from "@t3tools/contracts/multiplayer";
 import type { OrchestrationV2LinkOrigin } from "@t3tools/contracts/orchestrationV2";
 import {
   OrchestratorMcpEnvironmentTarget,
@@ -23,6 +24,7 @@ import {
   type DispatchModeRefusal,
 } from "../orchestration-v2/DispatchModeLimit.ts";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
+import { CurrentPerson } from "../multiplayer/CurrentPerson.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import { linkOnlyParameters } from "./advertisedJsonSchema.ts";
 import * as ToolFailures from "./ToolFailures.ts";
@@ -382,6 +384,16 @@ const fullAccessRequired =
   "Changing projects or environment settings needs a live full-access/default calling thread or a full-access client.";
 const changesEnvironment = "change projects or environment settings";
 
+const assertOwner = Effect.flatMap(CurrentPerson, (person) =>
+  person === undefined || person.id === OWNER_MEMBER_ID
+    ? Effect.void
+    : new OrchestratorMcpFailure({
+        code: "capability_denied",
+        message:
+          "This environment is a commons, and only its owner can change its settings and MCP servers. Ask them.",
+      }),
+);
+
 /** Recheck after waits before writing; caller modes may have changed. */
 export const writesEnvironment = <P, A, E, R>(
   handle: (
@@ -394,6 +406,8 @@ export const writesEnvironment = <P, A, E, R>(
      * everything already here as it was.
      */
     readonly linkedCallers?: "allowed";
+    /** For settings and credentials: in a commons only the owner's agents may make it. */
+    readonly people?: "owner";
   },
 ) => {
   const allow = (caller: Caller) =>
@@ -401,6 +415,7 @@ export const writesEnvironment = <P, A, E, R>(
       ? Effect.void
       : assertNotLinked(caller, changesEnvironment)
     ).pipe(
+      Effect.andThen(options?.people === "owner" ? assertOwner : Effect.void),
       Effect.andThen(assertFullAccessNamingLink(caller, fullAccessRequired, changesEnvironment)),
     );
   // Handlers check again under a thread lock, where nothing may wait for a wake's run.

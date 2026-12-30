@@ -21,6 +21,7 @@ const SETTINGS_ROUTE_ROW_ID: Readonly<
   ConnectOnboarding: null,
   Environments: "environments",
   Environment: "environments",
+  CommonsPurpose: "environments",
   AddEnvironment: "environments",
   LinkEnvironment: "environments",
   LinkedEnvironments: "environments",

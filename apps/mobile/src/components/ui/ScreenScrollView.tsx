@@ -22,6 +22,11 @@ export function ScreenScrollView(props: ComponentProps<typeof ScrollView>) {
   return (
     <ScrollView
       {...props}
+      // React Native clamps the offset without the bar's inset, so a keyboard that opens or closes
+      // would leave the first section under the bar.
+      scrollToOverflowEnabled={
+        props.scrollToOverflowEnabled ?? props.automaticallyAdjustKeyboardInsets
+      }
       // iOS renders the refresh control as the first child; an empty slot keeps the content
       // from remounting (and interrupting native animations) when a screen toggles refresh.
       refreshControl={

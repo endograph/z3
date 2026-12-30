@@ -37,12 +37,13 @@ import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "rea
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { copyText, openUrl } from "../../platform/native.ts";
-import type { SettingsRoutes } from "../../routes.ts";
+import type { DetailRoutes, SettingsRoutes } from "../../routes.ts";
 import { relayEnvironmentDiscovery } from "../../state/cloud.ts";
 import { environmentCatalog, environmentPresentations } from "../../state/environments.ts";
+import { multiplayerEnvironment } from "../../state/multiplayer.ts";
 import { peerLinkEnvironment } from "../../state/peerLinks.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
-import { useEnvironmentScope } from "../../state/server.ts";
+import { serverEnvironment, useEnvironmentScope } from "../../state/server.ts";
 import { ActivityIndicator } from "../../ui/ActivityIndicator.tsx";
 import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
@@ -51,6 +52,7 @@ import { Switch } from "../../ui/Switch.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { rem, useTextRoles } from "../../ui/typography.ts";
 import { dismissKeyboard, showAlert } from "../../ui/uikit.ts";
+import { CommonsLinksSection, CommonsPurposeSection } from "./CommonsPurpose.tsx";
 import { Note, SETTINGS_SECTION_GAP, SettingsPage } from "./controls.tsx";
 import {
   reconnectEnvironment,
@@ -94,6 +96,7 @@ const BEFORE: ReadonlyArray<PageBlock> = [
   { key: "update", node: <UpdateBlock />, gap: 0 },
   { key: "problem", node: <ProblemBlock />, gap: 0 },
   { key: "use", node: <UseBlock /> },
+  { key: "commons", node: <CommonsBlock />, gap: 0 },
   { key: "routes-title", node: <RoutesTitle />, gap: rem(0.5) },
 ];
 const ADD_ROUTE: PageBlock = { key: "add-route", node: <AddRouteRow /> };
@@ -365,6 +368,20 @@ function UseBlock() {
       />
     </GroupedSection>
   );
+}
+
+/** What a commons is for and this person's devices and computers in it. Empty anywhere else. */
+function CommonsBlock() {
+  const { environmentId } = useEnvironmentPage().presentation.entry.target;
+  const isCommons = useAtomValue(multiplayerEnvironment.stateAtom(environmentId)) !== null;
+  return isCommons ? (
+    <OptionalBlock>
+      <View layout={{ gap: SETTINGS_SECTION_GAP }}>
+        <CommonsLinksSection environmentId={environmentId} />
+        <CommonsPurposeSection environmentId={environmentId} />
+      </View>
+    </OptionalBlock>
+  ) : null;
 }
 
 function RoutesTitle() {

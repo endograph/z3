@@ -67,6 +67,7 @@ import {
   useThreadStatusSummaries,
 } from "../../state/threadStatusSummary";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useMyThreads } from "../multiplayer/useMultiplayer";
 import { useQueuedThreadKeys } from "../../state/use-thread-outbox";
 import { selectWorkspaceDetail } from "../layout/workspace/workspace-detail-selection";
 import {
@@ -204,7 +205,7 @@ export const GlobalStatusOrbHost = memo(function GlobalStatusOrbHost(props: {
     label: "set auto settle",
     reportFailure: false,
   });
-  const threads = useAtomValue(steadyNavigationThreadShellsAtom);
+  const threads = useMyThreads(useAtomValue(steadyNavigationThreadShellsAtom));
   const reduceMotion = useReducedMotion();
   const activity = useEdgeActivity();
   const [bubbleShows, setBubbleShows] = useState(readBubbleShowsFromRoot);
@@ -266,7 +267,9 @@ export const GlobalStatusOrbHost = memo(function GlobalStatusOrbHost(props: {
 
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const attentionOpen = modalOpen && target === "attention";
-  const shells = useAtomValue(attentionOpen ? environmentThreadShells.quietThreadShellsAtom : noShellsAtom);
+  const shells = useMyThreads(
+    useAtomValue(attentionOpen ? environmentThreadShells.quietThreadShellsAtom : noShellsAtom),
+  );
   const tree = useMemo(
     () => (attentionOpen ? attentionTree(parentRows, shells, expanded) : null),
     [attentionOpen, parentRows, shells, expanded],

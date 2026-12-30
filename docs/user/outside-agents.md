@@ -2,6 +2,8 @@
 
 To let another app control T3 Code, run **Use T3 Code in another app (MCP)** from the command palette. For the reverse direction see [MCP servers and skills](./tools.md).
 
+A [commons](./share-with-people.md), an environment you share with people, accepts no outside agents, because it could not tell whose work they start. Connect the agent to your own environment, which can reach the commons through your link.
+
 **Access covers the environment.** A project ID selects a target without restricting access to it. Don't authorize a client that should only see one project.
 
 Enable [T3 Connect](./remote-access.md) for cloud assistants. Copy **MCP URL** in **Settings → Sharing & access** or run `t3 mcp url` on the host. OAuth needs HTTPS or localhost.

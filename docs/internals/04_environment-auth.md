@@ -51,6 +51,41 @@ login nor a socket handshake authorizes an RPC. Check each method in
   Where the app asks the person, require their recorded one-use answer for that exact request
   and state. Never accept an adapter's substitute. Without elicitation keep hooks off.
 
+- **Peer-link client pairing.** A personal machine requires full access to mint a client pairing.
+  A commons requires a member link with explicit enrollment permission, independent of agent access.
+  Automatic discovery also requires opt-in on the source. The linked side checks every request. The same route mints a code that links another environment at a chosen access
+  level, and the linking side's RPC requires the caller to hold that level's scopes.
+
+### Identity and access
+
+A person can be a guest on one thread in a personal environment and a member of a
+commons. Each grant has its own lifetime. Closing the guest link leaves the membership
+alone. Removing the member leaves the guest link alone. Neither grant changes the other
+environment's policy, tools or credentials.
+
+Guest links prove possession alone. Member enrollment can additionally require a
+device key or email. The pinned attester binds its issuer and subject to the email,
+environment, nonce and transport key. Keep that issuer and subject together. Never infer it from a name, Linux account,
+device or session subject, or trust an identity reported by another environment.
+
+By default, only the server and the environment owner should see that pair. Use it to
+recognize someone returning or being added. Access still comes from a guest link, an
+invitation to a thread or a membership.
+
+### Members of a commons
+
+A [commons](../user/share-with-people.md) is an environment for several people who trust each other, usually on a machine that lives as long as their work. T3 Code runs as one ordinary account, and every login is common except those to coding agents. It prevents mistakes, such as writing in someone else's thread, and contains nobody: any member's agent can read and change all there is. Do not add rules that only look like isolation.
+
+- **An environment session selects a local membership.** `member:<id>` names a `MemberId` on this host. Ordinary device, relay and CLI sessions keep the owner's membership, including custom CLI subjects. An MCP client has no person: in a commons it works only through a link that a member asked for, which `MemberLinks` ties to that member and the linking environment before the credential is released, and rechecks on every use. Names and origin IDs tell links apart and grant nothing. Handlers do not check people one by one: `MultiplayerStore.runAsMember` and `runAsThreadOwner` put the person in the fiber as `CurrentPerson`, and commands, permissions and process starts read it there.
+- **Member enrollment ends in ordinary pairing.** Initial admission enforces every configured factor (email, public key, and any one-time secret invitation, consumed only once). Once a grant is active, sessions holding the full device grant may delegate enrollment to a specific personal machine. The commons records that permission on the link independently of agent access. Only those links can issue short-lived device pairings. Derived pairings carry the same `grant_id`, originating key when known, and `member:<id>` subject so revocation follows them (`PeerClientPairingIssuer` stays scoped to `MEMBER_SCOPES` for non-owners, never `owner`). Only the configured owner receives standard client scopes. Legacy members without grants keep their pairing behavior. Keep the member key distinct from the transport key so transport rotation preserves membership.
+- **An environment is a commons from its first start and for good.** `t3 serve --commons` (or `--shared`, the flag that running servers were set up with) records it before the server runs, and only where nobody has worked yet. Turning sharing on later would hand someone's own threads, files and logins to everyone they add.
+- **Settings are the owner's, whatever an agent's access level.** Full access decides what an agent does without asking, not whose environment it is. What is saved there, MCP servers included, then works for everyone.
+- **Fail closed.** A session or thread whose person is unknown or removed starts nothing. Guessing would let work run that nobody here answers for.
+- **A thread has one person, and only they work in it.** `SharedThreads` refuses every command on someone else's thread except stopping its run, before it reaches the orchestrator. Do not redirect a refused command to the caller's own thread: which thread, model and folder a message ends up in must be what the person saw. Working together is two ordinary threads in one worktree that [follow each other](../../apps/server/src/orchestration-v2/ThreadFollows.ts), which Join creates. Those must stay the kind that only tells, since two agents in one folder would otherwise wake each other all day. Following knows nothing about people, and the orchestrator, scheduler and compaction know nothing about either.
+- **Worktree safety is T3's own.** The checks on switching branches, restoring files and removing worktrees look at every thread in the folder, whoever's it is. Add no rule of our own beside them.
+- **State lives in `shared_*` and `thread_follow*` tables created on start**, outside the numbered migrations, so a stock server opens the same database and shows ordinary threads. Never reuse the names `multiplayer_*`: the first builds with sharing left tables of another layout under them.
+- **The people list stays readable across releases.** Apps and servers one release apart have to understand each other, so a field in `MultiplayerPeople` keeps its name and form, a new one has a default, only one with a default may go, and an event or link an app does not know is skipped.
+
 ### Desktop frontend selection
 
 Only the [native picker](../../apps/desktop/src/window/DesktopFrontendPicker.ts) may grant bridge access

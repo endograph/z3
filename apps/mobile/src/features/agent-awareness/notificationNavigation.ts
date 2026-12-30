@@ -18,14 +18,19 @@ export function setAgentNotificationPathname(pathname: string): void {
 /**
  * App-lifetime notification routing: foreground presentation suppresses the
  * thread already on screen, and taps (including the cold-start tap) open the
- * notification's deep link through `navigate`.
+ * notification's deep link through `navigate`. Another person's thread notifies only them.
  */
-export function installAgentNotificationNavigation(navigate: (href: string) => void): () => void {
+export function installAgentNotificationNavigation(
+  navigate: (href: string) => void,
+  isOthersThread: (deepLink: string) => boolean = () => false,
+): () => void {
   let disposed = false;
   const handledResponseIds = new Set<string>();
   Notifications.setNotificationHandler({
     handleNotification: (notification) =>
-      Promise.resolve(foregroundNotificationBehavior(notification, deepLinkOnScreen)),
+      Promise.resolve(
+        foregroundNotificationBehavior(notification, deepLinkOnScreen, isOthersThread),
+      ),
   });
 
   const handleResponse = (response: Notifications.NotificationResponse): void => {

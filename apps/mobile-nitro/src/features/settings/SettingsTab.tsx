@@ -63,6 +63,7 @@ import {
 } from "./AddProviderScreens.tsx";
 import { ProviderSecretScreen, ProviderVariableScreen } from "./ProviderSecretScreens.tsx";
 import { ProviderEnvironmentsScreen } from "./ProviderEnvironmentsScreen.tsx";
+import { CommonsPurposeScreen } from "./CommonsPurpose.tsx";
 import {
   CustomModelChoiceScreen,
   CustomModelCopyScreen,
@@ -190,6 +191,13 @@ export function SettingsTab() {
         name="PullRequestRouting"
         component={StandardPullRequestRoutingScreen}
         options={{ title: m(msg("Pull request routing")) }}
+      />
+      <SettingsStack.Screen
+        name="CommonsPurpose"
+        component={CommonsPurposeScreen}
+        options={{
+          title: m(msg({ context: "noun, what a shared environment is for" })`Purpose`),
+        }}
       />
       <SettingsStack.Screen
         name="Access"
