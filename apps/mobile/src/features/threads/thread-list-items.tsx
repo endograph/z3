@@ -129,6 +129,7 @@ import { useThreadPr } from "../../state/use-thread-pr";
 import { ThreadSwipeable, type ThreadSwipeAccessibility } from "../home/thread-swipe-actions";
 import { buildThreadTitleRegenerationMenuItems } from "./thread-title-regeneration-menu";
 import { useCanMoveThreadWorkspace } from "./useThreadWorkspace";
+import { useBotMenu } from "./use-bot-menu";
 import { canTurnThreadIntoProject, turnThreadIntoProject } from "./turnThreadIntoProject";
 import {
   addThreadToNewGroup,
@@ -1785,6 +1786,12 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   const handleMoveUp = useCallback(() => onMoveThread?.(thread, "up"), [onMoveThread, thread]);
   const handleMoveDown = useCallback(() => onMoveThread?.(thread, "down"), [onMoveThread, thread]);
   const handleArchive = useCallback(() => onArchiveThread(thread), [onArchiveThread, thread]);
+  const botMenu = useBotMenu(
+    thread,
+    canOperateThread && !triageOnly,
+    props.autoSettleOptOutSupported ? () => onSetThreadAutoSettle(thread, false) : undefined,
+  );
+  const botMenuItems = botMenu.actions;
 
   const canUnsettle = variant === "slim";
   // The gate's only time-dependent edge is the queued-turn grace window, so its
@@ -2040,7 +2047,9 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     ];
     const archiveAction = localized(LEGACY_MENU_ACTIONS[0]!);
     const shared = {
-      secondary: groupsUnderMore ? [...secondaryMetaItems, ...groupMenuItems] : secondaryMetaItems,
+      secondary: groupsUnderMore
+        ? [...botMenuItems, ...secondaryMetaItems, ...groupMenuItems]
+        : [...botMenuItems, ...secondaryMetaItems],
       handOff: handOffActions,
     };
     const trailingWithArchive = [...copyActions, ...autoSettleMenuItems, archiveAction];
@@ -2120,7 +2129,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     );
   }, [
     autoSettleMenuItems,
-    canShareWithGuest,
+    botMenuItems,
     canContinueElsewhere,
     canMoveWorkspace,
     canTurnIntoProject,
@@ -2149,6 +2158,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         onStartMultiSelect?.(thread);
         return;
       }
+      if (botMenu.handle(nativeEvent.event)) return;
       if (nativeEvent.event === "new-thread-on-branch") onNewThreadOnBranch(thread);
       if (nativeEvent.event === "group:new") addThreadToNewGroup(thread, m);
       if (nativeEvent.event === "group:remove") removeThreadFromGroup(thread, m);
@@ -2241,6 +2251,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     [
       gt,
       m,
+      botMenu,
       onNewThreadOnBranch,
       onStartMultiSelect,
       thread,

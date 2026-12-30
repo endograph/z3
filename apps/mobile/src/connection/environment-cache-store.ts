@@ -39,6 +39,7 @@ import {
   projectFaviconDatabaseCache,
 } from "../lib/projectFaviconDatabaseCache";
 import { attachThreadAvatarDatabase, clearThreadAvatarCache } from "../lib/threadAvatarCache";
+import { attachEnvironmentCaches, clearEnvironmentCaches } from "../lib/environmentCacheHooks";
 
 const yieldToScrollIdle = yieldToHostTimer.pipe(Effect.andThen(waitUntilScrollIdle));
 
@@ -250,6 +251,7 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* (
   // A list asks for its icons itself once it is there. Reading them all before that held up the app.
   void launchFresh().then(() => projectFaviconDatabaseCache.hydrate());
   attachThreadAvatarDatabase(database);
+  attachEnvironmentCaches(database);
   const encodeStoredShellSnapshot = makeStoredShellSnapshotEncoder({
     yieldToHost: yieldToScrollIdle,
   });
@@ -589,6 +591,7 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* (
         Effect.tap(() =>
           Effect.sync(() => {
             clearThreadAvatarCache(environmentId);
+            clearEnvironmentCaches(environmentId);
           }),
         ),
         Effect.mapError(mapDatabaseError("clear-environment")),
