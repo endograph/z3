@@ -24,6 +24,7 @@ export type ThreadActionMenuId =
   | "unsnooze"
   | GroupMenuId
   | "rename"
+  | "avatar:set"
   | "regenerate-title"
   | "mark-unread"
   | "organize"
@@ -146,6 +147,8 @@ export interface ThreadActionMenuState {
   readonly canTurnIntoProject?: boolean;
   /** Only for the open thread's menu: elsewhere these shortcuts would act on another thread. */
   readonly shortcutLabel?: (command: KeybindingCommand) => string | null;
+  /** Whether the thread currently has an explicit per-thread avatar override. */
+  readonly hasCustomAvatar?: boolean;
 }
 
 /**
@@ -171,6 +174,7 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
     "organize",
     "hand-off",
     "popout",
+    "avatar:set",
     "new-thread-on-branch",
     "project-settings",
     "mark-unread",
@@ -481,6 +485,16 @@ export function buildSidebarThreadMenuItems(
         label: resolve(msg("Rename…")),
         disabled: state.canRename === false,
       },
+      ...(state.hasCustomAvatar !== undefined
+        ? [
+            {
+              id: "avatar:set" as const,
+              label: state.hasCustomAvatar
+                ? resolve(msg("Change avatar…"))
+                : resolve(msg("Set avatar…")),
+            },
+          ]
+        : []),
       ...(state.supports.titleRegeneration
         ? [
             {
@@ -620,6 +634,16 @@ export function buildThreadActionMenuItems(
       disabled: state.canRename === false,
       separatorBefore: true,
     },
+    ...(state.hasCustomAvatar !== undefined
+      ? [
+          {
+            id: "avatar:set" as const,
+            label: state.hasCustomAvatar
+              ? resolve(msg("Change avatar…"))
+              : resolve(msg("Set avatar…")),
+          },
+        ]
+      : []),
     ...(state.supports.titleRegeneration
       ? [
           {
