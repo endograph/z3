@@ -656,6 +656,8 @@ export const AuthMcpApprovalDetails = Schema.Struct({
   runtimeModeCeiling: Schema.optionalKey(
     Schema.Struct({ organization: Schema.String, maxRuntimeMode: RuntimeMode }),
   ),
+  /** The environment is a commons: only its owner's own session approves, and only reading. */
+  commons: Schema.optionalKey(Schema.Boolean),
 });
 export type AuthMcpApprovalDetails = typeof AuthMcpApprovalDetails.Type;
 

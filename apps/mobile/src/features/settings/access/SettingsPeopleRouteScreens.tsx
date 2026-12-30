@@ -1,4 +1,6 @@
 import {
+  commonsAppDescription,
+  disconnectAppWarning,
   memberLinkDescription,
   deviceSignOutWarning,
   deviceActivity,
@@ -118,6 +120,33 @@ function CommonsPeople({ environmentId }: { readonly environmentId: EnvironmentI
           />
         ) : null}
       </SettingsSection>
+      {people.apps.map((app) => (
+        <SettingsSection
+          key={app.sessionId}
+          title={app.name}
+          footer={people.canManage ? commonsAppDescription(app, m) : undefined}
+        >
+          {people.canManage ? (
+            <ListActionRow
+              icon="xmark.circle"
+              tone="danger"
+              label={gt`Disconnect`}
+              disabled={!connected}
+              onPress={() =>
+                void Dialog.confirm({
+                  title: gt`Disconnect ${{ app: app.name }}?`,
+                  message: m(disconnectAppWarning),
+                  confirmText: gt`Disconnect`,
+                  destructive: true,
+                  onConfirm: () => void run({ type: "app.disconnect", sessionId: app.sessionId }),
+                })
+              }
+            />
+          ) : (
+            <ListRowLayout label={app.name} description={commonsAppDescription(app, m)} />
+          )}
+        </SettingsSection>
+      ))}
       {people.devices?.length ? (
         <SettingsSection title={gt`Your devices`}>
           {people.devices.map((device) =>
