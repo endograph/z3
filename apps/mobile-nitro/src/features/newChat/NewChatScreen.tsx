@@ -44,6 +44,7 @@ import {
   updateNewChat,
 } from "../../state/newChat.ts";
 import { formatQueryError } from "../../state/forge.ts";
+import { multiplayerEnvironment } from "../../state/multiplayer.ts";
 import { projectCloneAtom } from "../../state/projectClones.ts";
 import { projectEnvironment } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
@@ -72,6 +73,7 @@ import { useSafeArea } from "../../ui/safeArea.ts";
 
 const NO_SETTINGS = Atom.make<ComposerSettings>({});
 const NO_CONNECTION_PHASE = Atom.make(undefined);
+const NO_COMMONS = Atom.make(null);
 // What RN's heading splits on to underline the project in the middle of its sentence.
 const HEADING_PROJECT_SLOT = "\uE000";
 // The hero sits a third of the way down the space above the composer, like apps/mobile; measured
@@ -272,6 +274,10 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
     baseBranch,
   };
   const threadRef = environmentId === null ? null : { environmentId, threadId: draft.threadId };
+  const isInCommons =
+    useAtomValue(
+      environmentId === null ? NO_COMMONS : multiplayerEnvironment.stateAtom(environmentId),
+    ) !== null;
   const prepareWorktree = () => {
     if (workspaceMode !== "worktree" || draft.pullRequestReference) return;
     createWorktreeWhileTyping(
@@ -673,6 +679,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
         <Composer
           threadRef={threadRef}
           bottomInset={bottomInset}
+          isShared={isInCommons}
           placeholder={m(msg("Ask anything"))}
           accessory={accessory}
           onFocusChange={setFocused}

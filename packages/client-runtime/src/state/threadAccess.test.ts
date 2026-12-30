@@ -1,9 +1,12 @@
 import { MemberId, NormalizedEmail } from "@t3tools/contracts/multiplayer";
-import { ThreadId } from "@t3tools/contracts/baseSchemas";
-import { expect, it } from "@effect/vitest";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { expect, it, vi } from "@effect/vitest";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import type { MultiplayerState, ThreadAccess } from "./multiplayer.ts";
 import { hasLiveLink, openedCount, threadPeople } from "./threadAccess.ts";
+import { createMarkedSharedAtom } from "./threadSharing.ts";
 
 const threadId = ThreadId.make("thread");
 const me = MemberId.make("me");
@@ -83,4 +86,76 @@ it("counts someone who is both a member and invited once, and never the viewer",
     now: 0,
   });
   expect(openedCount(people, me)).toBe(2);
+});
+
+it("marks this person's own shared threads in a list, and only while someone can get in", () => {
+  vi.useFakeTimers({ now: Date.parse("2030-01-01T12:00:00.000Z") });
+  const registry = AtomRegistry.make();
+  try {
+    const home = EnvironmentId.make("home");
+    const shared = EnvironmentId.make("commons");
+    const thread = (id: string) => ThreadId.make(id);
+    const theirs = { threadId: thread("theirs"), memberId: MemberId.make("ana") };
+    const mine = { threadId, memberId: me };
+    const state = {
+      ...commons,
+      // Nobody else has joined yet, and later members can read everything.
+      people: { ...commons.people, members: [member("me", 1)] },
+      threads: new Map([theirs, mine].map((row) => [row.threadId, row])),
+    };
+    const primaryAtom = Atom.make<EnvironmentId | null>(null);
+    const homeAccess = Atom.make<ThreadAccess | null>({
+      ...access,
+      entries: [
+        { ...access.entries[0]!, threadId: thread("pending"), opened: false },
+        { ...access.entries[1]!, threadId: thread("link") },
+        {
+          ...access.entries[2]!,
+          threadId: thread("expired"),
+          expiresAt: "2030-01-01T11:00:00.000Z",
+        },
+      ],
+    });
+    const nothing = Atom.make(null);
+    const commonsState = Atom.make<MultiplayerState | null>(state);
+    const markedAtom = createMarkedSharedAtom({
+      multiplayer: {
+        accessAtom: (id) => (id === home ? homeAccess : nothing),
+        stateAtom: (id) => (id === shared ? commonsState : nothing),
+      } as Parameters<typeof createMarkedSharedAtom>[0]["multiplayer"],
+      primaryEnvironmentIdAtom: primaryAtom,
+    });
+    const changes = new Map<string, boolean[]>();
+    const watch = (environmentId: EnvironmentId, id: ThreadId) => {
+      const seen: boolean[] = [];
+      changes.set(id, seen);
+      registry.subscribe(markedAtom({ environmentId, threadId: id }), (v) => seen.push(v), {
+        immediate: true,
+      });
+    };
+    for (const id of ["pending", "link", "expired", "private"]) watch(home, thread(id));
+    watch(shared, threadId);
+    watch(shared, theirs.threadId);
+    expect(Object.fromEntries(changes)).toEqual({
+      pending: [true],
+      link: [true],
+      expired: [false],
+      private: [false],
+      [threadId]: [true],
+      theirs: [false],
+    });
+
+    // Its link ends: that row changes and no other.
+    vi.advanceTimersByTime(12 * 60 * 60 * 1000);
+    expect(changes.get("link")).toEqual([true, false]);
+    expect(changes.get("pending")).toEqual([true]);
+    expect(changes.get("private")).toEqual([false]);
+
+    // Opened at the commons's own address, where every thread is shared.
+    registry.set(primaryAtom, shared);
+    expect(changes.get(threadId)).toEqual([true, false]);
+  } finally {
+    registry.dispose();
+    vi.useRealTimers();
+  }
 });
