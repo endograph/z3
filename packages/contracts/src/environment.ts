@@ -233,6 +233,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
       set, since without it that work could change the user's own threads. */
   linkFence: Schema.optionalKey(Schema.Boolean),
   linkGitBridge: Schema.optionalKey(Schema.Boolean),
+  /** Answers `personalTools.*`: its project MCP servers follow their owner into a commons. */
+  personalTools: Schema.optionalKey(Schema.Boolean),
   /** Serves a thread's stream, history pages and item detail to a link's session
       (`PEER_LINK_THREAD_STREAM_ROUTE`), so a client of the linking environment can read it. */
   linkThreadStream: Schema.optionalKey(Schema.Boolean),

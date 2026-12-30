@@ -335,6 +335,7 @@ export const make = Effect.gen(function* () {
       mcpModeLimitHeader: true,
       linkFence: true,
       linkGitBridge: true,
+      ...(isCommons(serverConfig.dbPath) ? {} : { personalTools: true }),
       linkThreadStream: true,
       linkClientPairing: true,
       linkPairingForLink: true,

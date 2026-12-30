@@ -41,6 +41,9 @@ have no way to hide one skill, so they can still use it.
 
 ## Per project
 
+A hosted server you add to one project on your own computer also works in all your threads for that
+project [in a commons you linked](./share-with-people.md#your-own-mcp-servers).
+
 Select a project in **Settings → Tools** to edit, remove or sign in to its existing servers. To add a server manually, use the project ID under `projectSettingsOverrides` in `settings.json`.
 
 ```json
