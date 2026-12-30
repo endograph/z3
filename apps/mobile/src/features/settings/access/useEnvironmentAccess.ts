@@ -65,11 +65,8 @@ export function useEnvironmentAccess(environmentId: EnvironmentId) {
   };
 }
 
-/** One pairing URL per address another device could use, best first; empty when none is known. */
-export function usePairingShareOptions(
-  environmentId: EnvironmentId,
-  credential: string | null,
-): ReadonlyArray<PairingShareOption> {
+/** Where another device can reach an environment, best address first; empty when none is known. */
+export function usePairingEndpoints(environmentId: EnvironmentId) {
   const messages = useMessages();
   const entry = useAtomValue(environmentCatalog.catalogValueAtom).entries.get(environmentId);
   const { presentation } = useEnvironmentPresentation(environmentId);
@@ -77,10 +74,9 @@ export function usePairingShareOptions(
   const connectHttpBaseUrl = useAtomValue(
     relayEnvironmentDiscovery.stateValueAtom,
   ).environments.get(environmentId)?.environment.endpoint.httpBaseUrl;
-  if (credential === null || entry === undefined) return [];
-  return pairingShareOptions(
-    {
-      endpoints: connectedPairingEndpoints(
+  return entry === undefined
+    ? []
+    : connectedPairingEndpoints(
         {
           entry,
           directEndpoints: presentation?.serverConfig?.directEndpoints,
@@ -88,10 +84,19 @@ export function usePairingShareOptions(
           connectHttpBaseUrl,
         },
         messages,
-      ),
-      credential,
-      hostedAppUrl: DEFAULT_HOSTED_APP_URL,
-    },
+      );
+}
+
+/** One pairing URL per address another device could use, best first; empty when none is known. */
+export function usePairingShareOptions(
+  environmentId: EnvironmentId,
+  credential: string | null,
+): ReadonlyArray<PairingShareOption> {
+  const messages = useMessages();
+  const endpoints = usePairingEndpoints(environmentId);
+  if (credential === null) return [];
+  return pairingShareOptions(
+    { endpoints, credential, hostedAppUrl: DEFAULT_HOSTED_APP_URL },
     messages,
   );
 }

@@ -251,6 +251,8 @@ export interface EnvironmentThreadShell {
   readonly blockedOnThreadWait?: boolean;
   readonly latestUserMessageAt: string | null;
   readonly latestUserAuthoredMessageAt?: string | null;
+  /** When another person in a shared conversation, or their agent, last said something. */
+  readonly followedActivityAt?: string | null;
   readonly hasPendingApprovals: boolean;
   readonly hasPendingUserInput: boolean;
   readonly pendingUserInputAt?: string | null;
@@ -375,7 +377,7 @@ export type PendingSubagentRequest = "approval" | "user_input";
 
 export function presentThreadShell(
   environmentId: EnvironmentId,
-  thread: OrchestrationV2ThreadShell,
+  thread: OrchestrationV2ThreadShell & { readonly followedActivityAt?: DateTime.Utc },
   pendingSubagentRequest: PendingSubagentRequest | null = null,
 ): EnvironmentThreadShell {
   const updatedAt = iso(thread.updatedAt);
@@ -448,6 +450,9 @@ export function presentThreadShell(
     ...(thread.latestUserAuthoredMessageAt === undefined
       ? {}
       : { latestUserAuthoredMessageAt: nullableIso(thread.latestUserAuthoredMessageAt) }),
+    ...(thread.followedActivityAt === undefined
+      ? {}
+      : { followedActivityAt: iso(thread.followedActivityAt) }),
     hasPendingApprovals:
       thread.pendingRuntimeRequest !== null &&
       thread.pendingRuntimeRequest.kind !== "user_input" &&

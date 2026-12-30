@@ -1,0 +1,96 @@
+import * as DateTime from "effect/DateTime";
+import { msg, type M } from "gt-i18n";
+import type { MemberLink } from "@t3tools/contracts/multiplayer";
+import type {
+  Member,
+  MultiplayerAction,
+  MultiplayerActionResult,
+  MultiplayerPeople,
+} from "@t3tools/contracts/multiplayer";
+import { COMMONS_SIGN_IN_CODE } from "@t3tools/shared/remote";
+
+/** Who the list of people shows. A removed person stays known only to give old messages a name. */
+export const listedMembers = (people: MultiplayerPeople): ReadonlyArray<Member> =>
+  people.members.filter((member) => !member.removed);
+
+/** What this person may do with someone in the list of people. The server decides again. */
+export function memberActions(people: MultiplayerPeople, member: Member) {
+  const isMe = member.id === people.me;
+  return {
+    isMe,
+    /** Only the owner has a name to change here; they chose everyone else's. */
+    canRename: isMe && people.canManage,
+    canLinkDevice: isMe || people.canManage,
+    canRemove: people.canManage && !isMe,
+    removableKeys: member.removableKeys ?? [],
+  };
+}
+
+/** A link just made for someone. It holds a secret, so it is only for the screen that made it. */
+export interface NewMemberLink {
+  readonly name: string;
+  readonly token: string;
+  /** How many devices they had, which one more tells apart from. */
+  readonly devices: number;
+}
+
+// By name, since a new person's ID is not in the answer that has their link.
+const devicesOf = (people: MultiplayerPeople, name: string) =>
+  people.members.reduce((sum, member) => sum + (member.name === name ? member.devices : 0), 0);
+
+/** Null when the server's answer has no link to send. */
+export function newMemberLink(
+  people: MultiplayerPeople,
+  name: string,
+  action: MultiplayerAction,
+  result: MultiplayerActionResult,
+): NewMemberLink | null {
+  const token =
+    result.token ?? (action.type === "member.invite" ? COMMONS_SIGN_IN_CODE : undefined);
+  return token === undefined ? null : { name, token, devices: devicesOf(people, name) };
+}
+
+/** It works once, so it is used when that person has one more device. */
+export const isMemberLinkUsed = (people: MultiplayerPeople, link: NewMemberLink) =>
+  devicesOf(people, link.name) > link.devices;
+
+/** Whether a link only opens sign-in, and the invited email or key is what lets someone in. */
+export const isSignInLink = (token: string) => token === "" || token.startsWith("z3m_");
+
+/** With no email or key to check, only a secret link can let someone in. */
+export const invitationNeedsLink = (email: string, keys: string) => !email.trim() && !keys.trim();
+
+export function memberLinkDescription(link: Pick<MemberLink, "access" | "enrollDevices">, m: M) {
+  const levels = {
+    "approval-required": msg("Supervised"),
+    "full-access": msg("Full access"),
+    "read-only": msg("Read only"),
+    "auto-accept-edits": msg("Auto-accept edits"),
+    auto: msg("Auto"),
+  };
+  return [
+    m(levels[link.access]),
+    m(link.enrollDevices ? msg("Adds devices automatically") : msg("Automatic enrollment off")),
+  ].join(" · ");
+}
+
+export const deviceSignOutWarning = msg(
+  "If this device is lost, sign it out of your linked computers first or it may join again.",
+);
+export const unlinkWarning = msg("Devices that already joined stay signed in.");
+export const unsupportedEnrollment = msg(
+  "Joined on this device. Update the commons to add other devices automatically.",
+);
+export const deviceActivity = (device: NonNullable<MultiplayerPeople["devices"]>[number], m: M) =>
+  device.current
+    ? m(msg("This device"))
+    : device.connected
+      ? m(msg("Connected"))
+      : DateTime.toDateUtc(DateTime.makeUnsafe(device.lastSeen)).toLocaleString();
+
+export function peerNoticeMessage(row: { label: string; source: string; status: string }, m: M) {
+  const { label, source } = row;
+  if (row.status === "added") return m(msg`Added ${{ label }} through ${{ source }}`);
+  if (row.status === "failed") return m(msg`Could not add ${{ label }} through ${{ source }}`);
+  return m(msg`Add ${{ label }} again through ${{ source }}`);
+}

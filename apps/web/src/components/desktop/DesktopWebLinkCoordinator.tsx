@@ -1,3 +1,5 @@
+import { acceptMemberCallback } from "@t3tools/client-runtime/member-enrollment";
+import { followJoinLink, isMemberPairingUrl } from "@t3tools/client-runtime/member-link";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -127,9 +129,12 @@ export function DesktopWebLinkCoordinator() {
     );
 
   // Any page can open a pairing link, so the user confirms the host before its one-time token is spent.
-  const pairFromLink = async (pairingUrl: string) => {
+  const pairFromLink = async (openedUrl: string) => {
     // A repeated click would only ask again and then fail on the spent one-time token.
-    if (pairedUrlsRef.current.has(pairingUrl)) return;
+    if (pairedUrlsRef.current.has(openedUrl)) return;
+    const pairingUrl = webLinks
+      ? await followJoinLink(openedUrl, webLinks.readJoinRedirect)
+      : openedUrl;
     // The origin keeps the scheme visible, so a plain HTTP backend is not mistaken for HTTPS.
     let origin: string;
     try {
@@ -138,14 +143,18 @@ export function DesktopWebLinkCoordinator() {
       reportPairingFailure(error);
       return;
     }
-    const confirmed = (await requestConfirmDialog(gt`Add the backend at ${{ origin }}?`)) ?? false;
-    if (!confirmed) return;
+    const isCommons = isMemberPairingUrl(pairingUrl);
+    const message = isCommons
+      ? gt`Join the commons at ${{ origin }}?`
+      : gt`Add the backend at ${{ origin }}?`;
+    if (!(await requestConfirmDialog(message))) return;
     const result = await connectPairingEnvironment({ pairingUrl });
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) reportPairingFailure(squashAtomCommandFailure(result));
       return;
     }
     pairedUrlsRef.current.add(pairingUrl);
+    if (!isCommons) pairedUrlsRef.current.add(openedUrl);
     toastManager.add({
       type: "success",
       title: gt`Backend added`,
@@ -252,6 +261,8 @@ export function DesktopWebLinkCoordinator() {
   });
 
   const receiveLink = useEffectEvent((url: string) => {
+    // A sign-in can be waiting inside the pairing queue for this callback.
+    if (acceptMemberCallback(readPairingAppLink(url) ?? url)) return;
     // A connected server publishes its config before its project snapshot, so a source control
     // link delivered at launch would miss its project and fall through to the browser. Hold
     // those links until discovery settles; an ordinary link never waits for it.

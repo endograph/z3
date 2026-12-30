@@ -37,7 +37,9 @@ import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
+import { serverEnvironment } from "../../state/server";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { useMultiplayer } from "../multiplayer/useMultiplayer";
 import { peerLinkEnvironment } from "../../state/peerLinks";
 import { environmentPresentations } from "../../state/presentation";
 import { useEnvironmentQuery } from "../../state/query";
@@ -57,6 +59,7 @@ import {
 import { EnvironmentHeader } from "./EnvironmentHeader";
 import { EnvironmentIconPicker } from "./EnvironmentIconPicker";
 import { EnvironmentRoutesSection } from "./EnvironmentRoutesSection";
+import { pushSettingsPage } from "./settings-navigation";
 import { useEnvironmentUpdate } from "./useEnvironmentUpdate";
 
 /** One saved environment: the machine on top, then only what belongs to it. */
@@ -172,7 +175,8 @@ function Environment({ presentation }: { readonly presentation: EnvironmentPrese
 
   const canReadLinks = useEnvironmentScope(environmentId, AuthAccessReadScope);
   const offersLinks = canReadLinks && offersLinkedEnvironments(serverConfig);
-  const { offer } = update;
+  const isCommons = useMultiplayer(environmentId) !== null;
+  const offer = update.offer;
   const pressOffer = () => {
     if (offer === null) return;
     const { targetVersion, problem } = offer;
@@ -317,6 +321,16 @@ function Environment({ presentation }: { readonly presentation: EnvironmentPrese
             }
           />
         </SettingsSection>
+        {isCommons ? (
+          <SettingsSection separated>
+            <ListRow
+              icon="person.badge.plus"
+              label={gt`People`}
+              description={gt`Who works in this commons`}
+              onPress={() => pushSettingsPage(navigation, "SettingsPeople", { environmentId })}
+            />
+          </SettingsSection>
+        ) : null}
         <EnvironmentRoutesSection
           presentation={presentation}
           active={access.route}

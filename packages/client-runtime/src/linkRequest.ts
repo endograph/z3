@@ -19,6 +19,7 @@ import {
 } from "./connection/presentation.ts";
 import { connectionRoutes, routeHttpBaseUrl } from "./connection/routes.ts";
 import type { RelayDiscoveredEnvironment } from "./relay/discovery.ts";
+import { COMMONS_LINK_NOTE } from "./memberJoin.ts";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
@@ -47,6 +48,7 @@ export function linkedEnvironmentsUnavailable(
   if (!input.canRead) {
     return resolve(msg("This connection does not have permission to manage the environment."));
   }
+  if (input.config?.environment.commons) return resolve(COMMONS_LINK_NOTE);
   return offersLinkedEnvironments(input.config)
     ? null
     : resolve(msg("Linked environments are not available on this environment."));

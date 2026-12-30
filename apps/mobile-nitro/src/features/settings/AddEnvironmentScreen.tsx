@@ -1,15 +1,17 @@
 import { useAtomValue } from "@effect/atom-react";
 import { hasRelayRoute } from "@t3tools/client-runtime/connection";
+import { memberLinkHosts } from "@t3tools/client-runtime/member-link";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import * as Cause from "effect/Cause";
 import { msg } from "gt-i18n";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useNavigation, useRoute } from "nitro-ui-navigation";
 import type { StackNavigationProp } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
-import { t3Platform } from "../../platform/native.ts";
+import { memberIdentity } from "../../connection/memberDevice.ts";
+import { copyText, t3Platform } from "../../platform/native.ts";
 import type { SettingsRoutes } from "../../routes.ts";
 import { cloudAccountAtom, cloudAccountLoadedAtom } from "../../state/cloud.ts";
 import {
@@ -29,6 +31,7 @@ import { useTheme } from "../../ui/theme.ts";
 import { dismissKeyboard, showAlert } from "../../ui/uikit.ts";
 import { FieldRow } from "./controls.tsx";
 import { CloudEnvironmentRows } from "./EnvironmentRows.tsx";
+import { JoinCommonsScreen } from "./JoinCommonsScreen.tsx";
 import { buildPairingUrl, extractPairingUrlFromQrPayload, parsePairingUrl } from "./pairing.ts";
 import { openAccount } from "./T3ConnectProfilePage.tsx";
 
@@ -42,7 +45,49 @@ function firstError(cause: Cause.Cause<unknown>): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+const { invitation } = memberLinkHosts();
+
+/** The form, or for an invitation a plain question. Behind one into a commons is the form. */
 export function AddEnvironmentScreen() {
+  const params = useRoute().params as SettingsRoutes["AddEnvironment"];
+  const linked = params?.routeFor === undefined ? (params?.pairingUrl ?? "") : "";
+  const [asked, setAsked] = useState(linked);
+  const [joining, setJoining] = useState(() => invitation(linked));
+  // A second link over the open screen replaces its params; ask about that one.
+  if (linked !== asked) {
+    setAsked(linked);
+    setJoining(invitation(linked));
+  }
+  const [details, setDetails] = useState<string | null>(null);
+  const m = useMessages();
+  const navigation = useNavigation<StackNavigationProp<SettingsRoutes>>();
+  const title =
+    joining === null
+      ? m(msg("Add Environment"))
+      : m(msg("Join a commons"));
+  useLayoutEffect(() => navigation.setOptions({ title }), [navigation, title]);
+  return joining === null ? (
+    <AddEnvironmentForm filledFrom={details} onInvitation={setJoining} />
+  ) : (
+    <JoinCommonsScreen
+      key={joining}
+      pairingUrl={joining}
+      onEnterDetails={() => {
+        setDetails(joining);
+        setJoining(null);
+      }}
+    />
+  );
+}
+
+function AddEnvironmentForm({
+  filledFrom,
+  onInvitation,
+}: {
+  /** A link into a commons whose person chose the form instead. */
+  readonly filledFrom: string | null;
+  readonly onInvitation: (pairingUrl: string) => void;
+}) {
   const theme = useTheme();
   const m = useMessages();
   const navigation = useNavigation<StackNavigationProp<SettingsRoutes>>();
@@ -57,8 +102,8 @@ export function AddEnvironmentScreen() {
   const params = useRoute().params as SettingsRoutes["AddEnvironment"];
   const linkedPairingUrl = params?.pairingUrl ?? "";
   const [prefilledFrom, setPrefilledFrom] = useState(linkedPairingUrl);
-  const [host, setHost] = useState(() => parsePairingUrl(linkedPairingUrl).host);
-  const [code, setCode] = useState(() => parsePairingUrl(linkedPairingUrl).code);
+  const [host, setHost] = useState(() => parsePairingUrl(filledFrom ?? linkedPairingUrl).host);
+  const [code, setCode] = useState(() => parsePairingUrl(filledFrom ?? linkedPairingUrl).code);
   // Remounts the uncontrolled fields when a scan or a pasted link fills them.
   const [fieldsKey, setFieldsKey] = useState(0);
   const [connecting, setConnecting] = useState(false);
@@ -91,6 +136,11 @@ export function AddEnvironmentScreen() {
   // refilling remounts the fields, which would end typing mid-link.
   const fillFromPastedLink = (value: string, previous: string): boolean => {
     if (value.length - previous.length <= 1) return false;
+    const invitationUrl = routeFor === undefined ? invitation(value) : null;
+    if (invitationUrl !== null) {
+      onInvitation(invitationUrl);
+      return true;
+    }
     const pairing = parsePairingUrl(value);
     if (!pairing.code) return false;
     fill(pairing);
@@ -124,6 +174,11 @@ export function AddEnvironmentScreen() {
 
   const onScan = (data: string) => {
     if (scannerPaused) return;
+    const invitationUrl = routeFor === undefined ? invitation(data) : null;
+    if (invitationUrl !== null) {
+      onInvitation(invitationUrl);
+      return;
+    }
     try {
       fill(parsePairingUrl(extractPairingUrlFromQrPayload(data)));
       setScannerPaused(true);
@@ -141,6 +196,11 @@ export function AddEnvironmentScreen() {
 
   const submit = () => {
     if (connectDisabled) return;
+    const invite = routeFor === undefined ? invitation(host.trim()) : null;
+    if (invite) {
+      onInvitation(invite);
+      return;
+    }
     dismissKeyboard();
     setConnecting(true);
     setError(null);
@@ -329,6 +389,16 @@ export function AddEnvironmentScreen() {
           </Text>
         </View>
 
+        <Button
+          key="member-key"
+          tone="secondary"
+          label={m(msg("Copy my public key"))}
+          onPress={() =>
+            void memberIdentity()
+              .then((key) => copyText(key.id))
+              .catch(() => setError(m(msg("Could not load your public key."))))
+          }
+        />
         {signedIn && routeFor === undefined ? <T3ConnectSection key="connect" /> : null}
         {!signInFirst ? signIn : null}
       </ScrollPage>

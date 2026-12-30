@@ -17,6 +17,11 @@ const webView = vi.hoisted(() => ({
 const platform = vi.hoisted(() => ({ OS: "android" }));
 const openURL = vi.hoisted(() => vi.fn(async () => {}));
 
+vi.mock("expo-constants", () => ({ default: { expoConfig: null } }));
+vi.mock("../../lib/rootNavigation", () => ({
+  rootNavigationRef: { navigate: vi.fn() },
+  whenRootNavigationReady: (run: () => void) => run(),
+}));
 vi.mock("react-native", () => {
   const Slot = (props: { readonly children?: ReactNode }) => <div>{props.children}</div>;
   return {

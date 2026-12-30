@@ -1,0 +1,235 @@
+import { emailOrigins } from "./emailOrigins.ts";
+import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
+import {
+  OWNER_MEMBER_ID,
+  type MemberChallenge,
+  type MemberEnrollRequest,
+  type MemberEnrollResponse,
+} from "@t3tools/contracts/multiplayer";
+import {
+  EMAIL_ATTESTATION_REQUEST_TYP,
+  importAttester,
+  verifyEmailAttestation,
+} from "@t3tools/shared/emailAttestation";
+import { hostKeyThumbprint } from "@t3tools/shared/hostRequest";
+import { verifyMemberChallenge } from "@t3tools/shared/memberIdentity";
+import * as Config from "effect/Config";
+import * as Context from "effect/Context";
+import * as Clock from "effect/Clock";
+import * as Signature from "effect/crypto/Signature";
+import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Base64 from "effect/encoding/Base64";
+import * as Base64Url from "effect/encoding/Base64Url";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as PayloadSigner from "../auth/PayloadSigner.ts";
+import { EnvironmentSigningKey } from "../cloud/environmentKeys.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { AdmissionDenied, admit, isAdmissionDenied } from "./grants.ts";
+import { MEMBER_SCOPES } from "./Multiplayer.ts";
+import * as MultiplayerStore from "./MultiplayerStore.ts";
+
+const ChallengeClaims = Schema.fromJsonString(
+  Schema.Struct({ environmentId: Schema.String, nonce: Schema.String, exp: Schema.Int }),
+);
+const encodeChallenge = Schema.encodeEffect(ChallengeClaims);
+const decodeChallenge = Schema.decodeEffect(ChallengeClaims);
+type Proof = {
+  thumbprint: string;
+  consume: Effect.Effect<
+    void,
+    EnvironmentAuth.ServerAuthInvalidCredentialError | EnvironmentAuth.ServerAuthInternalError
+  >;
+};
+export interface MemberChallengeInput {
+  readonly origin?: string | undefined;
+  readonly callback?: string | undefined;
+  readonly device?: string | undefined;
+  readonly dpopJkt?: string | undefined;
+}
+
+const pemToBase64UrlSpki = (pem: string): string | undefined => {
+  const body = pem
+    .replace(/\\n/gu, "\n")
+    .replace(/-----(BEGIN|END) PUBLIC KEY-----/gu, "")
+    .replace(/\s+/gu, "");
+  if (body.length === 0) return undefined;
+  const der = Base64.decode(body);
+  return Result.isSuccess(der) ? Base64Url.encode(der.success) : undefined;
+};
+
+// The Worker additionally requires an explicit CALLBACKS entry for a hosted web client.
+const isSafeAttesterCallback = (callback: string): boolean => {
+  if (callback === "z3://attest") return true;
+  const parsed = URL.parse(callback);
+  return parsed?.protocol === "https:" && callback === `${parsed.origin}/pair`;
+};
+
+export class Enrollment extends Context.Service<
+  Enrollment,
+  {
+    readonly challenge: (
+      input?: MemberChallengeInput,
+    ) => Effect.Effect<MemberChallenge, AdmissionDenied>;
+    readonly enroll: (
+      body: MemberEnrollRequest,
+      proof: Proof | undefined,
+    ) => Effect.Effect<MemberEnrollResponse, AdmissionDenied>;
+  }
+>()("t3/multiplayer/Enrollment") {}
+
+const make = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const signature = yield* Signature.Signature;
+  const auth = yield* EnvironmentAuth.EnvironmentAuth;
+  const store = yield* MultiplayerStore.MultiplayerStore;
+  const signingKey = yield* Effect.serviceOption(EnvironmentSigningKey);
+  const environmentId = yield* (yield* ServerEnvironment.ServerEnvironmentIdentity)
+    .getEnvironmentId;
+  const envKey = Option.isSome(signingKey)
+    ? (hostKeyThumbprint(signingKey.value.publicKey) ?? undefined)
+    : undefined;
+  const envKeySpki = Option.isSome(signingKey)
+    ? pemToBase64UrlSpki(signingKey.value.publicKey)
+    : undefined;
+  // Per-process: a challenge never initializes a persistent signing key.
+  const signer = yield* PayloadSigner.fromSecret(crypto.getRandomValues(new Uint8Array(32)));
+  const url = yield* Config.String("T3CODE_EMAIL_ATTESTER_URL").pipe(Config.withDefault(""));
+  const pem = yield* Config.String("T3CODE_EMAIL_ATTESTER_PUBLIC_KEY").pipe(Config.withDefault(""));
+  const origins = yield* emailOrigins;
+  const pin =
+    url && pem && /^https:\/\/[^/?#@]+\/?$/u.test(url)
+      ? yield* importAttester(new URL(url).origin, pem)
+      : undefined;
+  if ((url || pem) && !pin) return yield* new AdmissionDenied();
+  if (pin && !origins.size)
+    yield* Effect.logWarning(
+      "Email sign-in disabled. Configure T3CODE_EMAIL_ORIGINS with the trusted public origins of this environment.",
+    );
+  const challenge = Effect.fn("Enrollment.challenge")(function* (
+    input?: MemberChallengeInput,
+  ): Effect.fn.Return<MemberChallenge, AdmissionDenied> {
+    if (!store.isShared()) return yield* new AdmissionDenied();
+    const nowMs = yield* Clock.currentTimeMillis;
+    const nonce = Base64Url.encode(crypto.getRandomValues(new Uint8Array(32)));
+    const payload = yield* encodeChallenge({
+      environmentId,
+      nonce,
+      exp: nowMs + 300000,
+    }).pipe(Effect.orDie);
+    let attesterRequest: string | undefined;
+    if (
+      pin &&
+      Option.isSome(signingKey) &&
+      envKeySpki !== undefined &&
+      input?.origin !== undefined &&
+      input.callback !== undefined &&
+      input.dpopJkt !== undefined &&
+      input.device !== undefined
+    ) {
+      const canonicalOrigin = input.origin;
+      if (
+        origins.has(canonicalOrigin) &&
+        isSafeAttesterCallback(input.callback) &&
+        /^[\w-]{43}$/u.test(input.dpopJkt) &&
+        /^[\p{L}\p{N} ._()-]{1,64}$/u.test(input.device)
+      ) {
+        const iat = Math.floor(nowMs / 1000);
+        attesterRequest = yield* signingKey.value
+          .sign({
+            typ: EMAIL_ATTESTATION_REQUEST_TYP,
+            payload: {
+              aud: pin.issuer,
+              envId: environmentId,
+              envKey: envKeySpki,
+              origin: canonicalOrigin,
+              callback: input.callback,
+              nonce,
+              jkt: input.dpopJkt,
+              device: input.device,
+              iat,
+              exp: iat + 300,
+            },
+          })
+          .pipe(Effect.orElseSucceed(() => undefined));
+      }
+    }
+    return {
+      environmentId,
+      nonce,
+      challengeToken: payload + "." + (yield* signer.sign(payload)),
+      methods: [
+        ...(store.isShared() ? (["key"] as const) : []),
+        ...(attesterRequest ? (["email"] as const) : []),
+      ],
+      keyAlgorithms: ["mldsa65", "mldsa87", "es384"],
+      ...(pin ? { attesterUrl: pin.issuer + "/attest" } : {}),
+      ...(attesterRequest !== undefined ? { attesterRequest } : {}),
+    };
+  });
+  const enroll = Effect.fn("Enrollment.enroll")(
+    function* (body: MemberEnrollRequest, proof: Proof | undefined) {
+      if (!store.isShared() || (!proof && (!body.inviteToken || body.emailJwt || body.keyProof))) return yield* new AdmissionDenied();
+      const index = body.challengeToken.lastIndexOf(".");
+      const payload = body.challengeToken.slice(0, index);
+      if (index < 1 || !(yield* signer.verify(payload, body.challengeToken.slice(index + 1))))
+        return yield* new AdmissionDenied();
+      const claims = yield* decodeChallenge(payload);
+      if (claims.environmentId !== environmentId || claims.exp <= (yield* Clock.currentTimeMillis))
+        return yield* new AdmissionDenied();
+      const binding = { environmentId, nonce: claims.nonce, dpopJkt: proof?.thumbprint ?? "" };
+      const keyProof = body.keyProof;
+      const key = keyProof
+        ? yield* Effect.tryPromise({
+            try: () => verifyMemberChallenge(keyProof, binding),
+            catch: () => new AdmissionDenied(),
+          })
+        : undefined;
+      if (body.emailJwt && (!pin || !envKey)) return yield* new AdmissionDenied();
+      const identity =
+        body.emailJwt && pin && envKey
+          ? yield* verifyEmailAttestation(pin, body.emailJwt, {
+              ...binding,
+              envKey,
+            }).pipe(Effect.provideService(Signature.Signature, signature))
+          : undefined;
+      const grant = yield* sql.withTransaction(
+        Effect.gen(function* () {
+          const result = yield* admit(sql, { ...claims, token: body.inviteToken, key, identity });
+          if (proof) yield* proof.consume;
+          return result;
+        }),
+      );
+      const { memberId, memberName } = grant;
+      const issued = yield* auth.createPairingLink({
+        subject: MultiplayerStore.memberSubject(memberId),
+        scopes: memberId === OWNER_MEMBER_ID ? AuthStandardClientScopes : MEMBER_SCOPES,
+        ttl: Duration.minutes(2),
+        label: memberName,
+        ...(proof ? { proofKeyThumbprint: proof.thumbprint } : {}),
+      });
+      yield* sql`DELETE FROM shared_grant_pairings WHERE expires_at<=${DateTime.formatIso(yield* DateTime.now)}`;
+      const bound =
+        yield* sql`INSERT INTO shared_grant_pairings(pairing_id,grant_id,key_id,expires_at)
+        SELECT ${issued.id},grant_id,${key ?? null},${DateTime.formatIso(issued.expiresAt)}
+        FROM shared_grants WHERE grant_id=${grant.grantId} AND state='active' AND revoked_at IS NULL AND
+          (${key ?? null} IS NULL OR EXISTS(SELECT 1 FROM shared_grant_keys WHERE grant_id=${grant.grantId} AND key_id=${key ?? null} AND revoked_at IS NULL))
+        RETURNING pairing_id`;
+      if (!bound.length) {
+        yield* auth.revokePairingLink(issued.id);
+        return yield* new AdmissionDenied();
+      }
+      return { pairingCredential: issued.credential, memberId, memberName };
+    },
+    Effect.mapError((cause) => (isAdmissionDenied(cause) ? cause : new AdmissionDenied())),
+  );
+  return Enrollment.of({ challenge, enroll });
+});
+
+export const layer = Layer.effect(Enrollment, make);

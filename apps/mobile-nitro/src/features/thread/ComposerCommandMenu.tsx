@@ -1,3 +1,4 @@
+import { commonsThreadScope } from "@t3tools/client-runtime/member-join";
 import {
   composerSearchQuery,
   settleComposerSearch,
@@ -847,6 +848,7 @@ function MenuPopover(props: {
   readonly cwd: string | null;
   readonly hasThread: boolean;
   readonly local: LocalCommands;
+  readonly commonsLabel: string | null;
   readonly mentionsEnvironments: boolean;
   readonly projectId: ProjectId | null;
   readonly repository: string | null;
@@ -999,15 +1001,18 @@ function MenuPopover(props: {
   useLayoutEffect(() => {
     if (settledTrigger !== trigger) onSettle(trigger, settledTrigger);
   });
-  const pullRequestNotice =
+  const commonsLabel = trigger.kind === "path" ? props.commonsLabel : null;
+  const menuNotice =
     trigger.kind !== "pull-request" || items.length > 0
-      ? null
+      ? commonsLabel && items.length === 0 && !/\s/u.test(trigger.query)
+        ? m(msg("No matching mentions."))
+        : null
       : props.projectId === null || props.repository === null
         ? m(msg("Pull requests are unavailable for this project."))
         : pullRequestSearch.pending
           ? m(msg("Loading…"))
           : (pullRequestSearch.error ?? m(msg("No matching pull requests.")));
-  if (items.length === 0 && pullRequestNotice === null) return null;
+  if (items.length === 0 && menuNotice === null) return null;
   const label = groupLabel(trigger.kind, items, m)?.toUpperCase() ?? null;
   // Mentions put their chip in the text and the record it names in the draft's context.
   const attach = (record: ComposerContextRecord) => {
@@ -1100,7 +1105,15 @@ function MenuPopover(props: {
           layout={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
         />
       )}
-      {label === null ? null : (
+      {commonsLabel ? (
+        <Text
+          fontSize={12}
+          color={theme.muted}
+          layout={{ paddingLeft: 14, paddingRight: 14, paddingTop: 10, paddingBottom: 4 }}
+        >
+          {m(commonsThreadScope(commonsLabel))}
+        </Text>
+      ) : label === null ? null : (
         <Text
           fontSize={11}
           fontWeight="bold"
@@ -1110,7 +1123,7 @@ function MenuPopover(props: {
           {label}
         </Text>
       )}
-      {pullRequestNotice === null ? (
+      {menuNotice === null ? (
         <SelectContext value={select}>
           {rows.length > MAX_PLAIN_ROWS ? (
             <VirtualizedRows rows={rows} />
@@ -1130,7 +1143,7 @@ function MenuPopover(props: {
           color={theme.tertiary}
           layout={{ paddingLeft: 14, paddingRight: 14, paddingTop: 10, paddingBottom: 10 }}
         >
-          {pullRequestNotice}
+          {menuNotice}
         </Text>
       )}
     </View>
@@ -1231,6 +1244,7 @@ export const ComposerCommandMenu = memo(
         cwd={cwd}
         hasThread={props.hasThread}
         local={local}
+        commonsLabel={picks.config?.environment.commons ? picks.config.environment.label : null}
         mentionsEnvironments={offersLinkedEnvironments(picks.config)}
         projectId={picks.config && project ? project.id : null}
         repository={project?.repositoryIdentity?.displayName ?? null}
