@@ -139,6 +139,14 @@ export const MemberLink = Schema.Struct({
 });
 export type MemberLink = typeof MemberLink.Type;
 
+/** An outside app the owner let into a commons as itself. It is nobody here and starts no work. */
+export const CommonsApp = Schema.Struct({
+  sessionId: AuthSessionId,
+  name: Schema.String,
+  connectedAt: IsoDateTime,
+});
+export type CommonsApp = typeof CommonsApp.Type;
+
 export const ENVIRONMENT_INSTRUCTIONS_MAX_LENGTH = 8_000;
 const EnvironmentInstructions = Schema.String.check(
   Schema.isMaxLength(ENVIRONMENT_INSTRUCTIONS_MAX_LENGTH),
@@ -177,6 +185,8 @@ const People = Schema.Struct({
     ),
   ),
   links: ForwardCompatibleArray(MemberLink).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+  /** Everyone here may see which outside apps read along. */
+  apps: ForwardCompatibleArray(CommonsApp).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
 });
 
 export const ThreadWatch = Schema.Struct({ threadId: ThreadId, seen: NonNegativeInt });
@@ -285,6 +295,7 @@ export const MultiplayerAction = Schema.Union([
   /** Links another device to `memberId`; without one, to the caller. */
   Schema.Struct({ type: Schema.Literal("device.revoke"), sessionId: AuthSessionId }),
   Schema.Struct({ type: Schema.Literal("link.revoke"), sessionId: AuthSessionId }),
+  Schema.Struct({ type: Schema.Literal("app.disconnect"), sessionId: AuthSessionId }),
   Schema.Struct({ type: Schema.Literal("device.link"), memberId: Schema.optional(MemberId) }),
   /**
    * A one-time code with which the caller's own environment links here, so its agents can start

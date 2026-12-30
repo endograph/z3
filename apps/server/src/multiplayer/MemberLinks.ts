@@ -18,6 +18,7 @@ import { FOLLOWER_TOOLS } from "../mcp/McpInvocationContext.ts";
 import {
   hashLinkCode,
   type LinkBinding,
+  memberOfSession,
   MultiplayerStore,
 } from "./MultiplayerStore.ts";
 import {
@@ -34,6 +35,13 @@ const APPROVAL_TTL_MS = 60_000;
 
 const ASK_IN_APP =
   "This environment is a commons, which several people share. Add it in your own T3 Code app and let it link there, so work is started as you.";
+
+/** Where Claude's hosted apps collect a sign-in. An app names itself, so only its address counts. */
+const COMMONS_APPS: ReadonlyMap<string, string> = new Map([
+  ["https://claude.ai/api/mcp/auth_callback", "Claude"],
+]);
+const ASK_OWNER =
+  "Only the owner of this commons can connect an app. Open this page in a browser where you are signed in as its owner.";
 
 const INVITED_ROUTES: ReadonlySet<string> = new Set([
   "/api/auth/session",
@@ -112,7 +120,7 @@ export const layerAuth = Layer.effect(
               if (follower !== undefined) {
                 const isLive = yield* isInvited(sql, follower).pipe(Effect.orDie);
                 if (!isLive || !(yield* isFollowerRequest(request))) return yield* notFollowing;
-              } else if (store.isShared()) {
+              } else if (store.isShared() && store.appSession(sessionId) === undefined) {
                 const link = store.linkSession(sessionId);
                 if (!link || !(yield* store.isLinkActive(link))) return yield* notLinked;
               }
@@ -123,8 +131,12 @@ export const layerAuth = Layer.effect(
             const onlyThreads = yield* invitedThreads(sql, follower).pipe(Effect.orDie);
             return { ...client, onlyThreads };
           }
-          if (store.isShared() && !client.peerLink) return yield* notLinked;
-          return client;
+          if (!store.isShared()) return client;
+          const commonsApp = store.appSession(client.sessionId);
+          if ((commonsApp === undefined) !== client.peerLink) return yield* notLinked;
+          return commonsApp === undefined
+            ? client
+            : { ...client, access: "read-only" as const, commonsApp };
         },
       ),
     });
@@ -132,9 +144,9 @@ export const layerAuth = Layer.effect(
 );
 
 /**
- * Carries who asked for a link code through the sign-in that redeems it, to the session it ends
- * in. T3's own checks of the code, its access and its client stay as they are; a sign-in without a
- * known person behind it is refused.
+ * Carries who asked for a link code to the session it ends in, and refuses a sign-in without a
+ * known person. An app on `COMMONS_APPS` reads as itself once the owner approved it, in a browser
+ * signed in as the owner: a code will not do, since members can make codes that read.
  */
 export const layerOAuth = Layer.effect(
   McpOAuth.McpOAuth,
@@ -147,21 +159,64 @@ export const layerOAuth = Layer.effect(
     const approved = new Map<string, { readonly link: LinkBinding; readonly expiresAt: number }>();
     /** The same for people invited to single threads, who link nothing but a follow. */
     const followers = new Map<string, { readonly id: string; readonly expiresAt: number }>();
+    const apps = new Map<string, { readonly name: string; readonly expiresAt: number }>();
+    const ownerApproval = Effect.fnUntraced(function* (
+      request: HttpServerRequest.HttpServerRequest,
+      authorization: McpOAuth.AuthorizationRequest,
+    ) {
+      // A browser's cookie wins over any other credential beside it, so its presence is enough.
+      if (!request.cookies[sessions.cookieName]) return undefined;
+      const session = yield* auth.authenticateHttpRequest(request).pipe(Effect.option);
+      return Option.isSome(session) &&
+        session.value.method === "browser-session-cookie" &&
+        memberOfSession(session.value) === OWNER_MEMBER_ID
+        ? yield* base.approvingSession(request, authorization)
+        : undefined;
+    });
     const refused = new McpOAuth.McpOAuthPageError({ description: ASK_IN_APP });
     return McpOAuth.McpOAuth.of({
       ...base,
       validateAuthorization: Effect.fn("MemberLinks.validateAuthorization")(
         base.validateAuthorization,
         Effect.filterOrFail(
-          (authorization) => !store.isShared() || authorization.client.peerLink,
+          (authorization) =>
+            !store.isShared() ||
+            authorization.client.peerLink ||
+            COMMONS_APPS.has(authorization.redirectUri),
           () => refused,
         ),
+        // Shown to the owner, so it cannot be what the app calls itself.
+        Effect.map((authorization) => {
+          const name = store.isShared() ? COMMONS_APPS.get(authorization.redirectUri) : undefined;
+          return name === undefined || authorization.client.peerLink
+            ? authorization
+            : { ...authorization, client: { ...authorization.client, name } };
+        }),
       ),
       approvingSession: Effect.fn("MemberLinks.approvingSession")(function* (request, input) {
-        return store.isShared() ? undefined : yield* base.approvingSession(request, input);
+        if (!store.isShared()) return yield* base.approvingSession(request, input);
+        return input.client.peerLink ? undefined : yield* ownerApproval(request, input);
       }),
       approve: Effect.fn("MemberLinks.approve")(function* (input) {
         const { decision, authorization } = input;
+        if (store.isShared() && !authorization.client.peerLink) {
+          const name = COMMONS_APPS.get(authorization.redirectUri);
+          if (
+            name === undefined ||
+            decision._tag !== "browser-session" ||
+            decision.access !== "read-only" ||
+            (yield* ownerApproval(input.request, authorization)) === undefined
+          ) {
+            return yield* new McpOAuth.McpOAuthPageError({ description: ASK_OWNER });
+          }
+          const redirect = yield* base.approve(input);
+          const code = new URL(redirect).searchParams.get("code");
+          if (code === null) return yield* refused;
+          const now = yield* Clock.currentTimeMillis;
+          for (const [known, entry] of apps) if (entry.expiresAt <= now) apps.delete(known);
+          apps.set(code, { name, expiresAt: now + APPROVAL_TTL_MS });
+          return redirect;
+        }
         const follower =
           decision._tag === "pairing-code"
             ? yield* takeFollowCode(sql, hashLinkCode(decision.code)).pipe(Effect.orDie)
@@ -226,6 +281,17 @@ export const layerOAuth = Layer.effect(
           return issued;
         }
         if (!store.isShared()) return yield* base.exchangeCode(input);
+        const app = apps.get(code);
+        apps.delete(code);
+        if (app !== undefined) {
+          const issued = yield* base.exchangeCode(input);
+          const session = yield* sessions
+            .verify(issued.access_token)
+            .pipe(Effect.mapError(() => invalid));
+          // Last: until then `layerAuth` refuses it, and nobody can disconnect it and be outrun.
+          yield* store.bindAppSession(session.sessionId, app.name);
+          return issued;
+        }
         const entry = approved.get(code);
         approved.delete(code);
         if (
