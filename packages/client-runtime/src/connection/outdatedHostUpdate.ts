@@ -29,6 +29,7 @@ import {
   resolveServerUpdateProgressResult,
 } from "../state/server.ts";
 import * as RelayEnvironmentDiscovery from "../relay/discovery.ts";
+import { canSelfUpdate } from "./compatibility.ts";
 import * as ConnectionResolver from "./resolver.ts";
 import * as EnvironmentRegistry from "./registry.ts";
 import {
@@ -106,11 +107,7 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
     }
 
     const capabilities = descriptor.capabilities;
-    if (
-      capabilities.serverSelfUpdate === undefined ||
-      (capabilities.serverSelfUpdate === "desktop-managed" &&
-        capabilities.desktopAppUpdate !== true)
-    ) {
+    if (!canSelfUpdate(capabilities)) {
       return yield* new OutdatedHostUpdateError({
         environmentId,
         ...translatableMessage(

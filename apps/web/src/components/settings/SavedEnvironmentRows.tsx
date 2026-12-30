@@ -75,6 +75,7 @@ import { isLoopbackHostname } from "~/environments/primary/target";
 import { readEnvironmentScope } from "~/state/session";
 import { type EnvironmentPresentation, useRelayEnvironmentDiscovery } from "~/state/environments";
 import { useAccessEnded, useIsInvited } from "~/state/multiplayer";
+import { allowsServerUpdate } from "@t3tools/client-runtime/connection";
 import { APP_VERSION } from "~/branding";
 import { useManagedPolicy } from "~/state/managedPolicy";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -419,6 +420,7 @@ export function SavedBackendListRow({
     >
       {unsupported &&
       environment.entry.serverUpdateRequired === true &&
+      (lastDescriptor === undefined || allowsServerUpdate(lastDescriptor.capabilities)) &&
       serverUpdateState.status !== "running" ? (
         <OutdatedServerUpdateAction
           environmentId={environmentId}

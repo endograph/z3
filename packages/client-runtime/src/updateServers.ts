@@ -1,5 +1,5 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { ExecutionEnvironmentCapabilities } from "@t3tools/contracts/environment";
+import { allowsServerUpdate, canSelfUpdate } from "./connection/compatibility.ts";
 import type { ServerConfig } from "@t3tools/contracts/server";
 import { cliReleaseChannelOf, shortReleaseVersion } from "@t3tools/shared/cliRelease";
 import { compareSemverVersions } from "@t3tools/shared/semver";
@@ -113,12 +113,7 @@ export function serverUpdateSkipReason(
 }
 
 /** Whether the server can install an update itself, or have its desktop app do it. */
-export const supportsServerUpdate = ({
-  serverSelfUpdate,
-  desktopAppUpdate,
-}: Pick<ExecutionEnvironmentCapabilities, "serverSelfUpdate" | "desktopAppUpdate">): boolean =>
-  serverSelfUpdate !== undefined &&
-  (serverSelfUpdate !== "desktop-managed" || desktopAppUpdate === true);
+export const supportsServerUpdate = canSelfUpdate;
 
 export interface ServerUpdatePlanEntry {
   readonly environmentId: EnvironmentId;
@@ -160,7 +155,12 @@ export async function findServerUpdates(
   await Promise.all(
     machines.map(async (machine) => {
       const version = machine.serverConfig?.environment.serverVersion;
-      if (!machine.connected || version === undefined) return;
+      if (
+        !machine.connected ||
+        version === undefined ||
+        !allowsServerUpdate(machine.serverConfig?.environment.capabilities)
+      )
+        return;
       const lookup = lookups.get(version) ?? steps.findUpdate(version);
       lookups.set(version, lookup);
       const { environmentId, label } = machine;
@@ -184,7 +184,9 @@ export async function findServerUpdates(
 export const serverUpdatesKey = (machines: ReadonlyArray<UpdatableMachine>): string =>
   JSON.stringify(
     machines.flatMap(({ environmentId, connected, canMaintain, serverConfig, updateState }) =>
-      connected && serverConfig !== null
+      connected &&
+      serverConfig !== null &&
+      allowsServerUpdate(serverConfig.environment.capabilities)
         ? [
             [
               environmentId,

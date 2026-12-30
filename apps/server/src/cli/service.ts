@@ -13,6 +13,7 @@ import * as GlobalFlag from "effect/cli/GlobalFlag";
 import * as Prompt from "effect/cli/Prompt";
 
 import packageJson from "../../package.json" with { type: "json" };
+import { requireServerUpdates } from "../policy/managedUpdates.ts";
 import * as BootService from "../cloud/bootService.ts";
 import type { PinnedRuntimeProgress } from "../cloud/pinnedRuntime.ts";
 import * as ServiceProtection from "../cloud/serviceProtection.ts";
@@ -128,6 +129,7 @@ export const reconcileService = Effect.fn("cli.service.reconcile")(function* (op
   readonly start?: boolean;
   readonly onProgress?: (progress: PinnedRuntimeProgress) => void;
 }) {
+  yield* requireServerUpdates;
   const { baseDir } = yield* ServerConfig.ServerConfig;
   const service = yield* BootService.BootService;
   const status = yield* service.status;
@@ -286,6 +288,7 @@ const serviceInstallCommand = Command.make("install", serviceReconcileFlags).pip
       }),
     ),
   ),
+  Command.provideEffectDiscard(requireServerUpdates),
 );
 
 const serviceUpdateCommand = Command.make("update", serviceReconcileFlags).pipe(
@@ -309,6 +312,7 @@ const serviceUpdateCommand = Command.make("update", serviceReconcileFlags).pipe(
       }),
     ),
   ),
+  Command.provideEffectDiscard(requireServerUpdates),
 );
 
 const serviceRestartCommand = Command.make("restart", projectLocationFlags).pipe(
