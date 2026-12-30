@@ -57,3 +57,9 @@ On web or desktop send `/side <question>` or `/btw <question>`, or select reply 
 ![The right panel, highlighted, open beside a thread. Its + button opens a new tab: Browser, Terminal, Files, Diff, Pull request, Linked items, Device, or Side chat](./images/right-panel.webp)
 
 Side chats and [subagents](./subagents.md) open beside the thread. Cmd/Ctrl-click to open in the main view. Change the default in **Settings → Chat**. For a separate desktop window enable **Settings → Labs → Thread pop-out windows** and choose **Pop out into window** from the thread menu.
+
+## Watch a thread
+
+Choose **Watch thread** from the thread's menu or the command palette. On a phone, tap the thread title for the menu. This puts it in your main list. When you watch someone else’s thread in a [commons](./share-with-people.md), their @name appears before the title and an eye appears beside the provider. Your own threads keep their usual titles. You can watch threads you can already read across connected environments.
+
+A dot marks a new message or result. Open the thread to clear your dot. Your agent receives nothing, and the other person's unread marks stay their own. Each environment saves your watches and read positions for your membership. They sync across your paired devices. On older servers and read-only connections, watches stay on this device. Choose **Unwatch thread** to stop.

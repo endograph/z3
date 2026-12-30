@@ -1,4 +1,6 @@
 import { canShareWithGuest } from "@t3tools/client-runtime/state/guest-share";
+import { watchLabel } from "@t3tools/client-runtime/state/thread-watches";
+import { threadWatches } from "../../state/threadWatches.ts";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { threadCanChangeProject } from "@t3tools/client-runtime/state/peerLinks";
 import { homeProjectGroupOrder } from "@t3tools/client-runtime/state/home-project-scopes";
@@ -391,6 +393,7 @@ function OpenCommandPaletteContent() {
     serverEnvironment.configValueAtom(activeThreadRef?.environmentId ?? null),
     (config) => canShareWithGuest(guestSharePermitted, config ?? undefined),
   );
+  const watching = useAtomValue(threadWatches.watching(activeThreadRef));
   const canMoveWorkspace = useCanMoveThreadWorkspace(activeThreadRef?.environmentId ?? null);
 
   const contentMatchByKey = useMemo(
@@ -577,6 +580,18 @@ function OpenCommandPaletteContent() {
     }
 
     if (activeThreadRef) {
+      if (watching !== null)
+        actions.push({
+          key: "threadWatch",
+          kind: "action",
+          title: m(watchLabel(watching)),
+          searchTerms: ["watch", "unwatch"],
+          run: () =>
+            appAtomRegistry.set(
+              threadWatches.status(activeThreadRef),
+              watching ? "unwatch" : "watch",
+            ),
+        });
       const threadActions = [
         ["agents", m(msg("Agents")), ["agents", "subagents", "workers"]],
         ["files", m(msg("Go to file")), ["open", "files", "browse", "search"]],
@@ -680,6 +695,7 @@ function OpenCommandPaletteContent() {
   }, [
     activeThread,
     activeThreadRef,
+    watching,
     boringSidebarEnabled,
     canMoveWorkspace,
     shareWithGuestAllowed,
