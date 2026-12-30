@@ -266,6 +266,9 @@ upstream's diff (`git diff <old release> vV`) for:
   listed. List it unless it names or holds an account. Add variables a CLI signs in
   with to `SIGN_IN_VARIABLES`.
 
+Then run the lab in `scripts/multiplayer/README.md`, on a disposable
+Linux machine.
+
 `agentContextBudget.json` conflicts whenever upstream edits a tool. Take either side,
 run `src/provider/AgentContextBudget.test.ts`, and put in the number it measured.
 
