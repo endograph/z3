@@ -1,0 +1,1 @@
+../z3/scripts/t3-mcp-build.py
