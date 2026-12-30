@@ -210,13 +210,13 @@ export const layer = Layer.effect(
           ];
         }),
         apps: sessions.flatMap((session) => {
-          const name = store.appSession(session.sessionId);
-          return name === undefined
+          const app = store.appSession(session.sessionId);
+          return app === undefined
             ? []
             : [
                 {
                   sessionId: session.sessionId,
-                  name,
+                  ...app,
                   connectedAt: DateTime.formatIso(session.issuedAt),
                 },
               ];

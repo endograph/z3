@@ -54,8 +54,8 @@ export interface McpClientCaller {
   readonly linkExpiresAt?: DateTime.Utc | undefined;
   /** Set for the link of someone invited to these threads: it follows them and does nothing else. */
   readonly onlyThreads?: ReadonlyArray<ThreadId> | undefined;
-  /** The name of an outside app that a commons's owner let in as itself. It gets `COMMONS_APP_TOOLS`. */
-  readonly commonsApp?: string | undefined;
+  /** Set for an outside app that a commons's owner let in as itself. `isOfferedTo` names its tools. */
+  readonly commonsApp?: { readonly name: string; readonly canComment: boolean } | undefined;
   /**
    * Narrower modes the client asked for on this request (`T3-Mode-Limit`):
    * another environment passing on the limits of the agent it calls for.
@@ -84,12 +84,16 @@ export const LINK_EXPIRES_AT_HEADER = "t3-link-expires-at";
 /** The tools a link with `onlyThreads` may call: what `LinkedFollows` reads. */
 export const FOLLOWER_TOOLS = ["t3_thread_read", "t3_sharing_read"] as const;
 
-/** All that an outside app in a commons may call. `commonsAppReads.ts` narrows what they answer. */
+/** What an outside app in a commons may read with. `commonsAppReads.ts` narrows what they answer. */
 export const COMMONS_APP_TOOLS = ["t3_thread_list", "t3_thread_search", "t3_thread_read"] as const;
+
+export const COMMENT_TOOL = "t3_thread_comment";
 
 /** Refuses by default, so an outside app in a commons never gets what is registered later. */
 export const isOfferedTo = (client: McpClientCaller | undefined, target: string): boolean =>
-  client?.commonsApp === undefined || COMMONS_APP_TOOLS.some((tool) => tool === target);
+  client?.commonsApp === undefined ||
+  COMMONS_APP_TOOLS.some((tool) => tool === target) ||
+  (client.commonsApp.canComment && target === COMMENT_TOOL);
 
 /**
  * `T3-Keep-Link-Expiry: 1` marks a peer link's request that its server makes on its own, with
@@ -291,6 +295,13 @@ export const linkedCallersOnly = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
   return scope?.client?.linked === true;
+};
+
+/** `McpSchema.EnabledWhen` for what an app in a commons writes. Its handler refuses others too. */
+export const commentersOnly = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return scope?.client?.commonsApp?.canComment === true;
 };
 
 /** `McpSchema.EnabledWhen` for tools that only serve links, hidden while a policy turns them off. */

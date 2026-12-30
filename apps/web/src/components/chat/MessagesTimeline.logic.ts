@@ -44,6 +44,7 @@ import {
   workEntryCommandDescription,
   genericCommandStatusLabel,
   isCommandCompletion,
+  itemComment,
   liveActivityToolStatus,
   normalizeCompactToolLabel,
   resolveWorkEntryToolPresentation,
@@ -1108,7 +1109,9 @@ function timelineEntryIsSteer(entry: TimelineEntry): boolean {
 export function timelineEntryStartsResponse(entry: TimelineEntry): boolean {
   return (
     (entry.kind === "message" && entry.message.role === "user" && !timelineEntryIsSteer(entry)) ||
-    (entry.kind === "work" && entry.entry.itemType === "notification")
+    (entry.kind === "work" &&
+      entry.entry.itemType === "notification" &&
+      itemComment(entry.entry.structuredPayload) === undefined)
   );
 }
 
@@ -1892,6 +1895,7 @@ function workShownAsFinalAnswerOnly(
     work.questionAnswer !== undefined ||
     timelineEntryIsCompaction(entry) ||
     timelineEntryStartsResponse(entry) ||
+    itemComment(item) !== undefined ||
     work.tone === "error" ||
     work.sourceActivityKind === "runtime.error" ||
     (work.itemType === "error" && work.toolLifecycleStatus !== "completed")

@@ -135,6 +135,7 @@ import * as Stream from "effect/Stream";
 import * as ServerConfig from "../config.ts";
 import { withVisibleDel } from "../orchestration-v2/ContextHandoffDelivery.ts";
 import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
+import { quoteLine } from "../orchestration-v2/followedUpdates.ts";
 import { followStartedRuns } from "../orchestration-v2/followStartedRuns.ts";
 import * as ContextHandoffService from "../orchestration-v2/ContextHandoffService.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
@@ -1607,9 +1608,12 @@ function withoutWebhookSigningSecret(toolInput: unknown): unknown {
 
 const COMMAND_PREFIX = "$ ";
 
-function turnItemText(item: OrchestrationV2TurnItem): string | null {
+export function turnItemText(item: OrchestrationV2TurnItem): string | null {
   switch (item.type) {
     case "notification":
+      if (item.source.kind === "comment") {
+        return `Comment by an outside app, not written by a user: ${quoteLine({ from: item.source.author, text: item.detail })}`;
+      }
       return [item.summary, item.detail].filter((part) => part !== undefined).join("\n");
     case "user_message":
       return expandAssistantCitationsForProvider(item.text);

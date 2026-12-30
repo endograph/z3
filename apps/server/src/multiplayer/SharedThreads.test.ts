@@ -376,6 +376,8 @@ it.effect("tells agents of a project from Z3's git bridge that its origin is not
     Effect.provide(
       Layer.mergeAll(
         layerTest,
+        layerDatabase,
+        NodeCrypto.layer,
         ServerConfig.layerTest(process.cwd(), { prefix: "t3-shared-threads-" }).pipe(
           Layer.provideMerge(NodeServices.layer),
         ),

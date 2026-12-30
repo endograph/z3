@@ -18,6 +18,7 @@ import { useSyncLayout } from "@legendapp/list/react";
 import { Link } from "@tanstack/react-router";
 import { notificationChildThreadId } from "@t3tools/client-runtime/state/thread-execution";
 import {
+  itemComment,
   resolveViewedImageAsset,
   resolveWorkEntryToolPresentation,
   toolGroupAction,
@@ -52,6 +53,7 @@ import {
   ChevronRightIcon,
   CircleAlertIcon,
   ExternalLinkIcon,
+  MessageCircleIcon,
   XIcon,
   RotateCcwIcon,
 } from "lucide-react";
@@ -351,8 +353,49 @@ function rowRelatedThreads(
   return reference ? [reference] : [];
 }
 
+/** What an outside app wrote here. Plain text, so that it can load or pose as nothing. */
+function CommentRow({
+  comment: { author, text },
+  createdAt,
+}: {
+  comment: NonNullable<ReturnType<typeof itemComment>>;
+  createdAt: string;
+}) {
+  const { timestampFormat } = use(TimelineRowCtx);
+  return (
+    <WorkLogRow
+      data-v2-item-type="comment"
+      wrapLabel
+      icon={<MessageCircleIcon className="size-4 text-muted-foreground" />}
+      label={
+        <span className="text-sm font-medium text-foreground">
+          <T>
+            <Var>{author}</Var> commented
+          </T>
+        </span>
+      }
+      trailing={
+        <TimelineRowTimestamp
+          createdAt={createdAt}
+          timestampFormat={timestampFormat}
+          alwaysVisible
+        />
+      }
+    >
+      <p
+        dir={textDirection(text)}
+        className="ms-7.5 cursor-auto whitespace-pre-wrap break-words py-1 text-sm leading-relaxed text-foreground/80 select-text"
+      >
+        {text}
+      </p>
+    </WorkLogRow>
+  );
+}
+
 export const SimpleWorkEntryRow = memo(function SimpleWorkEntryRow(props: WorkEntryRowProps) {
   const item = props.workEntry.projectedItem?.item;
+  const comment = itemComment(item);
+  if (comment) return <CommentRow comment={comment} createdAt={props.workEntry.createdAt} />;
   const childThreadId =
     item?.type === "notification" ? notificationChildThreadId(item.source) : undefined;
   if (item?.type !== "notification" || childThreadId === undefined) {

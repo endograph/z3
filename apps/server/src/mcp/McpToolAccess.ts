@@ -188,6 +188,31 @@ const historyReads = Semaphore.makeUnsafe(2);
 export const readsHistory = <P, A, E, R>(handle: (params: P) => Effect.Effect<A, E, R>) =>
   reads((params: P) => historyReads.withPermits(1)(handle(params)));
 
+/** What an outside app writes in a commons as itself, although its session only reads. */
+export const comments = <P, A, E, R>(
+  handle: (
+    params: P,
+    app: { readonly sessionId: string; readonly name: string },
+  ) => Effect.Effect<A, E, R>,
+) => {
+  const commenter = McpInvocationContext.McpInvocationContext.pipe(
+    Effect.flatMap(({ client }) =>
+      client?.commonsApp?.canComment === true
+        ? Effect.succeed({ sessionId: client.sessionId, name: client.commonsApp.name })
+        : Effect.fail(
+            new OrchestratorMcpFailure({
+              code: "capability_denied",
+              message: "Only an app that a commons's owner let comment may do this.",
+            }),
+          ),
+    ),
+  );
+  return declare(
+    (params: P) => Effect.flatMap(commenter, (app) => handle(params, app)),
+    () => commenter,
+  );
+};
+
 export const readsAsCaller = <P, A, E, R>(handle: (params: P) => Effect.Effect<A, E, R>) =>
   declare((params: P) => requireThreadCaller.pipe(Effect.flatMap(() => handle(params))), undefined);
 
@@ -567,11 +592,12 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
           );
         }
         const isApp = client?.commonsApp !== undefined;
-        if (isApp && !isCommonsAppCall(environmentId, name, params)) {
+        if (isApp && !isCommonsAppCall(client, environmentId, name, params)) {
           return Effect.fail(
             new OrchestratorMcpFailure({
               code: "capability_denied",
-              message: "This commons lets the app list, search and read the messages of threads.",
+              message:
+                "This commons lets the app list, search and read the messages of threads, and comment if its owner allowed that. Nothing else.",
             }),
           );
         }
