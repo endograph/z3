@@ -109,6 +109,7 @@ export function EnvironmentListRow(props: {
         ? { text: freeze.title, tone: "warning" }
         : environmentListLine(
             {
+              accessEnded: access.accessEnded,
               entry: { enabled: environment.isEnabled },
               connection: {
                 phase,

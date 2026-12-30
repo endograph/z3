@@ -95,8 +95,8 @@ export interface PageBlock {
 export function ReorderPage(props: {
   readonly before: ReadonlyArray<PageBlock>;
   readonly rows: ReadonlyArray<{ readonly key: string; readonly node: ReactNode }>;
-  /** The card's last row, which stays where it is. */
-  readonly lastRow: PageBlock;
+  /** The card's last row, which stays where it is. Leave it out only along with the rows. */
+  readonly lastRow?: PageBlock;
   readonly after: ReadonlyArray<PageBlock>;
   readonly rowHeight: number;
   readonly sectionGap: number;
@@ -107,6 +107,7 @@ export function ReorderPage(props: {
   const insets = useSafeArea("left", "right");
   const [items] = useState(createItems);
   const side = IOS ? rem(1.25) : 16;
+  const { lastRow } = props;
   const canReorder = props.rows.length > 1;
   const block = ({ key, node, gap }: PageBlock): ListItem<Items> => ({
     type: "block",
@@ -125,11 +126,15 @@ export function ReorderPage(props: {
         reorderGroup: "rows",
         reorderable: canReorder,
       })),
-      {
-        type: "row",
-        key: props.lastRow.key,
-        data: { node: props.lastRow.node, first: props.rows.length === 0, last: true },
-      },
+      ...(lastRow === undefined
+        ? []
+        : [
+            {
+              type: "row" as const,
+              key: lastRow.key,
+              data: { node: lastRow.node, first: props.rows.length === 0, last: true },
+            },
+          ]),
       ...props.after.map(block),
     ]);
   });

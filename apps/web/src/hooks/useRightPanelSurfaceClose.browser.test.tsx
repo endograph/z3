@@ -44,6 +44,7 @@ vi.mock("../state/entities", () => ({
   readThreadShell: (ref: ScopedThreadRef) => fixture.shells.get(ref.threadId) ?? null,
   waitForThreadShellRemoval: async () => true,
 }));
+vi.mock("../state/multiplayer", () => ({ useIsSomeoneElses: () => false }));
 vi.mock("../state/terminalSessions", () => ({ useKnownTerminalSessions: () => null }));
 vi.mock("../composerDraftStore", async () => {
   const Schema = await import("effect/Schema");

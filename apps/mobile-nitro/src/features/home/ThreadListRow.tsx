@@ -1,7 +1,9 @@
 import { supportsFollows } from "../../state/threadFollows.ts";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { followedThreadLabel } from "@t3tools/client-runtime/state/follows";
 import { openAppLink } from "../../navigation/rootNavigation.ts";
 import { otherMemberOf } from "@t3tools/client-runtime/state/multiplayer";
+import { multiplayerEnvironment, useIsInvited } from "../../state/multiplayer.ts";
 import { useAtomValue } from "@effect/atom-react";
 import { memberHandle, threadByline } from "@t3tools/client-runtime/state/thread-watches";
 import { threadWatches } from "../../state/threadWatches.ts";
@@ -9,8 +11,6 @@ import { MACHINE_SYMBOLS } from "@t3tools/client-runtime/machine-symbols";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { issueChoiceLabels } from "@t3tools/client-runtime/issue-presentation";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { canShareWithGuest } from "@t3tools/client-runtime/state/guest-share";
 import {
   formatWorkingDurationLabel,
   resolveThreadWorkingStartedAt,
@@ -87,11 +87,10 @@ import { beginNewChat, updateNewChat } from "../../state/newChat.ts";
 import { threadHandoffEnvironment } from "../../state/peerLinks.ts";
 import { projectEnvironment } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
-import { serverEnvironment } from "../../state/server.ts";
 import { environmentServerConfigsAtom, useNowAfter } from "../../state/threadList.ts";
 import { environmentThreadShells, warmThread } from "../../state/threads.ts";
 import { TABULAR_FONT } from "../../ui/fonts.ts";
-import { followedThreadLines } from "../../state/threadSharing.ts";
+import { followedThreadLines, canShareThreadAtom } from "../../state/threadSharing.ts";
 import { type MenuEntry, ContextMenu } from "../../ui/ContextMenu.tsx";
 import { Icon, preloadIcons } from "../../ui/Icon.tsx";
 import { MenuOverlay } from "../../ui/MenuButton.tsx";
@@ -1342,11 +1341,19 @@ function ThreadListRowView(props: ThreadRowData) {
   const watch = useAtomValue(
     threadWatches.indicator({ environmentId: thread.environmentId, threadId: thread.id }),
   );
-  const watching = watch !== null;
+  const other = useAtomValue(multiplayerEnvironment.stateAtom(thread.environmentId), (state) =>
+    otherMemberOf(state, thread.id),
+  );
+  const { readOnly, watching, prefix } = threadByline(
+    other,
+    useIsInvited(thread.environmentId),
+    watch,
+    m(msg("Read only")),
+  );
   const snoozedRow = item.item.snoozed;
   const project = context.project;
-  const canOperate = context.canOperate;
-  const denied = context.operateDenied;
+  const canOperate = !readOnly && context.canOperate;
+  const denied = readOnly || context.operateDenied;
   // Until the host answers, only settle, snooze and their undo are offered: they can queue.
   const triageOnly = !denied && !canOperate;
 
@@ -1468,8 +1475,8 @@ function ThreadListRowView(props: ThreadRowData) {
       case "mark-unread":
         Actions.markThreadUnread(thread);
         return;
-      case "share-guest":
-        navigation.push("ThreadGuestShare", {
+      case "share":
+        navigation.push("ShareThread", {
           environmentId: thread.environmentId,
           threadId: thread.id,
         });
@@ -1546,9 +1553,6 @@ function ThreadListRowView(props: ThreadRowData) {
   const menuItems = () => {
     const swipeActions = resolveSwipeActions();
     const config = appAtomRegistry.get(environmentServerConfigsAtom).get(thread.environmentId);
-    const sharePermitted = appAtomRegistry.get(
-      serverEnvironment.createGuestShare.permissionAtom(thread.environmentId),
-    );
     const handoffPermitted = appAtomRegistry.get(
       threadHandoffEnvironment.start.permissionAtom(thread.environmentId),
     );
@@ -1580,7 +1584,7 @@ function ThreadListRowView(props: ThreadRowData) {
       snoozeEntries,
       canMoveUp: item.canMoveUp,
       canMoveDown: item.canMoveDown,
-      canShareWithGuest: canShareWithGuest(sharePermitted, config),
+      canShare: appAtomRegistry.get(canShareThreadAtom(thread.environmentId)),
       canMoveWorkspace,
       canContinueElsewhere,
       canTurnIntoProject:
@@ -2099,7 +2103,7 @@ function threadRowMenu(input: {
   readonly snoozeEntries: ReadonlyArray<MenuEntry>;
   readonly canMoveUp: boolean;
   readonly canMoveDown: boolean;
-  readonly canShareWithGuest: boolean;
+  readonly canShare: boolean;
   readonly canMoveWorkspace: boolean;
   readonly canContinueElsewhere: boolean;
   readonly canTurnIntoProject: boolean;
@@ -2279,8 +2283,8 @@ function threadRowMenu(input: {
           },
         ]
       : []),
-    ...(input.canShareWithGuest
-      ? [{ id: "share-guest", title: m(msg("Share with guest")), image: "person.badge.plus" }]
+    ...(input.canShare
+      ? [{ id: "share", title: m(msg("Share…")), image: "person.badge.plus" }]
       : []),
   ];
   const copy: RowMenuAction[] = [

@@ -56,6 +56,7 @@ vi.mock("./projects", () => ({
     return state.contentAtom;
   },
 }));
+vi.mock("./multiplayer", () => ({}));
 vi.mock("../rpc/atomRegistry", async () => {
   const AtomRegistry = await import("effect/reactivity/AtomRegistry");
   return { appAtomRegistry: AtomRegistry.make() };

@@ -87,5 +87,30 @@ it.effect(
         ),
       ).toBe(true);
       expect(observed).toHaveLength(2);
+
+      const code = `z3t_${"a".repeat(43)}`;
+      const sent: unknown[] = [];
+      const invited = yield* enrollMember({
+        ...input,
+        code,
+        device: {
+          ...device,
+          fetch: async (url, init) => {
+            if (String(url).endsWith("/challenge")) return device.fetch(url, init);
+            sent.push(await new Request(url, init).json());
+            return Response.json({
+              pairingCredential: "credential",
+              memberId: "invited:sam",
+              memberName: "Sam",
+              threadId: "thread",
+            });
+          },
+        },
+      });
+      expect(invited.threadId).toBe("thread");
+      // Email only, and never sent without it.
+      expect(sent).toEqual([
+        { challengeToken: "signed", inviteToken: code, emailJwt: "attestation" },
+      ]);
     }),
 );
