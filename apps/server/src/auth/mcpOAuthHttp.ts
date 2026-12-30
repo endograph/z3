@@ -26,6 +26,7 @@ import { DEFAULT_HOSTED_APP_URL } from "@t3tools/shared/connectAuth";
 import * as CloudLink from "../cloud/CloudLink.ts";
 import { agentApprovalAppUrlConfig } from "../cloud/publicConfig.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
 import * as McpOAuth from "./McpOAuth.ts";
 import { renderErrorPage } from "./mcpOAuthHtml.ts";
@@ -91,6 +92,7 @@ export const layerWithLinkState = <E = never>(
     Effect.fnUntraced(function* (handlers) {
       const oauth = yield* McpOAuth.McpOAuth;
       const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
+      const isShared = yield* MultiplayerStore.sharedNow;
       const serverEnvironment = yield* ServerEnvironment.ServerEnvironmentIdentity;
       const hostedAppUrl = yield* agentApprovalAppUrlConfig.pipe(
         Effect.orElseSucceed(() => DEFAULT_HOSTED_APP_URL),
@@ -156,10 +158,12 @@ export const layerWithLinkState = <E = never>(
               .pipe(Effect.result);
             const headers = { "cache-control": "no-store", "referrer-policy": "no-referrer" };
             if (Result.isSuccess(authorization)) {
-              // A link needs a plain pairing code, so it stays on this environment's own page.
-              const hosted = authorization.success.client.peerLink
-                ? Option.none()
-                : yield* hostedApprovalUrl(urls.issuer, url.search);
+              // A link needs a plain pairing code, so it stays on this environment's own page, and so
+              // does an app in a commons, which takes the owner's session here.
+              const hosted =
+                authorization.success.client.peerLink || isShared()
+                  ? Option.none()
+                  : yield* hostedApprovalUrl(urls.issuer, url.search);
               return HttpServerResponse.redirect(
                 Option.getOrElse(hosted, () => `${APPROVAL_PAGE_PATH}${url.search}`),
                 { headers },
@@ -191,6 +195,7 @@ export const layerWithLinkState = <E = never>(
               ...(oauth.runtimeModeCeiling === undefined
                 ? {}
                 : { runtimeModeCeiling: oauth.runtimeModeCeiling }),
+              ...(isShared() && !resolved.client.peerLink ? { commons: true } : {}),
               ...(session === undefined
                 ? {}
                 : {
