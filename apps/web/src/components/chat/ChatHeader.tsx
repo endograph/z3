@@ -33,7 +33,7 @@ import { readLocalApi } from "~/localApi";
 import { useProjects } from "../../state/entities";
 import { useProjectIconFallbacks } from "../../state/projects";
 import { threadEnvironment } from "../../state/threads";
-import { canShareWithGuestAtom } from "./guestShareAvailability";
+import { canShareThreadAtom } from "../../state/threadSharing";
 import { shortcutLabelForCommand } from "../../keybindings";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { useAtomValue } from "@effect/atom-react";
@@ -50,7 +50,7 @@ import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
-import { GuestShareIndicator } from "./GuestShareControls";
+import { ShareButton } from "../multiplayer/ShareButton";
 import { FollowControls } from "./FollowControls";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -118,12 +118,13 @@ export const ChatHeader = memo(function ChatHeader({
   const [collapseParentTitle, setCollapseParentTitle] = useState(false);
   const activeThreadRef = scopeThreadRef(activeThreadEnvironmentId, activeThreadId);
   const canOperateThread = useCanOperateThread(activeThreadRef);
+  const canShare = useAtomValue(canShareThreadAtom(activeThreadEnvironmentId));
   const originThreadRef =
     originThreadEnvironmentId !== undefined && originThreadId !== undefined
       ? scopeThreadRef(originThreadEnvironmentId, originThreadId)
       : null;
-  const canShareOriginWithGuest = useAtomValue(
-    canShareWithGuestAtom(originThreadEnvironmentId ?? activeThreadEnvironmentId),
+  const canShareOrigin = useAtomValue(
+    canShareThreadAtom(originThreadEnvironmentId ?? activeThreadEnvironmentId),
   );
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const updateThreadMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
@@ -235,13 +236,13 @@ export const ChatHeader = memo(function ChatHeader({
     projectCwd: activeProjectCwd,
     onStartRename: startRename,
     onFind: onFindInThread,
-    canShareWithGuest,
+    canShare,
     shortcutLabel: (command) => shortcutLabelForCommand(keybindings, command),
   });
   const { openMenu: openOriginMenu } = useThreadActionMenu({
     threadRef: originThreadRef,
     projectCwd: null,
-    canShareWithGuest: canShareOriginWithGuest,
+    canShare: canShareOrigin,
   });
   const handleOriginContextMenu = (event: ReactMouseEvent) => {
     // The header's own handler opens the current thread's menu.
@@ -397,7 +398,7 @@ export const ChatHeader = memo(function ChatHeader({
             </WorkspaceBreadcrumbSeparator>
           </>
         ) : null}
-        <WorkspaceBreadcrumbItem current className="min-w-10 flex-1">
+        <WorkspaceBreadcrumbItem current className="min-w-20 flex-1 gap-1">
           {renamingTitle !== null ? (
             <input
               autoFocus
@@ -474,6 +475,9 @@ export const ChatHeader = memo(function ChatHeader({
                 From <Var>{activeThreadLinkOrigin}</Var>
               </T>
             </SharedTooltipTrigger>
+          ) : null}
+          {isServerThread && renamingTitle === null ? (
+            <ShareButton threadRef={activeThreadRef} />
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>

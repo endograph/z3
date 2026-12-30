@@ -3,6 +3,7 @@ import { msg, useGT, useMessages } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { ConnectionTraceId } from "./ConnectionTraceId";
 import { SymbolView } from "../../components/ui/AppSymbol";
+import { ACCESS_ENDED } from "@t3tools/client-runtime/state/thread-access";
 import { hasSavedBearerRoute, hostFreezeNotice } from "@t3tools/client-runtime/connection";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -20,6 +21,7 @@ import { IconButton } from "../../components/ui/IconButton";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { cn } from "../../lib/cn";
 import type { ConnectedEnvironmentSummary } from "../../state/remote-runtime-types";
+import { useAccessEnded } from "../../state/invitations";
 import { serverEnvironment } from "../../state/server";
 import { environmentPresentations } from "../../state/presentation";
 import { ConnectionDiagnosisDetails, useConnectionDiagnosis } from "./ConnectionDiagnosisDetails";
@@ -80,11 +82,14 @@ export function ConnectionEnvironmentRow(props: {
     environmentPresentations.presentationAtom(props.environment.environmentId),
   );
   const canRetry = presentation !== null && hasSavedBearerRoute(presentation.entry);
-  const { diagnosis } = useConnectionDiagnosis(props.environment.environmentId, presentation);
+  const accessEnded = useAccessEnded(props.environment.environmentId);
+  const connection = useConnectionDiagnosis(props.environment.environmentId, presentation);
+  const diagnosis = accessEnded ? null : connection.diagnosis;
   const enabled = props.environment.isEnabled && !unsupported;
-  const statusLabel = connectionStatusLabel(props.environment, m);
-  const statusTraceId = enabled ? props.environment.connectionErrorTraceId : null;
-  const hasConnectionFailure = enabled && props.environment.connectionError !== null;
+  const statusLabel = accessEnded ? m(ACCESS_ENDED) : connectionStatusLabel(props.environment, m);
+  const statusTraceId = enabled && !accessEnded ? props.environment.connectionErrorTraceId : null;
+  const hasConnectionFailure =
+    enabled && !accessEnded && props.environment.connectionError !== null;
   const freeze = enabled
     ? hostFreezeNotice(props.environment.environmentLabel, serverConfig?.lastEventLoopStall, m)
     : null;

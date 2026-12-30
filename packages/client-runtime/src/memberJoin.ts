@@ -1,3 +1,4 @@
+import { isThreadInviteToken } from "@t3tools/shared/remote";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-i18n";
 import { ConnectionBlockedError, ConnectionTransientError } from "./connection/model.ts";
@@ -22,9 +23,20 @@ const JOIN_NOT_VERIFIED = msg(
   "Could not verify your invitation. Check the email and public key with the owner.",
 );
 
+const THREAD_INVITE_NOT_VERIFIED = msg(
+  "Could not verify your invitation. Sign in with the email it was made for, or ask for a new link.",
+);
+
 /** Whether a link lets in only someone whose email or public key the owner gave. */
 export const isPersonalInvitation = (code: string) => isSignInLink(code) || code.startsWith("z3e_");
 
+/** Why an environment turned down an enrollment code. It never says which part was wrong. */
+export const enrollmentRefusal = (code: string) =>
+  isThreadInviteToken(code)
+    ? THREAD_INVITE_NOT_VERIFIED
+    : isPersonalInvitation(code)
+      ? JOIN_NOT_VERIFIED
+      : JOIN_LINK_SPENT;
 
 const isBlocked = Schema.is(ConnectionBlockedError);
 const isTransient = Schema.is(ConnectionTransientError);

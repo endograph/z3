@@ -17,6 +17,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as Dialog from "../../components/ui/Dialog";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
+import { useIsInvited } from "../../state/invitations";
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
 import { createThreadVisitTracker } from "@t3tools/client-runtime/state/thread-visits";
@@ -183,6 +184,7 @@ import { environmentCatalog } from "../../connection/catalog";
 import { useThreadDevicePreviewCount } from "../../state/device";
 import { ThreadBrowserFloat } from "../browser/ThreadBrowserFloat";
 import { JoinBar } from "../multiplayer/JoinBar";
+import { InvitedBar } from "../multiplayer/InvitedBar";
 import { useOtherPersonsThread } from "../multiplayer/useMultiplayer";
 import { previewEnvironment, useThreadServerBrowserTabCount } from "../../state/preview";
 import { useHtmlRenderTheme } from "./HtmlRenderWebView";
@@ -267,7 +269,6 @@ import { WorkspaceMutationIdProvider } from "./WorkspaceMutationIdProvider";
 import { useThreadHasSubagents, useThreadTurnSubagents } from "./ThreadAgentsSheet";
 import { ComposerQueuedEditBanner } from "./ComposerQueuedEdit";
 import { useThreadQueuedCount } from "./ThreadQueueControl";
-import { ThreadGuestShareBar } from "./ThreadGuestShareBar";
 import { ThreadSideChatsRow } from "./ThreadSideChatsRow";
 import { ReadAloudBar } from "../read-aloud/ReadAloudBar";
 import type { ThreadContentPresentation } from "./threadContentPresentation";
@@ -697,13 +698,17 @@ function ThreadDetailBody(
   const openAtLastUserMessage = AsyncResult.isSuccess(preferences)
     ? preferences.value.openThreadsAtLastUserMessage === true
     : false;
-  const queuedCount = useThreadQueuedCount(props.selectedThreadDetailRef);
-  const hasSubagents = useThreadHasSubagents(props.selectedThreadDetailRef);
+  const isInvited = useIsInvited(props.environmentId);
+  const queuedCount = useThreadQueuedCount(isInvited ? null : props.selectedThreadDetailRef);
+  // Their threads and the queue are not part of an invitation.
+  const hasSubagents = useThreadHasSubagents(isInvited ? null : props.selectedThreadDetailRef);
   const turnSubagents = useThreadTurnSubagents(props.selectedThreadDetailRef);
   const agentsSegment = hasSubagents ? resolveSubagentPillSegment(turnSubagents, messages) : null;
   const defaultComposerEditorRef = useRef<ComposerEditorHandle>(null);
   const composerEditorRef = props.draftMode?.editorRef ?? defaultComposerEditorRef;
   const isProviderSubagent = isProviderNativeSubagentThread(props.selectedThread.source);
+  const readOnly = isInvited || otherPerson !== null;
+  const hasNoComposer = isProviderSubagent || readOnly;
   const editingRunId = props.queuedRunEdit?.runId ?? null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- focuses the composer editor on the next animation frame when a queued run edit starts
   useEffect(() => {
@@ -1251,7 +1256,7 @@ function ThreadDetailBody(
   const composerOverlapHeight =
     composerHeight ??
     COMPOSER_COLLAPSED_CHROME +
-      (!isProviderSubagent && (deviceType === "pad" || hasSidebarTabBar) ? 14 : 0) +
+      (!hasNoComposer && (deviceType === "pad" || hasSidebarTabBar) ? 14 : 0) +
       composerBottomInset;
   // The last collapse toggle; it only applies to the request it was made on.
   const [userInputToggle, setUserInputToggle] = useState<{
@@ -1734,7 +1739,7 @@ function ThreadDetailBody(
 
   const canCiteInThread =
     props.composerDraftKey !== null &&
-    !isProviderSubagent &&
+    !hasNoComposer &&
     !composerSlotHidden &&
     !props.draftMode?.interactionLocked;
   const canCiteAssistantText =
@@ -1877,10 +1882,10 @@ function ThreadDetailBody(
       !props.worktreeSetup,
     queuedMessages: props.queuedMessages,
     dispatchingMessageId: props.dispatchingMessageId,
-    // A native subagent has no composer to edit a pending message in;
+    // A read-only thread has no composer to edit a pending message in;
     // Cancel on the edit banner would discard it.
     onEditPendingMessage:
-      isProviderSubagent || pendingMessageEditBlocked ? null : handleEditPendingMessage,
+      hasNoComposer || pendingMessageEditBlocked ? null : handleEditPendingMessage,
     contentPresentation: props.contentPresentation,
     syncing: props.syncing,
     threadTitle: props.selectedThread.title,
@@ -1902,6 +1907,7 @@ function ThreadDetailBody(
       : estimatedOverlayHeight +
         (showFloatingStatus ? FLOATING_WORKING_CONTROL_COVERAGE : FEED_END_GAP),
     contentMaxWidth,
+    hasNoComposer,
     historyControls: props.historyControls,
     contentSideInsets: deriveContentSideInsets(nativeMetrics),
     layoutVariant,
@@ -1913,7 +1919,7 @@ function ThreadDetailBody(
     onCiteAssistantText: canCiteAssistantText ? handleCiteAssistantText : undefined,
     onAttachPreviewFile:
       props.canOperateThread &&
-      !isProviderSubagent &&
+      !hasNoComposer &&
       !composerSlotHidden &&
       !props.isSavingQueuedEdit &&
       props.composerDraftKey !== null
@@ -2130,19 +2136,19 @@ function ThreadDetailBody(
                     >
                       <ThreadHandoffCard thread={props.selectedThread} />
                     </View>
-                    <UsageLimitRecoveryCard
-                      key={props.selectedThread.latestRun?.runId}
-                      thread={props.selectedThread}
-                      environmentId={props.environmentId}
-                    />
-                    <ChildThreadApprovals
-                      threadRef={props.selectedThreadDetailRef}
-                      maxHeight={pendingUserInputMaxHeight}
-                    />
-                    <ThreadGuestShareBar
-                      threadRef={props.selectedThreadDetailRef}
-                      canOperateThread={props.canOperateThread}
-                    />
+                    {readOnly ? null : (
+                      <>
+                        <UsageLimitRecoveryCard
+                          key={props.selectedThread.latestRun?.runId}
+                          thread={props.selectedThread}
+                          environmentId={props.environmentId}
+                        />
+                        <ChildThreadApprovals
+                          threadRef={props.selectedThreadDetailRef}
+                          maxHeight={pendingUserInputMaxHeight}
+                        />
+                      </>
+                    )}
                     {props.sideChats?.length ? (
                       <ThreadSideChatsRow
                         sideChats={props.sideChats}
@@ -2291,7 +2297,34 @@ function ThreadDetailBody(
                 </View>
 
                 <View style={composerSlotHidden ? { display: "none" } : undefined}>
-                  {isProviderSubagent ? (
+                  {readOnly ? (
+                    <View
+                      className="self-center px-3 pt-1.5"
+                      style={{
+                        width: "100%",
+                        maxWidth: contentMaxWidth,
+                        paddingBottom: composerBottomInset + 6,
+                      }}
+                    >
+                      {otherPerson !== null && !isInvited ? (
+                        <JoinBar
+                          name={otherPerson.name}
+                          threadRef={{
+                            environmentId: props.environmentId,
+                            threadId: props.selectedThread.id,
+                          }}
+                        />
+                      ) : (
+                        <InvitedBar
+                          threadRef={{
+                            environmentId: props.environmentId,
+                            threadId: props.selectedThread.id,
+                          }}
+                          connected={props.connectionStateLabel === "connected"}
+                        />
+                      )}
+                    </View>
+                  ) : isProviderSubagent ? (
                     <View
                       className="self-center px-3 pt-1.5"
                       style={{

@@ -1,20 +1,50 @@
-# Guest links
+# Share a thread
 
-Share a single thread with a teammate in their browser—no account required. Guests see messages and agent activity stream live, and any message they send waits for your approval before running.
+Show someone a single thread, live, without giving them anything else on your machine. There are two ways:
 
-## Prerequisites and sharing
+- **Invite a person by email.** They sign in with that address and read the thread in Z3 or a browser, on as many devices as they like, until you remove them.
+- **Create an anonymous link.** Whoever opens it first can read the thread in that one browser, for 24 hours.
 
-- Enable **Settings → Labs → Guest links** on the host machine (turning it off pauses all active guest links on that machine).
-- Link the host to [T3 Connect](./remote-access.md) and keep it online while the guest uses the link.
+Either way they only read. To work together with someone on one machine, use a [commons](./share-with-people.md) instead.
 
-1. Open the thread's menu (or command palette / mobile long-press) and choose **Share with guest**.
-2. Send the copied link to one person (works in one browser and expires after 24 hours).
-3. Guest messages appear at the end of the thread (**Request** in the sidebar). Choose **Send** to run as a normal turn (in the thread's current permission mode—review text and files first) or **Dismiss**.
+## Share
 
-Choose **Stop sharing** in the thread anytime to revoke immediately. To see every thread a machine shares, open **Settings → Sharing & access** and pick the machine (on mobile: **Settings → Environments**, then the machine). **Shared threads** lists each link that has not expired, used or not, with its own **Stop sharing**. Archiving the thread, generating a new link, or unlinking T3 Connect also ends the link.
+Open the thread's menu, its entry in the sidebar or the command palette and choose **Share…**. Once a thread is shared, a button beside its title shows how many people can open it, and opens the same window.
 
-## What guests can see and attach
+To invite a person, enter their email and name and choose **Invite**. People you invited before are suggested as you type. T3 Code sends no email: copy the link and send it yourself. Only that person can use it, and it keeps working for them, so there is no harm in sending it again. Inviting needs [email sign-in](../../infra/relay/email-attester.md) on the machine.
 
-- **Visible**: Thread messages, files, agent replies, images, reasoning, plans, questions, and command output. Anything the agent printed is visible—only share threads you're comfortable exposing.
-- **Restricted**: No diffs, file browser, model switching, forking, reverting, or answering approvals/questions.
-- **Attachments**: Up to 4 files (10 MB total) per message (PNG, JPEG, GIF, WebP images + other files), up to 20 MB total across pending unapproved messages. Dismissing or ending the link deletes pending files.
+For a link without a name, choose **Create anonymous link**. You can make several; they are listed as anon1, anon2 and so on. The name a visitor types is not checked. These links need two things:
+
+- **Settings → Labs → Guest links** turned on. Turning it off pauses all links of that machine.
+- [T3 Connect](./remote-access.md), with the machine online while someone reads.
+
+**Remove** ends someone's access at once. **Settings → Sharing & access → Shared threads** lists everyone let into a thread of that machine. Nobody else can open an archived thread. Unarchive it, and it is open to the same people again.
+
+In a commons, everyone there can read every thread, so the window lists them too. Only the owner can invite someone from outside.
+
+## What they can see
+
+- **Visible**: Messages, files in the thread, agent replies, images, reasoning, plans, questions and command output, including everything from before you shared it. Only share threads you are comfortable showing.
+- **Not visible**: Your other threads, diffs, files, terminals and settings. They cannot send messages or answer questions and approvals.
+
+If your thread [follows](./thread-sidebar.md#follow-another-thread) others:
+
+- While an anonymous link works, the thread's agent hears nothing new from them, and their news starts no work.
+- Someone invited by email does not change that, so your agent's replies may contain what it learned there.
+
+## When someone invites you
+
+Open the link. The page says where you can open the thread:
+
+- **Open in Z3** opens the app on an iPhone, iPad or Mac. You can also paste the link into **Settings → Environments → Add environment**, or scan it there as a QR code on a phone.
+- **Continue in browser** works everywhere else.
+
+Sign in with the email address you were invited with. The thread then stands under **Shared with you** in the sidebar, or in the list of threads on a phone. To read it on another device, open the same link there.
+
+What you can do with it:
+
+- Read along.
+- **Watch thread** to see when something new is said.
+- **Follow with one of my threads…**, if your app is connected to an environment of your own. Your agent then hears what is said there. This links the two environments so that yours can read what was shared with you, and nothing more.
+
+When your access ends, the app says so.

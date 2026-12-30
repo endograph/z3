@@ -17,6 +17,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { supportsSharedSettingsSync } from "@t3tools/client-runtime/state/shared-settings";
 import { AppText as Text } from "../../components/ui/AppText";
 import { useEnvironments } from "../../state/environments";
+import { useOwn } from "../../state/invitations";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -344,7 +345,7 @@ function MachineBetaSection({
   readonly description: string;
 }) {
   const gt = useGT();
-  const { environments } = useEnvironments();
+  const environments = useOwn(useEnvironments().environments);
   const supported = environments.filter(
     (environment) =>
       environment.connection.phase === "connected" &&

@@ -150,9 +150,9 @@ import { reportProjectFailure, useProjectPin } from "../hooks/useProjectGroupUpd
 import {
   readEnvironmentProviders,
   useEnvironmentProviders,
-  useEnvironments,
   usePrimaryEnvironmentId,
 } from "../state/environments";
+import { useOwnEnvironments } from "../state/multiplayer";
 import {
   readVisibleThreadShells,
   useAnyEnvironmentHiding,
@@ -288,8 +288,8 @@ import { EnvironmentMachineIcon } from "./EnvironmentMachineIcon";
 import { Checkbox } from "./ui/checkbox";
 import { ProjectFilePicker } from "./files/ProjectFilePicker";
 import { openLinkPullRequestDialog } from "./pullRequest/LinkPullRequestDialog";
-import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
-import { openGuestShareDialog } from "./chat/guestShareDialogState";
+import { canShareThreadAtom } from "../state/threadSharing";
+import { shareThreadDialog } from "./multiplayer/shareThreadDialogState";
 import { openUseInAnotherApp } from "./mcp/useInAnotherAppDialogStore";
 import { ProjectContentSearchDialog } from "./search/ProjectContentSearchDialog";
 import { primaryServerKeybindingsAtom } from "../state/server";
@@ -432,7 +432,7 @@ function OpenCommandPaletteDialog(props: {
   const navigate = useNavigate();
   const pathname = useLocation({ select: (location) => location.pathname });
   const { openChildSearch, setOpen } = props;
-  const { environments } = useEnvironments();
+  const { environments } = useOwnEnvironments();
   const setEnvironmentPinned = useSetEnvironmentPinned();
   const [workspaceFolder] = useState(() =>
     props.openIntent?.kind === "change-workspace-folder" ? props.openIntent.target : null,
@@ -562,8 +562,8 @@ function OpenCommandPaletteDialog(props: {
   const activeThreadServerConfig = serverConfigs.get(
     activeThread?.environmentId ?? ("" as EnvironmentId),
   );
-  const canShareActiveThreadWithGuest = useAtomValue(
-    canShareWithGuestAtom(activeThread?.environmentId ?? ("" as EnvironmentId)),
+  const canShareActiveThread = useAtomValue(
+    canShareThreadAtom(activeThread?.environmentId ?? null),
   );
   const activeThreadReferenceCopyTarget = useActiveCopyReferenceTarget({
     panelRef: referencePanelRef,
@@ -1805,16 +1805,16 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
-  if (activeThread !== null && canShareActiveThreadWithGuest) {
+  if (activeThread !== null && canShareActiveThread) {
     const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
     actionItems.push({
       kind: "action",
-      value: "action:share-thread-with-guest",
+      value: "action:share-thread",
       searchTerms: ["share", "guest", "invite", "link", "teammate"],
-      title: gt`Share with guest`,
+      title: gt`Share…`,
       icon: <UserPlusIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
-        openGuestShareDialog(threadRef);
+        shareThreadDialog.open(threadRef);
       },
     });
   }

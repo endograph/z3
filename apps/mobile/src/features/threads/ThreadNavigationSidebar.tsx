@@ -56,6 +56,7 @@ import {
 import { useThreadListShelfPreferences } from "./use-thread-list-shelf-preferences";
 import { useThreadListNow } from "./use-thread-list-now";
 import { usePendingThreadOrder } from "../../state/thread-order";
+import { SharedWithYou, useNothingShared } from "../multiplayer/Watching";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
 import { threadRowPermissionsAtom } from "../../state/thread-row-permissions-atom";
 import { DEFAULT_THREAD_ROW_PERMISSIONS } from "../../state/thread-row-permissions";
@@ -126,6 +127,7 @@ import { RecentSearchList } from "../home/RecentSearchList";
 import { useRememberThreadSearch } from "../home/useThreadSearchHistory";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
 import { useThreadListSelection } from "./ThreadListSelectionBar";
+import { useHasOnlyInvitations, useOwn } from "../../state/invitations";
 
 type SidebarListItem =
   | ThreadListRowItem
@@ -201,7 +203,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     tabActive,
   );
   const selectedThreadKey = useSidebarRowThreadKey(props.selectedThreadKey);
-  const { environments: workspaceEnvironments, state: catalogState } = useWorkspaceState();
+  const { environments: allEnvironments, state: catalogState } = useWorkspaceState();
+  const workspaceEnvironments = useOwn(allEnvironments);
   const environmentLabelsById = useSavedEnvironmentLabels();
   const openSwipeableRef = useRef<SwipeableMethods | null>(null);
   const sidebarScrollGesture = useNativeGesture();
@@ -708,7 +711,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             titleRegenerationSupported={titleRegenerationEnvironmentIds.has(thread.environmentId)}
             canOperateThread={rowPermissions.canOperateThread}
             triageOnly={rowPermissions.triageOnly}
-            canShareWithGuest={rowPermissions.canShareWithGuest}
+            canShare={rowPermissions.canShare}
             canMoveThreads={rowPermissions.canMoveThreads}
             settlementSupported={settlementEnvironmentIds.has(thread.environmentId)}
             onSettleThread={settleThread}
@@ -855,6 +858,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     !catalogState.isLoadingConnections &&
     !catalogState.hasReadyEnvironment &&
     !catalogState.hasConnectingEnvironment;
+  const hasOnlyInvitations = useHasOnlyInvitations();
+  const nothingShared = useNothingShared();
   const listEmpty = (
     <View>
       <Text
@@ -876,7 +881,9 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                   : gt`No matching threads`
               : selectedProjectScope !== null
                 ? gt`No threads in ${{ project: selectedProjectScope.title }}`
-                : gt`No threads yet`}
+                : hasOnlyInvitations
+                  ? nothingShared?.detail
+                  : gt`No threads yet`}
       </Text>
       {showAddEnvironment ? (
         <View className={Platform.OS === "android" ? "self-center" : "px-2"}>

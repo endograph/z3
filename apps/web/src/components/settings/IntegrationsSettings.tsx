@@ -55,7 +55,8 @@ import { ScreenRotationIcon } from "~/browser/ScreenRotationIcon";
 import { resolveEnvironmentOptionLabel } from "~/components/BranchToolbar.logic";
 import { previewBridge } from "~/components/preview/previewBridge";
 import { cn, randomUUID } from "~/lib/utils";
-import { useEnvironments, usePrimaryEnvironment } from "~/state/environments";
+import { usePrimaryEnvironment } from "~/state/environments";
+import { useOwnEnvironments } from "~/state/multiplayer";
 import { deviceEnvironment, useDeviceState } from "~/state/device";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -1195,7 +1196,7 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
   const { scope } = useSettingsScope();
   // The default profile is a device preference, which a project cannot override.
   const defaultProfileReadOnly = scope.kind === "project" || scope.kind === "checkout";
-  const { environments, isReady: environmentsReady } = useEnvironments();
+  const { environments, isReady: environmentsReady } = useOwnEnvironments();
   const primaryEnvironment = usePrimaryEnvironment();
   // Cookie import runs on this desktop, whose policy the primary environment reports.
   const messages = useMessages();

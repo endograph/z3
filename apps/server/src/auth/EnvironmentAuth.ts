@@ -26,6 +26,7 @@ import {
   type AuthSessionId,
   type DpopFailureReason as DpopFailureReasonType,
   DpopFailureReason,
+  type ThreadId,
 } from "@t3tools/contracts/baseSchemas";
 import {
   EnvironmentAuthCredentialFailureReason,
@@ -51,6 +52,7 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerConfig from "../config.ts";
 import { isCommons } from "../multiplayer/isCommons.ts";
+import { isPersonSubject } from "../multiplayer/threadInvites.ts";
 import * as EnvironmentAuthPolicy from "./EnvironmentAuthPolicy.ts";
 import * as PairingGrantStore from "./PairingGrantStore.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
@@ -120,6 +122,8 @@ export interface McpClientSession {
   readonly peerLink: boolean;
   /** When a peer link's session ends unless it is used again; the linking side keeps this. */
   readonly linkExpiresAt?: DateTime.Utc;
+  /** Set for the link of someone invited to these threads: it follows them and does nothing else. */
+  readonly onlyThreads?: ReadonlyArray<ThreadId>;
 }
 
 /** What Connections calls a client session: its label, or its browser and system. */
@@ -1084,6 +1088,7 @@ export const make = Effect.gen(function* () {
       .consume(credential, memberProof ? { proofKeyThumbprint: memberProof.thumbprint } : undefined)
       .pipe(Effect.mapError(toBootstrapExchangeError));
     if (memberProof) {
+      if (!isPersonSubject(grant.subject))
         return yield* new ServerAuthInvalidCredentialError({
           diagnostic: "Only members can exchange a bound browser credential.",
         });
@@ -1246,7 +1251,7 @@ export const make = Effect.gen(function* () {
               const renewable =
                 input?.proofKeyThumbprint !== undefined &&
                 grant.method === "one-time-token" &&
-                grant.subject === PAIRING_LINK_SUBJECT;
+                (grant.subject === PAIRING_LINK_SUBJECT || isPersonSubject(grant.subject));
               if (renewable && input?.consumeProof !== undefined) {
                 yield* input.consumeProof;
               }

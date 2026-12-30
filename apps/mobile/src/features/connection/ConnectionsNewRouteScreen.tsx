@@ -40,6 +40,7 @@ import { invitationUrl, serverPairingUrl } from "../multiplayer/pairingLinks";
 import { InvitationForm } from "./InvitationForm";
 import { PairingScanCard, useCameraAccess } from "./PairingScanCard";
 import { JoinCommonsScreen } from "./JoinCommonsScreen";
+import { ThreadInviteScreen } from "./ThreadInviteScreen";
 import { linkedEnvironmentPrefillAtom } from "./linkedEnvironmentPrefill";
 import { splitEnvironmentSections } from "./environmentSections";
 import { leaveSettingsPage } from "../settings/settings-navigation";
@@ -95,6 +96,19 @@ function Pairing({
   const [entering, setEntering] = useState(expectsInvitation);
   const [joining, setJoining] = useState(isInvitation);
   const [pairingUrl, setPairingUrl] = useState(props.routePairingUrl);
+  if (joining) {
+    return isThreadInviteUrl(pairingUrl) ? (
+      <ThreadInviteScreen pairingUrl={pairingUrl} />
+    ) : (
+      <JoinCommonsScreen
+        pairingUrl={pairingUrl}
+        onEnterDetails={() => {
+          setEntering(false);
+          setJoining(false);
+        }}
+      />
+    );
+  }
   const openInvitation = (url: string) => {
     setPairingUrl(url);
     setJoining(true);

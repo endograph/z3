@@ -48,6 +48,7 @@ import * as Stream from "effect/Stream";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
+import * as GuestShareService from "../guest/GuestShareService.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
@@ -57,6 +58,17 @@ import { runAs } from "./CurrentPerson.ts";
 import * as MultiplayerStore from "./MultiplayerStore.ts";
 import * as PersonalAccounts from "./PersonalAccounts.ts";
 import * as SharedThreads from "./SharedThreads.ts";
+import {
+  beginFollowLink,
+  followSessions,
+  invite,
+  invitedThreads,
+  inviteContacts,
+  inviteEntries,
+  inviteLink,
+  isInvitedId,
+  removeInvite,
+} from "./threadInvites.ts";
 
 /** Everything needed to work together, and nothing that configures or shares the environment. */
 export const MEMBER_SCOPES: ReadonlyArray<AuthEnvironmentScope> = [
@@ -112,6 +124,7 @@ export const layer = Layer.effect(
     const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
     const providerAuth = yield* ProviderAuthService.ProviderAuthService;
     const environment = yield* ServerEnvironment.ServerEnvironment;
+    const guestShares = yield* GuestShareService.GuestShareService;
     const emailConfigured =
       (yield* Config.String("T3CODE_EMAIL_ATTESTER_URL").pipe(Config.withDefault(""))) !== "";
     const canInvite = emailConfigured && (yield* emailOrigins).size > 0;
@@ -206,7 +219,64 @@ export const layer = Layer.effect(
         seen: rows[0]?.seen ?? null,
       }));
 
+    const accessFor = Effect.fn("Multiplayer.accessFor")(
+      function* (caller: Caller) {
+        const isOwner = caller.memberId === OWNER_MEMBER_ID;
+        const invited = yield* inviteEntries(sql, isOwner);
+        return {
+          type: "access",
+          entries: [...invited, ...(yield* guestShares.links)],
+          contacts: isOwner ? yield* inviteContacts(sql) : [],
+          canShare: isManager(caller),
+          canInvite,
+          ...(isOwner && emailConfigured && !canInvite ? { emailOriginMissing: true } : {}),
+        } satisfies MultiplayerEvent;
+      },
+      Effect.mapError(() => fail("Could not list who can open threads.")),
+    );
+
+    /** All that someone invited to single threads is told: which they are, and what they watch. */
+    const invitedEvents = (id: MemberId) =>
+      Stream.unwrap(
+        Effect.gen(function* () {
+          const live = yield* PubSub.subscribe(store.changes);
+          const invited = invitedThreads(sql, id).pipe(
+            Effect.map((threadIds): MultiplayerEvent => ({ type: "invited", threadIds })),
+            Effect.mapError(() => fail("Could not list your threads.")),
+          );
+          const snapshot = Effect.map(store.watches(id), (watches): MultiplayerEvent => ({
+            type: "snapshot",
+            people: {
+              shared: false,
+              me: id,
+              canManage: false,
+              members: [],
+              instructions: "",
+              links: [],
+            },
+            threads: [],
+            watches,
+          }));
+          const changes = Stream.fromSubscription(live).pipe(
+            Stream.filter(
+              (change) =>
+                change.type === "access" || (change.type === "watch" && change.memberId === id),
+            ),
+            Stream.mapEffect((change) =>
+              change.type === "watch" ? watchEvent(id, change.threadId) : invited,
+            ),
+          );
+          // First, so that a client never takes the environment for one of its own in between.
+          return Stream.concat(Stream.fromEffect(invited), Stream.fromEffect(snapshot)).pipe(
+            Stream.concat(changes),
+          );
+        }),
+      );
+
     const events: Multiplayer["Service"]["events"] = (caller) =>
+      isInvitedId(caller.memberId) ? invitedEvents(caller.memberId) : memberEvents(caller);
+
+    const memberEvents: Multiplayer["Service"]["events"] = (caller) =>
       Stream.unwrap(
         Effect.gen(function* () {
           const live = yield* PubSub.subscribe(store.changes);
@@ -225,6 +295,7 @@ export const layer = Layer.effect(
             type: "people",
             people: value,
           }));
+          const access = accessFor(caller);
           const devices = sessionStore.streamChanges.pipe(
             Stream.filter(() => store.isShared()),
             Stream.debounce("200 millis"),
@@ -235,6 +306,19 @@ export const layer = Layer.effect(
               (change) =>
                 change.type !== "watch" || (syncWatches && change.memberId === caller.memberId),
             ),
+            Stream.flatMap((change) => {
+              // Who was invited also says which of them are members.
+              if (change.type === "people") {
+                return Stream.concat(Stream.fromEffect(people), Stream.fromEffect(access));
+              }
+              if (change.type === "thread") return Stream.succeed<MultiplayerEvent>(change);
+              if (change.type === "access") return Stream.fromEffect(access);
+              return Stream.fromEffect(watchEvent(caller.memberId, change.threadId));
+            }),
+          );
+          return Stream.concat(
+            Stream.concat(Stream.fromEffect(snapshot), Stream.fromEffect(access)),
+            Stream.merge(changes, devices),
           );
         }),
       );
@@ -456,6 +540,74 @@ export const layer = Layer.effect(
       }
     });
 
+    /** Ends the sessions, follow links and pairing links of someone invited to threads. */
+    const endSubject = Effect.fn("Multiplayer.endSubject")(function* (subject: string) {
+      const follows = yield* followSessions(sql, subject).pipe(Effect.orDie);
+      yield* Effect.forEach(
+        (yield* auth.listPairingLinks()).filter((link) => link.subject === subject),
+        (link) => auth.revokePairingLink(link.id),
+        { discard: true },
+      );
+      yield* Effect.forEach(
+        (yield* auth.listSessions()).filter(
+          (session) => session.subject === subject || follows.has(session.sessionId),
+        ),
+        (session) => auth.revokeSession(session.sessionId),
+        { discard: true },
+      );
+    });
+
+    const share = Effect.fn("Multiplayer.share")(function* (
+      action: Extract<
+        MultiplayerAction,
+        {
+          type:
+            | "thread.invite"
+            | "thread.link.create"
+            | "thread.access.link"
+            | "thread.access.remove";
+        }
+      >,
+    ) {
+      const failed = Effect.mapError(() => fail("Could not change who can open this thread."));
+      switch (action.type) {
+        case "thread.invite": {
+          if (!canInvite) {
+            return yield* fail("This environment is not set up to check email addresses.");
+          }
+          const added = yield* sql.withTransaction(invite(sql, action)).pipe(failed);
+          if (added === undefined) return yield* fail("That thread is unavailable.");
+          yield* store.accessChanged;
+          return { token: added.token };
+        }
+        case "thread.link.create": {
+          const { url } = yield* guestShares
+            .createLink(action.threadId)
+            .pipe(Effect.mapError((error) => fail(error.message)));
+          yield* store.accessChanged;
+          return { url };
+        }
+        case "thread.access.link": {
+          const person = yield* inviteLink(sql, action.id).pipe(failed);
+          if (person !== undefined) return person;
+          const url = yield* guestShares.linkUrl(action.id);
+          return url === undefined ? yield* fail("That link no longer works.") : { url };
+        }
+        case "thread.access.remove": {
+          const removed = yield* sql.withTransaction(removeInvite(sql, action.id)).pipe(failed);
+          if (removed === undefined) yield* guestShares.removeLink(action.id);
+          // Open reads of this one thread end on this, also where others stay.
+          yield* store.accessChanged;
+          if (removed?.isLast) {
+            yield* endSubject(removed.id).pipe(
+              Effect.mapError(() => fail("Could not sign them out. Remove them again.")),
+            );
+          }
+          return {};
+        }
+      }
+    });
+
     const run: Multiplayer["Service"]["run"] = Effect.fn("Multiplayer.run")(
       function* (caller, action) {
         const me = caller.memberId;
@@ -468,6 +620,21 @@ export const layer = Layer.effect(
           );
           return row?.key_id ?? undefined;
         });
+        if (isInvitedId(me)) {
+          if (action.type === "thread.watch") {
+            yield* store.changeWatch(me, action);
+            return {};
+          }
+          if (action.type !== "link.begin" || action.access !== "read-only") {
+            return yield* fail("You can only watch the threads you were invited to.");
+          }
+          const { code, expiresAt } = yield* beginFollowLink(
+            sql,
+            me,
+            MultiplayerStore.hashLinkCode,
+          ).pipe(Effect.mapError(() => fail("Could not make a link.")));
+          return { token: code, expiresAt };
+        }
         if (me !== OWNER_MEMBER_ID && store.member(me)?.removed !== false) {
           return yield* fail("You no longer have access to this environment.");
         }
@@ -482,6 +649,12 @@ export const layer = Layer.effect(
             if (!isManager(caller)) return yield* fail("Only the owner can do that.");
             if (!store.isShared()) return yield* fail("This environment is not a commons.");
             return yield* manage(action);
+          case "thread.invite":
+          case "thread.link.create":
+          case "thread.access.link":
+          case "thread.access.remove":
+            if (!isManager(caller)) return yield* fail("Only the owner can do that.");
+            return yield* share(action);
           case "device.revoke": {
             if (
               !store.isShared() ||

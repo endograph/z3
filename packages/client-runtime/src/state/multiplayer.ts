@@ -47,6 +47,8 @@ export function applyMultiplayerEvent(
         threads: new Map(event.threads.map((thread) => [thread.threadId, thread])),
       };
     case "watch":
+    case "access":
+    case "invited":
       return state;
     case "people":
       return state && { ...state, people: event.people };
@@ -77,6 +79,16 @@ export const otherMemberOf = (
   return memberId === state.people.me ? undefined : memberOf(state, memberId);
 };
 
+export type ThreadAccess = Extract<MultiplayerEvent, { readonly type: "access" }>;
+
+const eventOf = <Type extends "access" | "invited">(
+  event: MultiplayerEvent,
+  type: Type,
+): Extract<MultiplayerEvent, { readonly type: Type }> | null =>
+  !isUnknownUnionMember(event) && event.type === type
+    ? (event as Extract<MultiplayerEvent, { readonly type: Type }>)
+    : null;
+
 /** Keeps text for each environment on this device, for `createMultiplayerAtoms`. */
 export interface MultiplayerMemory {
   readonly read: (environmentId: EnvironmentId) => string | null;
@@ -106,6 +118,14 @@ export function rememberMultiplayer(state: MultiplayerState): string {
 export function recallMultiplayer(text: string | null): MultiplayerState | null {
   const snapshot = text === null ? null : Option.getOrNull(decodeRemembered(text));
   return snapshot === null ? null : applyMultiplayerEvent(null, snapshot);
+}
+
+const rememberInvited = (threadIds: ReadonlyArray<ThreadId>): string =>
+  encodeRemembered({ type: "invited", threadIds });
+
+export function recallInvited(text: string | null): ReadonlyArray<ThreadId> | null {
+  const event = text === null ? null : Option.getOrNull(decodeRemembered(text));
+  return event === null ? null : (eventOf(event, "invited")?.threadIds ?? null);
 }
 
 export interface MemberWatches {
@@ -169,6 +189,8 @@ export function createMultiplayerAtoms<R, ER>(
           (previous, event) => ({
             state: applyMultiplayerEvent(previous.state, event),
             watches: applyWatchEvent(previous.watches, event),
+            access: eventOf(event, "access") ?? previous.access,
+            invited: eventOf(event, "invited")?.threadIds ?? previous.invited,
           }),
         ),
         Stream.drop(1),
@@ -187,6 +209,7 @@ export function createMultiplayerAtoms<R, ER>(
     let saved: MultiplayerState | null = null;
     return Atom.make((get) => {
       const live = get(liveAtom(environmentId));
+      if (live?.invited) return null;
       if (!live?.state) return recallMultiplayer(memory?.read(environmentId) ?? null);
       const state = live.state.people.shared ? live.state : null;
       if (
@@ -205,6 +228,19 @@ export function createMultiplayerAtoms<R, ER>(
       Atom.withLabel(`environment-multiplayer-people:${environmentId}`),
     ),
   );
+  const accessAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => get(liveAtom(environmentId))?.access ?? null).pipe(
+      Atom.withLabel(`environment-thread-access:${environmentId}`),
+    ),
+  );
+  const invitedThreadsAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => {
+      const live = get(liveAtom(environmentId));
+      if (live === null) return recallInvited(memory?.read(environmentId) ?? null);
+      if (live.invited !== null) memory?.write(environmentId, rememberInvited(live.invited));
+      return live.invited;
+    }).pipe(Atom.withLabel(`environment-invited-threads:${environmentId}`)),
+  );
   const run = createEnvironmentRpcCommand(runtime, {
     label: "environment-data:multiplayer:run",
     tag: WS_METHODS.multiplayerRun,
@@ -213,6 +249,13 @@ export function createMultiplayerAtoms<R, ER>(
     stateAtom,
     /** Also set in a personal environment. */
     peopleAtom,
+    /** Who was let into single threads. Null on a server without that. `threadPeople` reads it. */
+    accessAtom,
+    /**
+     * The threads this person was invited to, where those are all they have. Else null. Remembered,
+     * so that an invitation that ended is not taken for an environment of their own.
+     */
+    invitedThreadsAtom,
     run,
     watchSync: {
       watchesAtom: Atom.family((environmentId: EnvironmentId) =>

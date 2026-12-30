@@ -1,3 +1,4 @@
+import { useIsInvited } from "../../state/multiplayer.ts";
 import { CommonsLinksSection, CommonsPurposeSection } from "./CommonsPurpose.tsx";
 
 import { useAtomValue } from "@effect/atom-react";
@@ -31,6 +32,8 @@ export function EnvironmentScreen() {
   const presentation = useAtomValue(environmentPresentations.presentationAtom(environmentId));
   const sessionResult = useAtomValue(environmentSession.sessionStateAtom(environmentId));
   const [expanded, setExpanded] = useState(false);
+  // Only the connection is theirs to manage here.
+  const isInvited = useIsInvited(environmentId);
 
   if (presentation === null) {
     return (
@@ -84,32 +87,40 @@ export function EnvironmentScreen() {
           onChange={(pinned) => setEnvironmentPinned(environmentId, pinned)}
         />
       </GroupedSection>
-      <RoutesSection environmentId={environmentId} />
-      <GroupedSection>
-        <GroupedRow
-          icon="person.2"
-          title={m(msg("Sharing & access"))}
-          subtitle={m(msg("Clients and pairing links"))}
-          chevron
-          onPress={() => {
-            selectOnlySettingsEnvironment(environmentId);
-            navigation.push("Access");
-          }}
-        />
-      </GroupedSection>
-      {connected ? <SharedThreadsSection environmentId={environmentId} /> : null}
-      {outdated ? (
-        <ServerUpdateSection environmentId={environmentId} connected={connected} outdated />
-      ) : null}
-      {permissionNotice === null ? null : <Note>{permissionNotice}</Note>}
-      {presentation.serverConfig !== null && !outdated ? (
-        <ServerUpdateSection environmentId={environmentId} connected={connected} outdated={false} />
-      ) : null}
-      {presentation.serverConfig !== null && !outdated ? (
-        <ProvidersSection environmentId={environmentId} />
-      ) : null}
+      {isInvited ? null : (
+        <>
           <CommonsLinksSection environmentId={environmentId} />
           <CommonsPurposeSection environmentId={environmentId} />
+          <RoutesSection environmentId={environmentId} />
+          <GroupedSection>
+            <GroupedRow
+              icon="person.2"
+              title={m(msg("Sharing & access"))}
+              subtitle={m(msg("Clients and pairing links"))}
+              chevron
+              onPress={() => {
+                selectOnlySettingsEnvironment(environmentId);
+                navigation.push("Access");
+              }}
+            />
+          </GroupedSection>
+          {connected ? <SharedThreadsSection environmentId={environmentId} /> : null}
+          {outdated ? (
+            <ServerUpdateSection environmentId={environmentId} connected={connected} outdated />
+          ) : null}
+          {permissionNotice === null ? null : <Note>{permissionNotice}</Note>}
+          {presentation.serverConfig !== null && !outdated ? (
+            <ServerUpdateSection
+              environmentId={environmentId}
+              connected={connected}
+              outdated={false}
+            />
+          ) : null}
+          {presentation.serverConfig !== null && !outdated ? (
+            <ProvidersSection environmentId={environmentId} />
+          ) : null}
+        </>
+      )}
     </SettingsPage>
   );
 }

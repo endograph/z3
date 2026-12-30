@@ -31,6 +31,7 @@ import { FieldRow } from "./controls.tsx";
 import { CloudEnvironmentRows } from "./EnvironmentRows.tsx";
 import { JoinCommonsScreen } from "./JoinCommonsScreen.tsx";
 import { buildPairingUrl, extractPairingUrlFromQrPayload, parsePairingUrl } from "./pairing.ts";
+import { ThreadInviteScreen } from "./ThreadInviteScreen.tsx";
 import { openAccount } from "./T3ConnectProfilePage.tsx";
 
 const SCAN_CARD_HEIGHT = 250;
@@ -58,13 +59,18 @@ export function AddEnvironmentScreen() {
   const [details, setDetails] = useState<string | null>(null);
   const m = useMessages();
   const navigation = useNavigation<StackNavigationProp<SettingsRoutes>>();
+  const isThreadInvite = joining !== null && isThreadInviteUrl(joining);
   const title =
     joining === null
       ? m(msg("Add Environment"))
+      : isThreadInvite
+        ? m(msg("Invitation"))
         : m(msg("Join a commons"));
   useLayoutEffect(() => navigation.setOptions({ title }), [navigation, title]);
   return joining === null ? (
     <AddEnvironmentForm filledFrom={details} onInvitation={setJoining} />
+  ) : isThreadInvite ? (
+    <ThreadInviteScreen key={joining} pairingUrl={joining} />
   ) : (
     <JoinCommonsScreen
       key={joining}

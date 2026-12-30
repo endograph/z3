@@ -49,6 +49,8 @@ export interface McpClientCaller {
   readonly linked?: boolean | undefined;
   /** When a peer link's session ends unless it is used again, answered as `T3-Link-Expires-At`. */
   readonly linkExpiresAt?: DateTime.Utc | undefined;
+  /** Set for the link of someone invited to these threads: it follows them and does nothing else. */
+  readonly onlyThreads?: ReadonlyArray<ThreadId> | undefined;
   /**
    * Narrower modes the client asked for on this request (`T3-Mode-Limit`):
    * another environment passing on the limits of the agent it calls for.
@@ -73,6 +75,9 @@ export const MODE_LIMIT_HEADER = "t3-mode-limit";
  * session now ends. Using a link renews it, so the linking side keeps this.
  */
 export const LINK_EXPIRES_AT_HEADER = "t3-link-expires-at";
+
+/** The tools a link with `onlyThreads` may call: what `LinkedFollows` reads. */
+export const FOLLOWER_TOOLS = ["t3_thread_read", "t3_sharing_read"] as const;
 
 /**
  * `T3-Sender-Thread: <environmentId>/<threadId>/<title>`, each URI-encoded: the

@@ -13,7 +13,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ThreadGuestMessage, ThreadGuestShare } from "@t3tools/contracts/guestShare";
 import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-i18n";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { Text, View } from "nitro-ui-renderer";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
@@ -21,7 +21,6 @@ import { appAtomRegistry } from "../../state/registry.ts";
 import { useEnvironmentScope } from "../../state/server.ts";
 import { environmentThreadDetails, threadEnvironment } from "../../state/threads.ts";
 import { Button } from "../../ui/Button.tsx";
-import { Icon } from "../../ui/Icon.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { alert, confirm } from "../../ui/uikit.ts";
 import { GuestMessageName, guestPendingBorderColor } from "./guestMessageStyle.tsx";
@@ -82,68 +81,6 @@ export function useStopGuestSharing(onStopped?: () => void) {
     alertOnFailure(mNow(msg("Could not stop sharing")), result);
   };
   return { stopSharing, busy };
-}
-
-/**
- * apps/mobile's ThreadGuestShareBar: owner controls for an active guest link above the composer.
- */
-export function ThreadGuestShareBar(props: {
-  readonly threadRef: ScopedThreadRef;
-  readonly canOperateThread: boolean;
-}) {
-  const { threadRef } = props;
-  const theme = useTheme();
-  const m = useMessages();
-  const share = useThreadGuestShare(threadRef);
-  const { stopSharing, busy } = useStopGuestSharing();
-  const [expiredAt, setExpiredAt] = useState<string | null>(null);
-  const expiresAt = share?.expiresAt;
-
-  useEffect(() => {
-    if (expiresAt === undefined) return;
-    const timer = setTimeout(
-      () => setExpiredAt(expiresAt),
-      Math.max(0, Date.parse(expiresAt) - Date.now()),
-    );
-    return () => clearTimeout(timer);
-  }, [expiresAt]);
-
-  if (!share) return null;
-
-  return (
-    <View
-      layout={{
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 8,
-        paddingLeft: 4,
-        paddingRight: 4,
-        paddingBottom: 4,
-      }}
-    >
-      <Icon name="person.2" size={12} color={theme.muted} />
-      <Text
-        fontSize={12}
-        color={theme.muted}
-        numberOfLines={1}
-        iosRenderer="label"
-        layout={{ flex: 1, minWidth: 0 }}
-      >
-        {expiredAt === share.expiresAt
-          ? m(msg("Guest link expired"))
-          : share.guestName === null
-            ? m(msg("Guest link active"))
-            : m(msg`${{ guestName: share.guestName }} is a guest`)}
-      </Text>
-      <Button
-        label={m(msg("Stop sharing"))}
-        tone="text"
-        compact
-        disabled={busy || !props.canOperateThread}
-        onPress={() => void stopSharing(threadRef, share.id)}
-      />
-    </View>
-  );
 }
 
 /**

@@ -29,6 +29,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { ProviderIcon } from "../../components/ProviderIcon";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { useIsInvited } from "../../state/invitations";
 import { environmentPresentations } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
 import { environmentSession, useEnvironmentScope, readEnvironmentScope } from "../../state/session";
@@ -57,11 +58,41 @@ export function SettingsEnvironmentDetailRouteScreen({
 }: StaticScreenProps<{
   readonly environmentId: EnvironmentId;
 }>) {
+  const Detail = useIsInvited(route.params.environmentId) ? InvitedDetail : EnvironmentDetail;
+  return <Detail key={route.params.environmentId} environmentId={route.params.environmentId} />;
+}
+
+/** The environment of someone who shared a thread: only the connection to it is this person's. */
+function InvitedDetail({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const gt = useGT();
+  const insets = useSafeAreaInsets();
+  const connections = useRemoteConnections();
+  const environment = connections.connectedEnvironments.find(
+    (entry) => entry.environmentId === environmentId,
+  );
+  const [expanded, setExpanded] = useState(false);
+  if (environment === undefined) return null;
   return (
-    <EnvironmentDetail
-      key={route.params.environmentId}
-      environmentId={route.params.environmentId}
-    />
+    <SettingsScreen title={environment.environmentLabel}>
+      <ScreenScrollView
+        contentInsetAdjustmentBehavior="automatic"
+        className="flex-1"
+        contentContainerClassName="gap-6 px-5 pt-4"
+        contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
+      >
+        <SettingsSection title={gt`Connection`}>
+          <ConnectionEnvironmentRow
+            environment={environment}
+            expanded={expanded}
+            onToggle={() => setExpanded((value) => !value)}
+            onReconnect={connections.onReconnectEnvironment}
+            onRemove={connections.onRemoveEnvironmentPress}
+            onSetEnabled={connections.onSetEnvironmentEnabled}
+            onUpdate={connections.onUpdateEnvironment}
+          />
+        </SettingsSection>
+      </ScreenScrollView>
+    </SettingsScreen>
   );
 }
 

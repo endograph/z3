@@ -118,6 +118,9 @@ vi.mock("../layout/account-presentation", () => ({ openAccount: vi.fn() }));
 vi.mock("./JoinCommonsScreen", () => ({
   JoinCommonsScreen: ({ pairingUrl }: { pairingUrl: string }) => <p>{pairingUrl}</p>,
 }));
+vi.mock("./ThreadInviteScreen", () => ({
+  ThreadInviteScreen: ({ pairingUrl }: { pairingUrl: string }) => <p>{`invited:${pairingUrl}`}</p>,
+}));
 vi.mock("./CloudEnvironmentRows", () => ({ CloudEnvironmentRows: () => null }));
 vi.mock("./environmentSections", () => ({
   splitEnvironmentSections: () => ({ connectedCloudEnvironments: [] }),
@@ -200,6 +203,9 @@ it("asks before using an invitation, and gives a store build no other link's add
     open(link);
     expect(container.querySelector("p")?.textContent).toBe(link);
     expect(address()).toBeNull();
+    const invitation = `https://own.example.com/pair#token=z3t_${"a".repeat(43)}`;
+    open(invitation);
+    expect(container.querySelector("p")?.textContent).toBe(`invited:${invitation}`);
     open("https://own.example.com/pair#token=CODE");
     expect(container.querySelector("p")).toBeNull();
     expect(address()?.value).toBe("");

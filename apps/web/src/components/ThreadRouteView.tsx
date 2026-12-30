@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
+import { ACCESS_ENDED } from "@t3tools/client-runtime/state/thread-access";
 import {
   threadErrorText,
   type ThreadSyncError,
@@ -24,6 +25,7 @@ import { isElectron } from "../env";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import { useThreadPopout } from "../threadPopoutStore";
 import { useAnyEnvironmentHiding, useQuietThreadShell } from "../state/entities";
+import { useThreadAccessEnded } from "../state/multiplayer";
 import { environmentUnreachableAtom } from "../state/presentation";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useEnvironmentShellStatus } from "../state/shell";
@@ -254,7 +256,7 @@ export function ThreadRouteView({
   } else if (hiddenByTagFilter) {
     redirect = <Navigate to="/" replace />;
   } else if (loadFailure !== null) {
-    view = <ThreadLoadFailedState error={loadFailure} />;
+    view = <ThreadLoadFailedState threadRef={target.threadRef} error={loadFailure} />;
   } else if (offShellBlocked) {
     // Before the shell bootstraps, a listed visible thread can still look off-shell.
     if (bootstrapComplete && unlistedThread !== null) redirect = <Navigate to="/" replace />;
@@ -289,8 +291,26 @@ export function ThreadRouteView({
   );
 }
 
-function ThreadLoadFailedState({ error }: { error: ThreadSyncError }) {
+function ThreadLoadFailedState({
+  threadRef,
+  error,
+}: {
+  threadRef: ScopedThreadRef;
+  error: ThreadSyncError;
+}) {
   const messages = useMessages();
+  if (useThreadAccessEnded(threadRef)) {
+    return (
+      <Empty className="flex-1">
+        <EmptyHeader>
+          <EmptyTitle>{messages(ACCESS_ENDED)}</EmptyTitle>
+          <EmptyDescription>
+            <T>What was shared with you here is no longer open to you.</T>
+          </EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    );
+  }
   return (
     <Empty className="flex-1">
       <EmptyHeader>

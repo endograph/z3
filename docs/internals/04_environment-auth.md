@@ -56,7 +56,9 @@ model.
   issues HMAC tokens bound to one share in the thread projection—never `SessionStore` rows—so no
   RPC, WebSocket, or MCP route can accept one. Closing, replacing, or archiving the share revokes
   every token. Guest routes also require T3 Connect to still serve the link's hostname (never rely
-  on the request `Host` header alone).
+  on the request `Host` header alone). A thread's `guestShare` holds one link and released clients read
+  it, so further links live in [a table of their own](../../apps/server/src/guest/threadLinks.ts) that
+  those clients do not see. Whoever asks whether a guest may be reading must check both.
 - **MCP clients (`mcp-client`) are a separate audience.** Outside agents authenticate on `/mcp` via
   PKCE OAuth ([McpOAuth](../../apps/server/src/auth/McpOAuth.ts)), with stateless client
   registration so unauthenticated callers cannot grow server state. Users grant read-only access or
@@ -159,6 +161,36 @@ By default, only the server and the environment owner should see that pair. Use 
 recognize someone returning or being added. Access still comes from a guest link, an
 invitation to a thread or a membership.
 
+### People invited to one thread
+
+Someone invited by email gets a real environment session, so that they can use the normal apps.
+That is safe only because of what the session does not hold:
+
+- **`thread:watch` stands in place of `orchestration:read`, never beside it.** Reading scopes cover
+  every thread here, so a session with one cannot be narrowed afterwards. With neither, each RPC and
+  route refuses unless it opts in. The scope is in no client's set and no pairing link can grant it;
+  only enrollment with the invited email does. A refusal names the scope that was missing before,
+  since naming `thread:watch` would tell older clients to ask for it.
+- **Such a socket gets its own handlers.** [invitedRpc.ts](../../apps/server/src/multiplayer/invitedRpc.ts)
+  lists the methods it answers and reduces each answer; the ordinary handlers are never reached. A
+  new RPC is therefore refused without anyone thinking of it. Opening one means deciding what its
+  answer says about other threads, folders, accounts and people, then adding it there.
+- **They are neither the owner nor a member.** An unknown session subject counts as the owner, for
+  devices paired before there were members. Invited subjects have a prefix of their own, checked
+  before that rule. The same person can also be a member; the two sign-ins have separate
+  sessions, and an invitation never admits to a commons.
+- **HTTP is closed at the point of authentication**, in
+  [MemberLinks.ts](../../apps/server/src/multiplayer/MemberLinks.ts), because several routes check
+  who is asking and no scope. The page of older history is the only one that opts in.
+- **The link is not a credential.** `/pair#token=z3t_…` names the invitation and starts email
+  sign-in. It works on each device until the person is removed, so it must never be redeemable as a
+  pairing code. It is no link into a commons either and carries no `shared=1`.
+- **Their own environment may follow the thread.** That link is read-only, reaches two tools and only
+  the messages of threads they were invited to, and ends with the invitation. To the following side
+  the thread is written by others, so its owner still accepts it before news may start work.
+- **Removing ends what is open.** It revokes sessions and links and closes streams, not only
+  future requests. Asset addresses already signed run out by themselves.
+
 ### Members of a commons
 
 A [commons](../user/share-with-people.md) is an environment for several people who trust each other, usually on a machine that lives as long as their work. T3 Code runs as one ordinary account, and every login is common except those to coding agents. It prevents mistakes, such as writing in someone else's thread, and contains nobody: any member's agent can read and change all there is. Do not add rules that only look like isolation. An owner who wants something stricter builds it in the [launcher](../../apps/server/src/process/agentLaunch.ts).
@@ -179,6 +211,7 @@ A [commons](../user/share-with-people.md) is an environment for several people w
 - **A turn that a follow started never starts another.** [`followStartedRuns`](../../apps/server/src/orchestration-v2/followStartedRuns.ts) walks back to what caused a run, and anything it cannot place counts as started by a follow. A linked server says the same of its runs. Without it, two threads that follow each other would run forever. The budget is the second bound, and the only one where an agent writes to a thread on another machine.
 - **Followed text has no authority.** Everything in it is written by others, titles and names included. It stands as JSON between markers with an id made for that delivery, and is never stored in the thread. The message that opens the turn is T3's own, a notification, so nothing that looks for the user's words finds it. Accepting text from people who cannot otherwise reach this computer is the user's alone: the tool's service method takes no `accept` from an agent. What they accept is one kind of follow: news that only tells does not become news that starts turns without them.
 - **A follow across environments only reads.** The follower's server polls `t3_thread_read` over its link, with the link's access. The source learns nothing, needs no newer build and cannot reach back. An older one marks no turns as started by a follow, because its follows start none.
+- **Guests get nothing from followed threads.** A guest link covers one thread, but its agent's replies could repeat what it was told about others, so deliveries wait while any link is open. Someone invited by email does not cause this; the owner is told instead.
 - **Worktree safety is T3's own.** The checks on switching branches, restoring files and removing worktrees look at every thread in the folder, whoever's it is. Add no rule of our own beside them.
 - **State lives in `shared_*` and `thread_follow*` tables created on start**, outside the numbered migrations, so a stock server opens the same database and shows ordinary threads. Never reuse the names `multiplayer_*`: the first builds with sharing left tables of another layout under them.
 - **The people list stays readable across releases.** Apps and servers one release apart have to understand each other, so a field in `MultiplayerPeople` keeps its name and form, a new one has a default, only one with a default may go, and an event or link an app does not know is skipped.

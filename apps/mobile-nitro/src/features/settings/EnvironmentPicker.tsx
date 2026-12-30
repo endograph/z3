@@ -15,7 +15,7 @@ import { useMemo } from "react";
 
 import { useLocale, useMessages } from "../../i18n/messages.ts";
 import { useEnvironmentSymbol } from "../../state/environmentSymbol.ts";
-import { environmentPresentations } from "../../state/environments.ts";
+import { ownPresentationsAtom } from "../../state/environments.ts";
 import { preferencesAtom } from "../../state/preferences.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { environmentProjects } from "../../state/threads.ts";
@@ -32,7 +32,7 @@ export interface SettingsTarget {
 /** Connected environments whose server config has arrived, the ones server settings can show. */
 export const settingsTargetsAtom = Atom.make((get): ReadonlyArray<SettingsTarget> => {
   const targets: SettingsTarget[] = [];
-  for (const [environmentId, presentation] of get(environmentPresentations.presentationsAtom)) {
+  for (const [environmentId, presentation] of get(ownPresentationsAtom)) {
     if (presentation.connection.phase !== "connected" || presentation.serverConfig === null) {
       continue;
     }
@@ -47,7 +47,7 @@ export const settingsTargetsAtom = Atom.make((get): ReadonlyArray<SettingsTarget
 }).pipe(Atom.withLabel("nitro:settings-targets"));
 
 export const settingsConfigPendingAtom = Atom.make((get): boolean =>
-  isSettingsConfigPending(get(environmentPresentations.presentationsAtom).values()),
+  isSettingsConfigPending(get(ownPresentationsAtom).values()),
 ).pipe(Atom.withLabel("nitro:settings-config-pending"));
 
 /** `null` means every connected environment is selected (multi-environment scope). */
@@ -79,7 +79,7 @@ export function toggleSettingsScopeEnvironment(
   availableTargets: ReadonlyArray<SettingsTarget>,
 ): void {
   const current = appAtomRegistry.get(selectedEnvironmentIdsAtom);
-  const presentations = appAtomRegistry.get(environmentPresentations.presentationsAtom);
+  const presentations = appAtomRegistry.get(ownPresentationsAtom);
   const next = toggleSettingsEnvironment(
     current,
     availableTargets,
@@ -124,14 +124,12 @@ export function useSettingsScopeFilter() {
     [projects, groupingMode, m, locale],
   );
 
-  const scopeConfigPending = useAtomValue(
-    environmentPresentations.presentationsAtom,
-    (presentations) =>
-      isSettingsScopeConfigPending(presentations, {
-        selectedIds,
-        selectedProjectKey,
-        projectGroups,
-      }),
+  const scopeConfigPending = useAtomValue(ownPresentationsAtom, (presentations) =>
+    isSettingsScopeConfigPending(presentations, {
+      selectedIds,
+      selectedProjectKey,
+      projectGroups,
+    }),
   );
 
   const selectableProjectGroups = useMemo(

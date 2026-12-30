@@ -28,6 +28,9 @@ import { useNowAfter } from "../../lib/clock";
 import { useThreadListActions } from "../home/useThreadListActions";
 import { useNavigation } from "@react-navigation/native";
 import { useCanFollow } from "../../state/threadFollows";
+import { useIsInvited } from "../../state/invitations";
+import { canShareThreadAtom } from "../../state/threadSharing";
+import { useShareAction } from "../multiplayer/useShareAction";
 import { useThreadPersonMenu } from "../multiplayer/useThreadPersonMenu";
 import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
 import { useThreadListNow } from "./use-thread-list-now";
@@ -46,6 +49,8 @@ import {
   useThreadGitMenuDefinition,
   type ThreadGitControlsProps,
 } from "./ThreadGitControls";
+
+const MIN_WIDTH_FOR_SHARE_AND_FILES = 500;
 
 export function ThreadHeader(props: {
   readonly thread?: EnvironmentThreadShell;
@@ -66,9 +71,11 @@ export function ThreadHeader(props: {
   const goBack = useWorkspaceBackNavigation();
   const { toggleAuxiliaryPane } = useAdaptiveWorkspaceLayout();
   const { panes } = useWorkspacePaneState();
-  const gitMenu = useThreadGitMenuDefinition(props.gitControls);
   const terminalMenu = threadTerminalMenu(props.gitControls, m);
   const environmentId = EnvironmentId.make(String(props.gitControls.environmentId));
+  const isInvited = useIsInvited(environmentId);
+  const gitControlsMenu = useThreadGitMenuDefinition(props.gitControls);
+  const gitMenu = isInvited ? null : gitControlsMenu;
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const denied = useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
   const thread = !denied && serverConfig ? props.thread : undefined;
@@ -136,14 +143,28 @@ export function ThreadHeader(props: {
   const ref = { environmentId, threadId: ThreadId.make(String(props.gitControls.threadId)) };
   const threadRef = props.draft || !ref.threadId ? null : ref;
   const actions: AppBarAction[] = [];
-  if (props.hasThreadCwd) {
+  const shareAction = useShareAction(threadRef);
+  if (shareAction) actions.push(shareAction);
+  // On a phone, the number of people and the files button together leave no room for the title.
+  const filesInMenu =
+    shareAction !== null &&
+    gitMenu !== null &&
+    panes.contentPaneWidth < MIN_WIDTH_FOR_SHARE_AND_FILES;
+  const files = props.hasThreadCwd
+    ? {
+        label: filesVisible ? gt`Close files` : gt`Open files`,
+        icon: "folder" as const,
+        disabled: !props.gitControls.canOpenFiles,
+        onPress: filesVisible ? toggleAuxiliaryPane : props.onOpenFilesInspector,
+      }
+    : null;
+  if (files && !filesInMenu) {
+    const { label, ...action } = files;
     actions.push({
-      accessibilityLabel: filesVisible ? gt`Close files` : gt`Open files`,
-      icon: "folder",
+      ...action,
+      accessibilityLabel: label,
       selected: filesVisible,
-      disabled: !props.gitControls.canOpenFiles,
       separateBackground: false,
-      onPress: filesVisible ? toggleAuxiliaryPane : props.onOpenFilesInspector,
     });
   }
   if (props.cwd && serverConfig?.availableEditors.includes("devin")) {
@@ -166,9 +187,15 @@ export function ThreadHeader(props: {
       },
     });
   }
+  const menuItems: AppBarMenuItem[] = [];
+  if (files && filesInMenu) {
+    const { label, ...item } = files;
+    menuItems.push({ ...item, id: "thread-files", title: label });
+  }
+  if (props.activityMenu) menuItems.push(...props.activityMenu.items);
   const threadMenu =
-    gitMenu && props.activityMenu
-      ? { ...gitMenu, items: [...props.activityMenu.items, ...gitMenu.items] }
+    gitMenu && menuItems.length > 0
+      ? { ...gitMenu, items: [...menuItems, ...gitMenu.items] }
       : (gitMenu ?? props.activityMenu);
   const watching = useAtomValue(threadWatches.watching(threadRef));
   if (watching !== null)
@@ -187,6 +214,14 @@ export function ThreadHeader(props: {
       title: gt`Followed threads`,
       icon: "link",
       onPress: () => navigation.navigate("ThreadFollows", ref),
+    });
+  const canShare = useAtomValue(canShareThreadAtom(threadRef?.environmentId ?? null));
+  if (canShare)
+    titleMenu.push({
+      id: "thread-share",
+      title: gt`Share…`,
+      icon: "person.badge.plus",
+      onPress: () => navigation.navigate("ShareThread", ref),
     });
   const personMenu = useThreadPersonMenu(ref);
   if (personMenu) titleMenu.push(personMenu);

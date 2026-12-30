@@ -138,20 +138,22 @@ import type { Preferences } from "../../state/preferences.logic.ts";
 import { preferencesAtom, readPreferences, savePreferences } from "../../state/preferences.ts";
 import {
   environmentOperateScopesAtom,
+  ownEnvironmentsAtom,
   threadGroupEnvironmentIdsAtom,
   threadShellSyncAtom,
   threadListEnvironmentsAtom,
   useDeadlinePassed,
   useThreadListNow,
   useThreadSearch,
-  workspaceConnections,
   workspaceStateAtom,
 } from "../../state/threadList.ts";
+import { everythingEndedAtom, invitations } from "../../state/multiplayer.ts";
+import { sharedWithYouAtom } from "../../state/threadSharing.ts";
 import { launchingChatsAtom, withLaunchingThreads } from "../../state/threadOutbox.ts";
 import { pendingThreadOrderAtom } from "../../state/threadOrder.ts";
 import {
   environmentProjects,
-  environmentThreadShells,
+  searchThreadShellsAtom,
   quietThreadSyncAtom,
   steadyNavigationThreadShellsAtom,
   staleThreadRowEnvironmentIdsAtom,
@@ -168,8 +170,14 @@ import {
   useSearchField,
 } from "../../ui/NavigationBar.tsx";
 import { useTheme } from "../../ui/theme.ts";
+import { ACCESS_ENDED, ACCESS_ENDED_DETAIL } from "@t3tools/client-runtime/state/thread-access";
 import { threadWatches } from "../../state/threadWatches.ts";
 import { impactHaptic, isListScrolling, waitForScrollIdle } from "../../ui/uikit.ts";
+import {
+  SharedWithYou,
+  sharedRowsEqual,
+  type SharedWithYouRows,
+} from "../multiplayer/SharedWithYou.tsx";
 import { reviewPrompt } from "../appStore/reviewPrompt.ts";
 import { HostPressurePill } from "./HostPressurePill.tsx";
 import * as Actions from "./threadListActions.ts";
@@ -227,6 +235,7 @@ const NO_HARDWARE_COMMANDS: ReadonlyArray<HardwareKeyboardCommand> = [];
 type Rows = {
   shelfGap: null;
   chips: { readonly groups: ReadonlyArray<FilterGroup | ChipButton> };
+  shared: { readonly rows: SharedWithYouRows };
   group: Parameters<typeof ThreadGroupHeader>[0] & { readonly sidebarPane: boolean };
   thread: ThreadRowData;
   threadGroup: ThreadRowData;
@@ -282,6 +291,7 @@ const SHELF_PREFERENCE = {
 const chatRenderers: ListRenderers<Rows> = {
   shelfGap: ({ item }) => <View layout={{ height: item.height }} />,
   chips: ({ item }) => <MenuChips groups={item.data.groups} inset={20} />,
+  shared: ({ item }) => <SharedWithYou rows={item.data.rows} />,
   group: ({ item }) => <ThreadGroupHeader {...item.data} />,
   thread: ({ item }) => <ThreadListRow {...item.data} />,
   threadGroup: ({ item }) => <ThreadListRow {...item.data} />,
@@ -407,6 +417,7 @@ function threadRowCellType(
 const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]> = {
   shelfGap: () => true,
   chips: (left, right) => left.key === right.key,
+  shared: (left, right) => sharedRowsEqual(left.data.rows, right.data.rows),
   group: (left, right) =>
     threadGroupHeadingsEqual(left.data.heading, right.data.heading) &&
     left.data.sharedWakeLabelText === right.data.sharedWakeLabelText &&
@@ -578,9 +589,7 @@ function HiddenInboxObserver(props: { readonly searching: boolean }) {
 
 function HiddenInboxThreads(props: { readonly searching: boolean }) {
   const shells = useAtomValue(
-    props.searching
-      ? environmentThreadShells.liveNavigationThreadShellsAtom
-      : steadyNavigationThreadShellsAtom,
+    props.searching ? searchThreadShellsAtom : steadyNavigationThreadShellsAtom,
   );
   const launching = useAtomValue(launchingChatsAtom);
   const inboxVersion = useSyncExternalStore(
@@ -706,7 +715,7 @@ function ChatsContent() {
   const pendingOrder = useAtomValue(pendingThreadOrderAtom);
   const projects = useAtomValueWhileVisible(environmentProjects.projectsAtom, focused);
   const workspaceState = useAtomValue(workspaceStateAtom);
-  const environments = useAtomValueWhileVisible(workspaceConnections.environmentsAtom, focused);
+  const environments = useAtomValueWhileVisible(ownEnvironmentsAtom, focused);
   const listEnvironments = useAtomValueWhileVisible(threadListEnvironmentsAtom, focused);
   const operateScopes = useAtomValueWhileVisible(environmentOperateScopesAtom, focused);
   const threadGroupEnvironmentIds = useAtomValueWhileVisible(
@@ -1263,6 +1272,7 @@ function ChatsContent() {
   }, [visibleKeys]);
 
   const hasVisibleThreads = visibleThreads.length > 0;
+  const sharedRows = useAtomValueWhileVisible(sharedWithYouAtom, focused);
   const { rowChips, rowChipsKey } = useMemo(() => {
     const groups: ReadonlyArray<FilterGroup | ChipButton> = hasVisibleThreads
       ? [
@@ -1281,6 +1291,7 @@ function ChatsContent() {
       rowChipsKey: `${chipsKey}:select=${hasVisibleThreads ? (selectionMode ? "on" : "off") : "none"}`,
     };
   }, [
+    environmentCount,
     hasVisibleThreads,
     m,
     selectionMode,
@@ -1514,6 +1525,7 @@ function ChatsContent() {
   );
 
   const hasAnyThreads =
+    sharedRows.length > 0 ||
     threads.some((thread) => thread.archivedAt === null) ||
     allPendingTasks.length > 0 ||
     layout.settledCount > 0 ||
@@ -1658,7 +1670,7 @@ function ChatsContent() {
         });
       }
     }
-    if (listRows.length === 0)
+    if (listRows.length === 0 && !showsShared)
       listRows.push({
         type: "empty",
         key: "empty",
@@ -1676,7 +1688,10 @@ function ChatsContent() {
         },
       });
     }
-    const next: ListItem<Rows>[] = [...chips, ...listRows];
+    const shared = showsShared
+      ? [{ type: "shared" as const, key: "shared", data: { rows: sharedRows } }]
+      : [];
+    const next: ListItem<Rows>[] = [...chips, ...shared, ...listRows];
     if (gap > 0) {
       const firstShelf = next.findIndex((row) => row.type === "shelf");
       if (firstShelf >= 0) {
@@ -1708,6 +1723,8 @@ function ChatsContent() {
   }, [
     focused,
     hasAnyThreads,
+    sharedRows,
+    showsShared,
     environmentCount,
     rowChipsKey,
     rowChips,
@@ -1755,7 +1772,18 @@ function ChatsContent() {
     openAppLink({ kind: "settings", screen: { name: "Environments" } });
   const openAddEnvironment = () =>
     openAppLink({ kind: "settings", screen: { name: "AddEnvironment" } });
-  const emptyState = deriveHomeEmptyState(workspaceState, projects.length, m);
+  const hasOnlyInvitations = useAtomValueWhileVisible(invitations.hasOnlyInvitationsAtom, focused);
+  const everythingEnded = useAtomValueWhileVisible(everythingEndedAtom, focused);
+  const emptyState = !hasOnlyInvitations
+    ? deriveHomeEmptyState(workspaceState, projects.length, m)
+    : {
+        loading: false,
+        showsAddEnvironment: false,
+        title: everythingEnded ? m(ACCESS_ENDED) : m(msg("Shared with you")),
+        detail: everythingEnded
+          ? m(ACCESS_ENDED_DETAIL)
+          : m(msg("Nothing is shared with you here right now.")),
+      };
 
   useHardwareKeyboardCommand(THREAD_JUMP_KEYBINDING_COMMANDS, (command) => {
     if (deletingSelection) return false;

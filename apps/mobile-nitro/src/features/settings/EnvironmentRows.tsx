@@ -1,4 +1,5 @@
 import { MACHINE_SYMBOLS } from "@t3tools/client-runtime/machine-symbols";
+import { ACCESS_ENDED } from "@t3tools/client-runtime/state/thread-access";
 import { useAtomValue } from "@effect/atom-react";
 import {
   connectionCatalogDisplayUrl,
@@ -36,6 +37,7 @@ import {
   updateBearerConnection,
 } from "../../state/environments.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
+import { useAccessEnded } from "../../state/multiplayer.ts";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { Switch } from "../../ui/Switch.tsx";
@@ -290,13 +292,16 @@ function useConnectionStatus(presentation: EnvironmentPresentation) {
   const environmentId = presentation.entry.target.environmentId;
   const m = useMessages();
   const state = connectionState(useAtomValue(environmentCatalog.stateAtom(environmentId)));
+  const accessEnded = useAccessEnded(environmentId);
   const phase = presentation.connection.phase;
   const unsupported = phase === "unsupported";
   const enabled = presentation.entry.enabled && !unsupported;
   return {
     unsupported,
     enabled,
-    diagnosis: connectionDiagnosis(presentation, state, m),
+    accessEnded,
+    // Nothing is broken, so there is nothing to look into either.
+    diagnosis: accessEnded ? null : connectionDiagnosis(presentation, state, m),
     canRetry: hasSavedBearerRoute(presentation.entry),
     dotPhase: enabled || unsupported ? phase : ("available" as const),
   };
@@ -328,9 +333,11 @@ export function ConnectionEnvironmentRow(props: {
   const statusLabel =
     !entry.enabled && !status.unsupported
       ? m(msg({ context: "environment is switched off" })`Off`)
-      : environmentStatusText(connection, m);
-  const traceId = status.enabled ? connection.traceId : null;
-  const failed = status.enabled && connection.error !== null;
+      : status.accessEnded
+        ? m(ACCESS_ENDED)
+        : environmentStatusText(connection, m);
+  const traceId = status.enabled && !status.accessEnded ? connection.traceId : null;
+  const failed = status.enabled && !status.accessEnded && connection.error !== null;
   const freeze = status.enabled
     ? hostFreezeNotice(label, presentation.serverConfig?.lastEventLoopStall, m)
     : null;
@@ -626,15 +633,17 @@ function ConnectedCloudRow(props: {
   const awaitingApproval = status.enabled && connection.awaitingApproval === true;
   const statusText = !live
     ? m(msg({ context: "environment is switched off" })`Off`)
-    : status.diagnosis !== null
-      ? status.diagnosis.headline
-      : environmentStatusText(
-          {
-            ...connection,
-            ...(awaitingApproval ? { awaitingApproval: true as const } : {}),
-          },
-          m,
-        );
+    : status.accessEnded
+      ? m(ACCESS_ENDED)
+      : status.diagnosis !== null
+        ? status.diagnosis.headline
+        : environmentStatusText(
+            {
+              ...connection,
+              ...(awaitingApproval ? { awaitingApproval: true as const } : {}),
+            },
+            m,
+          );
   const open = props.onOpen;
   return (
     <CloudRowShell
@@ -643,9 +652,13 @@ function ConnectedCloudRow(props: {
       phase={live ? connection.phase : "available"}
       statusText={statusText}
       failed={
-        live && connection.error !== null && connection.phase !== "unsupported" && !awaitingApproval
+        live &&
+        !status.accessEnded &&
+        connection.error !== null &&
+        connection.phase !== "unsupported" &&
+        !awaitingApproval
       }
-      traceId={status.enabled ? connection.traceId : null}
+      traceId={status.enabled && !status.accessEnded ? connection.traceId : null}
       value={status.enabled}
       disabled={status.unsupported && !status.canRetry}
       onValueChange={(enabled) => setEnvironmentEnabled(environmentId, enabled)}

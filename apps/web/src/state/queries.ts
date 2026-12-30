@@ -44,6 +44,7 @@ import { useEffect, useState } from "react";
 import type { MessageResolver } from "../i18n/messages";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useFilesystemReadAccess } from "./filesystem";
+import { useInvitedEnvironments } from "./multiplayer";
 import { orchestrationEnvironment } from "./orchestration";
 import { olderSettledThreads, threadFamilies } from "./threads";
 import { isPaginatedBranchesNextPagePending } from "./paginatedBranches";
@@ -130,10 +131,12 @@ export function useThreadSearch(
 } {
   // A pasted wall of text searches by its start rather than failing the request.
   const normalizedQuery = normalizeThreadSearchQuery(query);
+  const invited = useInvitedEnvironments();
+  const searchableIds = environmentIds.filter((environmentId) => !invited.has(environmentId));
   const scopedEnvironmentIds =
     scope.projectIdsByEnvironment === undefined
-      ? environmentIds
-      : environmentIds.filter(
+      ? searchableIds
+      : searchableIds.filter(
           (environmentId) => (scope.projectIdsByEnvironment?.[environmentId]?.length ?? 0) > 0,
         );
   const debouncedQuery = useDebouncedValue(

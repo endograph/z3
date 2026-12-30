@@ -6,6 +6,7 @@ import {
   getPairingTokenFromUrl,
   isCommonsSignInUrl,
   isMarkedCommonsLink,
+  isThreadInviteToken,
   markCommonsLink,
   readPairingAppLink,
   setPairingTokenOnUrl,
@@ -29,6 +30,15 @@ export function isMemberPairingUrl(value: string): boolean {
     isCommonsSignInUrl(url) || (getPairingTokenFromUrl(url) !== null && isMarkedCommonsLink(url))
   );
 }
+
+/** A link that lets one invited person read one thread. */
+export function isThreadInviteUrl(value: string): boolean {
+  const url = parseUrl(value.trim());
+  return url !== null && isThreadInviteToken(getPairingTokenFromUrl(url) ?? "");
+}
+
+/** A link that names a person's way in, which an app asks about first instead of pairing. */
+const isInvitationUrl = (value: string) => isMemberPairingUrl(value) || isThreadInviteUrl(value);
 
 /**
  * An invitation's `/join` address may only send people on to the commons' own `/join`. Follows that
@@ -77,6 +87,14 @@ export function memberLinkHosts(linkHost?: string, sharedHost?: string) {
     forSharing: (value: string) => move(value, sharedHost, linkHost, COMMONS_LINK_PATH),
     /** The environment's own address, from a link someone was sent. */
     forServer,
+    /**
+     * The same for a link into a commons or to a thread, also inside an app link, or null for any
+     * other link.
+     */
+    invitation: (value: string): string | null => {
+      const pairingUrl = forServer(readPairingAppLink(value) ?? value);
+      return isInvitationUrl(pairingUrl) ? pairingUrl : null;
+    },
   };
 }
 

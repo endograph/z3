@@ -47,7 +47,20 @@ it("calls a link this person's only when both sides have the same live one", () 
   });
 });
 
+it("takes invitations to a commons or a thread out of any link, and no pairing link", () => {
+  const { invitation } = memberLinkHosts("links.example", "work.example");
+  const thread = `https://home.example/pair#token=z3t_${"a".repeat(43)}`;
+  expect(invitation(thread)).toBe(thread);
+  expect(invitation(`z3://pair?pairingUrl=${encodeURIComponent(thread)}`)).toBe(thread);
+  expect(invitation("https://links.example/join#token=x&shared=1")).toBe(
+    "https://work.example/pair#token=x&shared=1",
+  );
   expect(invitation("https://links.example/join")).toBe("https://work.example/join");
+  for (const other of ["https://home.example/pair#token=x", thread.slice(0, -1)]) {
+    expect(invitation(other)).toBeNull();
+  }
+});
+
 it("moves only pairing links between the link host and its environment", () => {
   const hosts = memberLinkHosts("links.example", "work.example");
   const direct = memberPairingUrl("https://work.example/settings", "a+b");

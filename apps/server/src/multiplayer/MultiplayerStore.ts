@@ -27,6 +27,7 @@ import type { AuthenticatedSession } from "../auth/EnvironmentAuth.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { CurrentPerson, type Person, runAs } from "./CurrentPerson.ts";
 import { grantTables, revokeGrants } from "./grants.ts";
+import { inviteTables, invitedThreads, isInvitedId } from "./threadInvites.ts";
 
 const MEMBER_SUBJECT_PREFIX = "member:";
 
@@ -40,6 +41,8 @@ export const NOBODY = MemberId.make("nobody");
 export const memberOfSession = ({ subject }: Pick<AuthenticatedSession, "sessionId" | "subject">) =>
   subject.startsWith(MEMBER_SUBJECT_PREFIX)
     ? MemberId.make(subject.slice(MEMBER_SUBJECT_PREFIX.length))
+    : isInvitedId(subject)
+      ? MemberId.make(subject)
       : subject === "mcp-client"
         ? NOBODY
         : OWNER_MEMBER_ID;
@@ -80,6 +83,8 @@ const toBinding = (row: {
 
 export type StoreChange =
   | { readonly type: "people" }
+  /** Who can open a single thread, or which threads someone invited can open. */
+  | { readonly type: "access" }
   | { readonly type: "watch"; readonly memberId: MemberId; readonly threadId: ThreadId }
   | { readonly type: "thread"; readonly thread: MemberThread };
 
@@ -98,6 +103,7 @@ const createTables = Effect.fn("MultiplayerStore.createTables")(function* (
   yield* Effect.forEach(
     [
       ...grantTables,
+      ...inviteTables,
       `CREATE TABLE IF NOT EXISTS thread_watches (
         member_id TEXT NOT NULL, thread_id TEXT NOT NULL, seen INTEGER NOT NULL,
         PRIMARY KEY (member_id, thread_id))`,
@@ -296,6 +302,7 @@ const make = Effect.gen(function* () {
     id: MemberId,
     threadId: ThreadId,
   ) {
+    if (isInvitedId(id)) return (yield* invitedThreads(sql, id)).includes(threadId);
     return isShared ? yield* isActive(id) : id === OWNER_MEMBER_ID;
   }, Effect.orDie);
 
@@ -363,6 +370,7 @@ const make = Effect.gen(function* () {
     }, Effect.orDie),
     changes,
     peopleChanged,
+    accessChanged: publish({ type: "access" }),
     members: () => [...members.values()],
     member: (id) => members.get(id),
     personOf,
@@ -456,6 +464,7 @@ export class MultiplayerStore extends Context.Service<
     ) => Effect.Effect<void, MultiplayerError>;
     readonly changes: PubSub.PubSub<StoreChange>;
     readonly peopleChanged: Effect.Effect<void>;
+    readonly accessChanged: Effect.Effect<void>;
     readonly members: () => ReadonlyArray<StoredMember>;
     readonly member: (id: MemberId) => StoredMember | undefined;
     /** Undefined in a personal environment. */
@@ -536,6 +545,22 @@ export const personOfThread = Effect.map(
       : Effect.map(store.value.personOfThread(threadId), (person) => person?.name ?? null),
 );
 
+/** Whether a session may act inside a thread; undefined where every session is the owner's. */
+export const ownsThread = (memberId: MemberId) =>
+  Effect.map(Effect.serviceOption(MultiplayerStore), (store) =>
+    Option.isNone(store)
+      ? undefined
+      : (threadId: string) =>
+          isInvitedId(memberId)
+            ? Effect.succeed(false)
+            : store.value.isShared()
+              ? Effect.flatMap(store.value.memberThread(ThreadId.make(threadId)), (thread) =>
+                  thread.memberId === memberId
+                    ? store.value.isActive(memberId)
+                    : Effect.succeed(false),
+                )
+              : Effect.succeed(true),
+  );
 
 /** Of a list of threads, those a session may manage: all for the owner, their own for anyone else. */
 export const managedBy =

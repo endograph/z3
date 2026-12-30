@@ -28,7 +28,7 @@ import { projectEnvironment } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment } from "../../state/server.ts";
 import { sourceControlEnvironment } from "../../state/sourceControl.ts";
-import { workspaceConnections } from "../../state/threadList.ts";
+import { ownEnvironmentsAtom } from "../../state/threadList.ts";
 import { environmentProjects } from "../../state/threads.ts";
 import { alert, showAlert } from "../../ui/uikit.ts";
 
@@ -58,9 +58,7 @@ function platformFromOs(os: string | null | undefined): string {
 }
 
 export const addProjectEnvironmentsAtom = Atom.make((get) => {
-  const enabled = get(workspaceConnections.environmentsAtom).filter(
-    (environment) => environment.isEnabled,
-  );
+  const enabled = get(ownEnvironmentsAtom).filter((environment) => environment.isEnabled);
   const pinnedIds = new Set(
     enabled
       .filter((environment) => environment.isPinned)

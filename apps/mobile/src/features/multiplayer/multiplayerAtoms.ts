@@ -35,10 +35,12 @@ export function createMobileMultiplayer<E>(threadStateAtom: ThreadStateAtom<E>) 
   const server = createMultiplayerAtoms(connectionAtomRuntime, multiplayerMemory);
   const whereSupported = createSharingGate("mobile", serverEnvironment.configValueAtom);
   const stateAtom = whereSupported<MultiplayerState>(server.stateAtom);
+  const invitedThreadsAtom = whereSupported(server.invitedThreadsAtom);
   const follows = createThreadFollowAtoms(connectionAtomRuntime, {
     isSupportedAtom: Atom.family((environmentId: EnvironmentId) =>
       Atom.make(
         (get) =>
+          get(invitedThreadsAtom(environmentId)) === null &&
           get(serverEnvironment.configValueAtom(environmentId))?.environment.capabilities
             .threadFollows === true,
       ),
@@ -109,11 +111,14 @@ export function createMobileMultiplayer<E>(threadStateAtom: ThreadStateAtom<E>) 
         Atom.make((get) => {
           const snapshot = get(snapshotAtom(environmentId));
           if (snapshot === null) return null;
+          if (get(invitedThreadsAtom(environmentId)) !== null) return quietInvited(snapshot);
           const state = get(stateAtom(environmentId));
           return state === null ? snapshot : quietOtherPeople(state, snapshot);
         }).pipe(Atom.withLabel(`mobile-quiet-snapshot:${environmentId}`)),
       ),
     peopleAtom: server.peopleAtom,
+    accessAtom: whereSupported(server.accessAtom),
+    invitedThreadsAtom,
     watchSync: server.watchSync,
     run: server.run,
   };

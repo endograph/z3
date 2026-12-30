@@ -437,12 +437,19 @@ function NameForm({
           <T context="verb, join a shared thread">Join</T>
         </Button>
         <p className="text-xs text-muted-foreground">
-          <T>The owner sees your name and approves each message before the agent gets it.</T>
+          {GUESTS_ONLY_WATCH ? (
+            <T>You can read along. The owner sees your name.</T>
+          ) : (
+            <T>The owner sees your name and approves each message before the agent gets it.</T>
+          )}
         </p>
       </form>
     </main>
   );
 }
+
+/** Upstream lets guests suggest messages. In Z3 they only read, and the server refuses the rest. */
+const GUESTS_ONLY_WATCH: boolean = true;
 
 /** The owner's timeline, read-only, with the guest's own messages and composer below it. */
 function GuestThread({
@@ -505,11 +512,13 @@ function GuestThread({
               );
             }}
           >
-            {({ scrollToEnd }) => (
-              <div className={cn(LANE, "shrink-0 pb-4")}>
-                <GuestComposer shareId={shareId} model={model} onSent={scrollToEnd} />
-              </div>
-            )}
+            {({ scrollToEnd }) =>
+              GUESTS_ONLY_WATCH ? null : (
+                <div className={cn(LANE, "shrink-0 pb-4")}>
+                  <GuestComposer shareId={shareId} model={model} onSent={scrollToEnd} />
+                </div>
+              )
+            }
           </ReadOnlyThreadTimeline>
         </HostImageUrlContext>
       </main>

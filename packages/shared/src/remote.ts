@@ -192,6 +192,24 @@ export const isMarkedCommonsLink = (url: URL): boolean =>
 export const isCommonsSignInUrl = (url: URL): boolean =>
   url.pathname.replace(/\/+$/u, "") === COMMONS_LINK_PATH && getPairingTokenFromUrl(url) === null;
 
+const THREAD_INVITE_PREFIX = "z3t_";
+
+/**
+ * The credential in the link of someone invited to a single thread. It is the link's own marker:
+ * it opens sign-in with the invited email and nothing else, on any number of devices, and no server
+ * takes it for a pairing code. Such a link is not one into a commons.
+ */
+export const threadInviteToken = (inviteId: string): string => THREAD_INVITE_PREFIX + inviteId;
+
+export const isThreadInviteToken = (credential: string): boolean =>
+  /^z3t_[A-Za-z0-9_-]{43}$/u.test(credential);
+
+export const buildThreadInviteUrl = (baseUrl: string, token: string): string =>
+  setPairingTokenOnUrl(new URL("/pair", baseUrl), token).href;
+
+const isThreadInviteLink = (url: URL): boolean =>
+  isThreadInviteToken(getPairingTokenFromUrl(url) ?? "");
+
 /** The link a server prints for one device. */
 export const buildPairingUrl = (baseUrl: string, credential: string, commons: boolean): string => {
   const link = setPairingTokenOnUrl(

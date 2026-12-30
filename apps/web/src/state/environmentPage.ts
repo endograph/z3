@@ -12,6 +12,7 @@ import * as Atom from "effect/reactivity/Atom";
 import { shallow } from "zustand/shallow";
 
 import { environmentCatalog } from "../connection/catalog";
+import { accessEndedAtom } from "./multiplayer";
 import { environmentPresentations } from "./presentation";
 import { environmentShell } from "./shell";
 
@@ -27,6 +28,7 @@ const availabilitiesAtom = Atom.make((get) => {
           get(environmentCatalog.stateAtom(environmentId)),
           () => AVAILABLE_CONNECTION_STATE,
         ),
+        get(accessEndedAtom(environmentId)),
       ),
     );
   }
