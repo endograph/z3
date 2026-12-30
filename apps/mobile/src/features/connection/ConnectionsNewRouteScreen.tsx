@@ -1,3 +1,6 @@
+import { peerNoticeMessage } from "@t3tools/client-runtime/member-people";
+import { environmentCatalog } from "../../connection/catalog";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { memberIdentity } from "../multiplayer/memberDevice";
 import * as Clipboard from "expo-clipboard";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -141,6 +144,8 @@ function PairingForm({
   account,
 }: PairingFormProps & { readonly account?: "loading" | "signed-in" | "signed-out" }) {
   const m = useMessages();
+  const offers = useAtomValue(environmentCatalog.peerNotices);
+  const respond = useAtomCommand(environmentCatalog.respondToPeer);
   const gt = useGT();
   const { connectionPairingUrl, onChangeConnectionPairingUrl, onConnectPress } =
     useRemoteConnections();
@@ -336,6 +341,19 @@ function PairingForm({
       >
         <View collapsable={false} className="gap-6.5">
           {signInFirst ? signIn : null}
+          {routeFor === undefined &&
+            offers
+              .filter((row) => row.status !== "added")
+              .map((row) => (
+                <Button
+                  key={row.via + row.environmentId}
+                  label={
+                    peerNoticeMessage(row, m) + (row.status === "failed" ? " · " + gt`Retry` : "")
+                  }
+                  disabled={row.status === "requested"}
+                  onPress={() => void respond(row)}
+                />
+              ))}
           <PairingScanCard
             compact={signInFirst}
             cameraActive={cameraActive}
