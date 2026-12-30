@@ -122,6 +122,7 @@
     "6d1fbdb65b507959": "Aucun lien d'invitation n'a été copié. Copiez le lien complet que vous avez reçu, puis réessayez.",
     "714e9239af941c7d": "Exiger aussi un lien d’invitation à usage unique",
     "716914810e1620b8": "Nouveau lien",
+    "71b760fea45bd4d6": "Les serveurs MCP hébergés que vous ajoutez à un projet sur votre propre serveur fonctionnent aussi dans tous vos fils du même projet, dans un commons que vous avez lié. Vos connexions restent sur votre serveur, mais tout le monde dans le commons peut lire ce que les outils renvoient. Une personne qui contrôle la machine du commons pourrait aussi utiliser les outils jusqu’à ce que vous dissociiez votre ordinateur.",
     "71fc603e76be9ff2": "Rejoindre le commons",
     "72b6719f364df9c8": ["Impossible de lier ", ["environment"]],
     "72fa375937fca79d": "Touchez le lien que vous avez reçu, ou copiez-le et collez-le ici.",

@@ -122,6 +122,7 @@
     "6d1fbdb65b507959": "No se ha copiado ningún enlace de invitación. Copia el enlace completo que te enviaron e inténtalo de nuevo.",
     "714e9239af941c7d": "Exigir también un enlace de invitación de un solo uso",
     "716914810e1620b8": "Nuevo enlace",
+    "71b760fea45bd4d6": "Los servidores MCP alojados que añades a un proyecto en tu propio servidor también funcionan en todos tus hilos del mismo proyecto en un commons que hayas vinculado. Tus inicios de sesión se quedan en tu servidor, pero todos en el commons pueden leer lo que devuelven las herramientas. Quien controle la máquina del commons también podría usarlas hasta que desvincules tu ordenador.",
     "71fc603e76be9ff2": "Unirse al commons",
     "72b6719f364df9c8": ["No se pudo vincular ", ["environment"]],
     "72fa375937fca79d": "Toca el enlace que te enviaron, o cópialo y pégalo aquí.",
