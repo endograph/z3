@@ -23,6 +23,7 @@ import type { browserCommand } from "./cli/browser.ts";
 import type { checkPublicUrlCommand } from "./cli/checkPublicUrl.ts";
 import type { claudeHistoryCommand } from "./cli/claudeHistory.ts";
 import type { mcpCommand } from "./cli/connect.ts";
+import type { commonsAddressCommand } from "./cli/commonsAddress.ts";
 import type { doctorCommand } from "./cli/doctor.ts";
 import type { environmentCommand } from "./cli/environment.ts";
 import type { feedbackCommand } from "./cli/feedback.ts";
@@ -130,6 +131,7 @@ type LoadedCliSubcommand =
   | typeof pairCommand
   | typeof authCommand
   | typeof environmentCommand
+  | typeof commonsAddressCommand
   | typeof mcpCommand
   | typeof browserCommand
   | typeof projectCommand
@@ -217,6 +219,11 @@ function makeSubcommandEntries(
       description:
         "Name this environment, or link other T3 Code environments so agents here can work there.",
       load: () => import("./cli/environment.ts").then((m) => m.environmentCommand),
+    },
+    {
+      name: "commons-address",
+      description: "Print the onz3.app address of this commons.",
+      load: () => import("./cli/commonsAddress.ts").then((m) => m.commonsAddressCommand),
     },
     {
       name: "mcp",

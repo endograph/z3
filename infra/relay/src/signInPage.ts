@@ -28,17 +28,17 @@ const sourceHash = async (source: string) => {
   return `'sha256-${btoa(String.fromCharCode(...new Uint8Array(digest)))}'`;
 };
 
-const escape = (value: string) =>
+export const escape = (value: string) =>
   value
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
 
-async function page(
+export async function page(
   title: string,
   body: string,
-  init: { readonly status?: number; readonly formAction?: string; readonly script?: boolean },
+  init: { readonly status?: number; readonly formAction?: string; readonly script?: string },
 ) {
   const policy = [
     "default-src 'none'",
@@ -46,10 +46,10 @@ async function page(
     "base-uri 'none'",
     `form-action 'self'${init.formAction === undefined ? "" : ` ${init.formAction}`}`,
     `style-src ${await sourceHash(STYLE)}`,
-    ...(init.script ? [`script-src ${await sourceHash(SCRIPT)}`] : []),
+    ...(init.script === undefined ? [] : [`script-src ${await sourceHash(init.script)}`]),
   ];
   return new Response(
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><style>${STYLE}</style></head><body><main>${MARK}${body}</main>${init.script ? `<script>${SCRIPT}</script>` : ""}</body></html>`,
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><style>${STYLE}</style></head><body><main>${MARK}${body}</main>${init.script === undefined ? "" : `<script>${init.script}</script>`}</body></html>`,
     {
       status: init.status ?? 200,
       headers: {
@@ -75,5 +75,5 @@ export const confirmPage = (input: {
   page(
     "Confirm Z3 sign-in",
     `<div id="confirm"><h1>Confirm Z3 sign-in</h1><p>Sign in as <b>${escape(input.email)}</b> to <b>${escape(input.to)}</b> on <b>${escape(input.device)}</b>.</p><p>Only continue if you requested this sign-in.</p><form method="post"><input type="hidden" name="csrf" value="${input.csrf}"><button>Confirm sign-in</button></form></div><div id="sent" role="status" hidden><h1>Continue in Z3</h1><p>If your browser asks, let it open Z3. You can close this tab once you are in.</p><p>Z3 did not open? Go back to it and start the sign-in again.</p></div>`,
-    { formAction: input.target, script: input.target === "z3:" },
+    { formAction: input.target, ...(input.target === "z3:" ? { script: SCRIPT } : {}) },
   );

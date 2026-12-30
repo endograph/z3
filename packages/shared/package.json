@@ -9,6 +9,7 @@
     "./memberPqc": "./src/memberPqc.ts",
     "./emailAttestation": "./src/emailAttestation.ts",
     "./betaPass": "./src/betaPass.ts",
+    "./commonsAddress": "./src/commonsAddress.ts",
     "./directoryEntries": "./src/directoryEntries.ts",
     "./read-aloud": "./src/readAloud.ts",
     "./formatBytes": "./src/formatBytes.ts",

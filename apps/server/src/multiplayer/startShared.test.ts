@@ -93,8 +93,11 @@ it.effect("a commons is set up with its address, and keeps it until another is g
 it("an address is an origin and nothing more", () => {
   expect(parsePublicUrl([`${origin}/, http://10.0.0.2:3773`, origin])).toEqual({
     origins: [origin, "http://10.0.0.2:3773"],
+    isAutomatic: false,
   });
-  expect(parsePublicUrl(["none"])).toEqual({ origins: [] });
+  expect(parsePublicUrl(["none"])).toEqual({ origins: [], isAutomatic: false });
+  expect(parsePublicUrl(["auto"])).toEqual({ origins: [], isAutomatic: true });
+  expect(parsePublicUrl(["auto", origin])).toEqual({ origins: [origin], isAutomatic: true });
   for (const wrong of [
     "",
     "commons.example.com",
@@ -105,6 +108,7 @@ it("an address is an origin and nothing more", () => {
     "https://Commons.example.com",
     `${origin},`,
     `none,${origin}`,
+    "none,auto",
   ])
     expect(parsePublicUrl([wrong]), wrong).toHaveProperty("problem");
 });
