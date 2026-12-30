@@ -149,6 +149,16 @@ export function createPeerLinkEnvironmentAtoms<R, E>(
       label: "environment-data:peer-links:link-in-batch",
       tag: WS_METHODS.peerLinksLink,
     }),
+    /** Where a project's own MCP servers work in linked commons. */
+    personalTools: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:peer-links:personal-tools",
+      tag: WS_METHODS.personalToolsMatches,
+      staleTimeMs: 10_000,
+    }),
+    setPersonalToolsMatch: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:peer-links:set-personal-tools-match",
+      tag: WS_METHODS.personalToolsSetMatch,
+    }),
     unlink: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:peer-links:unlink",
       tag: WS_METHODS.peerLinksUnlink,

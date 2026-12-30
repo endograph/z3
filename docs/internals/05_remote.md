@@ -52,6 +52,10 @@ side lists and revokes it in Sharing & access like any other session, and owns i
   thin-pack delta resolution cannot reach unshared private objects; `alternates` is attached only
   after fetch succeeds to compute merge-base and diffstat, then removed before promotion.
 
+- **Personal tools travel the link backwards, and only as tool calls.** The personal environment holds
+  open a stream to a commons it linked, receives calls on it and posts results, so the commons needs no
+  address or credential for it. See [members of a commons](./04_environment-auth.md#members-of-a-commons)
+  for whose calls it accepts.
 
 ## Hosted web is a client
 

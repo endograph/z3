@@ -2,6 +2,7 @@ import {
   MEMBER_LINK_DEFAULT_ACCESS,
   type MemberLinkStanding,
 } from "@t3tools/client-runtime/member-link";
+import { PERSONAL_TOOLS_NOTE } from "@t3tools/client-runtime/member-join";
 import type { MemberLinkSource } from "@t3tools/client-runtime/state/member-links";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { MemberLinkAccess } from "@t3tools/contracts/multiplayer";
@@ -95,6 +96,7 @@ function MemberLinkRow({
   readonly offerOnly: boolean;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const standing = useMemberLinkStanding(sharedId, source);
   const failure = useMemberLinkFailure(sharedId);
   const linkAsMember = useLinkAsMember();
@@ -111,6 +113,18 @@ function MemberLinkRow({
     <MultiplayerItemRow
       title={gt`Let ${{ source: source.label }} start work here as ${{ name: memberName }}`}
       description={
+        <>
+          {failure !== null
+            ? gt`Not linked: ${{ reason: failure }}`
+            : standing.kind === "unconfirmed"
+              ? standing.replaces
+                ? gt`There already is a link between the two that is not confirmed as yours. Linking replaces it.`
+                : gt`This environment knows an earlier link that ${{ source: source.label }} no longer has.`
+              : standing.kind === "unknown"
+                ? gt`Checking for a link…`
+                : gt`Your agents there can then send tasks here. Nothing here can start work on ${{ source: source.label }}.`}
+          <span className="block">{m(PERSONAL_TOOLS_NOTE)}</span>
+        </>
       }
     >
       {source.supportsEnrollment ? (
