@@ -1,14 +1,9 @@
-import { OTHERS_CAN_READ, OTHERS_WILL_READ } from "@t3tools/client-runtime/state/thread-access";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { Link } from "@tanstack/react-router";
 import type { PointerEvent } from "react";
 
 import { useEnvironmentLabel, useEnvironmentMachine } from "~/state/environments";
-import { useMultiplayer } from "~/state/multiplayer";
-import { useThreadPeople } from "~/state/threadSharing";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
-import { SharedThreadMark } from "../multiplayer/SharedThreadMark";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { ComposerControl, type ComposerControlSize } from "./ComposerControl";
 
@@ -44,29 +39,4 @@ export function ComposerEnvironmentButton({
       <EnvironmentMachineIcon kind={machine} className="mx-0!" />
     </SharedTooltipTrigger>
   );
-}
-
-interface SharedMarkProps {
-  readonly threadRef: ScopedThreadRef;
-  readonly className?: string | undefined;
-}
-
-/** Reminds whoever writes in the composer that others can read the thread. */
-export function ComposerSharedMark({
-  isDraft,
-  ...props
-}: SharedMarkProps & { readonly isDraft: boolean }) {
-  return isDraft ? <DraftSharedMark {...props} /> : <OpenThreadSharedMark {...props} />;
-}
-
-function OpenThreadSharedMark({ threadRef, className }: SharedMarkProps) {
-  const { commons, people } = useThreadPeople(threadRef);
-  if (commons === null && people.length === 0) return null;
-  return <SharedThreadMark label={OTHERS_CAN_READ} className={className} />;
-}
-
-// A draft has no details to load, and nobody can be let into it yet.
-function DraftSharedMark({ threadRef, className }: SharedMarkProps) {
-  if (useMultiplayer(threadRef.environmentId) === null) return null;
-  return <SharedThreadMark label={OTHERS_WILL_READ} className={className} />;
 }

@@ -49,11 +49,16 @@ export const useIsMarkedShared = (threadRef: ScopedThreadRef | null): boolean =>
   useAtomValue(threadRef === null ? NOT_MARKED : markedSharedAtom(threadRef));
 
 /** Who can open a thread besides the viewer. */
-export function useThreadPeople(threadRef: ScopedThreadRef) {
-  const { environmentId, threadId } = threadRef;
-  const commons = useAtomValue(multiplayerEnvironment.stateAtom(environmentId));
-  const access = useAtomValue(multiplayerEnvironment.accessAtom(environmentId));
-  const guestShare = useThreadGuestShare(threadRef);
+export function useThreadPeople(threadRef: ScopedThreadRef | null, isDraft = false) {
+  const commons = useAtomValue(
+    threadRef === null ? NO_THREAD : multiplayerEnvironment.stateAtom(threadRef.environmentId),
+  );
+  // Drafts belong to a commons before they have thread details or individual invitations.
+  const thread = isDraft ? null : threadRef;
+  const access = useAtomValue(
+    thread === null ? NO_THREAD : multiplayerEnvironment.accessAtom(thread.environmentId),
+  );
+  const guestShare = useThreadGuestShare(thread);
   const now = useNowAfterDeadlines(
     [guestShare, ...(access?.entries ?? [])].flatMap((entry) =>
       entry?.expiresAt ? [Date.parse(entry.expiresAt)] : [],
@@ -62,8 +67,17 @@ export function useThreadPeople(threadRef: ScopedThreadRef) {
   return {
     commons,
     access,
-    people: threadPeople({ threadId, commons, access, guestShare, now }),
+    people:
+      thread === null
+        ? []
+        : threadPeople({ threadId: thread.threadId, commons, access, guestShare, now }),
   };
+}
+
+/** Whether anyone but the viewer can read the open thread. A commons counts, even with nobody in it yet. */
+export function useIsThreadShared(threadRef: ScopedThreadRef | null): boolean {
+  const { commons, people } = useThreadPeople(threadRef);
+  return commons !== null || people.length > 0;
 }
 
 export function readInviteAddress(environmentId: EnvironmentId): InviteAddress {

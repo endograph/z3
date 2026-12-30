@@ -24,6 +24,8 @@ export interface NavigationAction {
   readonly id: string;
   readonly title: string;
   readonly systemImage: string;
+  /** Any CSS color, in place of the bar's own. */
+  readonly tintColor?: string;
 }
 
 /** A row in the bar's "more" menu, reported by id through `setOnActionSelected`. */
