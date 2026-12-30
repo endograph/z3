@@ -316,22 +316,6 @@ function prepareInstaller(tree) {
     /<!-- Official mark[^]*?<\/svg>/u,
     `<text x="32" y="41" fill="#303034" font-family="Helvetica" font-size="22" font-weight="700">${NAME}</text>`,
   );
-  // The button that asks an agent to update the machines of Z3's own developer. The build fails if
-  // the sidebar starts to import more than this.
-  tree.write(
-    "apps/web/src/components/sidebar/foxnetReup.ts",
-    `export const useFoxnetReupTask = () => null;
-export const shouldRequestFoxnetReup = (_: unknown) => false;
-export const foxnetReupTooltip = (_: unknown) => "";
-export const foxnetReupConfirmationMessage = (_: unknown) => "";
-`,
-  );
-  replaceOnce(
-    tree,
-    "apps/web/src/components/sidebar/SidebarUpdatePill.tsx",
-    /"An agent picked it up[^"]*"\s*: "Sent to[^"]*"/u,
-    '"" : ""',
-  );
   // Only the installers for Windows and Linux use these, but every build would carry them.
   for (const unused of ["installer.nsh", "linux", "dmg/dmg-background-nightly.svg"]) {
     NodeFS.rmSync(NodePath.join(root, "apps/desktop/resources", unused), { recursive: true });
