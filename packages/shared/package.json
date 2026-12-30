@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./distribution": "./src/distribution.ts",
     "./memberIdentity": "./src/memberIdentity.ts",
     "./memberPqc": "./src/memberPqc.ts",
     "./emailAttestation": "./src/emailAttestation.ts",

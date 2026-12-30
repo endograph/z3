@@ -1,3 +1,17 @@
+# Z3
+
+Z3 is an independent customization of [T3 Code](https://github.com/pingdotgg/t3code).
+It adds a commons (a separate machine you share with people you invite),
+thread avatars, bots, and desktop and mobile shortcuts.
+
+Develop on `main`. See [Z3 development](z3/README.md) for the build tools,
+upstream rebases and release checkpoints. The original T3 Code documentation
+follows. Its downloads and hosted services are upstream's.
+
+Questions or feedback about Z3: [z3app@outlook.com](mailto:z3app@outlook.com).
+
+---
+
 <p align="center">
   <a href="https://t3.codes">
     <img src="./assets/prod/t3-black-web-icon-192x192.png" width="80" height="80" alt="T3 Code logo" />
