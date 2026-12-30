@@ -1,0 +1,231 @@
+/** The sign-in screens of the private beta. Temporary: see `cloud/betaPass.ts`. */
+import {
+  BETA_COPY,
+  mayNeedOwnerJoin,
+  ownerJoinAddress,
+} from "@t3tools/client-runtime/beta-sign-in";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { MultiplayerPeople } from "@t3tools/contracts/multiplayer";
+import { memberPairingUrl } from "@t3tools/client-runtime/member-link";
+import * as Option from "effect/Option";
+import { useGT, useMessages } from "gt-react";
+import { type ReactNode, useEffect, useId, useState, useSyncExternalStore } from "react";
+
+import { betaPass, betaSignIn, holdLinks } from "../../cloud/betaPass";
+import { requestConfirmDialog } from "../../confirmDialog";
+import { connectPairing } from "../../connection/onboarding";
+import { isElectron } from "../../env";
+import { usePreparedConnection } from "../../state/session";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { SettingsRow, SettingsSection } from "../settings/settingsLayout";
+import { Alert, AlertDescription } from "../ui/alert";
+import { Button } from "../ui/button";
+import { Input } from "../ui/input";
+import { StandalonePage, StandalonePageHeader } from "../ui/standalone-page";
+import { stackedThreadToast, toastManager } from "../ui/toast";
+import { MultiplayerItemRow } from "./MultiplayerItemRow";
+import { useMultiplayerAction } from "./useMultiplayerAction";
+import { COMMONS_APP_NAME } from "./z3App";
+
+const useBetaSignIn = () => useSyncExternalStore(betaSignIn.subscribe, betaSignIn.view);
+
+function HeldLinks() {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the browser hands the finished sign-in to the desktop bridge
+  useEffect(holdLinks, []);
+  return null;
+}
+
+/** Stands in front of the whole desktop app until someone signed in. */
+export function DesktopBetaGate({ children }: { readonly children: ReactNode }) {
+  const { screen } = useBetaSignIn();
+  if (!isElectron || screen === "open") return children;
+  return (
+    <>
+      <HeldLinks />
+      <div className="drag-region fixed inset-x-0 top-0 h-[var(--workspace-topbar-height)]" />
+      {screen === "wait" ? null : <SignInPage />}
+    </>
+  );
+}
+
+function SignInPage() {
+  const m = useMessages();
+  const { step, failure } = useBetaSignIn();
+  const [enteringCode, setEnteringCode] = useState(false);
+  const [code, setCode] = useState("");
+  const codeId = useId();
+  const busy = step === "busy" || step === "finishing";
+  const waiting = step === "browser";
+  return (
+    <StandalonePage>
+      <StandalonePageHeader
+        appName={COMMONS_APP_NAME}
+        title={m(BETA_COPY.title)}
+        description={m(BETA_COPY.intro)}
+      />
+      {enteringCode ? (
+        <form
+          className="mt-6 flex flex-col gap-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void betaSignIn.enterCode(code);
+          }}
+        >
+          <label className="text-sm font-medium" htmlFor={codeId}>
+            {m(BETA_COPY.code)}
+          </label>
+          <Input
+            id={codeId}
+            autoFocus
+            autoCapitalize="none"
+            autoComplete="off"
+            autoCorrect="off"
+            nativeInput
+            spellCheck={false}
+            value={code}
+            onChange={(event) => setCode(event.currentTarget.value)}
+          />
+          <div className="flex gap-2">
+            <Button type="submit" disabled={busy || code.trim() === ""}>
+              {m(BETA_COPY.submitCode)}
+            </Button>
+            <Button variant="ghost-muted" onClick={() => setEnteringCode(false)}>
+              {m(BETA_COPY.back)}
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <div className="mt-6 flex flex-col items-stretch gap-2">
+          <Button
+            autoFocus
+            size="xl"
+            variant={waiting ? "outline" : "default"}
+            disabled={busy}
+            onClick={() => void betaSignIn.signIn()}
+          >
+            {m(
+              step === "finishing"
+                ? BETA_COPY.finishing
+                : waiting
+                  ? BETA_COPY.signInAgain
+                  : BETA_COPY.signIn,
+            )}
+          </Button>
+        </div>
+      )}
+      <div aria-live="polite">
+        {waiting && !enteringCode ? (
+          <p className="mt-4 text-sm text-muted-foreground">{m(BETA_COPY.waiting)}</p>
+        ) : null}
+        {failure === null ? null : (
+          <Alert variant="error" className="mt-4">
+            <AlertDescription>{m(failure)}</AlertDescription>
+          </Alert>
+        )}
+      </div>
+      {!enteringCode ? (
+        <div className="mt-6 border-t border-border/70 pt-4">
+          <Button size="xs" variant="ghost-muted" onClick={() => setEnteringCode(true)}>
+            {m(BETA_COPY.openCode)}
+          </Button>
+        </div>
+      ) : null}
+    </StandalonePage>
+  );
+}
+
+/** In Settings, only for someone who signed in. */
+export function BetaAccountSection() {
+  const gt = useGT();
+  const m = useMessages();
+  const { status } = useBetaSignIn();
+  if (status !== "signed-in" && status !== "reviewer") return null;
+  const signOut = async () => {
+    const question = `${m(BETA_COPY.signOutTitle)}\n${m(BETA_COPY.signOutDetail)}`;
+    if (!(await requestConfirmDialog(question))) return;
+    await betaPass
+      .signOut()
+      .catch(() => toastManager.add({ type: "error", title: gt`Could not sign out. Try again.` }));
+  };
+  return (
+    <SettingsSection title={m(BETA_COPY.account)}>
+      <SettingsRow
+        title={m(status === "reviewer" ? BETA_COPY.reviewer : BETA_COPY.signedIn)}
+        control={
+          <Button size="xs" variant="outline" onClick={() => void signOut()}>
+            {m(BETA_COPY.signOut)}
+          </Button>
+        }
+      />
+    </SettingsSection>
+  );
+}
+
+/** Lets an owner whose device was paired with a plain code join again as themselves. */
+export function OwnerJoinRow({
+  environmentId,
+  people,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly people: MultiplayerPeople;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const { status } = useBetaSignIn();
+  const run = useMultiplayerAction(environmentId);
+  const connect = useAtomCommand(connectPairing, { reportFailure: false });
+  const [busy, setBusy] = useState(false);
+  const connection = Option.getOrUndefined(usePreparedConnection(environmentId));
+  if (connection === undefined || !mayNeedOwnerJoin(status, people)) return null;
+  const address = ownerJoinAddress(connection);
+  if (address === null)
+    return (
+      <MultiplayerItemRow
+        title={m(BETA_COPY.ownerTitle)}
+        description={gt`To join again as you, first connect this device to the commons at its own web address.`}
+      />
+    );
+  const reportFailure = (error: unknown) => {
+    const reason = thrownErrorMessage(error, m);
+    toastManager.add(
+      stackedThreadToast({
+        type: "error",
+        title: gt`That did not work`,
+        ...(reason === null ? {} : { description: reason }),
+      }),
+    );
+  };
+  const join = async () => {
+    const link = await run({ type: "device.link", memberId: people.me });
+    if (link?.token === undefined) return;
+    const pairingUrl = memberPairingUrl(address, link.token);
+    const result = await connect({ pairingUrl, expectedEnvironmentId: environmentId });
+    if (result._tag === "Success") {
+      toastManager.add({ type: "success", title: gt`This device joined as you` });
+    } else if (!isAtomCommandInterrupted(result)) {
+      reportFailure(squashAtomCommandFailure(result));
+    }
+  };
+  return (
+    <MultiplayerItemRow title={m(BETA_COPY.ownerTitle)} description={m(BETA_COPY.ownerDetail)}>
+      <Button
+        size="xs"
+        variant="outline"
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          void join()
+            .catch(reportFailure)
+            .finally(() => setBusy(false));
+        }}
+      >
+        {m(BETA_COPY.ownerJoin)}
+      </Button>
+    </MultiplayerItemRow>
+  );
+}
