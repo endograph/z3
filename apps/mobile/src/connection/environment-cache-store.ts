@@ -26,6 +26,7 @@ import {
   attachProjectFaviconDatabase,
   projectFaviconDatabaseCache,
 } from "../lib/projectFaviconDatabaseCache";
+import { attachThreadAvatarDatabase, clearThreadAvatarCache } from "../lib/threadAvatarCache";
 
 const yieldToScrollIdle = yieldToHostTimer.pipe(Effect.andThen(waitUntilScrollIdle));
 
@@ -141,6 +142,7 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* (
 ) {
   const database = yield* MobileDatabase.MobileDatabase;
   attachProjectFaviconDatabase(database);
+  attachThreadAvatarDatabase(database);
   const encodeStoredShellSnapshot = makeStoredShellSnapshotEncoder({
     yieldToHost: yieldToScrollIdle,
   });
@@ -367,6 +369,11 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* (
       serverConfigReuse.forget(environmentId);
       return Effect.promise(() => projectFaviconDatabaseCache.clearEnvironment(environmentId)).pipe(
         Effect.andThen(database.clearEnvironmentCache(environmentId)),
+        Effect.tap(() =>
+          Effect.sync(() => {
+            clearThreadAvatarCache(environmentId);
+          }),
+        ),
         Effect.mapError(mapDatabaseError("clear-environment")),
       );
     }),
