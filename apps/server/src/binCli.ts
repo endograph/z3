@@ -20,6 +20,7 @@ import type { acpMcpBridgeCommand, acpMcpCallCommand } from "./cli/acpMcpBridge.
 import type { appCommand } from "./cli/app.ts";
 import type { authCommand } from "./cli/auth.ts";
 import type { browserCommand } from "./cli/browser.ts";
+import type { checkPublicUrlCommand } from "./cli/checkPublicUrl.ts";
 import type { claudeHistoryCommand } from "./cli/claudeHistory.ts";
 import type { mcpCommand } from "./cli/connect.ts";
 import type { doctorCommand } from "./cli/doctor.ts";
@@ -143,6 +144,7 @@ type LoadedCliSubcommand =
   | typeof installCommand
   | typeof uninstallCommand
   | typeof serviceLauncherCommand
+  | typeof checkPublicUrlCommand
   | typeof claudeHistoryCommand
   | typeof speechWorkerCommand
   | typeof sshHelperCommand
@@ -287,6 +289,11 @@ function makeSubcommandEntries(
       load: () => import("./cli/uninstall.ts").then((m) => m.uninstallCommand),
     },
     serviceLauncherCommand,
+    {
+      name: "__public-url",
+      unlisted: true,
+      load: () => import("./cli/checkPublicUrl.ts").then((m) => m.checkPublicUrlCommand),
+    },
     {
       name: "__claude-history",
       unlisted: true,

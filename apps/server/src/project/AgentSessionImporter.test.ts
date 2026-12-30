@@ -614,7 +614,7 @@ it.effect("counts only new threads when re-importing cached and recovered transc
 it.effect("only the importing member may refresh a transcript in a commons", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    yield* MultiplayerStore.startShared(sql, "/workspace");
+    yield* MultiplayerStore.startShared(sql, "/workspace", []);
     const member = { id: MemberId.make("member"), name: "Member" };
     yield* sql`INSERT INTO shared_members (id, name) VALUES (${member.id}, ${member.name})`;
     const source = candidate(CODEX_MODEL_SELECTION, "shared-import");

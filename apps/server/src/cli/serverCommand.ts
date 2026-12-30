@@ -16,6 +16,7 @@ import { awaitServiceLauncherStop } from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
 import { stopOnLauncherLoss } from "../launcherWatch.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { parsePublicUrl } from "../multiplayer/publicUrl.ts";
 import { runServer } from "../serverStartup.ts";
 import * as AutomaticPort from "./automaticPort.ts";
 import {
@@ -38,6 +39,15 @@ class IncompatibleDatabaseError extends Schema.TaggedError<IncompatibleDatabaseE
   }
 }
 
+const readPublicUrl = Effect.fnUntraced(function* (flags: ReadonlyArray<string>) {
+  const fromEnv = (yield* Config.String("T3CODE_PUBLIC_URL").pipe(Config.withDefault(""))).trim();
+  const values = flags.length > 0 ? flags : fromEnv === "" ? [] : [fromEnv];
+  if (values.length === 0) return undefined;
+  const parsed = parsePublicUrl(values);
+  if ("problem" in parsed) return yield* new CliError.UserError({ cause: parsed.problem });
+  return { origins: parsed.origins, replacesRecorded: flags.length > 0 };
+});
+
 // Untraced: a span that lasts the whole process would parent everything the server does.
 const runServerCommand = Effect.fnUntraced(
   function* (
@@ -50,6 +60,7 @@ const runServerCommand = Effect.fnUntraced(
       readonly owner?: string | undefined;
       readonly allow?: ReadonlyArray<string>;
       readonly allowFile?: string | undefined;
+      readonly publicUrl?: ReadonlyArray<string>;
     },
   ) {
     // First: a supervisor can also stop the server while it is still starting.
@@ -64,11 +75,14 @@ const runServerCommand = Effect.fnUntraced(
         platform === "win32" ? import("../server.ts") : undefined,
       ]),
     );
+    const publicUrl =
+      options?.publicUrl === undefined ? undefined : yield* readPublicUrl(options.publicUrl);
     const logLevel = yield* GlobalFlag.LogLevel;
     const selectAutomaticPort = yield* AutomaticPort.make.pipe(Effect.provide(ProcessRunner.layer));
     const config = {
       ...(yield* resolveServerConfig(flags, logLevel, { ...options, selectAutomaticPort })),
       memberOwnerConfigured: options?.owner !== undefined,
+      publicUrl,
     };
     if (
       !options?.shared &&
@@ -180,6 +194,12 @@ export const serveCommand = Command.make("serve", {
     Flag.withDescription("JSON array of --allow strings."),
     Flag.optional,
   ),
+  publicUrl: Flag.String("public-url").pipe(
+    Flag.withDescription(
+      "The address people open, such as https://commons.example.com. Repeat it or separate several with commas. A new commons needs it, or `none` if it is reached only through T3 Connect or from this machine, and remembers it. T3CODE_PUBLIC_URL does the same, but never replaces an address a commons remembers.",
+    ),
+    Flag.atLeast(0),
+  ),
   // Services set up during the private beta may still pass it. It does nothing now.
   betaGate: Flag.String("beta-gate").pipe(Flag.withHidden, Flag.optional),
 }).pipe(
@@ -187,7 +207,7 @@ export const serveCommand = Command.make("serve", {
   Command.withDescription(
     "Run T3 Code in this terminal without opening a browser, and print pairing details. The background service runs this too, without printing them: pair with `t3 pair`. To set up access from your other devices, run `t3 up`.",
   ),
-  Command.withHandler(({ shared, owner, allow, allowFile, betaGate: _, ...flags }) =>
+  Command.withHandler(({ shared, owner, allow, allowFile, publicUrl, betaGate: _, ...flags }) =>
     runServerCommand(
       { ...flags, autoBootstrapProjectFromCwd: Option.none() },
       {
@@ -195,6 +215,7 @@ export const serveCommand = Command.make("serve", {
         owner: Option.getOrUndefined(owner),
         allow,
         allowFile: Option.getOrUndefined(allowFile),
+        publicUrl,
         startupPresentation: "headless",
         forceAutoBootstrapProjectFromCwd: false,
       },
