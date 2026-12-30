@@ -25,6 +25,7 @@ import {
   antigravityUserSkillDirectories,
   resolveAntigravityUserHome,
 } from "./Drivers/AntigravitySkills.ts";
+import * as CommonsSkills from "../multiplayer/CommonsSkills.ts";
 
 export const ANTIGRAVITY_AUTH_STDOUT_PREFIX =
   "Open the following link to authenticate the ACP server: ";
@@ -400,6 +401,7 @@ const syncAntigravityUserSkillsConfig = Effect.fn("syncAntigravityUserSkillsConf
   function* (input: {
     readonly profileDirectory: string;
     readonly userHome: string;
+    readonly commonsSkills: string | undefined;
   }): Effect.fn.Return<
     "synced" | "profile-owned" | "failed",
     never,
@@ -408,7 +410,13 @@ const syncAntigravityUserSkillsConfig = Effect.fn("syncAntigravityUserSkillsConf
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const userGemini = path.join(input.userHome, ".gemini");
-    const userSkillDirectories = antigravityUserSkillDirectories(path, userGemini);
+    // agy keeps the first skill of a name, so a copy someone installed wins over the last folder.
+    const userSkillDirectories = [
+      ...antigravityUserSkillDirectories(path, userGemini),
+      ...(input.commonsSkills === undefined
+        ? []
+        : [CommonsSkills.skillsDirectory(input.commonsSkills)]),
+    ];
     const userSkillsJson = path.join(userGemini, "config", "skills.json");
     const profileSkillsJson = path.join(input.profileDirectory, "config", "skills.json");
     const isType = (target: string, type: FileSystem.File.Type) =>
@@ -662,6 +670,8 @@ export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(
   readonly platform?: NodeJS.Platform;
   readonly auth?: AntigravityAuthConfig;
   readonly userHome?: string;
+  /** See `CommonsSkills.pluginDirectory`. */
+  readonly commonsSkills?: string | undefined;
 }) {
   const auth = input.auth ?? ANTIGRAVITY_PERSONAL_AUTH;
   const fs = yield* FileSystem.FileSystem;
@@ -791,6 +801,7 @@ export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(
   const skillsSync = yield* syncAntigravityUserSkillsConfig({
     profileDirectory: geminiHome,
     userHome,
+    commonsSkills: input.commonsSkills,
   });
   yield* linkAntigravityUserConfig({
     profileDirectory: geminiHome,

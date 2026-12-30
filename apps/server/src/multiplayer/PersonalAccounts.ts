@@ -30,6 +30,7 @@ import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as Settings from "../serverSettings.ts";
 import { rememberAccountFolder } from "./accountFolders.ts";
+import * as CommonsSkills from "./CommonsSkills.ts";
 import { CurrentPerson, type Person, runAs } from "./CurrentPerson.ts";
 import * as MultiplayerStore from "./MultiplayerStore.ts";
 
@@ -135,6 +136,8 @@ export class PersonalAccounts extends Context.Service<
           readonly current: Effect.Effect<Account>;
           readonly nobody: Account;
           readonly installations: PubSub.PubSub<InstallationChange>;
+          /** See `CommonsSkills.pluginDirectory`. */
+          readonly skills: string | undefined;
         }
       | undefined;
     /** Stops everything a removed person's sign-ins run and deletes them. */
@@ -170,6 +173,7 @@ export const layer = Layer.effect(
       shared: {
         nobody,
         installations: yield* PubSub.unbounded<InstallationChange>(),
+        skills: yield* CommonsSkills.install(stateDir),
         current: Effect.gen(function* () {
           const person = yield* CurrentPerson;
           if (person === undefined) return nobody;
@@ -306,6 +310,7 @@ const layerOwn = (account: Account, skills: string | undefined) => {
         ? undefined
         : "Not available in a commons, because it cannot keep people's sign-ins apart.",
     ),
+    Layer.succeed(CommonsSkills.pluginDirectory, skills),
     ServerSecretStore.layer.pipe(Layer.orDie),
     Layer.effect(Settings.ServerSettingsService, makePersonalSettings(Effect.succeed(account))),
   ).pipe(Layer.provideMerge(layerFolders));
@@ -436,7 +441,7 @@ export const perPerson = <Services, E, R, Over = never, Beside = never>(
             const layer = (options.beside ?? Layer.empty).pipe(
               Layer.provideMerge(base),
               Layer.provide(options.over?.(account) ?? Layer.empty),
-              Layer.provide(layerOwn(account, undefined)),
+              Layer.provide(layerOwn(account, shared.skills)),
             ) as Layer.Layer<Services, E, R>;
             return yield* Layer.buildWithMemoMap(layer, memo, account.scope).pipe(
               Effect.provideContext(context),
