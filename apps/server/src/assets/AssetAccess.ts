@@ -18,6 +18,7 @@ import {
 } from "@t3tools/contracts/assets";
 import { ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import { EnvironmentThemeId } from "@t3tools/contracts/server";
+import { ThreadAvatarAssetId } from "@t3tools/contracts/threadAvatarTag";
 import {
   hostPreviewMimeTypeFromExtension,
   isWorkspaceAudioPreviewPath,
@@ -52,6 +53,7 @@ import { findThemeBackground } from "../environmentTheme.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
+import { resolveThreadAvatarAssetPath } from "./ThreadAvatarStore.ts";
 import * as BuiltInDrivers from "../sourceControl/builtInDrivers.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
@@ -188,6 +190,12 @@ const AssetClaimsSchema = Schema.Union([
     version: Schema.Literal(1),
     kind: Schema.Literal("environment-theme-background"),
     themeId: EnvironmentThemeId,
+    expiresAt: Schema.Number,
+  }),
+  Schema.Struct({
+    version: Schema.Literal(1),
+    kind: Schema.Literal("thread-avatar"),
+    assetId: ThreadAvatarAssetId,
     expiresAt: Schema.Number,
   }),
   Schema.Struct({
@@ -962,6 +970,29 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
       fileName = `${input.resource.themeId}-background`;
       break;
     }
+    case "thread-avatar": {
+      const config = yield* ServerConfig.ServerConfig;
+      const avatarPath = resolveThreadAvatarAssetPath(config.stateDir, input.resource.assetId);
+      const info = avatarPath
+        ? yield* ProjectFaviconResolver.optionOnNotFound(fileSystem.stat(avatarPath)).pipe(
+            Effect.mapError(
+              (cause) =>
+                new AssetProjectFaviconInspectionError({ resource: input.resource, cause }),
+            ),
+          )
+        : Option.none();
+      if (Option.isNone(info) || info.value.type !== "File") {
+        return yield* new AssetProjectFaviconNotFoundError({ resource: input.resource });
+      }
+      claims = {
+        version: 1,
+        kind: "thread-avatar",
+        assetId: input.resource.assetId,
+        expiresAt,
+      };
+      fileName = input.resource.assetId;
+      break;
+    }
     case "native-app-icon": {
       claims = {
         version: 1,
@@ -993,7 +1024,11 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
     }
   }
 
-  if (claims.kind === "project-favicon" || claims.kind === "project-favicon-external") {
+  if (
+    claims.kind === "project-favicon" ||
+    claims.kind === "project-favicon-external" ||
+    claims.kind === "thread-avatar"
+  ) {
     const issuedAt = yield* Clock.currentTimeMillis;
     expiresAt =
       (Math.floor(issuedAt / PROJECT_FAVICON_TOKEN_BUCKET_MS) + 2) *
@@ -1146,6 +1181,12 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
       Effect.orElseSucceed(() => null),
     );
     return file ? ({ kind: "file", path: background.path, file } satisfies ResolvedAsset) : null;
+  }
+
+  if (claims.kind === "thread-avatar") {
+    const config = yield* ServerConfig.ServerConfig;
+    const avatarPath = resolveThreadAvatarAssetPath(config.stateDir, claims.assetId);
+    return avatarPath ? yield* projectFaviconAsset(avatarPath) : null;
   }
 
   if (claims.kind === "native-app-icon") {

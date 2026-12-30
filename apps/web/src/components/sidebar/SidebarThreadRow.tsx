@@ -157,6 +157,8 @@ import {
 } from "../Sidebar.snooze";
 import { useQuietThreadShell } from "../../state/entities";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
+import { ThreadAvatar } from "../ThreadAvatar";
+import { useThreadAvatar } from "../../threadAvatars";
 import { ThreadSearchMatchExcerpt } from "../ThreadSearchMatch";
 import { makeWorkspaceFileDropHandlers } from "../chat/workspaceFileDrop";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
@@ -1540,6 +1542,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     (["top", "middle", "bottom"] as const).some((line) =>
       layout[line].some((token) => token.id === "title" && token.form === "wrap"),
     );
+  const resolvedAvatar = useThreadAvatar(threadKey, thread.title, thread.source?.tags);
   const title = isRenaming ? (
     <ThreadRenameInput
       title={renamingTitle}
@@ -1719,7 +1722,15 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   );
   // Components are created here rather than in itemNode, where the compiler cannot cache them:
   // a fresh element would re-render each one whenever the row does.
-  const projectFavicon = props.project ? (
+  const projectFavicon = resolvedAvatar ? (
+    <ThreadAvatar
+      avatar={resolvedAvatar.avatar}
+      environmentId={thread.environmentId}
+      project={props.project}
+      showProjectBadge
+      badgeClassName="group-hover/sidebar-row:bg-sidebar-row-hover group-hover/sidebar-row:ring-sidebar-row-hover"
+    />
+  ) : props.project ? (
     <ProjectFavicon
       project={props.project}
       fallbackProjects={projectIconFallbacks}
@@ -2186,7 +2197,20 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         >
           {/* `contents` keeps one-line rows a single flex row. */}
           <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
-            {inFolder || !shows("projectIcon") ? null : (
+            {/* foxnet thread-avatars: in a folder, or with the project icon hidden, a
+                custom avatar shows without its project badge. */}
+            {inFolder || !shows("projectIcon") ? (
+              resolvedAvatar ? (
+                <span className="flex shrink-0 items-center">
+                  <ThreadAvatar
+                    avatar={resolvedAvatar.avatar}
+                    environmentId={thread.environmentId}
+                    project={null}
+                    showProjectBadge={false}
+                  />
+                </span>
+              ) : null
+            ) : (
               <span
                 className={cn(
                   "flex shrink-0 items-center transition-opacity",
@@ -2194,7 +2218,15 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     DIMMED_PROJECT_ICON_CLASS_NAME,
                 )}
               >
-                {props.project ? (
+                {resolvedAvatar ? (
+                  <ThreadAvatar
+                    avatar={resolvedAvatar.avatar}
+                    environmentId={thread.environmentId}
+                    project={props.project}
+                    showProjectBadge
+                    badgeClassName="group-hover/sidebar-row:bg-sidebar-row-hover group-hover/sidebar-row:ring-sidebar-row-hover"
+                  />
+                ) : props.project ? (
                   <ProjectFavicon
                     project={props.project}
                     fallbackProjects={projectIconFallbacks}
@@ -2678,6 +2710,11 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
     threadId: thread.id,
   });
   const terminalStatus = terminalStatusFromRunningIds(runningTerminalIds, messages);
+  const resolvedAvatar = useThreadAvatar(
+    scopedThreadKey(threadRef),
+    thread.title,
+    thread.source?.tags,
+  );
   const [isFileDragOver, setIsFileDragOver] = useState(false);
   const onFileDropThreads = props.onFileDropThreads;
   const fileDropHandlers = makeWorkspaceFileDropHandlers({
@@ -2757,7 +2794,22 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
           />
         }
       >
-        {props.project ? (
+        {resolvedAvatar ? (
+          <ThreadAvatar
+            avatar={resolvedAvatar.avatar}
+            environmentId={thread.environmentId}
+            project={props.project}
+            showProjectBadge
+            className={cn(
+              "transition-opacity",
+              props.isSettled &&
+                !props.isRouteActive &&
+                !props.isHighlighted &&
+                "opacity-40 grayscale group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0",
+            )}
+            badgeClassName="group-hover/sidebar-row:bg-sidebar-row-hover group-hover/sidebar-row:ring-sidebar-row-hover"
+          />
+        ) : props.project ? (
           <ProjectFavicon
             project={props.project}
             fallbackProjects={projectIconFallbacks}

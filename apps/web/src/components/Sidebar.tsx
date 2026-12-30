@@ -270,6 +270,8 @@ import { SidebarPointerSensor } from "./Sidebar.pointer";
 import { createSidebarListMotion } from "./Sidebar.motion";
 import { createSidebarShiftGuard } from "./Sidebar.shiftGuard";
 import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "./Sidebar.snooze";
+import { requestThreadAvatar } from "./threadAvatarDialogState";
+import { getThreadAvatar, saveThreadAvatar } from "../threadAvatars";
 import { useStableCallback } from "../hooks/useStableCallback";
 import {
   resolveSidebarRouteReveal,
@@ -1109,6 +1111,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const setThreadGroup = useOrchestrationCommand(threadEnvironment.setGroup, {
     reportFailure: false,
   });
+  const setThreadTag = useOrchestrationCommand(threadEnvironment.setTag, {
+    reportFailure: false,
+  });
   const { copyToClipboard: copyPathToClipboard } = useCopyToClipboard<{ path: string }>({
     onError: (error) => {
       toastManager.add(
@@ -1184,6 +1189,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const [optimisticDrop, setOptimisticDrop] = useState<SidebarOptimisticDrop | null>(null);
   const threadSearchInputRef = useRef<HTMLInputElement>(null);
   const clearSearchHistoryRef = useRef<HTMLButtonElement>(null);
+  // The field shows only while it has focus or a query; a button opens it.
+  const [searchFocused, setSearchFocused] = useState(false);
   const projectScopeTriggerRef = useRef<HTMLButtonElement>(null);
   // Recent searches cover the threads, so only a click or ArrowDown opens them. Focus alone,
   // as when tabbing through the header or clearing the field, leaves the threads showing.
@@ -3688,6 +3695,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 ...(threadKey === routeThreadKey
                   ? { shortcutLabel: (command) => shortcutLabelForCommand(keybindings, command) }
                   : {}),
+                hasCustomAvatar: getThreadAvatar(threadKey, thread.source?.tags) !== null,
                 supports: {
                   settlement: configLoaded,
                   snooze: configLoaded,
@@ -3789,6 +3797,44 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           }
           case "rename":
             startThreadRename(threadRef, thread.title);
+            return;
+          case "avatar:set": {
+            const currentTags = thread.source?.tags;
+            const threadProjectGroup =
+              projectGroupsRef.current.find((project) =>
+                project.memberProjectRefs.some(
+                  (projectRef) =>
+                    projectRef.environmentId === thread.environmentId &&
+                    projectRef.projectId === thread.projectId,
+                ),
+              ) ?? null;
+            const canWriteTags =
+              configLoaded &&
+              readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope);
+            const picked = await requestThreadAvatar({
+              threadTitle: thread.title,
+              current: getThreadAvatar(threadKey, currentTags),
+              environmentId: threadRef.environmentId,
+              projectCwd: threadProjectGroup?.workspaceRoot ?? null,
+              projectName: threadProjectGroup?.displayName ?? null,
+              canUploadAsset: canWriteTags,
+            });
+            if (picked !== undefined) {
+              await saveThreadAvatar({
+                threadKey,
+                currentTags,
+                avatar: picked,
+                setServerTag: canWriteTags
+                  ? (tag, tagged) =>
+                      setThreadTag({
+                        environmentId: threadRef.environmentId,
+                        input: { threadId: threadRef.threadId, tag, tagged },
+                      })
+                  : undefined,
+              });
+            }
+            return;
+          }
             return;
           case "share-guest":
             openGuestShareDialog(threadRef);
@@ -4055,6 +4101,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               ) {
                 return;
               }
+              setSearchFocused(false);
               setRecentSearchesOpen(false);
               if (showRecentSearches) clearSearchHighlight();
             }}
@@ -4088,6 +4135,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               searchInputRef={threadSearchInputRef}
               searchQuery={threadSearchQuery}
               onSearchQueryChange={changeThreadSearch}
+              onSearchFocus={() => setSearchFocused(true)}
               onSearchClick={() => {
                 if (!isSearchingThreads && recentSearches.length > 0) setRecentSearchesOpen(true);
               }}
@@ -4147,6 +4195,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   variant="ghost-muted"
                   onPointerDown={(event) => event.preventDefault()}
                   onBlur={() => {
+                    setSearchFocused(false);
                     setRecentSearchesOpen(false);
                     clearSearchHighlight();
                   }}
