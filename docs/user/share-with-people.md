@@ -39,6 +39,8 @@ Whoever pairs this way owns the commons.
 
 For Git, GitHub and everything else that is not a coding agent, one login serves everybody: every agent, terminal, commit and pull request here uses it. Take accounts made for this commons, not anyone's personal ones, and give them access to only what the work needs. You can also [limit what a tool does there](#limit-a-command-line-tool).
 
+For GitHub you can also do without an account: ask an agent there to connect the commons to your organization's repositories. Claude, Codex and Antigravity come with a `github-commons` skill for this in a commons. It has them set up a private GitHub App that your organization owns, and you confirm it on GitHub. To change how it works, install your own skill with that name; yours is then used instead.
+
 To provision the owner without printing an administrative pairing secret, use **Copy my public key** on each owner device and pass the comma-separated identifiers to `--owner` on every start. On the web, copy the key from the bottom of the sign-in page of the commons, using the browser profile you will keep. On phones, use **Add environment**, or open a key or email invitation. To preauthorize people, repeat `--allow` or supply a JSON array of the same strings with `--allow-file`.
 
 ```sh
@@ -100,6 +102,8 @@ If the commons has a **Purpose**, your agents see it when they look up the envir
 The link goes one way: nothing in the commons can start work or open files on your computer through T3 Code. The one thing it can ask for is a tool from [your own MCP servers](#your-own-mcp-servers). A commons cannot link to others at all, and only its people's own links can connect to it; other apps cannot.
 
 In **Settings → Sharing & access → People** of the commons on your computer, you can also unlink or change **Add other devices automatically**. Existing links keep this setting off until you turn it on. On a phone you can unlink a computer or replace a link while joining. For links between personal machines, automatic enrollment is optional and requires full access.
+
+With a full-access link, an agent on your own computer can also send a committed local branch to the commons without signing the commons in to GitHub, and bring back branches pushed there for review before you push or open a pull request from your own computer. The first send of each branch asks for your approval because everyone in the commons can read its full reachable history. Uncommitted changes, Git LFS files and submodules are not sent. This suits a commons that lasts only as long as one piece of work. For a lasting one, [connect the commons to GitHub](#set-up-the-machine) instead. In a project sent this way, `git push origin` keeps going to the commons, not to GitHub.
 
 ## Work beside each other
 
