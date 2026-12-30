@@ -3,7 +3,7 @@
 ## Branches and builds
 
 Develop on `main` or a branch off it. Land each feature or fix as one commit that explains what
-must stay true. Between rewrites, [merge upstream releases](#merging-an-upstream-release).
+must stay true. [Merge upstream releases](#merging-an-upstream-release).
 
 `current` names what is deployed. Only [tagged releases](desktop-release.md#ephemeral-builds-and-tagged-releases)
 get a version tag. The old tools history is on `archive/tools-main`.
@@ -50,7 +50,12 @@ hooks, so the builder and the signed Mac build also refuse a commit on `main` th
 
 ## Rewriting the stack
 
-Only rewrite on the maintainer's explicit request. Fetch both remotes, record the exact
+For now, fold and rebase right before a tagged release or as part of an upstream update, when no
+other work is open. Between those, only add commits. Every open branch has to move after a rewrite,
+so tell its owner. Once Z3 is stable and has a few users, the maintainer ends this phase: then merge
+upstream releases and never rewrite `main`.
+
+Fetch both remotes, record the exact
 `origin/main` tip as `old` and tag it under a fresh `history/<date>-<name>` before replacing it.
 Choose the agreed commit on upstream `main` as the base. Integrate any upstream changes separately
 first so the rewrite itself can preserve every file.
@@ -189,7 +194,8 @@ code at each start unless you supply `--owner`. Keep pairing secrets out of the 
 
 ## Merging an upstream release
 
-For routine updates, merge a published release.
+For routine updates, merge a published release. While `main` is still rewritten, finish by
+[rewriting the stack](#rewriting-the-stack) onto the new release, with the merged files unchanged.
 Work in a worktree of its own, so `main` stays usable. V has no leading v, and `<build>` is its last
 number.
 
