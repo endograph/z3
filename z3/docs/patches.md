@@ -38,6 +38,27 @@ Require `git diff --exit-code "$old" HEAD` to show identical files. Publish the 
 `git push --force-with-lease=refs/heads/main:"$old" origin HEAD:refs/heads/main`.
 If the lease fails, account for the new work before trying again.
 
+## Name and artwork
+
+The repository keeps T3 Code's name, so a merge has nothing to resolve there. `z3/brand/brand.mjs` turns a
+build's own copy of the source into Z3: the public Mac app, the server, web and desktop client builds,
+and the iPhone builds all run it.
+
+- `config.mjs` has the name, links, artwork, stores and which upstream features each build keeps. The
+  step writes them to `packages/shared/src/distribution.ts`, which is `null` in the repository. App code
+  asks `hasFeature`, never which build it is.
+- `rename.mjs` decides which mentions of T3 Code change. T3 Connect, T3 Chat, T3 accounts, the GitHub app
+  and names that other programs compare with stay.
+- `brand.mjs` has a short list of what a text rule cannot do. If it stops with "expected text not
+  found", upstream changed that file: update the list.
+- `check.mjs` only reads. Each build runs it on what it made and stops at T3 Code's name or icons, or at a
+  name that must not be Z3's. A sentence that should keep T3 Code's name goes in `KEEP_COPY`.
+
+`apps/web/public/z3-mark.svg` is the logo without its tile, and `z3-mark-small.svg` has shorter tails
+for text size. The phone's PNGs are renders of them. Tab icons have no tile either: `favicon-*.png` in
+`assets/foxnet/z3` are renders of the two SVGs there, and the step puts a version in their address so
+that browsers fetch a changed one. Home screen, installed web app and Dock icons keep the dark tile.
+
 ## The private beta
 
 `T3CODE_BETA_PASS_ISSUER` and `T3CODE_BETA_PASS_PUBLIC_KEYS` in `z3/.env` turn on the sign-in of the

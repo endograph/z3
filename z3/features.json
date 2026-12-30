@@ -24,6 +24,7 @@
     "personal-mcp": "A hosted MCP server someone adds to a project on their own server also works in their threads for that project in a commons they linked. Their server keeps the sign-in and makes each call.",
     "private-beta": "The email sign-in that installed apps require during the private beta. Servers never ask for it. See infra/relay/email-attester.md.",
     "explore": "The Explore page for environments, people and projects.",
-    "outside-reader": "The owner can authorize an outside app to list, search and read threads as itself, then disconnect it under People."
+    "outside-reader": "The owner can authorize an outside app to list, search and read threads as itself, then disconnect it under People.",
+    "branding": "Apply the Z3 name and artwork to a build and check the result in z3/brand."
   }
 }

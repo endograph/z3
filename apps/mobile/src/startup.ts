@@ -23,8 +23,7 @@ const EARLY_STARTUP_CAP_MS = 25;
 const CONNECTION_KICKOFF_YIELD_MS = 4;
 
 void SplashScreen.preventAutoHideAsync().catch(() => {});
-// The iOS splash shows the welcome art; Home fades in under it rather than cutting. Welcome
-// covers the splash with an identical first frame, so the fade is invisible there.
+// The iOS splash is the Z3 mark; Home and Welcome fade in under it rather than cutting.
 if (Platform.OS === "ios") SplashScreen.setOptions({ fade: true, duration: 250 });
 prewarmDpopProofKeyPair();
 

@@ -1,3 +1,4 @@
+import { hasFeature } from "@t3tools/shared/distribution";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@t3tools/contracts/chatAttachment";
 import {
@@ -306,7 +307,7 @@ export const make = Effect.gen(function* () {
       ignoredFileSearch: true,
       base64FileTransfer: true,
       windowsDrivePaths,
-      triage: true,
+      ...(hasFeature("triage") ? { triage: true } : {}),
       oneTimeSchedules: true,
       freshContext: true,
       scheduledTaskThreadModes: true,
@@ -348,7 +349,7 @@ export const make = Effect.gen(function* () {
       shellOlderSettled: true,
       wrappedHistory: true,
       htmlPreviewTheme: true,
-      agentFeedback: true,
+      ...(hasFeature("feedback") ? { agentFeedback: true } : {}),
       cloudMintKeyManifests: true,
       telemetryTiers: true,
       wsAckWindow: MAX_SOCKET_ACK_WINDOW,

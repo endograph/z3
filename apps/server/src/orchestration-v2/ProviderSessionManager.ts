@@ -1,4 +1,5 @@
 import * as NodeUtil from "node:util";
+import { hasFeature } from "@t3tools/shared/distribution";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
@@ -682,7 +683,9 @@ export const layerWithOptions = (
       const agentFeedbackMode = Option.isNone(serverSettings)
         ? Effect.succeed("off" as const)
         : serverSettings.value.getSettings.pipe(
-            Effect.map((settings) => settings.agentFeedback.mode),
+            Effect.map((settings) =>
+              hasFeature("feedback") ? settings.agentFeedback.mode : "off",
+            ),
             Effect.orElseSucceed(() => "off" as const),
           );
       const mcpProjectFor = (settings: ServerSettingsValue, thread: OrchestrationV2AppThread) => ({
