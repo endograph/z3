@@ -2372,6 +2372,31 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   }
   const primaryAction = swipeButton(buttons.primary ?? buttons.secondary);
   const secondaryAction = buttons.primary === null ? null : swipeButton(buttons.secondary);
+  // Only rows that offer Snooze. Random sits first when set, so this is the first Random option, else the first snooze option.
+  const quickSnoozePreset = swipeActions.secondary === "snooze" ? snoozePresets[0] : undefined;
+  const leadingAction = useMemo(
+    () =>
+      quickSnoozePreset === undefined
+        ? undefined
+        : {
+            accessibilityLabel: gt`Snooze ${{ title: thread.title }}: ${{ option: quickSnoozePreset.label }}`,
+            icon: quickSnoozePreset.id === "random" ? ("shuffle" as const) : ("clock" as const),
+            label: quickSnoozePreset.label,
+            onPress: () =>
+              handleMenuAction({ nativeEvent: { event: `snooze:${quickSnoozePreset.id}` } }),
+          },
+    [gt, handleMenuAction, quickSnoozePreset, thread.title],
+  );
+  const accessibilityActions = useMemo(
+    () =>
+      leadingAction === undefined
+        ? rowAccessibilityActions
+        : [
+            ...rowAccessibilityActions,
+            { name: "quickSnooze", label: leadingAction.accessibilityLabel },
+          ],
+    [leadingAction, rowAccessibilityActions],
+  );
   const canUseMenu =
     canOperateThread || (triageOnly && TRIAGE_MENU_ACTION_IDS.has(swipeActions.primary));
 
@@ -2665,12 +2690,14 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   const rowAccessibility = (swipe?: ThreadSwipeAccessibility) => ({
     accessibilityActions: [
       ...(variant === "card" || props.outline ? rowAccessibilityActions : slimAccessibilityActions),
+      ...(variant === "card" || props.outline ? accessibilityActions : slimAccessibilityActions),
       ...(swipe?.accessibilityActions ?? []),
     ],
     onAccessibilityAction: (event: AccessibilityActionEvent) => {
       if (event.nativeEvent.actionName === "openPullRequests") handleOpenPullRequests();
       if (event.nativeEvent.actionName === "openIssues") handleOpenIssues();
       if (event.nativeEvent.actionName === "dismissWoke") handleAcknowledgeWoke();
+      if (event.nativeEvent.actionName === "quickSnooze") leadingAction?.onPress();
       if (event.nativeEvent.actionName === "hostPressure" && hostPressure) {
         showThreadHostPressureNote(hostPressure);
       }
@@ -2916,6 +2943,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
           enableTrackpadSwipe
           fullSwipeAction={buttons.primary === null ? "none" : "primary"}
           fullSwipeWidth={props.fullSwipeWidth ?? windowWidth - 32}
+          leadingAction={leadingAction}
           listAnimatesLayout
           onDelete={handleDelete}
           onSwipeableClose={props.onSwipeableClose}

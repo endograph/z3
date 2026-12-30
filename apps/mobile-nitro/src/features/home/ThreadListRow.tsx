@@ -1578,6 +1578,19 @@ function ThreadListRowView(props: ThreadRowData) {
     const actions: SwipeActionSpec[] = [];
     if (buttons.primary !== null) actions.push(action(buttons.primary, "primary"));
     if (buttons.secondary !== null) actions.push(action(buttons.secondary, "secondary"));
+    const menu = canOperate ? resolveSnoozeMenu(defaults) : null;
+    const first = menu?.presets[0];
+    if (first) {
+      showSnoozeMenu("swipe", menu);
+      actions.push({
+        leading: true,
+        id: `snooze:${first.id}`,
+        title: first.label,
+        accessibilityLabel: m(msg`Snooze ${{ title: thread.title }}: ${{ option: first.label }}`),
+        systemImage: first.id === "random" ? "shuffle" : "clock",
+        tone: "primary",
+      });
+    }
     return actions;
   };
 
