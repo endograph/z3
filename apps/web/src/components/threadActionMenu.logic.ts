@@ -23,6 +23,7 @@ export type ThreadActionMenuId =
   | `snooze:${string}`
   | "unsnooze"
   | GroupMenuId
+  | "bot:toggle"
   | "rename"
   | "avatar:set"
   | "regenerate-title"
@@ -123,6 +124,8 @@ export interface ThreadActionMenuState {
   readonly autoSettleEnabled: boolean;
   readonly isSnoozed: boolean;
   readonly canSnoozeNow: boolean;
+  /** Whether this thread is marked as a first-class bot. Omit on surfaces that don't offer it. */
+  readonly isBot?: boolean;
   readonly isRegeneratingTitle: boolean;
   /** Archive rejects attached providers, so disable it while running. */
   readonly isRunning: boolean;
@@ -173,6 +176,7 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
     "hand-off",
     "popout",
     "avatar:set",
+    "bot:toggle",
     "new-thread-on-branch",
     "project-settings",
     "mark-unread",
@@ -505,6 +509,14 @@ export function buildSidebarThreadMenuItems(
         },
         organize,
       ),
+      ...(state.isBot !== undefined
+        ? [
+            {
+              id: "bot:toggle" as const,
+              label: state.isBot ? resolve(msg("Unmark as bot")) : resolve(msg("Mark as bot")),
+            },
+          ]
+        : []),
     ],
     [
       ...(state.canPopout
@@ -619,6 +631,14 @@ export function buildThreadActionMenuItems(
       : []),
     ...(state.grouped !== undefined
       ? buildGroupMenuItems({ grouped: state.grouped, groups: state.groups ?? [] }, resolve)
+      : []),
+    ...(state.isBot !== undefined
+      ? [
+          {
+            id: "bot:toggle" as const,
+            label: state.isBot ? resolve(msg("Unmark as bot")) : resolve(msg("Mark as bot")),
+          },
+        ]
       : []),
     {
       id: "rename",

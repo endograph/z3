@@ -59,7 +59,7 @@ const ThreadOrganizeAvatarInput = Schema.Union([
 
 const ThreadOrganizeTool = Tool.make("t3_thread_organize", {
   description:
-    "Pin, snooze, settle, archive, or mark a thread unread. Omit `threadId` for this thread, `snoozedUntil` to never wake. This thread settles or archives at turn end; a failed turn or queued message cancels it.",
+    "Pin, snooze, settle, archive, mark a thread unread, set/clear its avatar, or mark/unmark it as a bot. Omit `threadId` for this thread, `snoozedUntil` to never wake. `set_avatar` needs `avatar` (emoji, lucide icon + color, monogram + color, inline `svg`, or image `file` path: .svg/.png/.webp/.ico/.jpg/.avif/.gif/.icns). `mark_bot` tags the thread as a first-class bot (disabling auto-settle); `unmark_bot` removes bot status. This thread settles or archives at turn end; a failed turn or queued message cancels it.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
@@ -75,6 +75,8 @@ const ThreadOrganizeTool = Tool.make("t3_thread_organize", {
       "mark_unread",
       "set_avatar",
       "clear_avatar",
+      "mark_bot",
+      "unmark_bot",
     ]),
     snoozedUntil: Schema.optional(IsoDateTime),
     avatar: Schema.optional(ThreadOrganizeAvatarInput),

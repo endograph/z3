@@ -207,6 +207,33 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   );
 }
 
+[data-slot="sidebar-wrapper"] > [data-slot="sidebar-restore-edge"] {
+  top: calc(50% + 88px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-tide-tick] {
+    animation: tide-arrive 380ms ease-out;
+    transition: translate 300ms cubic-bezier(0.2, 1.35, 0.45, 1);
+  }
+}
+
+@keyframes tide-arrive {
+  from {
+    opacity: 0;
+    transform: translateX(var(--tide-edge));
+  }
+  45% {
+    transform: translateX(calc(-1 * var(--tide-edge)));
+  }
+  75% {
+    transform: translateX(calc(0.2 * var(--tide-edge)));
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
 /* The font tokens are declared outside the inline theme so utilities reference
    the variables and Settings -> Appearance can override them at runtime. The
    default stacks are mirrored in `appearanceFonts.ts`. */
