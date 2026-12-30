@@ -30,3 +30,8 @@ Prevent cancelled or older scopes from overwriting newer data.
 A subscription keeps a provider alive. [Background reads](../../packages/client-runtime/src/state/environmentThreads.ts)
 use bounded HTTP. Skip active readers, wait for pending saves and check freshness at write time.
 Preserve loaded history when refreshing the latest page.
+
+- Thread avatars and project icons follow the same lifetime as the cached projections: a view shows
+  the copy kept on the device, and
+  [`imageWarmer.ts`](../../packages/client-runtime/src/state/imageWarmer.ts) saves them while the
+  environment is connected. A view that shows only a minted asset URL goes blank offline.
