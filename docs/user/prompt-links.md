@@ -38,6 +38,10 @@ Opening a link on `app.t3.codes` asks whether to use the desktop/mobile app, the
 
 T3 Code strips invisible characters (such as zero-width and hidden tag characters) and warns you if a prompt contained them.
 
-## Share a thread
+## Thread and environment links
 
-**Copy thread** copies a link (`https://app.t3.codes/threads/<environment>/<thread>`) that opens in T3 Code on desktop, web, or mobile and pastes into any composer as a thread chip. Only someone connected to the machine running that thread can view it.
+**Copy link** in a thread's menu, on an environment's page and in its menu copies a link to it. The link lets nobody in: it opens only for people who already have access. To give someone access, [share the thread](./guest-links.md) or [the commons](./share-with-people.md#add-people) instead.
+
+- **Opening**: The link opens in Z3 on a Mac, iPhone or iPad. A link into a commons also opens in the browser, after signing in if needed. An environment link shows that environment and its threads. If your app is not connected to the environment, it says so.
+- **Pasting**: A thread link becomes a thread chip in the web and desktop composer, and on the phone.
+- **Addresses**: Links into a commons start with its own address. All others lead through a page that opens the app and never contain the address of your machine.

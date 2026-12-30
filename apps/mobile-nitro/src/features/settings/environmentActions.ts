@@ -32,6 +32,7 @@ import { useState } from "react";
 import { m, useMessages } from "../../i18n/messages.ts";
 import { copyText } from "../../platform/native.ts";
 import { relayEnvironmentDiscovery } from "../../state/cloud.ts";
+import { copyDestinationLink } from "../../state/copyLinks.ts";
 import { environmentCatalog, environmentPresentations } from "../../state/environments.ts";
 import { useAccessEnded } from "../../state/multiplayer.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
@@ -137,6 +138,9 @@ export async function runEnvironmentAction(
     case "rename":
       startRenaming(environmentId);
       page.onRename?.();
+      return true;
+    case "copy-link":
+      copyDestinationLink({ kind: "environment", environmentId });
       return true;
     case "copy-mcp-url":
       if (page.mcpUrl == null) return false;

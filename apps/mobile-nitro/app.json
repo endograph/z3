@@ -9,7 +9,8 @@
     "plugins": [
       "./bundler/stripImportMetaEnv.ts",
       "./bundler/buildCommit.ts",
-      "./bundler/betaPassValues.ts"
+      "./bundler/betaPassValues.ts",
+      "./bundler/linkHostValues.ts"
     ]
   }
 }

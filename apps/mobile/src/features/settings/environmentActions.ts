@@ -28,6 +28,7 @@ import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 
 import { environmentCatalog } from "../../connection/catalog";
+import { copyEnvironmentLink } from "../../lib/copyFeedback";
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { relayEnvironmentDiscovery } from "../../state/relay";
@@ -53,6 +54,7 @@ export function startRenaming(environmentId: EnvironmentId): void {
 /** Runs a row's or the page's action. */
 export function useEnvironmentActions() {
   const connections = useRemoteConnections();
+  const m = useMessages();
   return (
     action: EnvironmentAction,
     environmentId: EnvironmentId,
@@ -79,6 +81,9 @@ export function useEnvironmentActions() {
       case "rename":
         startRenaming(environmentId);
         page.onRename?.();
+        return;
+      case "copy-link":
+        void copyEnvironmentLink(environmentId, m);
         return;
       case "copy-mcp-url":
         if (page.mcpUrl != null) void tryCopyTextWithHaptic(page.mcpUrl, { target: "MCP URL" });

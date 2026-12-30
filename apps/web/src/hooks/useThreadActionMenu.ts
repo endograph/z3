@@ -57,7 +57,7 @@ import { followThreadDialog, readCanFollow } from "../state/threadFollows";
 import { usePrimaryEnvironmentId } from "../state/environments";
 import { readLocalApi } from "../localApi";
 import { settleAndAdvance, snoozeAndAdvance } from "../settleAndAdvance";
-import { configuredHostedAppUrl } from "../hostedPairing";
+import { writeCopyLink } from "../state/copyLinks";
 import {
   deriveLogicalProjectKeyFromSettings,
   derivePhysicalProjectKey,
@@ -500,7 +500,8 @@ export function useThreadActionMenu(input: {
           return;
         case "copy-thread":
           void copyThreadReference(
-            threadChipCopyTarget(threadRef, thread.title, configuredHostedAppUrl(), m),
+            threadChipCopyTarget(threadRef, thread.title, writeCopyLink, m),
+            { notifySuccess: true },
           );
           return;
         case "copy-thread-id":

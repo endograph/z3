@@ -90,6 +90,7 @@ import { McpAppFullscreenScreen } from "./features/threads/McpAppFullscreenScree
 import { ConnectionsRouteScreen } from "./features/connection/ConnectionsRouteScreen";
 import { WelcomeRouteScreen } from "./features/connection/WelcomeRouteScreen";
 import { WrappedRouteScreen } from "./features/wrapped/WrappedRouteScreen";
+import { EnvironmentLinkScreen } from "./features/home/EnvironmentLinkScreen";
 import { ConnectionsNewRouteScreen } from "./features/connection/ConnectionsNewRouteScreen";
 import { AddProjectDestinationRoute } from "./features/projects/AddProjectDestinationRoute";
 import {
@@ -957,6 +958,11 @@ const RootStackConfig = createWorkspaceStackNavigator({
       screen: BrowserPreviewRouteScreen,
       linking: `${THREAD_LINKING_PREFIX}/browser`,
       options: immersiveRoute({ fullWidth: true }),
+    }),
+    EnvironmentLink: createNativeStackScreen({
+      screen: EnvironmentLinkScreen,
+      linking: "environments/:environmentId",
+      options: pageRoute(),
     }),
     ThreadLocalPreview: createNativeStackScreen({
       screen: LocalPreviewRouteScreen,

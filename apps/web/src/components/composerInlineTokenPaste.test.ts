@@ -64,6 +64,10 @@ describe("importPastedComposerText", () => {
       "text/plain": String.raw`[Fix \[login\]](https://app.t3.codes/threads/env-1/thread-1)`,
     });
     expect(importPastedComposerText(withBrackets, importAll([]))).toBe(chip("Fix login"));
+    const launcher = clipboard({
+      "text/plain": "[Login](https://links.example/open#/threads/env-1/thread-1)",
+    });
+    expect(importPastedComposerText(launcher, importAll([]))).toBe(chip("Login"));
   });
 
   it("imports CRLF and CR clipboard text with LF line breaks", () => {

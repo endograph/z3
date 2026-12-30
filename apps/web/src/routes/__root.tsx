@@ -66,6 +66,7 @@ import {
 import { useUiStateStore } from "../uiStateStore";
 import { configureClientTracing } from "../observability/clientTracing";
 import { resolveInitialServerAuthGateState } from "../environments/primary";
+import { readSignInDestination } from "../signInDestination";
 import { GUEST_PAGE_PATH } from "../guestPage";
 import { hasHostedPairingRequest, isHostedStaticApp } from "../hostedPairing";
 import { useHostedPromptLinkLanding } from "../components/promptLinks/HostedPromptLinkLanding";
@@ -124,6 +125,14 @@ export const Route = createRootRoute({
     if (waitingLink !== undefined && location.pathname !== "/pair") {
       const { hash } = new URL(waitingLink.url);
       throw redirect({ to: "/pair", hash: hash.slice(1), replace: true });
+    }
+    // Before the thread link's own route moves on and the address no longer says where it led.
+    if (
+      authGateState.status === "requires-auth" &&
+      location.pathname !== "/pair" &&
+      readSignInDestination() !== null
+    ) {
+      throw redirect({ to: "/pair", replace: true });
     }
     if (authGateState.status === "authenticated") {
       // Idempotent, so every navigation can ask for it.
