@@ -7,8 +7,9 @@ import {
 import { msg } from "gt-i18n";
 import { useState } from "react";
 import { useMessages } from "../i18n/messages.ts";
-import { openAppLink } from "../navigation/rootNavigation.ts";
+import { openAppLink, openTabDetail } from "../navigation/rootNavigation.ts";
 import { exploreAtom } from "../state/explore.ts";
+import { sharedEnvironmentIdsAtom } from "../state/multiplayer.ts";
 import { GroupedSection } from "../ui/Grouped.tsx";
 import { SettingsPage, ActionRow, FieldRow, Note } from "./settings/controls.tsx";
 
@@ -21,6 +22,11 @@ export function ExploreScreen() {
   const [path, setPath] = useState<string[]>([]);
   const chosen = items.find((item) => item.key === path.at(-1));
   const sections = exploreSections(items, query, chosen);
+  const commons = useAtomValue(sharedEnvironmentIdsAtom);
+  const sharedId =
+    chosen?.kind === "environments" && commons.includes(chosen.environmentId)
+      ? chosen.environmentId
+      : null;
   return (
     <SettingsPage key={chosen?.key ?? "root"}>
       <GroupedSection title={m(msg("Explore"))}>
@@ -33,6 +39,13 @@ export function ExploreScreen() {
           />
         ) : (
           <FieldRow defaultValue={query} placeholder={m(msg("Search"))} onChange={setQuery} />
+        )}
+        {sharedId === null ? null : (
+          <ActionRow
+            icon="person.badge.plus"
+            title={m(msg({ context: "verb, lets people into a commons" })`Share`)}
+            onPress={() => openTabDetail("Chats", "ShareCommons", { environmentId: sharedId })}
+          />
         )}
       </GroupedSection>
       {sections.map(({ kind, items: entries }) => (

@@ -58,15 +58,23 @@ Send the host's `/join` URL to the owner, key holders, and email invitees. That 
 
 ## Add people
 
-Open **Settings → Sharing & access → People** of the commons. On the phone, **People** is also in **Settings** itself as soon as you are connected to a commons, and you tap a person for what you can do with them. Everything in this section works there too.
+Before you invite anyone, open **Settings → Sharing & access → People** of the commons. On the phone, **People** is also in **Settings** itself as soon as you are connected to a commons.
 
-1. Choose **Change name** for yourself, so that others see who you are.
+1. Choose **Change name** in the menu beside your own name, so that others see who you are.
 2. Under **Purpose**, write what this commons is for, who it is for, and what does and does not belong here. Everyone here can read it, and their agents use it to [choose where work belongs](#start-work-there-from-your-own-computer). Leave it empty if you don't need it.
 3. Under **Instructions for agents here**, write what every agent should know or avoid. This text is injected into every agent session in this commons, just like an `AGENTS.md` file. It guides agents and does not restrict them.
-4. Enter the person's name and choose **Email** (when email sign-in is set up) or **Invite link**. Under **More options**, you can also pin allowed public keys or require a one-time invite link alongside email/keys.
-5. Choose **Add person** and send them the link. The phone also shows it as a QR code and can share it with another app. A secret invitation works once for a day; send it privately. Without a secret, the link is the commons's `/join` URL and only opens sign-in.
 
-Until they use it, they show as **Not connected yet**. **New link** replaces a link that got lost.
+Then choose **Share**. It is at the top of the commons's page, in **People** and in the command palette. On the phone it is on the commons's page, under **Explore** or **Settings → Environments**.
+
+1. Type or paste the email addresses, one or a whole list. Commas, spaces and new lines all separate them, and `Sam Lee <sam@example.com>` works too. People who are already here are left out, and anything that is not an address stays in the field for you to correct.
+2. Check the suggested names, which everyone here sees, and add them. If someone could not be added, they stay in the list with the reason.
+3. Choose **Copy link** and send it to them. No email is sent. The link is the commons's `/join` URL: it is the same for everyone, keeps working, and lets in only people you added, so you can post it in a group chat.
+
+To add someone without an email address, choose **Invite someone without an email**. They get a link of their own, which works once for a day; send it privately. If email sign-in is not set up on the commons, this is the way to add everyone. Under **More options** you can also require such a link in addition to the email, or pin the public keys of one person.
+
+**People with access** lists everyone. Until someone joins, they show as **Not connected yet**. Only the owner sees the email addresses there. Each address belongs to one person, so remove that person before you add it again under another name. What you can do with someone is in the menu beside their name; on the phone, tap them. **New link** replaces a one-time link that got lost.
+
+Everyone in the commons can open **Share** to see who is there and copy the link, but only the owner can add and remove people.
 
 When you get such a link, open it. If the app doesn't open by itself, a page says which commons it is and asks where you want to use it. Nothing joins until you choose:
 
@@ -86,7 +94,7 @@ After joining, each device connects independently. If you replace a computer, op
 
 If you lose a device, sign it out of your linked computers first so it can’t rejoin automatically. In the commons, open **People → Your devices** and sign it out there too.
 
-If you remove the commons, open **Add environment** to add it again through a linked computer when available. Otherwise use an invitation. In a standalone browser, choose **Add your phone** (on a phone, **Add another device**), or later use **Add a device** in the People list.
+If you remove the commons, open **Add environment** to add it again through a linked computer when available. Otherwise use an invitation. In a standalone browser, choose **Add your phone** (on a phone, **Add another device**), or later use **Add a device** in the menu beside your name under **People**.
 
 Before your first message, [sign in to your own coding agents](#coding-agent-accounts). Nothing else needs setting up.
 

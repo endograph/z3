@@ -1,7 +1,7 @@
 import { supportsFollows } from "../../state/threadFollows.ts";
 import { watchLabel } from "@t3tools/client-runtime/state/thread-watches";
 import { canShareThreadAtom } from "../../state/threadSharing.ts";
-import { invitations } from "../../state/multiplayer.ts";
+import { invitations, sharedEnvironmentIdsAtom } from "../../state/multiplayer.ts";
 import { threadWatches } from "../../state/threadWatches.ts";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { threadCanChangeProject } from "@t3tools/client-runtime/state/peerLinks";
@@ -387,6 +387,7 @@ function OpenCommandPaletteContent() {
     appAtomRegistry.get(serverEnvironment.configValueAtom(triageEnvironmentId))?.environment
       .capabilities.triage === true;
   const canTriage = triagePermitted && triageCapable;
+  const commons = useAtomValue(sharedEnvironmentIdsAtom);
   const canShare = useAtomValue(canShareThreadAtom(activeThreadRef?.environmentId ?? null));
   const isInvited = useAtomValue(
     invitations.environmentsAtom,
@@ -586,6 +587,17 @@ function OpenCommandPaletteContent() {
       });
     }
 
+    for (const environmentId of commons) {
+      const environment = labelByEnvironmentId.get(environmentId) ?? environmentId;
+      actions.push({
+        key: `shareCommons:${environmentId}`,
+        kind: "action",
+        title: m(msg`Share ${{ environment }}…`),
+        searchTerms: ["share", "commons", "people", "invite", "add", "email", "link"],
+        run: () => openTabDetail("Chats", "ShareCommons", { environmentId }),
+      });
+    }
+
     if (activeThreadRef) {
       if (canFollow)
         actions.push({
@@ -715,6 +727,7 @@ function OpenCommandPaletteContent() {
     boringSidebarEnabled,
     canMoveWorkspace,
     canShare,
+    commons,
     isInvited,
     canTriage,
     labelByEnvironmentId,

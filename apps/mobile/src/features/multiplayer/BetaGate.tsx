@@ -34,7 +34,7 @@ import { SettingsSection } from "../settings/components/SettingsSection";
 import { betaPass, betaSignIn } from "./betaPass";
 import { useMultiplayerAction } from "./useMultiplayer";
 
-const useBetaSignIn = () => useSyncExternalStore(betaSignIn.subscribe, betaSignIn.view);
+export const useBetaSignIn = () => useSyncExternalStore(betaSignIn.subscribe, betaSignIn.view);
 
 /** Stands in front of the whole app until someone signed in. The splash covers the wait before. */
 export function BetaGate({ children }: { readonly children: ReactNode }) {

@@ -341,6 +341,12 @@ function Environment({ presentation }: { readonly presentation: EnvironmentPrese
         {isCommons && !isInvited ? (
           <SettingsSection separated>
             <ListRow
+              icon="square.and.arrow.up"
+              label={gt({ context: "verb, lets people into a commons" })`Share`}
+              disabled={!connected}
+              onPress={() => navigation.navigate("ShareCommons", { environmentId })}
+            />
+            <ListRow
               icon="person.badge.plus"
               label={gt`People`}
               description={gt`Who works in this commons`}

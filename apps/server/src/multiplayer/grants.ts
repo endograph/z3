@@ -84,6 +84,21 @@ export const emailHolder = Effect.fn("SharedGrants.emailHolder")(function* (
   return holder;
 });
 
+/** The email each person here signs in with, for the list of people. */
+export const memberEmails = Effect.fn("SharedGrants.memberEmails")(function* (
+  sql: SqlClient.SqlClient,
+) {
+  const now = DateTime.formatIso(yield* DateTime.now);
+  const rows = yield* sql<{
+    member_id: MemberId;
+    email: string;
+  }>`SELECT g.member_id,g.require_email AS email
+    FROM shared_grants g JOIN shared_members m ON m.id=g.member_id
+    WHERE g.require_email IS NOT NULL AND g.revoked_at IS NULL AND m.removed=0
+      AND (g.membership_expires_at IS NULL OR g.membership_expires_at>${now})`;
+  return new Map(rows.map((row) => [row.member_id, row.email]));
+});
+
 export const provision = Effect.fn("SharedGrants.provision")(function* (
   sql: SqlClient.SqlClient,
   owner: ReadonlyArray<string>,

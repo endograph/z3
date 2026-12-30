@@ -28,6 +28,7 @@ import { ThreadGroupDialogHost } from "../components/ThreadGroupDialog";
 import { ThreadPopoutHost } from "../components/ThreadPopoutHost";
 import { ThreadAvatarDialogHost } from "../components/ThreadAvatarDialog";
 import { SidebarBotsSyncHost } from "../sidebarBotsStore";
+import { ShareCommonsDialogHost } from "../components/multiplayer/ShareCommonsDialog";
 import { ShareThreadDialogHost } from "../components/multiplayer/ShareThreadDialog";
 import { ThreadWorkspaceDialogHost } from "../components/chat/ThreadWorkspaceDialog";
 import { ConfirmDialogHost } from "../components/ConfirmDialogHost";
@@ -235,6 +236,7 @@ function RootRouteBranch() {
       <ThreadAvatarDialogHost />
       <SidebarBotsSyncHost />
       <ShareThreadDialogHost />
+      <ShareCommonsDialogHost />
       <FollowThreadDialogHost />
       <ThreadHandoffDialogHost />
       <ThreadWorkspaceDialogHost />

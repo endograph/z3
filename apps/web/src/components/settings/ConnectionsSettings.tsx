@@ -1190,15 +1190,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
           {accessEnvironment?.connection.phase === "connected" ? (
             <SharedThreadsSettings environmentId={accessEnvironmentId} />
           ) : null}
-          <PeopleSettings
-            environmentId={accessEnvironmentId}
-            baseUrl={
-              isPrimaryAccess
-                ? window.location.origin
-                : (accessEnvironment?.displayUrl ?? window.location.origin)
-            }
-            {...searchableSetting("people")}
-          />
+          <PeopleSettings environmentId={accessEnvironmentId} {...searchableSetting("people")} />
           <SettingsSection
             {...searchableSetting("connections-environment")}
             title={
