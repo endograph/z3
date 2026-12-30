@@ -1,4 +1,5 @@
 import { canShareWithGuest } from "@t3tools/client-runtime/state/guest-share";
+import { supportsFollows } from "../../state/threadFollows.ts";
 import { watchLabel } from "@t3tools/client-runtime/state/thread-watches";
 import { threadWatches } from "../../state/threadWatches.ts";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
@@ -392,6 +393,7 @@ function OpenCommandPaletteContent() {
     serverEnvironment.configValueAtom(activeThreadRef?.environmentId ?? null),
     (config) => canShareWithGuest(guestSharePermitted, config ?? undefined),
   );
+  const canFollow = useAtomValue(supportsFollows);
   const watching = useAtomValue(threadWatches.watching(activeThreadRef));
   const canMoveWorkspace = useCanMoveThreadWorkspace(activeThreadRef?.environmentId ?? null);
 
@@ -579,6 +581,14 @@ function OpenCommandPaletteContent() {
     }
 
     if (activeThreadRef) {
+      if (canFollow)
+        actions.push({
+          key: "threadFollows",
+          kind: "action",
+          title: m(msg("Followed threads")),
+          searchTerms: ["follow", "unfollow"],
+          run: () => openTabDetail("Chats", "ThreadFollows", activeThreadRef),
+        });
       if (watching !== null)
         actions.push({
           key: "threadWatch",
@@ -695,6 +705,7 @@ function OpenCommandPaletteContent() {
     activeThread,
     activeThreadRef,
     watching,
+    canFollow,
     boringSidebarEnabled,
     canMoveWorkspace,
     shareWithGuestAllowed,

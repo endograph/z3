@@ -18,6 +18,7 @@ Shared vocabulary across T3 Code. Architecture and lifecycle constraints belong 
 | Commons        | An environment several invited people share, on a machine of its own. The code calls it shared.   |
 | Member         | A person's grant in one commons. The owner is a member too.                                       |
 | Guest          | Someone with a link to one thread. Guest access requires no environment membership.               |
+| Follow         | One-way link between threads: the follower hears what is new on its next turn or news starts one. |
 | T3 home        | The base data directory. Runtime state normally lives under its `userdata` directory.             |
 
 ## Orchestration
