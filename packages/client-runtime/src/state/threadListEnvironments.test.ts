@@ -1,3 +1,4 @@
+import * as DateTime from "effect/DateTime";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ServerConfig } from "@t3tools/contracts/server";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
@@ -5,6 +6,10 @@ import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { describe, expect, it } from "vite-plus/test";
 
+import {
+  resolveThreadListSnoozePresets,
+  resolveThreadListSnoozeMenuSelection,
+} from "./threadListLayout.ts";
 import { createThreadListEnvironmentsAtom } from "./threadListEnvironments.ts";
 
 function makeConfig(
@@ -40,6 +45,50 @@ function makeConfig(
 }
 
 describe("createThreadListEnvironmentsAtom", () => {
+  it("updates quick snooze when only one host enables Random and rolls on selection", () => {
+    const id = EnvironmentId.make("one");
+    const config = makeConfig({
+      snoozePresets: [
+        { kind: "after", minutes: 30 },
+        { kind: "after", minutes: 90 },
+      ],
+    });
+    const configs = Atom.make(new Map([[id, config]]));
+    const registry = AtomRegistry.make();
+    const list = createThreadListEnvironmentsAtom(configs, Atom.make([id]));
+    registry.mount(list);
+    try {
+      const now = DateTime.toDateUtc(DateTime.makeUnsafe("2026-01-01T12:00:00Z"));
+      const menu = () => registry.get(list).snoozePresetsByEnvironmentId.get(id);
+      const before = menu();
+      registry.set(
+        configs,
+        new Map([[id, { ...config, settings: { ...config.settings, snoozeRandomOption: true } }]]),
+      );
+      const presets = menu();
+      expect(presets).not.toBe(before);
+      const displayedPresets = resolveThreadListSnoozePresets({
+        secondary: "snooze",
+        now: now.toISOString(),
+        presets,
+      });
+      expect(displayedPresets[0]?.id).toBe("random");
+      const pick = resolveThreadListSnoozeMenuSelection({
+        event: "snooze:random",
+        displayedPresets,
+        now,
+        presets,
+      });
+      expect(pick._tag).toBe("selected");
+      if (pick._tag === "selected") {
+        const minutes = (Date.parse(pick.preset.snoozedUntil) - now.getTime()) / 60000;
+        expect(minutes).toBeGreaterThanOrEqual(30);
+        expect(minutes).toBeLessThanOrEqual(90);
+      }
+    } finally {
+      registry.dispose();
+    }
+  });
   it("keeps the 8 unaffected collections stable as 12 hosts connect one at a time", () => {
     const hostIds = Array.from({ length: 12 }, (_, index) =>
       EnvironmentId.make(`host-${String(index + 1).padStart(2, "0")}`),
@@ -279,9 +328,10 @@ describe("createThreadListEnvironmentsAtom", () => {
       expect(afterSnooze.snoozePresetsByEnvironmentId).not.toBe(
         afterCapability.snoozePresetsByEnvironmentId,
       );
-      expect(afterSnooze.snoozePresetsByEnvironmentId.get(hostA)).toEqual([
-        { kind: "at", day: "tomorrow", time: "09:00" },
-      ]);
+      expect(afterSnooze.snoozePresetsByEnvironmentId.get(hostA)).toEqual({
+        random: false,
+        presets: [{ kind: "at", day: "tomorrow", time: "09:00" }],
+      });
       expect(afterSnooze.snoozePresetsByEnvironmentId.get(hostB)).toBe(
         afterCapability.snoozePresetsByEnvironmentId.get(hostB),
       );
@@ -313,7 +363,10 @@ describe("createThreadListEnvironmentsAtom", () => {
         ]),
       );
       const afterSnoozeEmpty = registry.get(environmentsAtom);
-      expect(afterSnoozeEmpty.snoozePresetsByEnvironmentId.get(hostA)).toEqual([]);
+      expect(afterSnoozeEmpty.snoozePresetsByEnvironmentId.get(hostA)).toEqual({
+        presets: [],
+        random: false,
+      });
 
       // 5. Adding a disconnected host without auto-settle opt-out keeps opt-out and reorder sets stable.
       const configC = makeConfig({ machine: "server", threadAutoSettleOptOut: false });

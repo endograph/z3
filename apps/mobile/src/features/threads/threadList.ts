@@ -1,14 +1,12 @@
 import {
+  resolveThreadListSnoozePresets,
   THREAD_LIST_SETTLED_PAGE_COUNT,
   type ThreadListRowItem as SharedThreadListRowItem,
   type ThreadListVariant,
 } from "@t3tools/client-runtime/state/thread-list";
-import {
-  resolveSnoozePresets,
-  type SnoozePreset,
-} from "@t3tools/client-runtime/state/thread-settled";
+import { type SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
+import type { SnoozeMenuSettings } from "@t3tools/client-runtime/state/thread-settled";
 import { mSource, msg, part as gtPart, plural } from "gt-react-native";
 
 import type { MessageResolver } from "../../i18n/messages";
@@ -30,22 +28,22 @@ export function isThreadListRowItem(value: { readonly type: string }): value is 
 }
 
 export function resolveThreadListSnoozePresetsByEnvironment(
-  presetsByEnvironment: ReadonlyMap<EnvironmentId, ReadonlyArray<SnoozePresetSetting> | undefined>,
+  presetsByEnvironment: ReadonlyMap<EnvironmentId, SnoozeMenuSettings | undefined>,
   now: string,
   resolve: MessageResolver,
   // Keep the memo keyed to the catalog even if its resolver retains its identity.
   _locale: string,
 ): ReadonlyMap<EnvironmentId, ReadonlyArray<SnoozePreset>> {
-  const bySettings = new Map<
-    ReadonlyArray<SnoozePresetSetting> | undefined,
-    ReadonlyArray<SnoozePreset>
-  >();
-  const date = new Date(now);
+  const bySettings = new Map<SnoozeMenuSettings | undefined, ReadonlyArray<SnoozePreset>>();
+
   return new Map(
     Array.from(presetsByEnvironment, ([environmentId, settings]) => {
       let presets = bySettings.get(settings);
       if (!presets) {
-        presets = resolveSnoozePresets(date, settings ? { presets: settings } : {}, resolve);
+        presets = resolveThreadListSnoozePresets(
+          { secondary: "snooze", now, presets: settings },
+          resolve,
+        );
         bySettings.set(settings, presets);
       }
       return [environmentId, presets];

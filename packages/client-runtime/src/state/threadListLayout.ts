@@ -20,7 +20,7 @@ import {
   isListedThreadLineage,
   isProviderNativeSubagentThread,
 } from "@t3tools/contracts/orchestrationV2";
-import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
+
 import { foldSearchQuery } from "@t3tools/shared/paletteSearch";
 import * as Schema from "effect/Schema";
 import { mSource, msg, type M } from "gt-i18n";
@@ -60,6 +60,8 @@ import {
   snoozeWakeLabel,
   threadWokeAt,
   type SnoozePreset,
+  type SnoozeMenuSettings,
+  RANDOM_SNOOZE_ID,
 } from "./threadSettled.ts";
 import { resolveSettledThreadTimestamp, resolveThreadActivityTimestamp } from "./threadSort.ts";
 import {
@@ -160,13 +162,21 @@ export function threadTitleActions(thread: EnvironmentThreadShell, now: string) 
   } as const;
 }
 
-export function threadTitleSnoozes(now: Date, presets: readonly SnoozePresetSetting[], resolve: M) {
-  const shown = resolveSnoozePresets(now, { presets }, resolve);
+// The first mobile menu item is also the right-swipe action.
+function mobilePresets(now: Date, settings: SnoozeMenuSettings | undefined, resolve: M) {
+  const shown = resolveSnoozePresets(now, settings, resolve);
+  const random = shown.find((preset) => preset.id === RANDOM_SNOOZE_ID);
+  return random ? [random, ...shown.filter((preset) => preset !== random)] : shown;
+}
+
+export function threadTitleSnoozes(now: Date, settings: SnoozeMenuSettings, resolve: M) {
+  const shown = mobilePresets(now, settings, resolve);
   return shown.map(({ id, label, whenLabel }) => ({
     id,
     title: label,
     subtitle: whenLabel,
-    pick: () => pickSnoozePreset({ id, shown, now: new Date(), presets, resolve })?.snoozedUntil,
+    pick: () =>
+      pickSnoozePreset({ id, shown, now: new Date(), ...settings, resolve })?.snoozedUntil,
   }));
 }
 
@@ -179,24 +189,20 @@ export function resolveThreadListSnoozePresets(
   input: {
     readonly secondary: "snooze" | null;
     readonly now: string;
-    readonly presets: ReadonlyArray<SnoozePresetSetting> | undefined;
+    readonly presets: SnoozeMenuSettings | undefined;
   },
   resolve: M = mSource,
 ): ReadonlyArray<SnoozePreset> {
   return input.secondary === "snooze"
-    ? resolveSnoozePresets(new Date(input.now), presetOptions(input.presets), resolve)
+    ? mobilePresets(new Date(input.now), input.presets, resolve)
     : [];
-}
-
-function presetOptions(presets: ReadonlyArray<SnoozePresetSetting> | undefined) {
-  return presets ? { presets } : {};
 }
 
 export function resolveThreadListSnoozeMenuSelection(input: {
   readonly event: string;
   readonly displayedPresets: ReadonlyArray<SnoozePreset>;
   readonly now: Date;
-  readonly presets: ReadonlyArray<SnoozePresetSetting> | undefined;
+  readonly presets: SnoozeMenuSettings | undefined;
   readonly resolve?: M;
 }):
   | { readonly _tag: "selected"; readonly preset: SnoozePreset }
@@ -207,7 +213,7 @@ export function resolveThreadListSnoozeMenuSelection(input: {
     shown: input.displayedPresets,
     id: input.event.slice("snooze:".length),
     now: input.now,
-    ...presetOptions(input.presets),
+    ...input.presets,
     resolve: input.resolve ?? mSource,
   });
   return preset ? { _tag: "selected", preset } : { _tag: "expired" };
