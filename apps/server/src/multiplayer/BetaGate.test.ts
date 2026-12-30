@@ -244,7 +244,10 @@ it.effect("an app needs an owner with a pass to let it in, and none of its own a
     // The owner's pass runs out. The app stays until it is disconnected or its token expires.
     yield* gate.clear(owner);
     expect(yield* oauth.approvingSession(request, authorization)).toBeUndefined();
-    expect(yield* first).toMatchObject({ commonsApp: "Claude", access: "read-only" });
+    expect(yield* first).toMatchObject({
+      commonsApp: { name: "Claude", canComment: false },
+      access: "read-only",
+    });
     yield* gate.clear(`session:${sessionId}`);
     expect(yield* Effect.flip(first)).toMatchObject(refused);
     yield* TestClock.adjust("29 days");
