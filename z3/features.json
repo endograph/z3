@@ -28,6 +28,7 @@
     "branding": "Apply the Z3 name and artwork to a build and check the result in z3/brand.",
     "releases": "Build server and client bundles from a checked upstream release or a verified commit between releases.",
     "mobile-releases": "Prepare, build and distribute iOS releases.",
-    "desktop-releases": "Install Z3 beside T3 Code, keep existing profiles and update from one release track even before sign-in."
+    "desktop-releases": "Install Z3 beside T3 Code, keep existing profiles and update from one release track even before sign-in.",
+    "server-homes": "Keep stock installations and updates off Z3 server data, including over SSH and in WSL."
   }
 }

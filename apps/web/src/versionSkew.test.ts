@@ -1,3 +1,4 @@
+import * as Distribution from "@t3tools/shared/distribution";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const branding = vi.hoisted(() => ({ APP_VERSION: "0.0.34" }));
@@ -8,6 +9,14 @@ const MISMATCH_HINT =
   "Version mismatch. Try syncing the client and server to the same T3 Code version.";
 
 describe("versionSkew", () => {
+  it("never suggests running a stock CLI in a branded build", () => {
+    using _features = vi.spyOn(Distribution, "hasFeature").mockReturnValue(false);
+    expect(manualServerUpdateCommand("0.0.45")).toBeNull();
+    expect(
+      manualServerUpdateCommand("0.0.45", { kind: "npm-global", prefix: "/opt/node" }),
+    ).toBeNull();
+  });
+
   it("updates only the proven install and safely quotes its paths", () => {
     expect(manualServerUpdateCommand("0.0.45", { kind: "npm-global", prefix: "/opt/node" })).toBe(
       "npm install --global --prefix '/opt/node' t3@0.0.45",

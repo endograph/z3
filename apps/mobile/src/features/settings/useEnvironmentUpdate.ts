@@ -1,4 +1,5 @@
 import { useAtom, useAtomValue } from "@effect/atom-react";
+import { allowsServerUpdate } from "@t3tools/client-runtime/connection";
 import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
 import { environmentUpdateView } from "@t3tools/client-runtime/environment-page";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -63,13 +64,17 @@ export function useEnvironmentUpdate(input: {
     setInstalled(null);
     // The setter calls a function it is given, so the check is wrapped in one.
     startCheck(() => async () => {
-      const known = appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId))
-        ?.environment.serverVersion;
-      if (!outdated && known !== undefined) return known;
+      const known = appAtomRegistry.get(
+        serverEnvironment.configValueAtom(environmentId),
+      )?.environment;
+      if (!outdated && known !== undefined)
+        return allowsServerUpdate(known.capabilities) ? known.serverVersion : null;
       // A server this old only says its version when asked for an update.
       const described = await describe(environmentId);
       if (AsyncResult.isFailure(described)) throw squashAtomCommandFailure(described);
-      return described.value.serverVersion;
+      return allowsServerUpdate(described.value.capabilities)
+        ? described.value.serverVersion
+        : null;
     });
   };
   const run = async (targetVersion: string) => {
@@ -111,8 +116,12 @@ export function useEnvironmentUpdate(input: {
           )
         : gt`This connection does not have permission to manage the environment.`;
   const mayCheck =
-    outdated ||
-    (allowed && config !== null && managedUpdatesDenial(config.managedPolicy, m) === undefined);
+    (outdated && config === null) ||
+    (allowsServerUpdate(config?.environment.capabilities) &&
+      (outdated ||
+        (allowed &&
+          config !== null &&
+          managedUpdatesDenial(config.managedPolicy, m) === undefined)));
   const checkOnce = useEffectEvent(runCheck);
   const checked = useRef(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- looks for an update once, as soon as the open page's connection allows it

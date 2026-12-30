@@ -13,6 +13,7 @@ import {
   connectionRoutes,
   hasRelayRoute,
 } from "./connection/routes.ts";
+import { allowsServerUpdate } from "./connection/compatibility.ts";
 import { managedUpdatesDenial } from "./contractLabels.ts";
 import {
   refusedUpdateReason,
@@ -280,6 +281,14 @@ export function environmentUpdateView(
 ): EnvironmentUpdateView {
   const { config, outdated, update } = input;
   const version = (outdated ? null : config?.environment.serverVersion) ?? input.check?.fromVersion;
+  // The protocol gate already checks an outdated host's descriptor before it flags an update.
+  if (!(outdated && config === null) && !allowsServerUpdate(config?.environment.capabilities)) {
+    return {
+      version: version === undefined ? null : shortReleaseVersion(version),
+      note: null,
+      offer: null,
+    };
+  }
   const release = input.check !== null && input.check.fromVersion === version ? input.check : null;
   const policy = config?.managedPolicy;
   const denial = managedUpdatesDenial(policy, resolve) ?? null;
