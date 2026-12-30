@@ -16,7 +16,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 FILE = 'z3/features.json'
-# Z3's own releases are tagged v2026.… and later.
+# Z3's own releases are tagged v0.1.19-z3.… and, before that, v2026.….
 RELEASES = ('refs/tags/v0.*', 'refs/tags/v[0-9]*-nightly.*')
 # Regenerated in every merge, so an edit there says nothing about a feature.
 GENERATED = re.compile(r'/i18n/translations(-z3)?/|(^|/)pnpm-lock\.yaml$')
@@ -30,7 +30,7 @@ def git(root, *args):
 
 def upstream_bases(root, commit):
     """The upstream history in `commit`, newest first, including a merge between releases."""
-    tags = git(root, 'for-each-ref', f'--merged={commit}', '--sort=-creatordate', '--format=%(refname)',
+    tags = git(root, 'for-each-ref', '--exclude=refs/tags/*-z3.*', f'--merged={commit}', '--sort=-creatordate', '--format=%(refname)',
                *RELEASES).split()
     upstream = git(root, 'for-each-ref', '--format=%(objectname)', 'refs/remotes/upstream/main')
     if upstream:

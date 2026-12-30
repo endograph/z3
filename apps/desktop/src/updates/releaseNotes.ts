@@ -1,6 +1,7 @@
 import type { DesktopUpdateChannel, DesktopUpdateReleaseNote } from "@t3tools/contracts/ipc";
 
 import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
+import { distribution } from "@t3tools/shared/distribution";
 
 interface ElectronReleaseNoteInfo {
   readonly version: string;
@@ -135,8 +136,23 @@ function extractReleaseNoteSummary(summary: string): ExtractedReleaseNoteItems {
   };
 }
 
+/** Z3's notes are written by hand: the list, most important first, then a rule and how to install. */
+function extractWrittenReleaseNoteItems(note: string): ExtractedReleaseNoteItems {
+  const lines = stripMarkup(note.split(/<hr\b[^>]*>|^---$/im, 1)[0] ?? "")
+    .split("\n")
+    .map((line) => line.trim().replace(/\s+/g, " "))
+    .filter((line) => line !== "" && !/^#{1,6}\s/.test(line));
+  const listed = lines.filter((line) => /^[-*]\s/.test(line)).map((line) => line.slice(2));
+  const items = listed.length > 0 ? listed : lines;
+  return {
+    items: items.slice(0, MAX_RELEASE_NOTE_ITEMS_PER_GROUP).map(truncateReleaseNoteItem),
+    totalItems: items.length,
+  };
+}
+
 function extractReleaseNoteItems(note: string | null | undefined): ExtractedReleaseNoteItems {
   if (!note) return { items: [], totalItems: 0 };
+  if (distribution) return extractWrittenReleaseNoteItems(note);
 
   // Generated summaries fold GitHub's full list under this exact <details> block.
   const summaryEnd = note.search(/<details>\s*<summary>\s*Full changelog\s*<\/summary>/i);

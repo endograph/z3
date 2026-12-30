@@ -56,7 +56,8 @@ import {
 } from "./releaseNotes.ts";
 import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
 import { distribution } from "@t3tools/shared/distribution";
-import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
+import { compareSemverVersions } from "@t3tools/shared/semver";
+import { releaseVersionPattern } from "@t3tools/shared/serverRelease";
 import {
   createInitialDesktopUpdateState,
   reduceDesktopUpdateStateOnCheckFailure,
@@ -603,8 +604,8 @@ export const make = Effect.gen(function* () {
   const offerable = (version: string, state: DesktopUpdateState) =>
     Ref.get(releaseFloorRef).pipe(
       Effect.map((floor) => {
-        // Preview and other prerelease versions also map to "latest" in T3 Code.
-        if (singleTrack && parseSemver(version)?.prerelease.length !== 0) return false;
+        // Any version that is not a nightly maps to "latest" in T3 Code.
+        if (singleTrack && !releaseVersionPattern.test(version)) return false;
         if (desktopUpdateChannelOf(version) !== state.channel) return false;
         if (Option.isSome(floor) && compareSemverVersions(version, floor.value) < 0) return false;
         // Manual checks follow the saved track without a reinstall or a downgrade.

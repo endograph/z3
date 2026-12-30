@@ -227,7 +227,7 @@ it.layer(NodeServices.layer)("server self update", (it) => {
       Effect.gen(function* () {
         const gate = yield* makeGate();
         const sql = yield* SqlClient.SqlClient;
-        const version = "2026.1229.2";
+        const version = "0.1.19-z3.20261229.2";
         gate.registerTerminals(Effect.succeed(0));
         yield* sql`INSERT INTO orchestration_v2_projection_runs (run_id,thread_id,ordinal,provider,status,requested_at,payload_json)
       VALUES ('a','thread',1,'test','running','2026-01-01','{}')`;
@@ -243,9 +243,9 @@ it.layer(NodeServices.layer)("server self update", (it) => {
           gate.reserve(sql, version, "when-idle").pipe(Effect.flip),
         );
         yield* wait();
-        expect((yield* Effect.flip(gate.decide("interrupt", "2026.1229.1"))).reason).toContain(
-          "no longer",
-        );
+        expect(
+          (yield* Effect.flip(gate.decide("interrupt", "0.1.19-z3.20261229.1"))).reason,
+        ).toContain("no longer");
         yield* gate.decide("cancel", version);
         expect((yield* Fiber.join(cancelled)).reason).toContain("cancelled");
         yield* gate.reopen;
@@ -261,7 +261,7 @@ it.layer(NodeServices.layer)("server self update", (it) => {
         ) VALUES ('agent','thread','parent','claudeAgent','provider_native','running','2026-01-01','{}')`;
         yield* TestClock.adjust("5 seconds");
         expect((yield* SubscriptionRef.get(gate.status)).phase).toBe("waiting");
-        yield* gate.foundRelease("2026.1229.3");
+        yield* gate.foundRelease("0.1.19-z3.20261229.3");
         expect((yield* SubscriptionRef.get(gate.status)).latest).toBe(version);
         yield* sql`UPDATE orchestration_v2_projection_subagents SET status='completed'`;
         yield* sql`INSERT INTO orchestration_v2_projection_nodes (
@@ -278,7 +278,7 @@ it.layer(NodeServices.layer)("server self update", (it) => {
         expect(yield* Deferred.isDone(started)).toBe(false);
         yield* gate.reopen;
         yield* Fiber.join(work);
-        expect((yield* SubscriptionRef.get(gate.status)).latest).toBe("2026.1229.3");
+        expect((yield* SubscriptionRef.get(gate.status)).latest).toBe("0.1.19-z3.20261229.3");
         expect(yield* Deferred.isDone(started)).toBe(true);
       }).pipe(Effect.provide(layerMemory)),
   );
