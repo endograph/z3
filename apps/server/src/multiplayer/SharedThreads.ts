@@ -12,6 +12,7 @@ import * as Path from "effect/Path";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import * as ServerConfig from "../config.ts";
+import * as CommandPolicy from "../orchestration-v2/CommandPolicy.ts";
 import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -34,6 +35,37 @@ const targetOf = (command: Command): ThreadId | null =>
       : "targetThreadId" in command
         ? command.targetThreadId
         : null;
+
+/**
+ * An agent finds its own sessions in its account folder, so a fork of someone else's thread starts
+ * from what the thread says instead.
+ */
+export const layerPolicy = Layer.effect(
+  CommandPolicy.CommandPolicyV2,
+  Effect.gen(function* () {
+    const base = yield* CommandPolicy.CommandPolicyV2;
+    const store = yield* MultiplayerStore.MultiplayerStore;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    if (!store.isShared()) return base;
+    return CommandPolicy.CommandPolicyV2.of({
+      ...base,
+      decideForkExecution: Effect.fn("SharedThreads.decideForkExecution")(function* (input) {
+        const fork = yield* projections
+          .findThread(input.threadId)
+          .pipe(Effect.orElseSucceed(() => null));
+        const source = fork?.lineage.parentThreadId ?? null;
+        const isOwn =
+          source !== null &&
+          (yield* store.memberThread(source)).memberId ===
+            (yield* store.memberThread(input.threadId)).memberId;
+        return yield* base.decideForkExecution({
+          ...input,
+          sameProvider: input.sameProvider && isOwn,
+        });
+      }),
+    });
+  }),
+);
 
 /**
  * Keeps people out of each other's threads. Commands reach this from clients, agents and T3

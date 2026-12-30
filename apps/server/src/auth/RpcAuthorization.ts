@@ -42,6 +42,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Layer from "effect/Layer";
 import type * as RpcGroup from "effect/rpc/RpcGroup";
+import { CurrentPerson } from "../multiplayer/CurrentPerson.ts";
 import { isProviderSignOutPrompt } from "../orchestration-v2/CommandPolicy.ts";
 
 type WsRpcMethod = RpcGroup.Rpcs<typeof WsRpcGroup>["_tag"];
@@ -398,6 +399,16 @@ const requiredScopesForRpcCall = (
     : scopes;
 };
 
+/** Everyone in a commons signs in to their own coding agents. */
+const SHARED_SIGN_IN_METHODS: ReadonlySet<string> = new Set([
+  WS_METHODS.providerAuthStart,
+  WS_METHODS.providerAuthRespond,
+  WS_METHODS.providerAuthComplete,
+  WS_METHODS.providerAuthCancel,
+  WS_METHODS.providerAuthLogout,
+  WS_METHODS.providerAuthSubscribe,
+]);
+
 /**
  * `onAuthorized` runs once after an authorized request succeeds; for a stream
  * RPC, that is when the stream completes. Every RPC passes through here, so it
@@ -409,11 +420,17 @@ export const layer = (
 ) =>
   Layer.succeed(RpcScopeAuthorization)((effect, { rpc, payload }) => {
     const requiredScopes = requiredScopesForRpcCall(rpc._tag, payload);
-    const requiredScope = requiredScopes.find((scope) => !scopes.includes(scope));
-    if (requiredScope !== undefined) return Effect.fail(rpcAuthorizationError(requiredScope));
-    return onAuthorized === undefined
-      ? effect
-      : Effect.tap(effect, () => onAuthorized(rpc._tag, payload));
+    const missing = requiredScopes.find((scope) => !scopes.includes(scope));
+    const authorized =
+      onAuthorized === undefined
+        ? effect
+        : Effect.tap(effect, () => onAuthorized(rpc._tag, payload));
+    if (missing === undefined) return authorized;
+    const denied = Effect.fail(rpcAuthorizationError(missing));
+    if (!SHARED_SIGN_IN_METHODS.has(rpc._tag) || !scopes.includes(AuthTerminalOperateScope)) {
+      return denied;
+    }
+    return Effect.flatMap(CurrentPerson, (person) => (person === undefined ? denied : authorized));
   });
 
 /** Requests that act inside a thread without going through its commands: only its owner's. */
@@ -427,6 +444,9 @@ const OWN_THREAD_METHODS: ReadonlySet<string> = new Set([
   WS_METHODS.terminalClose,
   WS_METHODS.secretsAnswerRequest,
   WS_METHODS.secretsStorePasted,
+  WS_METHODS.mcpAppsCallTool,
+  WS_METHODS.mcpAppsUpdateModelContext,
+  WS_METHODS.providerUploadFeedback,
   ORCHESTRATION_V2_WS_METHODS.forceStopThread,
 ]);
 

@@ -9,6 +9,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   buildProviderInstanceOverridePatch,
   managedInstanceLocks,
+  maySignInToProvider,
   canWriteProviderOverride,
   planProviderInstanceUpdate,
   resolveProviderInstanceEnablement,
@@ -159,6 +160,23 @@ const policy: ManagedPolicySummary = {
     },
   },
 };
+
+describe("signing in to a provider", () => {
+  const provider = (setup: Pick<ServerProvider, "setup">["setup"]) => ({
+    driver: ProviderDriverKind.make("claudeAgent"),
+    installed: true,
+    setup,
+  });
+  const ordinary = provider({ canAuthenticate: true, canInstall: true });
+  const personal = provider({ canAuthenticate: true, canInstall: true, isPersonal: true });
+
+  it("takes managing providers, except for a person's own account in a commons", () => {
+    expect(maySignInToProvider(ordinary, true)).toBe(true);
+    expect(maySignInToProvider(ordinary, false)).toBe(false);
+    expect(maySignInToProvider(personal, false)).toBe(true);
+    expect(maySignInToProvider(personal, true)).toBe(true);
+  });
+});
 
 describe("managedInstanceLocks", () => {
   it("splits locked instance paths into config keys and environment names", () => {
