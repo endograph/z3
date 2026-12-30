@@ -677,6 +677,8 @@ export const AuthMcpApprovalDecision = Schema.Union([
   Schema.TaggedStruct("browser-session", {
     access: AuthMcpClientAccess,
     csrfToken: Schema.String,
+    /** Only for an app in a commons: it may leave comments too. Pages that never offered it omit it. */
+    canComment: Schema.optionalKey(Schema.Boolean),
   }),
 ]);
 export type AuthMcpApprovalDecision = typeof AuthMcpApprovalDecision.Type;
