@@ -3558,10 +3558,8 @@ export function ThreadRowLines(props: {
     layout[line].some((token) => token.id === "time"),
   );
   const trailing = slotTime ? itemNode(slotTime) : timeShown ? null : withWatch(status);
-  const lastLine = VISIBLE_ROW_LINES.findLast((line) => lines[line] !== null);
-  const topSharedMark = lastLine === "top" ? content.sharedMark : null;
   const showsTopTrailing =
-    trailing !== null || Boolean(props.topTrailing) || Boolean(topSharedMark);
+    trailing !== null || Boolean(props.topTrailing) || Boolean(content.sharedMark);
   // Lines under the title start where the title text does.
   const titleTextInset = layout[titleLine]
     .slice(
@@ -3638,12 +3636,9 @@ export function ThreadRowLines(props: {
                   }}
                 >
                   {props.topTrailing}
-                  {topSharedMark}
+                  {content.sharedMark}
                   {trailing}
                 </View>
-              ) : null}
-              {line === lastLine && line !== "top" && content.sharedMark ? (
-                <View className="ml-auto">{content.sharedMark}</View>
               ) : null}
             </View>
             {isTitleLine && props.belowTitle ? (

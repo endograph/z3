@@ -33,7 +33,7 @@ import { readLocalApi } from "~/localApi";
 import { useProjects } from "../../state/entities";
 import { useProjectIconFallbacks } from "../../state/projects";
 import { threadEnvironment } from "../../state/threads";
-import { canShareThreadAtom } from "../../state/threadSharing";
+import { canShareThreadAtom, useIsThreadShared } from "../../state/threadSharing";
 import { shortcutLabelForCommand } from "../../keybindings";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { useAtomValue } from "@effect/atom-react";
@@ -50,7 +50,6 @@ import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
-import { ShareButton } from "../multiplayer/ShareButton";
 import { FollowControls } from "./FollowControls";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -118,6 +117,7 @@ export const ChatHeader = memo(function ChatHeader({
   const [collapseParentTitle, setCollapseParentTitle] = useState(false);
   const activeThreadRef = scopeThreadRef(activeThreadEnvironmentId, activeThreadId);
   const canOperateThread = useCanOperateThread(activeThreadRef);
+  const isShared = useIsThreadShared(isServerThread ? activeThreadRef : null);
   const canShare = useAtomValue(canShareThreadAtom(activeThreadEnvironmentId));
   const originThreadRef =
     originThreadEnvironmentId !== undefined && originThreadId !== undefined
@@ -315,7 +315,8 @@ export const ChatHeader = memo(function ChatHeader({
       ref={breadcrumbContainerRef}
       className={cn(
         "flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
-        rightPanelOpen ? "pr-10" : "pr-24",
+        // Room for the panel controls, and for the shared mark left of them.
+        rightPanelOpen ? (isShared ? "pr-18" : "pr-10") : isShared ? "pr-32" : "pr-24",
       )}
       onContextMenu={handleHeaderContextMenu}
     >
@@ -475,9 +476,6 @@ export const ChatHeader = memo(function ChatHeader({
                 From <Var>{activeThreadLinkOrigin}</Var>
               </T>
             </SharedTooltipTrigger>
-          ) : null}
-          {isServerThread && renamingTitle === null ? (
-            <ShareButton threadRef={activeThreadRef} />
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>

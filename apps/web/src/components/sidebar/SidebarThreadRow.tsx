@@ -2042,20 +2042,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const topTokens = tokensFor("top").filter((token) => token !== slotTime);
   // The pin sits after a leading project icon, where it sat before the line could be arranged.
   const leadingTopTokens = topTokens[0]?.id === "projectIcon" ? 1 : 0;
-  // The mark of a shared thread ends the row's last line, or joins the time on a row of one line.
-  const hasMetaLine =
-    !bottomFolds && (variant === "card" || variant === "folder-multiline" || variant === "outline");
-  const sharedMarkLine = hasMetaLine
-    ? "bottom"
-    : variant === "card" && !middleFolds
-      ? "middle"
-      : "slot";
-  const sharedMarkIn = (line: typeof sharedMarkLine) =>
-    isShared && line === sharedMarkLine ? (
-      <SharedThreadMark
-        {...(line === "slot" ? {} : { className: cn("ms-auto", line === "bottom" && "h-4") })}
-      />
-    ) : null;
+  // Beside the time on every row, however many lines it has.
+  const sharedMark = isShared ? <SharedThreadMark /> : null;
   const metaLine = bottomFolds ? null : (
     <div
       className={cn(
@@ -2069,7 +2057,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       )}
     >
       {renderLine("bottom", tokensFor("bottom"))}
-      {sharedMarkIn("bottom")}
     </div>
   );
   const titleLineItems = renderLine("middle", tokensFor("middle"));
@@ -2278,7 +2265,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     snoozeMenuOpen && "pointer-events-none absolute right-0 opacity-0",
                   )}
                 >
-                  {sharedMarkIn("slot")}
+                  {sharedMark}
                   {watching ? <WatchIndicator /> : null}
                   {pendingSync ? (
                     <span className="text-xs">
@@ -2505,7 +2492,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     "flex items-center gap-1.5 self-center justify-self-end tabular-nums text-secondary-label",
                   )}
                 >
-                  {sharedMarkIn("slot")}
+                  {sharedMark}
                   {statusInSlot && watching ? <WatchIndicator /> : null}
                   {statusInSlot && statusNode !== null ? (
                     statusNode
@@ -2593,7 +2580,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               )}
             >
               {titleLineItems}
-              {sharedMarkIn("middle")}
             </div>
           )}
           {metaLine}

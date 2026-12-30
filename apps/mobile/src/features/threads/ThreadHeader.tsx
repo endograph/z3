@@ -30,9 +30,16 @@ import { useViewEnvironment } from "../home/useViewEnvironment";
 import { useNavigation } from "@react-navigation/native";
 import { useCanFollow } from "../../state/threadFollows";
 import { useIsInvited } from "../../state/invitations";
-import { canShareThreadAtom } from "../../state/threadSharing";
-import { useShareAction } from "../multiplayer/useShareAction";
+import { canShareThreadAtom, useThreadPeople } from "../../state/threadSharing";
+import {
+  OTHERS_CAN_READ,
+  SHARED_MARK_MIN_WIDTH,
+  SHARING,
+  threadSharingSummary,
+} from "@t3tools/client-runtime/state/thread-access";
 import { useThreadPersonMenu } from "../multiplayer/useThreadPersonMenu";
+import { useControlTheme } from "../../components/ui/useControlTheme";
+import { SHARED_TINT } from "./guestMessageStyle";
 import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
 import { useThreadListNow } from "./use-thread-list-now";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -51,8 +58,6 @@ import {
   type ThreadGitControlsProps,
 } from "./ThreadGitControls";
 import { useThreadServersMenu } from "./useThreadServersMenu";
-
-const MIN_WIDTH_FOR_SHARE_AND_FILES = 500;
 
 export function ThreadHeader(props: {
   readonly thread?: EnvironmentThreadShell;
@@ -161,26 +166,12 @@ export function ThreadHeader(props: {
   const serversMenu = useThreadServersMenu(ref, terminalMenu !== null && !isInvited);
   const threadRef = props.draft || !ref.threadId ? null : ref;
   const actions: AppBarAction[] = [];
-  const shareAction = useShareAction(threadRef);
-  if (shareAction) actions.push(shareAction);
-  // On a phone, the number of people and the files button together leave no room for the title.
-  const filesInMenu =
-    shareAction !== null &&
-    gitMenu !== null &&
-    panes.contentPaneWidth < MIN_WIDTH_FOR_SHARE_AND_FILES;
-  const files = props.hasThreadCwd
-    ? {
-        label: filesVisible ? gt`Close files` : gt`Open files`,
-        icon: "folder" as const,
-        disabled: !props.gitControls.canOpenFiles,
-        onPress: filesVisible ? toggleAuxiliaryPane : props.onOpenFilesInspector,
-      }
-    : null;
-  if (files && !filesInMenu) {
-    const { label, ...action } = files;
+  if (props.hasThreadCwd) {
     actions.push({
-      ...action,
-      accessibilityLabel: label,
+      accessibilityLabel: filesVisible ? gt`Close files` : gt`Open files`,
+      icon: "folder",
+      disabled: !props.gitControls.canOpenFiles,
+      onPress: filesVisible ? toggleAuxiliaryPane : props.onOpenFilesInspector,
       selected: filesVisible,
       separateBackground: false,
     });
@@ -205,15 +196,9 @@ export function ThreadHeader(props: {
       },
     });
   }
-  const menuItems: AppBarMenuItem[] = [];
-  if (files && filesInMenu) {
-    const { label, ...item } = files;
-    menuItems.push({ ...item, id: "thread-files", title: label });
-  }
-  if (props.activityMenu) menuItems.push(...props.activityMenu.items);
   const threadMenu =
-    gitMenu && menuItems.length > 0
-      ? { ...gitMenu, items: [...menuItems, ...gitMenu.items] }
+    gitMenu && props.activityMenu
+      ? { ...gitMenu, items: [...props.activityMenu.items, ...gitMenu.items] }
       : (gitMenu ?? props.activityMenu);
   const watching = useAtomValue(threadWatches.watching(threadRef));
   if (watching !== null)
@@ -234,10 +219,24 @@ export function ThreadHeader(props: {
       onPress: () => navigation.navigate("ThreadFollows", ref),
     });
   const canShare = useAtomValue(canShareThreadAtom(threadRef?.environmentId ?? null));
-  if (canShare)
+  const { commons, people } = useThreadPeople(threadRef);
+  const sharing = threadSharingSummary(canShare, people, commons, m);
+  const { colorScheme } = useControlTheme();
+  // On a phone another button leaves no room for the title; the send button's dot marks it there.
+  const hasRoom = panes.contentPaneWidth >= SHARED_MARK_MIN_WIDTH;
+  if (hasRoom && threadRef && !isInvited && (commons !== null || people.length > 0))
+    actions.unshift({
+      accessibilityLabel: m(OTHERS_CAN_READ),
+      icon: "person.2",
+      tintColor: SHARED_TINT[colorScheme],
+      subtitle: sharing?.description,
+      onPress: () => navigation.navigate("ShareThread", ref),
+    });
+  if (sharing)
     titleMenu.push({
       id: "thread-share",
-      title: gt`Share…`,
+      title: m(SHARING),
+      subtitle: sharing.description,
       icon: "person.badge.plus",
       onPress: () => navigation.navigate("ShareThread", ref),
     });

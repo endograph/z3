@@ -81,8 +81,6 @@ const PROVIDER_ROW_LAYOUT = {
   flexDirection: "row" as const,
   alignItems: "center" as const,
 };
-// Lines without a spacer still end at the right edge.
-const LINE_END_LAYOUT = { marginLeft: "auto" } as const;
 const HISTORY_ICON_LAYOUT = { marginRight: -4 } as const;
 const PROVIDER_NAME_LAYOUT = { marginLeft: 6, maxWidth: 140 } as const;
 const FLEX_GROW_LAYOUT = { flex: 1 } as const;
@@ -556,10 +554,8 @@ export function ThreadRowLines(props: {
     layout[line].some((token) => token.id === "time"),
   );
   const trailing = slotTime ? itemNode(slotTime) : timeShown ? null : withWatch(status);
-  const lastLine = VISIBLE_ROW_LINES.findLast((line) => lines[line] !== null);
-  const topSharedMark = lastLine === "top" ? content.sharedMark : null;
   const showsTopTrailing =
-    trailing !== null || Boolean(props.topTrailing) || Boolean(topSharedMark);
+    trailing !== null || Boolean(props.topTrailing) || Boolean(content.sharedMark);
   // Lines under the title start where the title text does.
   const hasLeadingProjectIcon = layout[titleLine]
     .slice(
@@ -642,12 +638,9 @@ export function ThreadRowLines(props: {
               {line === "top" && showsTopTrailing ? (
                 <View layout={isTitleLine ? TITLE_TRAILING_LAYOUT : METADATA_TRAILING_LAYOUT}>
                   {props.topTrailing}
-                  {topSharedMark}
+                  {content.sharedMark}
                   {trailing}
                 </View>
-              ) : null}
-              {line === lastLine && line !== "top" && content.sharedMark ? (
-                <View layout={LINE_END_LAYOUT}>{content.sharedMark}</View>
               ) : null}
             </View>
             {isTitleLine && props.belowTitle ? props.belowTitle : null}

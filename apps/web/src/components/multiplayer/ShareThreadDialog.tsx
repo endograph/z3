@@ -3,6 +3,9 @@ import { memberStatus } from "@t3tools/client-runtime/commons-share";
 import { listedMembers } from "@t3tools/client-runtime/member-people";
 import {
   anonymousLinkDenial,
+  EMAIL_INVITES_UNAVAILABLE,
+  INVITE_TO_COMMONS,
+  threadInviteOptions,
   FOLLOWS_WARNING,
   hasLiveLink,
   INVITED_CAN,
@@ -61,6 +64,7 @@ import {
   ShareSection,
   ShareWarning,
 } from "./ShareParts";
+import { shareCommonsDialog } from "./shareCommonsDialogState";
 import { shareThreadDialog } from "./shareThreadDialogState";
 import { useMultiplayerAction } from "./useMultiplayerAction";
 
@@ -84,8 +88,7 @@ function ShareThreadDialog({
 }) {
   const m = useMessages();
   const { access, commons, people } = useThreadPeople(threadRef);
-  // An older server lets this app make a link without saying so.
-  const canShare = access?.canShare ?? commons === null;
+  const { canShare, emailInvite, showEmailNote } = threadInviteOptions(access, commons);
   const invited = people.filter(({ kind }) => kind !== "member");
   const isFollowing = (useThreadFollows(threadRef)?.follows.length ?? 0) > 0;
   return (
@@ -106,13 +109,33 @@ function ShareThreadDialog({
         </DialogHeader>
         <DialogPanel>
           <div className="flex flex-col gap-6">
-            {canShare && access !== null ? (
+            {emailInvite !== null ? (
               <InvitePerson
                 threadRef={threadRef}
-                access={access}
+                access={emailInvite}
                 people={people}
                 isFollowing={isFollowing}
               />
+            ) : null}
+            {commons === null ? null : (
+              <Everyone
+                threadRef={threadRef}
+                commons={commons}
+                showEmailNote={showEmailNote}
+                onInvite={() => {
+                  onClose();
+                  shareCommonsDialog.open(threadRef.environmentId);
+                }}
+              />
+            )}
+            {canShare ? (
+              <ShareSection title={<T>Anonymous link</T>}>
+                <CreateLink
+                  threadRef={threadRef}
+                  isOlderServer={access === null}
+                  hasLink={hasLiveLink(people)}
+                />
+              </ShareSection>
             ) : null}
             {canShare || invited.length > 0 ? (
               <ShareSection title={<T>Invited to this thread</T>}>
@@ -135,16 +158,6 @@ function ShareThreadDialog({
                 {isFollowing && hasLiveLink(people) ? (
                   <ShareWarning>{m(LIVE_LINK_WARNING)}</ShareWarning>
                 ) : null}
-              </ShareSection>
-            ) : null}
-            {commons === null ? null : <Everyone threadRef={threadRef} commons={commons} />}
-            {canShare ? (
-              <ShareSection title={<T>Anonymous link</T>}>
-                <CreateLink
-                  threadRef={threadRef}
-                  isOlderServer={access === null}
-                  hasLink={hasLiveLink(people)}
-                />
               </ShareSection>
             ) : null}
           </div>
@@ -189,9 +202,7 @@ function InvitePerson({
   if (!access.canInvite) {
     return (
       <ShareSection title={<T>Invite someone</T>}>
-        <p className="text-sm text-muted-foreground">
-          <T>Inviting by email is not set up on this machine.</T>
-        </p>
+        <p className="text-sm text-muted-foreground">{m(EMAIL_INVITES_UNAVAILABLE)}</p>
       </ShareSection>
     );
   }
@@ -485,8 +496,12 @@ export function RemoveAccessButton({
 function Everyone({
   threadRef,
   commons,
+  showEmailNote,
+  onInvite,
 }: {
   readonly threadRef: ScopedThreadRef;
+  readonly showEmailNote: boolean;
+  readonly onInvite: () => void;
   readonly commons: MultiplayerState;
 }) {
   const gt = useGT();
@@ -503,6 +518,14 @@ function Everyone({
         </T>
       }
     >
+      {commons.people.canManage ? (
+        <Button size="sm" variant="outline" className="self-start" onClick={onInvite}>
+          {m(INVITE_TO_COMMONS)}
+        </Button>
+      ) : null}
+      {showEmailNote ? (
+        <p className="text-xs text-muted-foreground">{m(EMAIL_INVITES_UNAVAILABLE)}</p>
+      ) : null}
       <PeopleList>
         {listedMembers(commons.people).map((member) => (
           <PersonRow
