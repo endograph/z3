@@ -233,9 +233,11 @@ export function ProviderAccount(props: {
   /** Kept without anything to say or do, where the page would otherwise be empty. */
   readonly always?: boolean;
   readonly signInKey?: ProviderSignInKeyRow | null;
+  /** False for someone who may only sign in here. */
+  readonly canInstall?: boolean;
   readonly provider: ServerProvider;
 }) {
-  const { environmentId, provider, always = false, signInKey = null } = props;
+  const { environmentId, provider, always = false, signInKey = null, canInstall = true } = props;
   const m = useMessages();
   const instanceId = provider.instanceId;
   const target = { environmentId, input: { instanceId } };
@@ -244,7 +246,7 @@ export function ProviderAccount(props: {
   const authError =
     authResult._tag === "Failure" ? m(msg("Could not read the sign-in state.")) : null;
   const installResult = useAtomValue(
-    providerNeedsInstall(provider)
+    canInstall && providerNeedsInstall(provider)
       ? serverEnvironment.providerInstallState(target)
       : NO_INSTALLATION_ATOM,
   );
@@ -256,14 +258,16 @@ export function ProviderAccount(props: {
     minimumFractionDigits: 1,
     maximumFractionDigits: 1,
   });
-  const install = providerInstallStep(
-    provider,
-    AsyncResult.getOrElse(installResult, () => null),
-    props.environmentLabel,
-    checkedDuringInstall,
-    megabytes,
-    m,
-  );
+  const install = canInstall
+    ? providerInstallStep(
+        provider,
+        AsyncResult.getOrElse(installResult, () => null),
+        props.environmentLabel,
+        checkedDuringInstall,
+        megabytes,
+        m,
+      )
+    : null;
   if (install?.kind === "running" && checkedDuringInstall !== provider.checkedAt) {
     setCheckedDuringInstall(provider.checkedAt);
   }
@@ -398,7 +402,7 @@ export function ProviderAccount(props: {
         ? m(msg("Signed out."))
         : install !== null && install.kind !== "offer" && !signedIn
           ? install.status
-          : providerAccountStatus(provider, state, { discovering }, m);
+          : providerAccountStatus(provider, state, { discovering, canInstall }, m);
   const methods = signInChoices(state?.methods ?? []);
   const footer =
     showCallback && !callbackIsCode

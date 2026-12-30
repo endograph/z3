@@ -31,7 +31,7 @@ import {
   type ServerSettingsPatch,
 } from "@t3tools/contracts/settings";
 import type { ProviderSignInKey } from "@t3tools/provider-core/client";
-import { mSource, msg, type M } from "gt-i18n";
+import { mSource, msg, type M, type Msg } from "gt-i18n";
 
 import {
   connectionErrorText,
@@ -304,6 +304,33 @@ export const canManageProviderAccount = (
 ): boolean =>
   provider.setup?.canAuthenticate === true ||
   (provider.driver === ACP_REGISTRY_DRIVER && provider.installed);
+
+/**
+ * Whether this person may sign in to a provider here, and out of it. In a commons each of them has
+ * an account of their own, so that takes no permission to manage providers.
+ */
+export const maySignInToProvider = (
+  provider: Pick<ServerProvider, "driver" | "installed" | "setup">,
+  canManage: boolean,
+): boolean =>
+  canManage
+    ? canManageProviderAccount(provider)
+    : provider.setup?.isPersonal === true && provider.setup.canAuthenticate;
+
+/** Whether a provider only waits for this person to sign in to their own account in a commons. */
+export const needsPersonalSignIn = (
+  provider: Pick<ServerProvider, "driver" | "installed" | "setup" | "enabled" | "auth">,
+): boolean =>
+  provider.enabled &&
+  provider.installed &&
+  provider.auth.status === "unauthenticated" &&
+  maySignInToProvider(provider, false);
+
+/** Says what a session that can't manage an environment's providers may do with them. */
+export const providerReadOnlyNote = (environment: string, maySignIn: boolean): Msg | string =>
+  maySignIn
+    ? msg`Only the owner can change provider settings on ${{ environment }}. You can sign in to your own accounts.`
+    : msg`This session can view ${{ environment }}'s providers but can't change their settings.`;
 
 const CURSOR_DRIVER = ProviderDriverKind.make("cursor");
 const ACP_REGISTRY_DRIVER = ProviderDriverKind.make("acpRegistry");
