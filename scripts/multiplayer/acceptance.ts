@@ -40,8 +40,10 @@ const follow = (device: Device, threadId: ThreadId, sourceThreadId: ThreadId, on
   device.call((client) =>
     client["threadFollows.set"]({ threadId, sourceThreadId, following: on, act: false }),
   );
-const telemetry = async (device: Device) =>
-  (await device.call((client) => client["server.getConfig"]({}))).observability.telemetry;
+const telemetry = async (device: Device) => {
+  const { observability } = await device.call((client) => client["server.getConfig"]({}));
+  return [observability.telemetry?.effectiveTier, observability.relayTracingAllowed];
+};
 const UPDATES = "<followed_threads ";
 const alicesThread = { id: OWNER_MEMBER_ID, name: "Alice" };
 
@@ -55,7 +57,7 @@ try {
   let project = await a.setUp(lab.project);
   let aState = sharing(a);
   check("sharing is off in a new environment", (await known(aState)).people.shared === false);
-  check("telemetry is as its environment says", (await telemetry(a))?.effectiveTier === "full");
+  check("telemetry is as its environment says", `${await telemetry(a)}` === "full,true");
   const personal = await a.newThread(project, "Before sharing");
   await a.send(personal, WHO);
   check(
@@ -168,6 +170,8 @@ try {
     ),
   );
 
+  check("it sends no telemetry", `${await telemetry(a)}` === "off,false", await telemetry(a));
+
   section("Membership");
   const addBob = async () => (await a.run({ type: "member.add", name: "Bob" })).token!;
   const lost = await addBob();
@@ -191,7 +195,7 @@ try {
   );
   check(
     "and sends no telemetry, whatever its environment says",
-    (await telemetry(a))?.effectiveTier === "off",
+    `${await telemetry(a)}` === "off,false",
     await telemetry(a),
   );
   const bobToken = (await lab.pair(sent!))!;
