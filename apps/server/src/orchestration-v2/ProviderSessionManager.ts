@@ -84,6 +84,9 @@ import { readLoginShellVariables } from "../os-jank.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { threadPullRequestsOf } from "../sourceControl/threadPullRequests.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
+import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
+import { NO_PERSONAL_SERVERS, personalServersOf } from "../personalTools/access.ts";
+import * as PersonalToolsRelay from "../personalTools/PersonalToolsRelay.ts";
 import * as AgentPullRequestEnds from "./AgentPullRequestEnds.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
@@ -699,6 +702,8 @@ export const layerWithOptions = (
               browser: true,
               device: false,
               tools: EMPTY_MCP_PROVIDER_SESSION_TOOLS,
+              thread: undefined,
+              settings: undefined,
             };
           let settingsRead: ServerSettingsValue | undefined;
           return yield* Effect.gen(function* () {
@@ -706,6 +711,8 @@ export const layerWithOptions = (
             settingsRead = settings;
             const thread = yield* projectionStore.getThread(threadId);
             const mcp = {
+              thread,
+              settings,
               mcpProject: mcpProjectFor(settings, thread),
               tools: resolveAgentTools(settings, thread.projectId, thread.toolOverrides),
             };
@@ -766,6 +773,8 @@ export const layerWithOptions = (
                   device: false,
                   mcpProject: undefined,
                   tools: agentTools([], [...lastKnown, ...threadOff], serversOff),
+                  thread: undefined,
+                  settings: undefined,
                 };
               }),
             ),
@@ -906,7 +915,11 @@ export const layerWithOptions = (
         Option.isSome(serverSettings) &&
         managedCapabilityDenial(serverSettings.value.managedPolicy, "mcpGateway") === undefined;
       const routeThroughGateway = Effect.fn("ProviderSessionManagerV2.routeThroughGateway")(
-        function* (credential: McpProviderSessionConfig, tools: McpProviderSessionTools) {
+        function* (
+          credential: McpProviderSessionConfig,
+          tools: McpProviderSessionTools,
+          personal: ReadonlyMap<string, string>,
+        ) {
           if (Option.isNone(mcpGateway)) return tools;
           return yield* mcpGateway.value.route({
             enabled: mcpGatewayEnabled,
@@ -916,9 +929,32 @@ export const layerWithOptions = (
             endpoint: credential.endpoint,
             authorizationHeader: credential.authorizationHeader,
             tools,
+            personal,
           });
         },
       );
+      const personalToolsRelay = yield* Effect.serviceOption(PersonalToolsRelay.PersonalToolsRelay);
+      const multiplayer = yield* Effect.serviceOption(MultiplayerStore.MultiplayerStore);
+      /** Servers the thread's owner brings to a commons from their own T3 Code. */
+      const personalServers = (
+        thread: OrchestrationV2AppThread | undefined,
+        settings: ServerSettingsValue | undefined,
+      ) =>
+        !mcpGatewayEnabled ||
+        thread === undefined ||
+        settings === undefined ||
+        Option.isNone(mcpGateway) ||
+        Option.isNone(personalToolsRelay) ||
+        Option.isNone(multiplayer)
+          ? Effect.succeed(NO_PERSONAL_SERVERS)
+          : personalServersOf(
+              multiplayer.value,
+              personalToolsRelay.value,
+              settings,
+              thread,
+            );
+      const withPersonal = (fingerprint: string, personal: ReadonlyMap<string, string>) =>
+        personal.size === 0 ? fingerprint : `${fingerprint} ${JSON.stringify([...personal])}`;
       const mcpPrepareLock = yield* KeyedLock.make<ThreadId>();
       const gatewayHooks = (threadId: ThreadId, fingerprint: string | undefined) => {
         if (Option.isNone(mcpGateway)) return {};
@@ -933,14 +969,16 @@ export const layerWithOptions = (
             );
             if (!mcpGatewayEnabled || settings === undefined) return session;
             const configured = resolveAgentTools(settings, thread.projectId, thread.toolOverrides);
+            const personal = yield* personalServers(thread, settings);
+            const current = withPersonal(configured.fingerprint, personal);
             // Compare before shell expansion and OAuth routing so unchanged turns do neither.
-            if (configured.fingerprint === fingerprint) return session;
+            if (current === fingerprint) return session;
             const tools = yield* withEnvironmentReferences(threadId, configured);
             const updated = {
               ...session,
               mcpProject: mcpProjectFor(settings, thread),
-              ...gatewayHooks(threadId, configured.fingerprint),
-              tools: yield* routeThroughGateway(session, tools),
+              ...gatewayHooks(threadId, current),
+              tools: yield* routeThroughGateway(session, tools, personal),
             };
             yield* mcpSessions.set(updated);
             return updated;
@@ -970,8 +1008,13 @@ export const layerWithOptions = (
               browser: browserToolsAvailable,
               device: deviceToolsAvailable,
               tools: configured,
+              thread: accessThread,
+              settings: accessSettings,
             } = yield* agentAccessSettings(threadId);
-            const routedFingerprint = mcpGatewayEnabled ? configured.fingerprint : undefined;
+            const personal = yield* personalServers(accessThread, accessSettings);
+            const routedFingerprint = mcpGatewayEnabled
+              ? withPersonal(configured.fingerprint, personal)
+              : undefined;
             const tools = yield* withEnvironmentReferences(threadId, configured);
             const capabilities = new Set<import("../mcp/McpInvocationContext.ts").McpCapability>([
               "orchestration",
@@ -1029,7 +1072,7 @@ export const layerWithOptions = (
                     ...existing,
                     mcpProject,
                     ...gatewayHooks(threadId, routedFingerprint),
-                    tools: yield* routeThroughGateway(existing, tools),
+                    tools: yield* routeThroughGateway(existing, tools, personal),
                   });
                 }).pipe(
                   Effect.onInterrupt(() =>
@@ -1064,7 +1107,7 @@ export const layerWithOptions = (
               subagent,
               mcpProject,
               ...gatewayHooks(threadId, routedFingerprint),
-              tools: yield* routeThroughGateway(credential.config, tools),
+              tools: yield* routeThroughGateway(credential.config, tools, personal),
               hasPendingWake: Effect.gen(function* () {
                 // Before the watches: a command gone from here has already ended its watch.
                 const agentEnds = [

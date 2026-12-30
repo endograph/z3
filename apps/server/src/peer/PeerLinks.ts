@@ -96,6 +96,8 @@ export interface ResolvedPeerLink {
   readonly token: string;
   /** What the peer said it can do when it answered. */
   readonly capabilities: ExecutionEnvironmentCapabilities;
+  /** Whether it answered as a commons. */
+  readonly isCommons: boolean;
 }
 
 /** A link as this server lists it. Clients get only what `PeerLinkSummary` names. */
@@ -148,6 +150,11 @@ export class PeerLinks extends Context.Service<
     readonly resolve: (
       environmentId: EnvironmentId,
     ) => Effect.Effect<ResolvedPeerLink, PeerLinkError>;
+    /**
+     * For requests that carry a link's token. It never follows a redirect, which could take the
+     * token anywhere, and looks names up as every other peer request does.
+     */
+    readonly transport: Effect.Effect<HttpClient.HttpClient>;
     /** Records the outcome of a call, so listing shows whether the peer answered last time. */
     readonly recordOutcome: (
       environmentId: EnvironmentId,
@@ -1101,6 +1108,7 @@ const make = Effect.gen(function* () {
         url,
         token: new TextDecoder().decode(stored.value),
         capabilities: peer.capabilities,
+        isCommons: peer.commons === true,
       };
     },
   );
@@ -1150,6 +1158,7 @@ const make = Effect.gen(function* () {
 
   return PeerLinks.of({
     disabled,
+    transport: Effect.succeed(peerHttpClient),
     link,
     linkUnlessLinked,
     list,
