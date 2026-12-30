@@ -25,6 +25,7 @@
     "private-beta": "The email sign-in that apps and a commons can require during the private beta. See infra/relay/email-attester.md.",
     "explore": "The Explore page for environments, people and projects.",
     "outside-reader": "The owner can authorize an outside app to list, search and read threads as itself, then disconnect it under People.",
+    "outside-comments": "Claude in Slack can leave comments in a commons's threads, if the owner allowed it. They start nothing; the agent reads them with its person's next message.",
     "branding": "Apply the Z3 name and artwork to a build and check the result in z3/brand.",
     "releases": "Build server and client bundles from a checked upstream release or a verified commit between releases.",
     "mobile-releases": "Prepare, build and distribute iOS releases.",

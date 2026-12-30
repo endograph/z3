@@ -108,6 +108,7 @@ import {
   type ThreadWorkGroupScrollPosition,
 } from "./thread-feed-scroll-position";
 import {
+  itemComment,
   resolveWorkEntryToolPresentation,
   toolGroupAction,
   type ToolGroupSummaryKind,
@@ -1251,6 +1252,42 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
       ? environmentThreadDetails.reasoningTextAtom(props.detailRef, reasoning.id)
       : NO_STREAMING_TEXT,
   );
+  const comment = itemComment(row.projectedItem.item);
+  if (comment) {
+    const label = gt`${{ author: comment.author }} commented`;
+    return (
+      <WorkLogPressable
+        accessibilityLabel={`${label}: ${comment.text}`}
+        accessibilityHint={gt`Long press to copy.`}
+        onLongPress={() => props.onCopyRow({ row, fetchedItem: null, isRead: false })}
+      >
+        <View className="flex-1 py-1">
+          <View className="flex-row items-center gap-1.5">
+            <WorkLogIconSlot>
+              <WorkLogIcon icon={workRowSymbolName("message")} color={props.iconSubtleColor} />
+            </WorkLogIconSlot>
+            <Text className="min-w-0 flex-1 font-t3-medium text-sm text-foreground">{label}</Text>
+            {props.copied ? (
+              <Text className="pr-1 font-t3-medium text-3xs text-adaptive-emerald-600-400">
+                <T>Copied</T>
+              </Text>
+            ) : null}
+            <Text className="shrink-0 text-xs text-foreground-muted">
+              {new Date(row.createdAt).toLocaleString(undefined, {
+                month: "short",
+                day: "numeric",
+                hour: "numeric",
+                minute: "2-digit",
+              })}
+            </Text>
+          </View>
+          <Text selectable className="ml-7 text-sm text-foreground">
+            {comment.text}
+          </Text>
+        </View>
+      </WorkLogPressable>
+    );
+  }
   const failureItem = row.projectedItem.item;
   if (failureItem.type === "error" && failureItem.status === "failed") {
     const warning = failureItem.failure.class === "usage_limit";
