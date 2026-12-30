@@ -26,6 +26,7 @@ import {
 } from "../../state/session";
 import { useNowAfter } from "../../lib/clock";
 import { useThreadListActions } from "../home/useThreadListActions";
+import { useViewEnvironment } from "../home/useViewEnvironment";
 import { useNavigation } from "@react-navigation/native";
 import { useCanFollow } from "../../state/threadFollows";
 import { useIsInvited } from "../../state/invitations";
@@ -232,6 +233,14 @@ export function ThreadHeader(props: {
       title: gt`Share…`,
       icon: "person.badge.plus",
       onPress: () => navigation.navigate("ShareThread", ref),
+    });
+  const viewEnvironment = useViewEnvironment();
+  if (threadRef)
+    titleMenu.push({
+      id: "view-environment",
+      title: gt`View environment`,
+      icon: "server.rack",
+      onPress: () => viewEnvironment(environmentId),
     });
   const personMenu = useThreadPersonMenu(ref);
   if (personMenu) titleMenu.push(personMenu);

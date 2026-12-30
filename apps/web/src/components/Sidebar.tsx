@@ -194,6 +194,7 @@ import { canShareThreadAtom } from "../state/threadSharing";
 import { shareThreadDialog } from "./multiplayer/shareThreadDialogState";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { canMoveThreadWorkspace, openThreadWorkspaceDialog } from "../state/threadWorkspace";
+import { MemberProfileDialog } from "./multiplayer/MemberProfile";
 import { SharedWithYou } from "./multiplayer/Watching";
 import {
   workspaceThreads,
@@ -3948,6 +3949,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           case "share":
             shareThreadDialog.open(threadRef);
             return;
+          case "view-environment":
+            if (isMobile) setOpenMobile(false);
+            void router.navigate({
+              to: "/environments/$environmentId",
+              params: { environmentId: threadRef.environmentId },
+            });
+            return;
           case "move-workspace":
             openThreadWorkspaceDialog(threadRef, "project");
             return;
@@ -5028,6 +5036,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ) : null}
         </SidebarGroup>
       </SidebarContent>
+      <MemberProfileDialog onOpen={navigateToThreadStable} />
       <SidebarChromeFooter isElectron={isElectron} />
     </SidebarFolderDrop>
   );

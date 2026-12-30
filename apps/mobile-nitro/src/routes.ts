@@ -269,6 +269,7 @@ export type DetailRoutes = AddProjectRoutes & {
   };
   NativeChildWork: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
   ThreadGroupEdit: ThreadGroup;
+  MemberProfile: import("@t3tools/client-runtime/state/thread-watches").MemberProfileRef;
   ThreadFilters: undefined;
   ThreadArrangement: undefined;
   /** apps/mobile's composer `/usage`: the limits behind the thread's current provider. */
