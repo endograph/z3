@@ -427,10 +427,12 @@ export function useThreadListActions(): {
     claim: ReturnType<typeof ThreadUndo.begin>,
     plan: ThreadUndo.ThreadUndoPlan,
     sequence: number,
+    snoozedUntil?: string,
   ) =>
     showThreadUndoNotice({
       action,
       sequence,
+      snoozedUntil,
       claim,
       undo: async () => {
         try {
@@ -571,7 +573,7 @@ export function useThreadListActions(): {
         );
         return false;
       }
-      offerUndo(thread, "Snoozed", claim, plan, sequence);
+      offerUndo(thread, "Snoozed", claim, plan, sequence, snoozedUntil);
       return true;
     })().finally(() => {
       snoozeInFlightThreadKeys.current.delete(key);
