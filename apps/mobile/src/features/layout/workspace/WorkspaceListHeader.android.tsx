@@ -6,7 +6,7 @@ import { BackHandler, Keyboard, type TextInputInstance } from "react-native";
 import { AppBar } from "../../../components/ui/AppBar";
 import { useWorkspaceConnectionState } from "../../../state/workspace";
 import { useHardwareKeyboardCommand } from "../../keyboard/hardwareKeyboardCommands";
-import { WorkspaceBrandTitle } from "./WorkspaceBrandTitle";
+import { WorkspaceTitle } from "../../home/WorkspaceTitle";
 import { useWorkspaceTabControls, useWorkspaceTabsSelector } from "./WorkspaceTabsContext";
 import { useRememberThreadSearch } from "../../home/useThreadSearchHistory";
 import {
@@ -68,7 +68,7 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
     <AppBar
       title="T3 Code"
       titleContent={
-        <WorkspaceBrandTitle
+        <WorkspaceTitle
           accessibilityLabel={props.accessibilityLabel}
           onOpenEnvironments={props.onOpenEnvironments}
         />
@@ -95,13 +95,13 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
           search.onActiveChange?.(true);
         },
       }}
-      menus={
+      actions={
         connectionState.hasConnections
           ? [
               {
-                title: gt`Filter threads`,
-                icon: workspaceListFilterIcon(props.filter.customized),
-                items: props.filter.items,
+                accessibilityLabel: gt`Filter threads`,
+                icon: workspaceListFilterIcon(props.customized),
+                onPress: () => navigation.navigate("ThreadFilters"),
               },
             ]
           : undefined
