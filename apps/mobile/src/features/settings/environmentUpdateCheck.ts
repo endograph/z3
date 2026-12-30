@@ -43,9 +43,10 @@ const asError = (cause: unknown) =>
  * reports through a separate description request.
  */
 export const environmentReleaseCheckAtom = Atom.family((environmentId: EnvironmentId) =>
-  Atom.fn((readServerVersion: () => Promise<string>) =>
+  Atom.fn((readServerVersion: () => Promise<string | null>) =>
     Effect.gen(function* () {
       const fromVersion = yield* Effect.tryPromise({ try: readServerVersion, catch: asError });
+      if (fromVersion === null) return null;
       const targetVersion = yield* Effect.tryPromise({
         try: (signal) => findEnvironmentUpdate(fromVersion, signal),
         catch: asError,
@@ -66,13 +67,13 @@ export const environmentReleaseCheckAtom = Atom.family((environmentId: Environme
 );
 
 export function releaseCheckValue(
-  result: AsyncResult.AsyncResult<EnvironmentReleaseCheck, Error>,
+  result: AsyncResult.AsyncResult<EnvironmentReleaseCheck | null, Error>,
 ): EnvironmentReleaseCheck | null {
   return AsyncResult.getOrElse(result, () => null);
 }
 
 export function releaseCheckError(
-  result: AsyncResult.AsyncResult<EnvironmentReleaseCheck, Error>,
+  result: AsyncResult.AsyncResult<EnvironmentReleaseCheck | null, Error>,
   m: M,
 ): string | null {
   if (!AsyncResult.isFailure(result) || result.waiting) return null;

@@ -27,6 +27,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
+import { allowsServerUpdate } from "../connection/compatibility.ts";
 import type { ConnectionTarget } from "../connection/model.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
@@ -569,8 +570,24 @@ export function makeServerConfigValueResolver() {
     initialConfig: ServerConfig | null,
     fetched: ReadonlyArray<FetchedWorkspaceSnapshot>,
   ): ServerConfig | null => {
-    const config = resolveServerConfigValue(projection, initialConfig);
+    let config = resolveServerConfigValue(projection, initialConfig);
     if (config === null) return null;
+    // All clients, including bulk update planners, read both cached and live capabilities here.
+    const environment = config.environment;
+    if (
+      !allowsServerUpdate(environment.capabilities) &&
+      environment.capabilities.serverSelfUpdate !== undefined
+    ) {
+      const {
+        serverSelfUpdate: _update,
+        serverUpdateStaging: _stage,
+        serverSelfUpdateProgress: _progress,
+        desktopAppUpdate: _desktop,
+        desktopAppChannelSwitch: _switch,
+        ...capabilities
+      } = environment.capabilities;
+      config = { ...config, environment: { ...environment, capabilities } };
+    }
     const merged = withFetchedWorkspaceSnapshots(config, fetched);
     if (merged === config) return config;
     // Keep provider identities stable across config events; the projection already reuses the rest.

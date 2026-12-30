@@ -1,3 +1,4 @@
+import { hasFeature } from "@t3tools/shared/distribution";
 import { msg } from "gt-i18n";
 import { translatableDetail } from "../errors/translatable.ts";
 import {
@@ -31,13 +32,26 @@ export function orchestrationProtocolCompatibilityError(
         ...translatableDetail(
           msg`This client requires a newer server. Update T3 Code on ${{ host: descriptor.label }} to connect.`,
         ),
-        ...(canSelfUpdate(descriptor) ? { serverUpdateRequired: true } : {}),
+        ...(canSelfUpdate(descriptor.capabilities) ? { serverUpdateRequired: true } : {}),
       });
 }
 
-function canSelfUpdate(descriptor: ExecutionEnvironmentDescriptor): boolean {
-  const { serverSelfUpdate, desktopAppUpdate } = descriptor.capabilities;
+// Stock servers advertise triage. Z3 predates the update guard, but advertises multiplayer
+// even on personal servers. A branded client needs positive evidence before replacing a host.
+export function allowsServerUpdate(
+  capabilities: ExecutionEnvironmentDescriptor["capabilities"] | undefined,
+): boolean {
+  return hasFeature("serverUpdates") || (capabilities !== undefined && canSelfUpdate(capabilities));
+}
+
+export function canSelfUpdate({
+  serverSelfUpdate,
+  desktopAppUpdate,
+  triage,
+  multiplayer,
+}: ExecutionEnvironmentDescriptor["capabilities"]): boolean {
   return (
+    (hasFeature("serverUpdates") || (triage === true && multiplayer !== true)) &&
     serverSelfUpdate !== undefined &&
     (serverSelfUpdate !== "desktop-managed" || desktopAppUpdate === true)
   );
