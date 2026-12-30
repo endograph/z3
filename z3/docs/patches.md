@@ -25,21 +25,26 @@ and `z3/` rebuild nothing, except the smoke test (server) and `z3/brand` (everyt
 `NOT_BUILT` and `NOT_SERVER` in the builder list what is left out: a folder that a build starts to
 read has to come off that list, or its changes won't be built.
 
-What Z3 adds to T3 Code:
+## What Z3 changes
 
-| feature                | what it does                                                                                                                                                                                                                                                                                                                                                        |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Outside agents         | An outside client can act as a thread, with the MCP tools and modes a provider gets there, through an `X-T3-Thread-Id` header                                                                                                                                                                                                                                       |
-| Messages from outside  | `thread_post_message` MCP tool: an outside agent posts assistant messages into its own thread                                                                                                                                                                                                                                                                       |
-| Random snooze          | "Random" in every snooze menu, and a `thread.snoozeRandom` shortcut (⌘G). Wakes the thread at a random minute between the soonest and latest timed options, preferring 08:00–20:00. Stored as its own setting, `snoozeRandomOption`, so stock clients still decode the settings                                                                                     |
-| Thread avatars         | An avatar per thread: emoji, Lucide icon, monogram, or an image. Kept as an `avatar:*` thread tag, so it syncs; images are stored by the server. Agents can set one with `t3_thread_organize`                                                                                                                                                                       |
-| Bots and Tide          | Threads marked as bots get their own section, never auto-settle, and show a status summary. Also Tide, the small strip that shows which threads are running, asking or need attention. Kept as a `bot` thread tag. Includes iOS Bots, Tide and thread avatars (pull from right edge opens Attention, up picks Bots, down Home; distances in `edge/edgeGeometry.ts`) |
-| iPhone build           | Builds the iOS app as Z3: name, icon, `z3` URL scheme, Personal Team signing                                                                                                                                                                                                                                                                                        |
-| Phone header and swipe | "z3" title, header filter menus replacing filter chips, and swipe a thread right for its first snooze option                                                                                                                                                                                                                                                        |
-| Commons                | A commons: several people share one environment and its logins, each with their own threads, agents and coding agent accounts, and read each other's threads. Only in an environment first started with `t3 serve --commons`. Also lets any thread follow another, and starts agents through an optional launcher. See `docs/user/share-with-people.md`             |
-| Invitation links       | The page a link into a commons opens, which asks where to join. With the two hosts in `z3/.env`, links also open Z3 when tapped on an iPhone ("Link hosts for a commons")                                                                                                                                                                                           |
-| Commons on phones      | A link into a commons opens a join screen instead of the pairing form (in both phone apps), joining someone's thread, My threads / All threads, requests that only their own person can answer, the People screen, and signing in to your own coding agents                                                                                                         |
-| Personal MCP servers   | A hosted MCP server someone adds to a project on their own server also works in all their own threads for that project in a commons they linked. Their server keeps the sign-in and makes each call. See "Your own MCP servers" in `docs/user/share-with-people.md`                                                                                                 |
+`git diff <upstream release> main` is everything Z3 changes. `z3/features.json` lists the features, and
+`z3/scripts/z3-features.py` ties the two together: for each feature, its commits, the T3 Code files it
+changes and what was edited in merges. `z3-features.py <feature>` has the details. Look there before a
+merge, and when upstream builds its own version of something.
+
+Every commit of ours ends with the features it belongs to, usually one:
+
+```
+Z3-Feature: workspaces
+```
+
+A new feature goes into `z3/features.json` in the same commit. A merge needs the line only if its result
+differs from what Git merges by itself, and must name a feature for every file edited in it.
+
+Git's pre-push hook checks this for pushes to `main`. A checkout without installed dependencies has no
+hooks, so the builder and the signed Mac build also refuse a commit on `main` that fails. Label a commit
+that got there anyway in the `commits` list of `z3/features.json`. Whether the name is the right one is up
+to the author and the reviewer.
 
 ## Name and artwork
 
@@ -169,7 +174,9 @@ number.
    ```
 
 2. Resolve the conflicts ([patterns](#conflict-patterns)) and commit. `git merge --abort` starts over.
-   Put later corrections in commits of their own, where a reviewer can see them.
+   Put later corrections in commits of their own, where a reviewer can see them. Then run
+   `z3/scripts/z3-features.py check`: it lists the features whose files the merge edited. Add them to its
+   message as a `Z3-Feature` line with `git commit --amend`, before anything is pushed.
 3. Read what merged without a conflict too. That is where mistakes hide, because Git compares lines
    and not meaning:
    - Upstream renamed, moved or un-exported something Z3's own files use. Typechecking finds most of

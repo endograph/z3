@@ -1,0 +1,63 @@
+{
+  "features": {
+    "outside-agents": "An outside client can act as a thread, with the MCP tools and modes a provider gets there, through an X-T3-Thread-Id header, and post assistant messages into it with thread_post_message.",
+    "random-snooze": "Random in every snooze menu and a thread.snoozeRandom shortcut (⌘G). Wakes the thread at a random minute between the soonest and latest timed options, preferring 08:00-20:00. Stored as its own setting, snoozeRandomOption, so stock clients still decode the settings.",
+    "thread-avatars": "An avatar per thread: emoji, Lucide icon, monogram or an image. Kept as an avatar:* thread tag, so it syncs; images are stored by the server. Agents set one with t3_thread_organize.",
+    "bots-and-tide": "Threads marked with the bot tag get their own section, never auto-settle and show a status summary. Tide is the strip that shows which threads run, ask or need attention. On the phone, pull from the right edge for Attention, up for Bots; distances are in edge/edgeGeometry.ts.",
+    "phone-header": "The phone's title and header filter menus, swipe right for the first snooze option, and tapping Threads to go to the top.",
+    "commons": "Several people share one environment, each with their own threads and agents, and read each other's threads. Only in an environment first started with t3 serve --commons. Includes invitation links, the join screens, People and the optional agent launcher. See docs/user/share-with-people.md.",
+    "member-accounts": "In a commons, each person's coding agent sign-ins and usage are their own.",
+    "follow-threads": "A thread can follow another, also over a link, and a person can watch threads privately.",
+    "share-thread": "Share one thread by email or anonymous link.",
+    "workspaces": "Saved filters by person, project and environment, with a workspace menu on every client.",
+    "git-bridge": "Connect GitHub in a commons and move committed branches to and from it for review.",
+    "personal-mcp": "A hosted MCP server someone adds to a project on their own server also works in their threads for that project in a commons they linked. Their server keeps the sign-in and makes each call.",
+    "private-beta": "The email sign-in that apps and a commons can require during the private beta. See infra/relay/email-attester.md.",
+    "explore": "The Explore page for environments, people and projects.",
+    "branding": "Z3's name, artwork, own translation files, and the build step that applies them (z3/brand).",
+    "releases": "Building, installing and updating Z3: builder, installers, update button, keeping stock T3 Code off Z3 data, the Linux lab, and the docs for all of it."
+  },
+  "commits": {
+    "9eea4ad5733f31df2db788780d8a31602c343110": ["commons"],
+    "900c53051b7dedec119f1d258f6a8ddb0a13cb6c": ["outside-agents"],
+    "4495e4e78e6cc6459e6077d318b9ad40f5c56809": ["random-snooze"],
+    "f91abcd03046498fd46128374053549cae463311": ["thread-avatars"],
+    "00b03fa0c1bb1e0caac545ae69ae9cbc57599426": ["bots-and-tide"],
+    "d9bcc55c05a2b61f82457e44fabe08619f7ef734": ["phone-header"],
+    "97de35ff776baff13123f9afb7a6444f5b2ddc49": ["commons"],
+    "59d885ab6b1205b48a1e249e7b96cf637b19d5b0": ["member-accounts"],
+    "91565b092e3f1bfbe1b53c66af05ab9a68dd4942": ["follow-threads"],
+    "c7510303b09843f217949ac17604abc21ed7b531": ["share-thread"],
+    "83cca59f09a9afc8610eb11f624de502a6038b69": ["workspaces"],
+    "fa4c267e8c5fd5ea994268a7e0d07a48b4a998da": ["git-bridge"],
+    "2de1ca548fc24bf7b6180e1d3eafdc941e15be7c": ["personal-mcp"],
+    "a9ddc4338297372830caa67f4426d3b313de99e5": ["private-beta"],
+    "b9639157acf5d5bb9986df28965d9699649042f5": ["branding"],
+    "1e08ad86f7cd3e4a76acc40e5094ddd9eab6c6c8": ["releases"],
+    "a7085f4646320ef3dbcc00dedc40bd76ff3b960a": ["releases"],
+    "7e0a0021b7b3447fdda6bd1e41cfd528e366032a": ["releases"],
+    "2a61c848e2e6a913757561d93376317ee318141b": ["explore"],
+    "c25edacdc59cc919b9cdcbfc1bbe585be1b85821": ["releases"],
+    "d786c3c01a1f7662bb28b1a43625fa56113c1c11": ["releases"],
+    "879ec073d45fc20197de6189604ea74c845e5970": [
+      "commons",
+      "follow-threads",
+      "member-accounts",
+      "personal-mcp",
+      "releases"
+    ],
+    "f2f3d5ce43e77f3f226159f5611d944235d7e7b5": ["private-beta"],
+    "be22ab9bcfdb8cb89d49bf6afdcd1be2c69f9cca": ["explore", "releases"],
+    "7b304c74cecef343367ec2de7df827c4548f7e25": ["branding"],
+    "568e48b0158976d07a2552120a934e7f611d6ace": [
+      "commons",
+      "share-thread",
+      "private-beta",
+      "workspaces",
+      "explore",
+      "branding",
+      "releases"
+    ],
+    "53df79efde2f16e1f77de74480b2b1a5ca1632d3": ["releases"]
+  }
+}

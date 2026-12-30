@@ -13,6 +13,7 @@ while the server keeps running (it opens static files per request)."""
 import argparse
 import fcntl
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -64,6 +65,17 @@ def z3_ref(version):
 def z3_commit(version):
     """The commit a build of `version` is made from."""
     return git('rev-parse', '--verify', f'{z3_ref(version)}^{{commit}}')
+
+
+def check_features(commit):
+    """Refuse a commit on main that no feature accounts for. A branch may still be unfinished."""
+    if not any(git_ok('merge-base', '--is-ancestor', commit, ref)
+               for ref in ('refs/heads/main', 'refs/remotes/origin/main')):
+        return
+    spec = importlib.util.spec_from_file_location('z3_features', TOOLS / 'scripts/z3-features.py')
+    features = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(features)
+    features.check(ROOT, commit)
 
 
 def upstream_release(version, commit):
@@ -360,6 +372,7 @@ def build(version, destination):
     require_darwin_arm64()
     commit = z3_commit(version)
     release = upstream_release(version, commit)
+    check_features(commit)
     CACHE.mkdir(parents=True, exist_ok=True)
     sweep_stale(CACHE, keep=handoff_path(version).name)
     work = Path(tempfile.mkdtemp(prefix='.build-', dir=CACHE))
@@ -462,6 +475,7 @@ def build_web(version, destination, published_client, kind='web'):
     require_darwin_arm64()
     commit = z3_commit(version)
     release = upstream_release(version, commit)
+    check_features(commit)
     WEB_CACHE.mkdir(parents=True, exist_ok=True)
     sweep_stale(WEB_CACHE)
     work = Path(tempfile.mkdtemp(prefix='.build-', dir=WEB_CACHE))
@@ -811,6 +825,7 @@ def main():
         check_version(version)
         commit = z3_commit(version)
         upstream_release(version, commit)
+        check_features(commit)
         print(f'{z3_ref(version)} {commit}')
         return
     if args.action == 'desktop-cached':

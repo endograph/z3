@@ -39,6 +39,13 @@ const upstreamVersion = capture("git", [
   "--abbrev=0",
   commit,
 ]).slice(1);
+if (options.signed) {
+  NodeChildProcess.execFileSync(
+    "python3",
+    [NodePath.join(repo, "z3/scripts/z3-features.py"), "check", commit],
+    { stdio: "inherit" },
+  );
+}
 const version =
   options.version ?? nextVersion(capture("git", ["tag", "--list", "v2*"]).split("\n"));
 if (!VERSION_PATTERN.test(version)) throw new Error(`${version} is not a version like 2026.1228.1`);
