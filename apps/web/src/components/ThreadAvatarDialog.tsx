@@ -3,6 +3,8 @@ import type { ProjectIconColor } from "@t3tools/contracts/project";
 import type { SaveThreadAvatarInput, ThreadAvatar } from "@t3tools/contracts/threadAvatarTag";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { useAtomValue } from "@effect/atom-react";
+import * as Atom from "effect/reactivity/Atom";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { FileImageIcon, UploadIcon } from "lucide-react";
 import { createElement, useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -20,7 +22,7 @@ import {
   PROJECT_ICON_COLORS,
   projectIconColorClassName,
 } from "../projectIconOptions";
-import { assetEnvironment } from "../state/assets";
+import { assetEnvironment, threadAvatarImageAtom } from "../state/assets";
 import { useAtomCommand } from "../state/use-atom-command";
 import { PierreEntryIcon } from "./chat/PierreEntryIcon";
 import {
@@ -88,6 +90,8 @@ function iconLabel(name: string): string {
     .join(" ");
 }
 
+const NO_IMAGE_ATOM = Atom.make<string | null>(null);
+
 function CurrentAssetPreview(props: {
   readonly request: ThreadAvatarDialogRequest;
   readonly choice: PendingImageChoice | null;
@@ -96,9 +100,14 @@ function CurrentAssetPreview(props: {
   const { request, choice } = props;
   const existingAssetId =
     choice?.kind === "existing" && choice.avatar.kind === "asset" ? choice.avatar.assetId : null;
-  const existingAssetState = useAssetUrlState(
-    request.environmentId ?? null,
-    existingAssetId ? { _tag: "thread-avatar", assetId: existingAssetId } : null,
+  const existingAssetUrl = useAtomValue(
+    existingAssetId && request.environmentId && request.threadId
+      ? threadAvatarImageAtom({
+          environmentId: request.environmentId,
+          threadId: request.threadId,
+          assetId: existingAssetId,
+        })
+      : NO_IMAGE_ATOM,
   );
   const workspacePreviewState = useAssetUrlState(
     request.environmentId ?? null,
@@ -123,7 +132,7 @@ function CurrentAssetPreview(props: {
       src = choice.avatar.dataUrl;
       label = gt`Current image`;
     } else if (choice.avatar.kind === "asset") {
-      src = existingAssetState._tag === "Success" ? existingAssetState.url : null;
+      src = existingAssetUrl;
       label = choice.avatar.assetId;
     }
   }

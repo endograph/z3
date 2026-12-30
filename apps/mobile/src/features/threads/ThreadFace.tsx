@@ -2,24 +2,23 @@
  * Thread avatar face renderer for Z3's Bots UI (`PinnedBotsBar`, `GlobalStatusOrbHost`), backed
  * by the offline device cache in `lib/threadAvatarCache.ts`.
  */
+import { useAtomValue } from "@effect/atom-react";
 import { resolveThreadAvatarFromTags, type ThreadAvatar } from "@t3tools/contracts/threadAvatarTag";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { resolveProjectFaviconColorScheme } from "@t3tools/shared/projectFaviconColorScheme";
 import { Image } from "expo-image";
-import { memo, useEffect, useMemo, useState } from "react";
+import * as Atom from "effect/reactivity/Atom";
+import { memo, useMemo, useState } from "react";
 import { View } from "react-native";
 
 import { ProjectFavicon } from "../../components/ProjectFavicon";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { projectAutoMonogram } from "../../lib/projectIcon";
-import {
-  forgetThreadAvatar,
-  rememberThreadAvatar,
-  useCachedThreadAvatar,
-} from "../../lib/threadAvatarCache";
-import { useAssetUrl } from "../../state/assets";
+import { threadAvatarImageAtom } from "../../state/assets";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
+
+const NO_IMAGE_ATOM = Atom.make<string | null>(null);
 
 /**
  * A thread's avatar: its `avatar:*` tag, else its project's icon, else a folder. An uploaded
@@ -34,34 +33,23 @@ export const ThreadFace = memo(function ThreadFace(props: {
   const { thread, project, size } = props;
   const avatar: ThreadAvatar | null = resolveThreadAvatarFromTags(thread.source?.tags);
   const assetId = avatar?.kind === "asset" ? avatar.assetId : null;
-  const cached = useCachedThreadAvatar(thread.environmentId, thread.id);
-  // Asset ids are content hashes: a kept copy of this asset is the asset.
-  const cachedCurrent = cached !== null && cached.assetId === assetId;
-  const fetchAsset = assetId !== null && !cachedCurrent;
-  const assetUrl = useAssetUrl(
-    fetchAsset ? thread.environmentId : null,
-    fetchAsset ? { _tag: "thread-avatar", assetId } : null,
+  const assetImage = useAtomValue(
+    assetId === null
+      ? NO_IMAGE_ATOM
+      : threadAvatarImageAtom({
+          environmentId: thread.environmentId,
+          threadId: thread.id,
+          assetId,
+        }),
   );
-  const hasCached = cached !== null;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- evicts stale cached avatar from the mobile database when a thread clears its uploaded asset tag
-  useEffect(() => {
-    if (assetId === null && hasCached) forgetThreadAvatar(thread.environmentId, thread.id);
-  }, [assetId, hasCached, thread.environmentId, thread.id]);
 
   if (assetId !== null) {
-    // Until the current asset loads (or while offline), the last known one.
-    const uri = cachedCurrent ? cached.dataUrl : (assetUrl ?? cached?.dataUrl ?? null);
     return (
       <ImageFace
         environmentId={thread.environmentId}
-        uri={uri}
+        uri={assetImage}
         title={thread.title}
         size={size}
-        onLoad={
-          assetUrl !== null && uri === assetUrl
-            ? () => rememberThreadAvatar(thread.environmentId, thread.id, assetId, assetUrl)
-            : undefined
-        }
       />
     );
   }
@@ -114,7 +102,6 @@ function ImageFace(props: {
   readonly uri: string | null;
   readonly title: string;
   readonly size: number;
-  readonly onLoad?: (() => void) | undefined;
 }) {
   const [loaded, setLoaded] = useState(false);
   const fallback = projectAutoMonogram(props.title);
@@ -140,7 +127,8 @@ function ImageFace(props: {
       {uri ? (
         <Image
           source={{ uri }}
-          cachePolicy="memory-disk"
+          // The avatar cache already keeps inline images on the device.
+          cachePolicy={uri.startsWith("data:") ? "memory" : "memory-disk"}
           contentFit="contain"
           style={{
             width: props.size,
@@ -148,10 +136,7 @@ function ImageFace(props: {
             borderRadius: props.size * 0.2,
             opacity: loaded ? 1 : 0,
           }}
-          onLoad={() => {
-            setLoaded(true);
-            props.onLoad?.();
-          }}
+          onLoad={() => setLoaded(true)}
         />
       ) : null}
     </View>

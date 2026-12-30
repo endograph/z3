@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
+import { KEPT_IMAGE_MAX_DATA_URL_LENGTH } from "./keptImages.ts";
 import {
   createProjectFaviconCache,
   createProjectFaviconImageLoader,
   PROJECT_FAVICON_CACHE_MAX_BYTES,
   PROJECT_FAVICON_CACHE_MAX_ENTRIES,
-  PROJECT_FAVICON_MAX_DATA_URL_LENGTH,
   type ProjectFaviconEntry,
   type ProjectFaviconStorage,
 } from "./projectFaviconCache.ts";
@@ -49,13 +49,13 @@ describe("persistent project favicon cache", () => {
   it("bounds individual images, total bytes, and entry count in storage", async () => {
     const { cache, load, records } = fixture();
     load.mockResolvedValueOnce(
-      `data:image/png;base64,${"a".repeat(PROJECT_FAVICON_MAX_DATA_URL_LENGTH)}`,
+      `data:image/png;base64,${"a".repeat(KEPT_IMAGE_MAX_DATA_URL_LENGTH)}`,
     );
     expect(await cache.resolve(target, url, signal())).toBe(url);
     expect(cache.peek(target)).toBeNull();
-    const large = `data:image/png;base64,${"a".repeat(PROJECT_FAVICON_MAX_DATA_URL_LENGTH - 32)}`;
+    const large = `data:image/png;base64,${"a".repeat(KEPT_IMAGE_MAX_DATA_URL_LENGTH - 32)}`;
     load.mockResolvedValue(large);
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 16; i++) {
       await cache.resolve({ ...target, cwd: `/large-${i}` }, url, signal());
     }
     await cache.flush();
@@ -63,7 +63,7 @@ describe("persistent project favicon cache", () => {
       [...records.values()].reduce((total, entry) => total + entry.dataUrl.length, 0),
     ).toBeLessThanOrEqual(PROJECT_FAVICON_CACHE_MAX_BYTES);
     expect(cache.peek({ ...target, cwd: "/large-0" })).toBeNull();
-    expect(cache.peek({ ...target, cwd: "/large-39" })).toBe(large);
+    expect(cache.peek({ ...target, cwd: "/large-15" })).toBe(large);
     load.mockResolvedValue(image);
     for (let i = 0; i <= PROJECT_FAVICON_CACHE_MAX_ENTRIES; i++) {
       await cache.resolve({ ...target, cwd: `/small-${i}` }, url, signal());
@@ -119,19 +119,32 @@ describe("persistent project favicon cache", () => {
     expect(await cache.resolve(target, urlV2, signal())).toBe(v1DataUrl);
     expect(cache.peek(target)).toBe(v1DataUrl);
     expect(records.size).toBe(1);
-    fetch.mockResolvedValueOnce(
-      new Response(new Uint8Array(PROJECT_FAVICON_MAX_DATA_URL_LENGTH), { headers: svgHeaders }),
-    );
+    fetch.mockResolvedValueOnce(new Response(new Uint8Array(513 * 1024), { headers: svgHeaders }));
     expect(await cache.resolve(target, urlV2, signal())).toBe(urlV2);
     await cache.flush();
     expect(cache.peek(target)).toBeNull();
     expect(records.size).toBe(0);
     expect(await cache.resolve(target, url, signal())).toBe(v1DataUrl);
-    const largePng = { "content-type": "image/png", "content-length": String(4 * 1024 * 1024 + 1) };
+    const largePng = { "content-type": "image/png", "content-length": String(5 * 1024 * 1024 + 1) };
     fetch.mockResolvedValueOnce(new Response(null, { headers: largePng }));
     expect(await cache.resolve(target, urlV3, signal())).toBe(urlV3);
     await cache.flush();
     expect(cache.peek(target)).toBeNull();
     expect(records.size).toBe(0);
+  });
+
+  it("shows an SVG over the bitmap limit after a restart without a connection", async () => {
+    const { storage } = fixture();
+    const load = createProjectFaviconImageLoader({
+      fetch: async () =>
+        new Response(new Uint8Array(200 * 1024), { headers: { "content-type": "image/svg+xml" } }),
+      downscale: async () => image,
+    });
+    const online = createProjectFaviconCache({ storage, load });
+    const kept = await online.resolve(target, url, signal());
+    await online.flush();
+    const restarted = createProjectFaviconCache({ storage, load });
+    expect(await restarted.resolve(target, null, signal())).toBe(kept);
+    expect(kept).toMatch(/^data:image\/svg\+xml;base64,/);
   });
 });

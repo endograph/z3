@@ -28,6 +28,7 @@ import { t3Platform, toArrayBuffer } from "../platform/native.ts";
 import { onLiveThreadShellDrawn } from "../platform/startupTrace.ts";
 import { isListScrolling, waitForScrollIdle } from "../ui/uikit.ts";
 import { createImageStore } from "./imageStore.ts";
+import { projectIconCache, threadAvatarCache } from "./projectIcons.ts";
 import { createEnvironmentQueryStore } from "./queryCache.ts";
 
 const waitUntilScrollIdle = Effect.suspend(() =>
@@ -475,6 +476,12 @@ export const layer = Layer.sync(Persistence.EnvironmentCacheStore, () => {
       sharedQueryStore.clearEnvironment(environmentId);
       serverConfigReuse.forget(environmentId);
       yield* Effect.promise(() => imageStore.clearEnvironment(environmentId));
+      yield* Effect.promise(() =>
+        Promise.all([
+          projectIconCache.clearEnvironment(environmentId),
+          threadAvatarCache.clearEnvironment(environmentId),
+        ]),
+      );
       yield* remove(paths.environment(environmentId), "clear-environment");
     }),
   });

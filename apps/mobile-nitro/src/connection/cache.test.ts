@@ -1,9 +1,14 @@
 import { describe, expect, it } from "@effect/vitest";
-import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import { createImageStore } from "./imageStore.ts";
+import {
+  createProjectIconStorage,
+  createThreadAvatarStorage,
+  type ProjectIconFiles,
+} from "./projectIconStorage.ts";
 import { createEnvironmentQueryStore, hashQueryKey } from "./queryCache.ts";
 
 describe("createEnvironmentQueryStore", () => {
@@ -150,5 +155,48 @@ describe("createImageStore", () => {
     // Both folders are full now, and only the older one may be emptied.
     await open().load("m");
     expect(stored().sort().join("")).toBe("ghijklm");
+  });
+});
+
+describe("createProjectIconStorage", () => {
+  it("lists the icons after an app start, without those whose environment was deleted", async () => {
+    const files = new Map<string, string>();
+    const disk: ProjectIconFiles = {
+      readFile: async (path) => files.get(path),
+      writeFile: async (path, contents) => {
+        files.set(path, contents);
+      },
+      removeFiles: async (path) => {
+        files.delete(path);
+      },
+    };
+    const start = () => createProjectIconStorage(disk);
+    const icon = (environment: string, cwd: string) => ({
+      environmentId: EnvironmentId.make(environment),
+      cwd,
+      faviconPath: null,
+      revision: "1",
+      dataUrl: "data:image/png;base64,aWNvbg==",
+    });
+    const [kept, removed, deleted] = [icon("a", "/1"), icon("a", "/2"), icon("b", "/1")];
+    const storage = start();
+    const avatars = createThreadAvatarStorage(disk);
+    const avatar = {
+      environmentId: kept.environmentId,
+      threadId: ThreadId.make("thread"),
+      assetId: "a".repeat(64),
+      dataUrl: kept.dataUrl,
+    };
+    await Promise.all([
+      avatars.put("a1", avatar),
+      avatars.put("b1", { ...avatar, environmentId: deleted.environmentId }),
+      storage.put("a1", kept),
+      storage.put("a2", removed),
+      storage.put("b1", deleted),
+    ]);
+    await storage.remove("a2", removed);
+    for (const path of files.keys()) if (path.startsWith("b/")) files.delete(path);
+    expect(await start().list()).toEqual([kept]);
+    expect(await createThreadAvatarStorage(disk).list()).toEqual([avatar]);
   });
 });
