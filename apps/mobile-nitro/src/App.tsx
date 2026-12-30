@@ -23,7 +23,7 @@ import squircleDotIcon from "./ui/icons/pierre/squircle-dot.svg";
 import { installStoreUpdateChecks } from "./features/appStore/storeUpdate.ts";
 import { ConnectDeviceApprovalCoordinator } from "./features/connection/ConnectDeviceApprovalCoordinator.tsx";
 import { WelcomeCoordinator } from "./features/connection/WelcomeCoordinator.tsx";
-import { HomeScreen } from "./features/home/HomeScreen.tsx";
+import { HomeScreen, reselectThreads } from "./features/home/HomeScreen.tsx";
 import { IssuesScreen } from "./features/issues/IssuesScreen.tsx";
 import { HardwareKeyboardCommandProvider } from "./features/keyboard/HardwareKeyboardCommandProvider.tsx";
 import { ForgeListScreen } from "./features/forge/forgeList.tsx";
@@ -301,6 +301,7 @@ function TabsScreen() {
                   name="Chats"
                   component={ChatsTab}
                   options={{
+                    onReselect: reselectThreads,
                     title: m(NAVIGATION_TAB_LABELS.threads),
                     tabBarIcon: Platform.select({
                       ios: { sfSymbol: "text.bubble" },

@@ -1371,7 +1371,7 @@ new file mode 100644
 index 0000000000000000000000000000000000000000..7eb6e7ae25a4be5f79b4c3bf49944afea0dd2ccd
 --- /dev/null
 +++ b/android/src/main/java/com/margelo/nitro/navigation/DockedTabBar.kt
-@@ -0,0 +1,626 @@
+@@ -0,0 +1,627 @@
 +package com.margelo.nitro.navigation
 +
 +import android.animation.ValueAnimator
@@ -1568,7 +1568,7 @@ index 0000000000000000000000000000000000000000..7eb6e7ae25a4be5f79b4c3bf49944afe
 +  fun previewIcon(index: Int): Drawable? = items.getOrNull(index)?.let { copy(it.selectedIcon ?: it.icon) }
 +
 +  private fun select(index: Int) {
-+    if (index !in items.indices || index == selected) return
++    if (index !in items.indices) return
 +    setSelected(index, animate = true)
 +    onSelect?.invoke(index)
 +  }
@@ -1890,6 +1890,7 @@ index 0000000000000000000000000000000000000000..7eb6e7ae25a4be5f79b4c3bf49944afe
 +    } else {
 +      applyTints()
 +      animatePress(0f)
++      if (commit && !wasDragging && target == selected && target in items.indices) onSelect?.invoke(target)
 +      if (wasDragging) onHover?.invoke(-1, 0f)
 +    }
 +    if (tooltip?.visibility == View.VISIBLE) {
@@ -5683,12 +5684,13 @@ diff --git a/src/TabNavigationOptions.ts b/src/TabNavigationOptions.ts
 index 7c7203e9ae22fbbaaddebea7a838c5ac0c4e82c9..f60c362b0581a897d81736d2ca8d67a0942ffae3 100644
 --- a/src/TabNavigationOptions.ts
 +++ b/src/TabNavigationOptions.ts
-@@ -20,6 +20,8 @@ export interface TabNavigationOptions {
+@@ -20,6 +20,9 @@ export interface TabNavigationOptions {
    title?: string
    /** The native tab bar icon. */
    tabBarIcon?: TabBarIcon
 +  /** The icon shown while the tab is selected, such as a filled version of {@linkcode tabBarIcon}. Ignored when `tabBarIcon` is an SF Symbol. */
 +  tabBarSelectedIcon?: TabBarImage
++  onReselect?: () => void
    /** Text shown in a badge on the native tab bar icon. */
    tabBarBadge?: number | string
    /** Whether the screen renders only when its tab is first opened. Defaults to `true`. */
@@ -5696,7 +5698,23 @@ diff --git a/src/createBottomTabNavigator.tsx b/src/createBottomTabNavigator.tsx
 index ea6b201786e676361f5487b98fa5b15f3289ccb3..28e2aba3dd2f92c63744220354671f5f9733164b 100644
 --- a/src/createBottomTabNavigator.tsx
 +++ b/src/createBottomTabNavigator.tsx
-@@ -67,9 +67,10 @@ function BottomTabNavigator(props: NavigatorProps) {
+@@ -29,8 +29,14 @@ function BottomTabNavigator(props: NavigatorProps) {
+   const parent = useRootContext()
+   const [tabs] = useState(() => new NavigationTabs())
++  const [currentTab] = useState(() => ({ index: state.index, onReselect: descriptors[state.routes[state.index]!.key]?.options.onReselect }))
++  useLayoutEffect(() => {
++    currentTab.index = state.index
++    currentTab.onReselect = descriptors[state.routes[state.index]!.key]?.options.onReselect
++  })
+-
++
+   useLayoutEffect(() => {
+     tabs.attachTo(parent)
+     const subscription = tabs.addOnTabSelectedListener((index) => {
++      if (index === currentTab.index) currentTab.onReselect?.()
+       navigation.dispatch((current) => {
+         const route = current.routes[index]
+@@ -67,9 +73,10 @@ function BottomTabNavigator(props: NavigatorProps) {
      let tabBarSFSymbol: string | undefined
      if (icon !== undefined && 'sfSymbol' in icon) tabBarSFSymbol = icon.sfSymbol
      else tabBarImage = icon
