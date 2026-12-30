@@ -214,7 +214,19 @@ export const MultiplayerAction = Schema.Union([
   }),
   /** Links another device to `memberId`; without one, to the caller. */
   Schema.Struct({ type: Schema.Literal("device.revoke"), sessionId: AuthSessionId }),
+  Schema.Struct({ type: Schema.Literal("link.revoke"), sessionId: AuthSessionId }),
   Schema.Struct({ type: Schema.Literal("device.link"), memberId: Schema.optional(MemberId) }),
+  /**
+   * A one-time code with which the caller's own environment links here, so its agents can start
+   * work here as the caller. The id only tells their links apart; it grants nothing.
+   */
+  Schema.Struct({
+    type: Schema.Literal("link.begin"),
+    environmentId: EnvironmentId,
+    label: Schema.String.check(Schema.isMaxLength(120)),
+    access: MemberLinkAccess,
+    enrollDevices: Schema.optionalKey(Schema.Boolean),
+  }),
   Schema.Struct({
     type: Schema.Literal("member.key.remove"),
     memberId: MemberId,

@@ -123,6 +123,41 @@ export function createEnvironmentCatalogAtoms<R, E>(
     }),
   });
 
+  const peerNoticeStream = runtime.atom(
+    Stream.unwrap(
+      EnvironmentRegistry.EnvironmentRegistry.pipe(
+        Effect.map((registry) =>
+          registry.peerNotices ? SubscriptionRef.changes(registry.peerNotices) : Stream.empty,
+        ),
+      ),
+    ),
+  );
+  const peerNotices = Atom.make((get) => {
+    const { entries } = get(catalogValueAtom);
+    return AsyncResult.getOrElse(get(peerNoticeStream), () => []).filter(
+      (row) =>
+        entries.get(row.via)?.enabled &&
+        entries.has(row.environmentId) === (row.status === "added"),
+    );
+  });
+  const respondToPeer = createRuntimeCommand(runtime, {
+    label: "environment-catalog:respond-to-peer",
+    execute: Effect.fn("EnvironmentCatalog.respondToPeer")(function* (
+      notice: EnvironmentRegistry.PeerEnrollmentNotice,
+    ) {
+      const { peerNotices } = yield* EnvironmentRegistry.EnvironmentRegistry;
+      if (peerNotices)
+        yield* SubscriptionRef.update(peerNotices, (rows) =>
+          rows.flatMap((row) =>
+            row !== notice
+              ? [row]
+              : row.status === "added"
+                ? []
+                : [{ ...row, status: "requested" as const }],
+          ),
+        );
+    }),
+  });
   const networkStatusAtom = runtime.atom(
     Stream.unwrap(
       EnvironmentRegistry.EnvironmentRegistry.pipe(
@@ -247,6 +282,8 @@ export function createEnvironmentCatalogAtoms<R, E>(
   const checkHttpOrigin = createCheckHttpOriginCommand(runtime);
 
   return {
+    peerNotices,
+    respondToPeer,
     catalogAtom,
     catalogValueAtom,
     pullRequestRoutingPermissionsValueAtom,

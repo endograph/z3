@@ -1,7 +1,9 @@
 import { COMMONS_LINK_NOTE } from "@t3tools/client-runtime/member-join";
 import {
+  memberLinkDescription,
   deviceSignOutWarning,
   deviceActivity,
+  unlinkWarning,
 } from "@t3tools/client-runtime/member-people";
 import { useAtomValue } from "@effect/atom-react";
 import { memberInvitation } from "@t3tools/client-runtime/member-enrollment";
@@ -29,6 +31,7 @@ import { part, plural, T, useMessages, useGT } from "gt-react";
 import { type ReactNode, useId, useState } from "react";
 
 import { requestConfirmDialog } from "~/confirmDialog";
+import { useMemberLinkSource, useMemberLinkStanding } from "~/state/memberLinks";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { multiplayerEnvironment } from "~/state/threads";
 import { ITEM_ROW_CLASSNAME } from "../settings/itemRows";
@@ -39,6 +42,7 @@ import { Label } from "../ui/label";
 import { Textarea } from "../ui/textarea";
 import { MemberAvatar } from "./MemberAvatar";
 import { MemberLinkDialog } from "./MemberLinkCode";
+import { MemberLinkSettings } from "./MemberLinkControls";
 import { MultiplayerItemRow } from "./MultiplayerItemRow";
 import { sharedPairingUrl } from "./pairingLinks";
 import { SetUpSharedMachine } from "./SetUpSharedMachine";
@@ -76,6 +80,8 @@ export function PeopleSettings({
   const gt = useGT();
   const m = useMessages();
   const people = useAtomValue(multiplayerEnvironment.peopleAtom(environmentId));
+  const localSource = useMemberLinkSource(environmentId);
+  const localLink = useMemberLinkStanding(environmentId, people?.shared ? localSource : null);
   const canInviteByEmail = people?.canInvite === true;
   const run = useMultiplayerAction(environmentId);
   const [link, setLink] = useState<NewMemberLink | null>(null);
@@ -266,6 +272,9 @@ export function PeopleSettings({
             canEdit={people.canManage}
             run={run}
           />
+          {me === undefined ? null : (
+            <MemberLinkSettings environmentId={environmentId} memberName={me.name} />
+          )}
           {people.devices?.length ? (
             <h3 className="text-sm font-medium">{gt`Your devices`}</h3>
           ) : null}
@@ -292,6 +301,31 @@ export function PeopleSettings({
               ) : null}
             </MultiplayerItemRow>
           ))}
+          {people.links.map((machine) =>
+            machine.enrollDevices === undefined ||
+            (localLink.kind === "linked" &&
+              localLink.link.sessionId === machine.sessionId) ? null : (
+              <MultiplayerItemRow
+                key={machine.sessionId}
+                title={machine.label}
+                description={memberLinkDescription(machine, m)}
+              >
+                <Button
+                  size="xs"
+                  variant="destructive-outline"
+                  onClick={async () => {
+                    if (
+                      await requestConfirmDialog(gt`Unlink ${{ source: machine.label }}?`, {
+                        details: m(unlinkWarning),
+                        variant: "destructive",
+                      })
+                    )
+                      await run({ type: "link.revoke", sessionId: machine.sessionId });
+                  }}
+                >{gt`Unlink`}</Button>
+              </MultiplayerItemRow>
+            ),
+          )}
           <div className="pt-1">
             <Button
               size="xs"
