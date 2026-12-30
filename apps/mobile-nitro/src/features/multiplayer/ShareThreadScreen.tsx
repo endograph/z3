@@ -7,6 +7,9 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   anonymousLinkDenial,
+  EMAIL_INVITES_UNAVAILABLE,
+  INVITE_TO_COMMONS,
+  threadInviteOptions,
   FOLLOWS_WARNING,
   hasLiveLink,
   LIVE_LINK_WARNING,
@@ -59,8 +62,7 @@ export function ShareThreadScreen() {
   const { environmentId, threadId } = useRoute().params as DetailRoutes["ShareThread"];
   const [threadRef] = useState<ScopedThreadRef>(() => ({ environmentId, threadId }));
   const { access, commons, people } = useThreadPeople(threadRef);
-  // An older server lets this app make a link without saying so.
-  const canShare = access?.canShare ?? commons === null;
+  const { canShare, emailInvite, showEmailNote } = threadInviteOptions(access, commons);
   const [created, setCreated] = useState<CreatedThreadLink | null>(null);
   const [pending, setPending] = useState<string | null>(null);
   const [runCreation] = useState(() => createThreadLinkRunner(setPending));
@@ -145,6 +147,37 @@ export function ShareThreadScreen() {
             {!canShare && commons === null && invited.length === 0 ? (
               <Note>{m(msg("Nobody yet."))}</Note>
             ) : null}
+            {emailInvite !== null ? (
+              <GroupedSection
+                footer={emailInvite.canInvite ? undefined : m(EMAIL_INVITES_UNAVAILABLE)}
+              >
+                <GroupedRow
+                  icon="person.badge.plus"
+                  title={m(msg("Invite someone"))}
+                  chevron
+                  disabled={!emailInvite.canInvite || creation.busy}
+                  onPress={() => navigation.push("InviteToThread", threadRef)}
+                />
+              </GroupedSection>
+            ) : null}
+            {commons === null ? null : (
+              <Everyone
+                threadRef={threadRef}
+                commons={commons}
+                showEmailNote={showEmailNote}
+                busy={creation.busy}
+                onInvite={() => navigation.replace("ShareCommons", { environmentId })}
+              />
+            )}
+            {canShare ? (
+              <CreateLink
+                {...creation}
+                key="link"
+                threadRef={threadRef}
+                isOlderServer={access === null}
+                hasLink={hasLiveLink(people)}
+              />
+            ) : null}
             {invited.length > 0 ? (
               <GroupedSection separated title={m(msg("Invited to this thread"))}>
                 {invited.map((person) => (
@@ -159,35 +192,6 @@ export function ShareThreadScreen() {
             ) : null}
             {isFollowing && hasLiveLink(people) ? (
               <Warning key="live-link">{m(LIVE_LINK_WARNING)}</Warning>
-            ) : null}
-            {commons === null ? null : (
-              <Everyone key="everyone" threadRef={threadRef} commons={commons} />
-            )}
-            {canShare && access !== null ? (
-              <GroupedSection
-                footer={
-                  access.canInvite
-                    ? undefined
-                    : m(msg("Inviting by email is not set up on this machine."))
-                }
-              >
-                <GroupedRow
-                  icon="person.badge.plus"
-                  title={m(msg("Invite someone"))}
-                  chevron
-                  disabled={!access.canInvite || creation.busy}
-                  onPress={() => navigation.push("InviteToThread", threadRef)}
-                />
-              </GroupedSection>
-            ) : null}
-            {canShare ? (
-              <CreateLink
-                {...creation}
-                key="link"
-                threadRef={threadRef}
-                isOlderServer={access === null}
-                hasLink={hasLiveLink(people)}
-              />
             ) : null}
             {canShare ? (
               <Note>
@@ -283,10 +287,7 @@ function InvitePerson({
   const typed = typedContact(name.slice(0, NAME_MAX_LENGTH), email);
   if (!access.canInvite) {
     return (
-      <GroupedSection
-        title={m(msg("New person"))}
-        footer={m(msg("Inviting by email is not set up on this machine."))}
-      >
+      <GroupedSection title={m(msg("New person"))} footer={m(EMAIL_INVITES_UNAVAILABLE)}>
         {null}
       </GroupedSection>
     );
@@ -502,8 +503,14 @@ function InvitedRow({
 function Everyone({
   threadRef,
   commons,
+  showEmailNote,
+  onInvite,
+  busy,
 }: {
   readonly threadRef: ScopedThreadRef;
+  readonly showEmailNote: boolean;
+  readonly onInvite: () => void;
+  readonly busy: boolean;
   readonly commons: MultiplayerState;
 }) {
   const m = useMessages();
@@ -516,6 +523,17 @@ function Everyone({
       title={m(msg`Everyone in ${{ environment }}`)}
       footer={m(msg("They can read every thread here."))}
     >
+      {commons.people.canManage ? (
+        <GroupedRow
+          icon="person.badge.plus"
+          title={m(INVITE_TO_COMMONS)}
+          subtitle={showEmailNote ? m(EMAIL_INVITES_UNAVAILABLE) : undefined}
+          subtitleLines={0}
+          disabled={busy}
+          chevron
+          onPress={onInvite}
+        />
+      ) : null}
       {commons.people.members
         .filter((member) => !member.removed)
         .map((member) => (

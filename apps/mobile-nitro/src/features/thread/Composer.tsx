@@ -206,6 +206,7 @@ import {
   useComposerLocalCommands,
 } from "./composerLocalCommands.ts";
 import { ComposerFeedback } from "./ComposerFeedback.tsx";
+import { composerSharingLabel } from "@t3tools/client-runtime/state/thread-access";
 import { ComposerThreadPlace, THREAD_PLACE_RESERVE } from "./ComposerThreadPlace.tsx";
 import { ComposerUsageLimits } from "./ComposerUsageLimits.tsx";
 import { useDictation } from "./dictation.ts";
@@ -263,6 +264,7 @@ function triggerAt(
 }
 
 function RoundButton(props: {
+  readonly shared?: boolean;
   readonly icon: string;
   readonly title: string;
   readonly onPress: () => void;
@@ -330,6 +332,23 @@ function RoundButton(props: {
               }
             />
           )}
+          {props.shared ? (
+            <View
+              isUserInteractionEnabled={false}
+              layout={{
+                position: "absolute",
+                right: 0,
+                bottom: 0,
+                width: 14,
+                height: 14,
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+              style={{ background: theme.card, cornerRadius: 7 }}
+            >
+              <Icon name="person.2" size={11} color={theme.iconMuted} />
+            </View>
+          ) : null}
         </View>
       ) : busy ? (
         <ActivityIndicator layout={{ width: iconSize, height: iconSize }} />
@@ -367,6 +386,7 @@ function RoundButton(props: {
 
 /** Send, with apps/mobile's long-press menu of follow-up modes while a turn runs. */
 function SendButton(props: {
+  readonly sharingLabel: string | null;
   readonly presentation: ComposerSendPresentation;
   readonly large?: boolean;
   readonly enabled: boolean;
@@ -374,14 +394,17 @@ function SendButton(props: {
   readonly onSend: (followUp?: ActiveTurnComposerAction) => void;
 }) {
   const m = useMessages();
-  const { presentation } = props;
+  const { presentation, sharingLabel } = props;
+  // Nitro exposes a single spoken title on both the button and its long-press menu.
+  const describe = (title: string) => (sharingLabel ? `${title} · ${sharingLabel}` : title);
   const actions = [presentation.action, presentation.alternate].filter(
     (action): action is ActiveTurnComposerAction => action !== null,
   );
   return (
     <RoundButton
       icon={presentation.icon}
-      title={presentation.label}
+      title={describe(presentation.label)}
+      shared={sharingLabel !== null}
       onPress={() => props.onSend()}
       filled
       large={props.large}
@@ -390,7 +413,7 @@ function SendButton(props: {
       menu={
         props.enabled && props.busy !== true && presentation.alternate !== null ? (
           <MenuOverlay
-            accessibilityTitle={m(msg("Choose how to send this message"))}
+            accessibilityTitle={describe(m(msg("Choose how to send this message")))}
             items={actions.map((action) => ({
               id: action,
               title: m(FOLLOW_UP_ACTION_LABEL[action]),
@@ -1874,6 +1897,7 @@ export const Composer = memo(function Composer(props: {
       }
     />
   );
+  const sharingLabel = composerSharingLabel(props.isShared, props.run === undefined, m);
   const compactControl =
     compaction.tokens === null ? null : (
       <CompactBeforeSendControl
@@ -1909,6 +1933,7 @@ export const Composer = memo(function Composer(props: {
       ) : null}
       {dictating ? (
         <SendButton
+          sharingLabel={sharingLabel}
           presentation={presentation}
           large={usesLargeControls}
           enabled={canSendDictation}
@@ -1937,6 +1962,7 @@ export const Composer = memo(function Composer(props: {
         />
       ) : (
         <SendButton
+          sharingLabel={sharingLabel}
           presentation={presentation}
           large={usesLargeControls}
           enabled={canSend}
@@ -1950,14 +1976,7 @@ export const Composer = memo(function Composer(props: {
   const focusDraft = () => {
     if (editable) editor.current?.focus();
   };
-  const threadPlace = (
-    <ComposerThreadPlace
-      environmentId={environmentId}
-      isShared={props.isShared}
-      isDraft={props.run === undefined}
-      lineHeight={BUTTON}
-    />
-  );
+  const threadPlace = <ComposerThreadPlace environmentId={environmentId} lineHeight={BUTTON} />;
   const outerLayout = useMemo(
     () => ({
       position: "absolute" as const,

@@ -178,7 +178,8 @@ import { useIsInvited, useThreadAccessEnded } from "../../state/multiplayer.ts";
 import {
   ACCESS_ENDED,
   ACCESS_ENDED_DETAIL,
-  openedCount,
+  SHARING,
+  threadSharingSummary,
 } from "@t3tools/client-runtime/state/thread-access";
 import { HomeEmptyState } from "../home/ThreadListParts.tsx";
 import { otherMemberOf } from "@t3tools/client-runtime/state/multiplayer";
@@ -742,6 +743,7 @@ function ThreadContent(props: { readonly inspectorPreview?: ThreadInspectorPrevi
       : {}),
   });
   const canShare = useAtomValue(canShareThreadAtom(environmentId));
+  const sharing = threadSharingSummary(canShare, people, commons, m);
   const { totalCount: linkedPullRequests, hasOverflow: hasLinkedPullRequestOverflow } =
     gitMenu.linkedPullRequests;
   const hasSubagents = useThreadHasSubagents(threadRef) && !isInvited;
@@ -875,11 +877,12 @@ function ThreadContent(props: { readonly inspectorPreview?: ThreadInspectorPrevi
           },
         ]
       : []),
-    ...(canShare
+    ...(sharing
       ? [
           {
             id: "thread-share",
-            title: m(msg("Share…")),
+            title: m(SHARING),
+            ...(sharing.description ? { subtitle: sharing.description } : {}),
             icon: "person.badge.plus",
             onPress: () => navigation.push("ShareThread", threadRef),
           },
@@ -1162,13 +1165,6 @@ function ThreadContent(props: { readonly inspectorPreview?: ThreadInspectorPrevi
         ],
       };
 
-  const openedBy = openedCount(people, commons?.people.me);
-  // apps/mobile shows these beside its floating working control; here they are header buttons.
-  const showsShare =
-    inspectorPreview === undefined && !isInvited && (commons !== null || people.length > 0);
-  // On a phone, the share and files buttons together leave no room for the title.
-  const filesInMenu =
-    showsShare && cwd !== null && Platform.OS === "ios" && contentSides.contentWidth < 500;
   const openFiles = () => {
     if (canUseInspector) toggleInspectorMode("files");
     else navigation.push("ThreadFiles", { environmentId, threadId });
@@ -1223,24 +1219,10 @@ function ThreadContent(props: { readonly inspectorPreview?: ThreadInspectorPrevi
           },
         ]
       : []),
-    ...(!showsShare
-      ? []
-      : [
-          {
-            id: "share",
-            title:
-              openedBy === 0
-                ? m(msg("Nobody else can open this thread yet"))
-                : m(
-                    msg`${plural({ count: openedBy }, { one: part`${{ count: openedBy }} other person can open this thread`, other: part`${{ count: openedBy }} other people can open this thread` })}`,
-                  ),
-            systemImage: "person.2",
-          },
-        ]),
     ...(cwd === null || inspectorPreview !== undefined
       ? []
       : [
-          ...(filesInMenu ? [] : [{ id: "files", title: m(msg("Files")), systemImage: "folder" }]),
+          { id: "files", title: m(msg("Files")), systemImage: "folder" },
           ...(Platform.OS === "android"
             ? [
                 {
@@ -1448,20 +1430,7 @@ function ThreadContent(props: { readonly inspectorPreview?: ThreadInspectorPrevi
                       id: "git",
                       title: gitMenu.title,
                       icon: "point.topleft.down.curvedto.point.bottomright.up",
-                      items: [
-                        ...(filesInMenu
-                          ? [
-                              {
-                                id: "files",
-                                title: m(msg("Files")),
-                                icon: "folder",
-                                onPress: openFiles,
-                              },
-                            ]
-                          : []),
-                        ...gitMenu.items,
-                        ...threadMenuItems,
-                      ],
+                      items: [...gitMenu.items, ...threadMenuItems],
                     },
                     ...(terminalMenuItems.length === 0
                       ? []
@@ -1487,8 +1456,6 @@ function ThreadContent(props: { readonly inspectorPreview?: ThreadInspectorPrevi
                       inspectorPreview?.onMaximize();
                     } else if (id === "host-pressure" && hostPressure !== null) {
                       showThreadHostPressureNote(hostPressure);
-                    } else if (id === "share") {
-                      navigation.push("ShareThread", threadRef);
                     } else if (id === "devices") {
                       openDevicePreview();
                     } else if (id === "browser") {

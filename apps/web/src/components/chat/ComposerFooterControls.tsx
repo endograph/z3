@@ -197,6 +197,7 @@ export function ComposerPermissionsSection(props: {
 }
 
 export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryActions(props: {
+  sharingLabel: string | null;
   children?: React.ReactNode;
   compact: boolean;
   canOperateThread: boolean;
@@ -237,6 +238,7 @@ export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryA
   return (
     <>
       <ComposerPrimaryActions
+        sharingLabel={props.sharingLabel}
         compact={props.compact}
         canOperateThread={props.canOperateThread}
         pendingAction={props.pendingAction}

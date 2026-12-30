@@ -285,6 +285,7 @@ export function ComposerToolbarScroller(props: {
 }
 
 export function ComposerActionButton(props: {
+  readonly sharingLabel?: string | null;
   readonly size?: "regular" | "large";
   readonly accessibilityLabel: string;
   readonly disabled?: boolean;
@@ -301,6 +302,7 @@ export function ComposerActionButton(props: {
   return (
     <Pressable
       accessibilityLabel={props.accessibilityLabel}
+      accessibilityHint={props.sharingLabel ?? undefined}
       accessibilityRole="button"
       accessibilityState={{ disabled: props.disabled }}
       className="size-[44px] shrink-0 items-center justify-center active:opacity-70"
@@ -341,6 +343,20 @@ export function ComposerActionButton(props: {
             type="monochrome"
           />
         </View>
+        {props.sharingLabel ? (
+          <View
+            pointerEvents="none"
+            className="absolute bottom-0 right-0 size-[14px] items-center justify-center rounded-full bg-card"
+          >
+            <SymbolView
+              name="person.2"
+              size={11}
+              tintColorClassName="accent-icon-muted"
+              type="monochrome"
+              weight="semibold"
+            />
+          </View>
+        ) : null}
       </View>
     </Pressable>
   );

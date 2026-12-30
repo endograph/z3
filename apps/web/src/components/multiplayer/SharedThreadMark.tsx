@@ -5,22 +5,15 @@ import { UsersIcon } from "lucide-react";
 import { cn } from "~/lib/utils";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
-/** Marks a thread other people can see: at the end of its row in lists, and in its composer. */
-export function SharedThreadMark({
-  label: message = OTHERS_CAN_READ,
-  className,
-}: {
-  readonly label?: string;
-  readonly className?: string | undefined;
-}) {
-  const label = useMessages()(message);
+/** Marks a thread other people can see: at the end of its row in lists. */
+export function SharedThreadMark({ className }: { readonly className?: string | undefined }) {
+  const label = useMessages()(OTHERS_CAN_READ);
   return (
     <SharedTooltipTrigger
       render={
         <span
           role="img"
           aria-label={label}
-          data-shared-thread-mark
           className={cn("inline-flex h-5 shrink-0 items-center", className)}
         />
       }

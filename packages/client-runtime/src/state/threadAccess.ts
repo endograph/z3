@@ -9,7 +9,7 @@ import type { ServerConfig } from "@t3tools/contracts/server";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { type M, mSource, msg } from "gt-i18n";
+import { type M, mSource, msg, part, plural } from "gt-i18n";
 
 import type { SupervisorConnectionState } from "../connection/model.ts";
 import { managedCapabilityDenial } from "../contractLabels.ts";
@@ -116,6 +116,48 @@ export const SHARED_THREAD = msg({ context: "a thread other people can read" })`
 
 export const OTHERS_CAN_READ = msg("Others can read this thread");
 export const OTHERS_WILL_READ = msg("Others can read this thread once you send");
+
+export const SHARING = msg("Sharing");
+export const INVITE_TO_COMMONS = msg("Invite to commons");
+export const EMAIL_INVITES_UNAVAILABLE = msg("Inviting by email is not set up on this machine.");
+
+export function composerSharingLabel(isShared: boolean, isDraft: boolean, m: M) {
+  return isShared ? m(isDraft ? OTHERS_WILL_READ : OTHERS_CAN_READ) : null;
+}
+
+/** Existing access stays inspectable even when making new invitations is off. */
+export function threadSharingSummary(
+  canShare: boolean,
+  people: ReadonlyArray<ThreadPerson>,
+  commons: MultiplayerState | null,
+  m: M,
+) {
+  if (!canShare && commons === null && people.length === 0) return null;
+  const count = openedCount(people, commons?.people.me);
+  const description =
+    count === 0
+      ? undefined
+      : m(
+          msg`${plural(
+            { count },
+            {
+              one: part`${{ count }} other person can open this thread`,
+              other: part`${{ count }} other people can open this thread`,
+            },
+          )}`,
+        );
+  return { count, description };
+}
+
+export function threadInviteOptions(access: ThreadAccess | null, commons: MultiplayerState | null) {
+  // An older server lets this app make a link without saying so.
+  const canShare = access?.canShare ?? commons === null;
+  return {
+    canShare,
+    emailInvite: canShare && (access?.canInvite || commons === null) ? access : null,
+    showEmailNote: canShare && access?.canInvite === false && commons !== null,
+  };
+}
 
 /** What an invited person can do, said to the person who invites them. */
 export const INVITED_CAN = msg(

@@ -6,7 +6,6 @@ import { View } from "react-native";
 
 import type { AppSymbolName } from "./AppSymbol";
 import { NativeAppBar } from "./NativeAppBar.android";
-import { HeaderCountButton } from "./HeaderCountButton";
 import { IconButton } from "./IconButton";
 import { AndroidAnchoredMenu } from "./AndroidAnchoredMenu.android";
 import { splitAndroidHeaderActions } from "./headerMenu.android";
@@ -16,7 +15,6 @@ import { useControlTheme } from "./useControlTheme";
 import { RoutedFormSheetContext } from "./RoutedFormSheetContext";
 
 export interface AndroidHeaderAction {
-  readonly count?: number;
   readonly accessibilityLabel: string;
   readonly icon: AppSymbolName;
   readonly onPress: () => void;
@@ -150,12 +148,6 @@ export function AndroidScreenHeader(props: {
                   >
                     <AppActivityIndicator colorClassName="accent-header-foreground" />
                   </View>
-                ) : action.count !== undefined ? (
-                  <HeaderCountButton
-                    key={action.accessibilityLabel}
-                    {...action}
-                    count={action.count}
-                  />
                 ) : (
                   <AndroidHeaderIconButton
                     key={action.accessibilityLabel}

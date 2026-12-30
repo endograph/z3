@@ -50,7 +50,6 @@ import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
-import { ShareButton } from "../multiplayer/ShareButton";
 import { FollowControls } from "./FollowControls";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -475,9 +474,6 @@ export const ChatHeader = memo(function ChatHeader({
                 From <Var>{activeThreadLinkOrigin}</Var>
               </T>
             </SharedTooltipTrigger>
-          ) : null}
-          {isServerThread && renamingTitle === null ? (
-            <ShareButton threadRef={activeThreadRef} />
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>

@@ -214,6 +214,17 @@ it("swaps the collapsed composer's send button for Stop while a turn can be stop
   expect(screen.getByRole("button", { name: "Send message" }).element()).toBe(send);
 });
 
+it("describes sharing on send actions without renaming them or describing Stop", async () => {
+  const props = { ...setup(), sharingLabel: "Others can read this thread" };
+  await using screen = await render(<ComposerPrimaryActions {...props} hasSendableContent />);
+  const steer = screen.getByRole("button", { name: "Steer message" });
+  await expect.element(steer).toHaveAccessibleDescription(props.sharingLabel);
+  await screen.rerender(<ComposerPrimaryActions {...props} />);
+  await expect
+    .element(screen.getByRole("button", { name: "Stop generation" }))
+    .not.toHaveAccessibleDescription();
+});
+
 it("previews the action the held modifier selects after paste resets shortcut state", async () => {
   const props = setup();
   await using screen = await render(<ComposerPrimaryActions {...props} hasSendableContent />);
