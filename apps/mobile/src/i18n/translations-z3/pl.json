@@ -125,6 +125,7 @@
     "6d1fbdb65b507959": "Nie skopiowano linku z zaproszeniem. Skopiuj cały otrzymany link i spróbuj ponownie.",
     "714e9239af941c7d": "Wymagaj też jednorazowego linku z zaproszeniem",
     "716914810e1620b8": "Nowy link",
+    "71b760fea45bd4d6": "Hostowane serwery MCP, które dodasz do projektu na własnym serwerze, działają też we wszystkich twoich wątkach tego samego projektu w połączonym przez ciebie commons. Twoje loginy zostają na twoim serwerze, ale każdy w commons może przeczytać to, co zwracają narzędzia. Osoba, która kontroluje maszynę commons, mogłaby też używać narzędzi, dopóki nie odłączysz swojego komputera.",
     "71fc603e76be9ff2": "Dołącz do commons",
     "72b6719f364df9c8": ["Nie udało się połączyć: ", ["environment"]],
     "72fa375937fca79d": "Dotknij otrzymanego linku albo skopiuj go i wklej tutaj.",

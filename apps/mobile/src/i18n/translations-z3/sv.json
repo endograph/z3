@@ -125,6 +125,7 @@
     "6d1fbdb65b507959": "Ingen inbjudningslänk har kopierats. Kopiera hela länken du fick och försök igen.",
     "714e9239af941c7d": "Kräv även en inbjudningslänk för engångsbruk",
     "716914810e1620b8": "Ny länk",
+    "71b760fea45bd4d6": "Hostade MCP-servrar som du lägger till i ett projekt på din egen server fungerar också i alla dina trådar för samma projekt i ett commons som du har länkat. Dina inloggningar stannar på din server, men alla i commons kan läsa vad verktygen returnerar. Den som kontrollerar maskinen för commons skulle också kunna använda verktygen tills du tar bort länken till din dator.",
     "71fc603e76be9ff2": "Gå med i commons",
     "72b6719f364df9c8": ["Kunde inte länka ", ["environment"]],
     "72fa375937fca79d": "Tryck på länken du fick, eller kopiera den och klistra in den här.",

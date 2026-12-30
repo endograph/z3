@@ -125,6 +125,7 @@
     "6d1fbdb65b507959": "No invitation link was copied. Copy the whole link you were sent, then try again.",
     "714e9239af941c7d": "Also require a one-time invite link",
     "716914810e1620b8": "New link",
+    "71b760fea45bd4d6": "Hosted MCP servers you add to a project on your own server also work in all your threads for the same project in a commons you linked. Your sign-ins stay on your server, but everyone in the commons can read what the tools return. Someone who controls the commons's machine could also use the tools until you unlink your computer.",
     "71fc603e76be9ff2": "Join the commons",
     "72b6719f364df9c8": ["Could not link ", ["environment"]],
     "72fa375937fca79d": "Tap the link you were sent, or copy it and paste it here.",
