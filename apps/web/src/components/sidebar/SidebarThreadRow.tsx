@@ -5,6 +5,7 @@ import {
   useOtherPersonsThread,
   useCanOperateThread,
 } from "~/state/multiplayer";
+import { threadWatches } from "~/state/threadWatches";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
 import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
@@ -43,6 +44,7 @@ import type { ContextMenuSource } from "@t3tools/contracts/ipc";
 
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import {
+  EyeIcon,
   AlarmClockIcon,
   AlarmClockOffIcon,
   ArrowRightLeftIcon,
@@ -271,6 +273,10 @@ function terminalProcessLabel(count: number, resolve: MessageResolver): string {
 const LINE_BADGE_ROOM_CLASS_NAME = "-mr-0.75 pr-0.75";
 const DIMMED_PROJECT_ICON_CLASS_NAME =
   "opacity-40 grayscale group-focus-within/sidebar-row:opacity-100 group-focus-within/sidebar-row:grayscale-0 group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0";
+
+function WatchIndicator() {
+  return <EyeIcon aria-hidden className="size-3.5 shrink-0 text-secondary-label" />;
+}
 
 export function SidebarProviderStack(props: {
   thread: SidebarThreadSummary;
@@ -1047,6 +1053,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     variantAction,
   } = props;
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
+  const watching = useAtomValue(threadWatches.indicator(threadRef)) !== null;
   const threadKey = scopedThreadKey(threadRef);
   const canOperateThread = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
   const canTriageThread = !useEnvironmentScopeDenied(
@@ -2084,6 +2091,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     snoozeMenuOpen && "pointer-events-none absolute right-0 opacity-0",
                   )}
                 >
+                  {watching ? <WatchIndicator /> : null}
                   {pendingSync ? (
                     <span className="text-xs">
                       <PendingSyncLabel />
@@ -2303,6 +2311,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     "flex items-center self-center justify-self-end tabular-nums text-secondary-label",
                   )}
                 >
+                  {statusInSlot && watching ? <WatchIndicator /> : null}
                   {statusInSlot && statusNode !== null ? (
                     statusNode
                   ) : timeInStatusSlot ? (

@@ -1,3 +1,5 @@
+import { watchLabel } from "@t3tools/client-runtime/state/thread-watches";
+import { threadWatches } from "../../state/threadWatches.ts";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
@@ -26,9 +28,20 @@ export function useThreadTitleMenu(
   const listNow = useThreadListNow(thread ? [thread] : []);
   const gateNow = useNowAfter(threadTitleDeadline(thread));
   const now = new Date(Math.max(Date.parse(listNow), gateNow)).toISOString();
-  if (!thread || denied || !config) return undefined;
-  const menu = threadTitleActions(thread, now);
-  if (!menu) return undefined;
+  const ref = thread && { environmentId, threadId: thread.id };
+  const watching = useAtomValue(threadWatches.watching(ref));
+  const readerItems = [
+    ...(watching === null
+      ? []
+      : [{ id: "watch", title: m(watchLabel(watching)), group: "thread", on: false }]),
+  ];
+  const selectReaderItem = (id: string) => {
+    if (id === "watch" && ref && watching !== null)
+      appAtomRegistry.set(threadWatches.status(ref), watching ? "unwatch" : "watch");
+  };
+  const menu = thread && threadTitleActions(thread, now);
+  if (!thread) return undefined;
+  if (denied || !config || !menu) return { items: readerItems, onSelect: selectReaderItem };
   const pin = {
     id: menu.pin,
     title:
@@ -57,8 +70,12 @@ export function useThreadTitleMenu(
     ...(menu.settleSnoozed ? [settle] : []),
   ];
   return {
-    items: items.map(({ id, title }) => ({ id, title, group: "thread", on: false })),
+    items: [
+      ...items.map(({ id, title }) => ({ id, title, group: "thread", on: false })),
+      ...readerItems,
+    ],
     onSelect: async (id: string) => {
+      if (readerItems.some((item) => item.id === id)) return selectReaderItem(id);
       if (id === pin.id) return void Actions[pin.id](thread);
       if (id === primary.id) return void Actions[primary.id](thread);
       if (id === settle.id) return void Actions.settleThread(thread);

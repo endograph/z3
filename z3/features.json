@@ -12,6 +12,7 @@
     "commons": "Several people share one environment, each with their own threads and agents, and read each other's threads. Only in an environment first started with t3 serve --commons. Includes invitation links, the join screens and People. See docs/user/share-with-people.md. Telemetry stays off across commands and restarts.",
     "member-links": "Link a personal computer to a commons and let a trusted link enroll other devices for the same member.",
     "agent-launcher": "Let the owner of a commons run agents and terminals through a custom launcher.",
-    "member-accounts": "In a commons, each person's coding agent sign-ins and usage are their own."
+    "member-accounts": "In a commons, each person's coding agent sign-ins and usage are their own.",
+    "watch-threads": "Watch threads privately with read positions synced across devices."
   }
 }
