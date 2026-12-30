@@ -29,6 +29,10 @@ enough unless the owner or coordinating thread asks for more. For web-only
 changes, prefer a web screenshot at phone width. If a native build is still
 running, hand over finished work and send the screenshot afterwards.
 
+Z3's work on `apps/mobile-nitro` is paused (December 2026). Build phone features in
+`apps/mobile` only, without Nitro parity, builds or live checks. This overrides the
+upstream guidance below. Shared code must still pass Nitro's typecheck.
+
 The following upstream guidance applies to application work.
 
 # T3 Code
