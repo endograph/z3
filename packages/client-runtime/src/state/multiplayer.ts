@@ -110,6 +110,7 @@ export function rememberMultiplayer(state: MultiplayerState): string {
       members: state.people.members,
       instructions: "",
       links: [],
+      apps: [],
     },
     threads: [...state.threads.values()],
   });

@@ -34,6 +34,7 @@ import {
   assertSameLink,
   callerLinkOrigin,
 } from "./linkOrigin.ts";
+import { forCommonsApp, isCommonsAppCall } from "./commonsAppReads.ts";
 import { forFollower, isFollowerRead } from "./followerReads.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import { resolveInteractionMode, resolveRuntimeMode } from "./delegatedTaskModes.ts";
@@ -565,7 +566,24 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
             }),
           );
         }
+        const isApp = client?.commonsApp !== undefined;
+        if (isApp && !isCommonsAppCall(environmentId, name, params)) {
+          return Effect.fail(
+            new OrchestratorMcpFailure({
+              code: "capability_denied",
+              message: "This commons lets the app list, search and read the messages of threads.",
+            }),
+          );
+        }
         const answer = (handle as (params: unknown) => Effect.Effect<unknown>)(params);
+        if (isApp) {
+          return Effect.flatMap(answer, (result) => {
+            const allowed = forCommonsApp(name, result);
+            return allowed === undefined
+              ? Effect.die(new Error(`No rule for what an outside app may see of ${name}.`))
+              : Effect.succeed(allowed);
+          });
+        }
         return only === undefined ? answer : Effect.map(answer, forFollower);
       });
   }

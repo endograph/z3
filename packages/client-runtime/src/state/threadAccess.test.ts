@@ -21,6 +21,7 @@ const commons: MultiplayerState = {
     members: [member("me", 1), member("ana", 2), member("new", 0), member("gone", 0, true)],
     instructions: "",
     links: [],
+    apps: [],
   },
   threads: new Map(),
 };
