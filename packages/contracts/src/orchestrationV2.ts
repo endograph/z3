@@ -1881,6 +1881,8 @@ export const OrchestrationV2NotificationSource = kindUnionWithFallback(
     }),
     /** News in threads this one follows. A turn it opens never starts one in a thread following it. */
     Schema.Struct({ kind: Schema.Literal("followed_threads") }),
+    /** `detail` is what an outside app wrote here. It is nobody's message and starts nothing. */
+    Schema.Struct({ kind: Schema.Literal("comment"), author: Schema.String }),
   ],
   (kind) => Schema.Struct({ kind }),
   () => ({ kind: "background_task" }),
@@ -4855,6 +4857,15 @@ const OrchestrationV2InternalCommand = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     messageId: MessageId,
+    text: TrimmedNonEmptyString,
+  }),
+  /** What an outside app in a commons wrote. It is no message, and starts, queues and wakes nothing. */
+  Schema.Struct({
+    type: Schema.Literal("thread.comment.post"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    itemId: TurnItemId,
+    author: TrimmedNonEmptyString,
     text: TrimmedNonEmptyString,
   }),
 ]);

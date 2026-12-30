@@ -1278,6 +1278,7 @@ export function notificationChildThreadId(
     case "background_task":
     case "followed_threads":
     case "system":
+    case "comment":
       return undefined;
     default:
       source satisfies never;

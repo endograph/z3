@@ -143,6 +143,8 @@ export type MemberLink = typeof MemberLink.Type;
 export const CommonsApp = Schema.Struct({
   sessionId: AuthSessionId,
   name: Schema.String,
+  /** It may leave comments in threads too, beyond reading them. */
+  canComment: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   connectedAt: IsoDateTime,
 });
 export type CommonsApp = typeof CommonsApp.Type;
