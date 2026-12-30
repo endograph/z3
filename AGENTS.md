@@ -1,3 +1,23 @@
+# Z3
+
+This public repository tracks T3 Code. Develop on `main` or feature branches
+off it. Use ordinary commits. Merge upstream releases, never rebase onto them, in
+an isolated worktree following [the release guide](z3/docs/patches.md). Keep the unrelated
+`archive/tools-main` history separate. Never push to upstream.
+
+Keep credentials, account and device IDs, machine names, addresses and private
+notes out of all commits. Use `z3/.env` for private build values and `private/`
+for local notes. Read `CLAUDE.local.md` if present for local deployment rules.
+Review diffs for private details before pushing.
+
+Z3's UI texts go in `src/i18n/translations-z3`; never edit upstream's `translations`.
+Z3 tooling lives in `z3/`. Preserve the script entry points used by existing
+automation. After tool changes run `python3 -m unittest discover -s z3/scripts/tests`.
+The smoke test is part of the server cache key. Typecheck merges before building.
+Keep deployment tags immutable. Changing `main` does not deploy a release.
+
+The following upstream guidance applies to application work.
+
 # T3 Code
 
 T3 Code is a minimal GUI for coding agents. A Node WebSocket server wraps provider CLIs and agents (Codex, Claude Code, Cursor, Grok, OpenCode, Antigravity, Kiro, Pi, Muse Code, fx, GitHub Copilot) and serves web, desktop, and mobile clients.

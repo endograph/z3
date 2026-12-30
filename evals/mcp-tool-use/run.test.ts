@@ -1011,6 +1011,7 @@ it("quotes followed threads as T3 does, and tells acting on the user's word from
     for (const calls of bad) assert.isNotEmpty(failures(calls), id);
   }
 });
+
 it.effect("fleet case worlds survive decoding and reach the product-backed runner", () =>
   Effect.gen(function* () {
     const base = buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false });
