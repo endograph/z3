@@ -1781,6 +1781,8 @@ export const OrchestrationV2NotificationSource = kindUnionWithFallback(
       kind: Schema.Literal("system"),
       launchedThreadId: Schema.optional(ThreadId),
     }),
+    /** News in threads this one follows. A turn it opens never starts one in a thread following it. */
+    Schema.Struct({ kind: Schema.Literal("followed_threads") }),
   ],
   (kind) => Schema.Struct({ kind }),
   () => ({ kind: "background_task" }),
@@ -2941,6 +2943,18 @@ export const latestResultCompletedAt = (
   >,
 ) =>
   (shell.latestRunQuiet === true ? shell.lastResultAt : null) ?? shell.latestRunCompletedAt ?? null;
+
+/** Activity shared by Watch and Follow. A stopped agent said nothing new. */
+export const spokeAt = (thread: OrchestrationV2ThreadShell) => {
+  const message = thread.latestUserAuthoredMessageAt ?? thread.latestUserMessageAt;
+  const result =
+    thread.status === "interrupted" || thread.status === "cancelled"
+      ? null
+      : latestResultCompletedAt(thread);
+  return message == null || (result != null && result.epochMilliseconds > message.epochMilliseconds)
+    ? (result ?? undefined)
+    : message;
+};
 
 export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   createdBy: Schema.optionalKey(OrchestrationV2ThreadShell.fields.createdBy),

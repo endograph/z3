@@ -168,6 +168,7 @@ import {
   useSearchField,
 } from "../../ui/NavigationBar.tsx";
 import { useTheme } from "../../ui/theme.ts";
+import { threadWatches } from "../../state/threadWatches.ts";
 import { impactHaptic, isListScrolling, waitForScrollIdle } from "../../ui/uikit.ts";
 import { reviewPrompt } from "../appStore/reviewPrompt.ts";
 import { HostPressurePill } from "./HostPressurePill.tsx";
@@ -1279,7 +1280,13 @@ function ChatsContent() {
       rowChips: groups,
       rowChipsKey: `${chipsKey}:select=${hasVisibleThreads ? (selectionMode ? "on" : "off") : "none"}`,
     };
-  }, [listChips, chipsKey, hasVisibleThreads, m, selectionMode, cancelSelection, startMultiSelect]);
+  }, [
+    hasVisibleThreads,
+    m,
+    selectionMode,
+    cancelSelection,
+    startMultiSelect,
+  ]);
 
   const projectIconFallbacksByKey = useMemo(
     () => homeProjectIconFallbacksByKey(projectScopes),
@@ -1530,15 +1537,13 @@ function ChatsContent() {
   // a microtask, so they draw in the same frame instead of a scheduler turn later.
   useLayoutEffect(() => {
     if (!focused || !hasAnyThreads) return;
-    // Android keeps Environment/Project filters in the header's funnel menu like apps/mobile.
-    const shownChips = Platform.OS === "android" ? [] : rowChips;
     const chips =
       environmentCount > 0 && shownChips.length > 0
         ? [
             {
               type: "chips" as const,
               key: `chips:${rowChipsKey}`,
-              data: { groups: shownChips },
+              data: { groups: rowChips },
             },
           ]
         : [];

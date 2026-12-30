@@ -5,6 +5,9 @@ import type {
   OrchestrationV2ServerCommand,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderSetupError } from "@t3tools/contracts/providerSetup";
+import { orchestrationV2WorktreePending } from "@t3tools/shared/orchestrationV2ThreadError";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import { ThreadFollowError } from "@t3tools/contracts/threadFollows";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -17,6 +20,7 @@ import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderSessionManager from "../orchestration-v2/ProviderSessionManager.ts";
+import * as ThreadFollows from "../orchestration-v2/ThreadFollows.ts";
 import { prependToTurns } from "../orchestration-v2/turnContext.ts";
 import * as AgentLaunch from "../process/agentLaunch.ts";
 import { CurrentPerson, type Person, runAs } from "./CurrentPerson.ts";
@@ -35,6 +39,18 @@ const targetOf = (command: Command): ThreadId | null =>
       : "targetThreadId" in command
         ? command.targetThreadId
         : null;
+
+/** Gives a person a thread of their own beside someone else's. */
+export class SharedThreadJoins extends Context.Service<
+  SharedThreadJoins,
+  {
+    readonly join: (
+      threadId: ThreadId,
+      memberId: MemberId,
+      as: Pick<ThreadCreate, "createdBy" | "creationSource" | "linkOrigin">,
+    ) => Effect.Effect<ThreadId, ThreadFollowError>;
+  }
+>()("t3/multiplayer/SharedThreads/SharedThreadJoins") {}
 
 /**
  * An agent finds its own sessions in its account folder, so a fork of someone else's thread starts
@@ -76,6 +92,83 @@ export const layerOrchestrator = Layer.effectContext(
     const base = yield* Orchestrator.OrchestratorV2;
     const store = yield* MultiplayerStore.MultiplayerStore;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const follows = yield* ThreadFollows.ThreadFollows;
+    const random = yield* SecureRandom.SecureRandom;
+    const joining = yield* KeyedLock.make<string>();
+
+    const refuse = (detail: string) => new ThreadFollowError({ detail });
+
+    /** The person's thread that follows this one from the same checkout, and is followed by it. */
+    const joinedThread = Effect.fnUntraced(function* (
+      source: OrchestrationV2AppThread,
+      memberId: MemberId,
+    ) {
+      const all = yield* follows.all;
+      const followed = new Set(
+        all.flatMap((follow) => (follow.threadId === source.id ? [follow.sourceThreadId] : [])),
+      );
+      for (const { threadId, sourceThreadId } of all) {
+        if (sourceThreadId !== source.id || !followed.has(threadId)) continue;
+        if ((yield* store.memberThread(threadId)).memberId !== memberId) continue;
+        const own = yield* projections.findThread(threadId);
+        if (
+          own !== null &&
+          own.deletedAt === null &&
+          own.projectId === source.projectId &&
+          own.worktreePath === source.worktreePath
+        ) {
+          return own.id;
+        }
+      }
+      return undefined;
+    });
+
+    const join: SharedThreadJoins["Service"]["join"] = Effect.fn("SharedThreads.join")(
+      function* (threadId, memberId, as) {
+        if ((yield* store.memberThread(threadId)).memberId === memberId) return threadId;
+        const source = yield* projections.getThread(threadId);
+        if (source.deletedAt !== null) return yield* refuse("This thread was deleted.");
+        const { runs } = yield* projections.getThreadRecords(threadId, ["runs"]);
+        if (orchestrationV2WorktreePending(source.worktreePath, runs)) {
+          return yield* refuse(
+            "This thread's worktree is still being set up. Try again when it is ready.",
+          );
+        }
+        const joined = yield* joinedThread(source, memberId);
+        if (joined !== undefined) return joined;
+        const own = ThreadId.make(yield* random.uuidV4());
+        // Claimed first, so no client sees the thread before it knows whose it is.
+        yield* store.claimThread({ threadId: own, memberId });
+        yield* base.dispatch({
+          ...as,
+          type: "thread.create",
+          commandId: CommandId.make(`join:${own}`),
+          threadId: own,
+          projectId: source.projectId,
+          title: source.title,
+          titleRenamed: true,
+          modelSelection: source.modelSelection,
+          runtimeMode: source.runtimeMode,
+          interactionMode: source.interactionMode,
+          branch: source.branch,
+          worktreePath: source.worktreePath,
+        });
+        // These only tell: both work in one checkout and would else wake each other all day.
+        yield* follows.follow({ threadId: own, sourceThreadId: threadId });
+        yield* follows.follow({ threadId, sourceThreadId: own });
+        return own;
+      },
+      (effect, threadId, memberId) =>
+        // A request that ends early must not leave a thread that follows nothing.
+        joining
+          .withLock(`${threadId}:${memberId}`, Effect.uninterruptible(effect))
+          .pipe(
+            Effect.mapError((error) =>
+              error._tag === "ThreadFollowError" ? error : refuse(error.message),
+            ),
+          ),
+    );
+
     const claimCreated = Effect.fnUntraced(function* (
       command: Command,
       caller: Person | undefined,
@@ -140,6 +233,10 @@ export const layerOrchestrator = Layer.effectContext(
       }
     });
 
+    return Context.make(
+      Orchestrator.OrchestratorV2,
+      Orchestrator.OrchestratorV2.of({ ...base, dispatch }),
+    ).pipe(Context.add(SharedThreadJoins, { join }));
   }),
 );
 

@@ -99,7 +99,7 @@ import {
 } from "nitro-ui-renderer";
 
 import { type MessageResolver, m as mNow, useLocale, useMessages } from "../../i18n/messages.ts";
-import { useIsFocused } from "../../lib/screenState.ts";
+import { useAppForeground, useIsFocused } from "../../lib/screenState.ts";
 import { reviewPrompt } from "../appStore/reviewPrompt.ts";
 import {
   SplitInspector,
@@ -172,6 +172,8 @@ import { useThreadContentInsets, useTimelineEmbedWidth } from "./embedWidth.ts";
 import { GitOverviewScreen } from "./git/GitOverviewScreen.tsx";
 import { useThreadGitMenu } from "./git/useThreadGitMenu.ts";
 import { otherMemberOf } from "@t3tools/client-runtime/state/multiplayer";
+import { JoinBar } from "../multiplayer/JoinBar.tsx";
+import { watchReader } from "../../state/threadWatches.ts";
 import { useThreadTitleMenu } from "./useThreadTitleMenu.ts";
 import { LinkedThreadScreen } from "./LinkedThreadScreen.tsx";
 import { threadLinkStep } from "./messageLinks.ts";
@@ -571,6 +573,8 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
   }, [threadRef]);
 
   const focused = useIsFocused();
+  const foreground = useAppForeground();
+  useAtomMount(watchReader(focused && foreground && !inspectorPreview ? threadRef : null));
   const shellRun = shell?.latestRun ?? null;
   useEffect(() => {
     if (focused && inspectorPreview === undefined) reviewPrompt.threadShown(shellRun);

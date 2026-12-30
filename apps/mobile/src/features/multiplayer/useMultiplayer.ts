@@ -1,6 +1,11 @@
+import { threadWatches } from "../../state/threadWatches";
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
+import {
+  createJoinedThreadAtom,
+  type SharedTimelineEntry,
+} from "@t3tools/client-runtime/state/follows";
 import {
   memberOf,
   memberThreadOf,
@@ -32,6 +37,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { idleThreadShell, myThreads, type SharedEnvironments } from "./otherPeople";
 
 const NOTHING = Atom.make(null);
+const NO_ENTRIES = Atom.make((): ReadonlyArray<SharedTimelineEntry> => []);
 
 export const sharedEnvironmentsAtom = Atom.make((get): SharedEnvironments => {
   const shared = new Map<EnvironmentId, MultiplayerState>();
@@ -48,6 +54,9 @@ export const useHasSharedEnvironment = () => useAtomValue(sharedEnvironmentsAtom
 /** Null in a personal environment. */
 export const useMultiplayer = (environmentId: EnvironmentId | null) =>
   useAtomValue(environmentId === null ? NOTHING : multiplayerEnvironment.stateAtom(environmentId));
+
+export const useSharedTimeline = (ref: ScopedThreadRef | null) =>
+  useAtomValue(ref === null ? NO_ENTRIES : multiplayerEnvironment.timelineAtom(ref));
 
 /** Whose thread it is, when it is not this person's own. Only they control it. */
 export function useOtherPersonsThread(ref: ScopedThreadRef | null): Member | null {
@@ -83,6 +92,16 @@ export function useControllableThread(
   }
   return idle;
 }
+
+const joinedThreadAtom = createJoinedThreadAtom({
+  multiplayerAtom: multiplayerEnvironment.stateAtom,
+  graphAtom: multiplayerEnvironment.follows.graphAtom,
+  threadShellAtom: environmentThreadShells.quietThreadShellAtom,
+});
+
+/** This person's thread beside someone else's, once they joined it. */
+export const useJoinedThread = (ref: ScopedThreadRef | null) =>
+  useAtomValue(ref === null ? NOTHING : joinedThreadAtom(ref));
 
 /** Runs a sharing action and tells the person when the server refuses it. */
 export function useMultiplayerAction(environmentId: EnvironmentId) {

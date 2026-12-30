@@ -1,10 +1,16 @@
+import {
+  followedThreadLabel,
+  type FollowedThreadLine,
+} from "@t3tools/client-runtime/state/follows";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
+import { watchingLabel, threadByline } from "@t3tools/client-runtime/state/thread-watches";
 import {
   readCanOperateThread,
   useOtherPersonsThread,
   useCanOperateThread,
 } from "~/state/multiplayer";
+import { threadWatches } from "~/state/threadWatches";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
 import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
@@ -45,6 +51,8 @@ import type { ProjectIconColor } from "@t3tools/contracts/project";
 
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import {
+  EyeIcon,
+  Link2Icon,
   AlarmClockIcon,
   AlarmClockOffIcon,
   ArrowRightLeftIcon,
@@ -88,12 +96,8 @@ import { useThreadSelectionStore } from "../../threadSelectionStore";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { vcsEnvironment, vcsBranchRevalidation } from "../../state/vcs";
 import { useEnvironmentQuery } from "../../state/query";
-import { threadEnvironment } from "../../state/threads";
-import {
-  readEnvironmentScope,
-  useEnvironmentScope,
-  useEnvironmentScopeDenied,
-} from "../../state/session";
+import { followedThreadLines, threadEnvironment } from "../../state/threads";
+import { useEnvironmentScope, useEnvironmentScopeDenied } from "../../state/session";
 import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
 import { parseTimestampDate } from "../../timestampFormat";
 import type { SidebarThreadSummary } from "../../types";
@@ -273,6 +277,10 @@ function terminalProcessLabel(count: number, resolve: MessageResolver): string {
 const LINE_BADGE_ROOM_CLASS_NAME = "-mr-0.75 pr-0.75";
 const DIMMED_PROJECT_ICON_CLASS_NAME =
   "opacity-40 grayscale group-focus-within/sidebar-row:opacity-100 group-focus-within/sidebar-row:grayscale-0 group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0";
+
+function WatchIndicator() {
+  return <EyeIcon aria-hidden className="size-3.5 shrink-0 text-secondary-label" />;
+}
 
 export function SidebarProviderStack(props: {
   thread: SidebarThreadSummary;
@@ -1026,6 +1034,37 @@ const NO_INTENT_PREFETCH = {
   onPointerDown: undefined,
 } as const;
 
+export function FollowedThreadLines({
+  lines,
+  open,
+}: {
+  lines: readonly FollowedThreadLine[];
+  open: (ref: ScopedThreadRef) => void;
+}) {
+  const gt = useGT();
+  return (
+    <div role="group" aria-label={gt`Followed threads`}>
+      {lines.map((line) => {
+        const target = line.thread;
+        return (
+          <button
+            key={line.key}
+            type="button"
+            disabled={!target}
+            className="flex h-6 w-full items-center gap-1.5 rounded-md ps-7 pe-2 text-start text-xs text-muted-foreground enabled:hover:bg-accent enabled:hover:text-foreground disabled:opacity-60"
+            onClick={() => target && open(scopeThreadRef(target.environmentId, target.id))}
+          >
+            <Link2Icon className="size-3.5 shrink-0" aria-hidden />
+            <span dir="auto" className="truncate">
+              {followedThreadLabel(line, gt`Untitled thread`)}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowProps) {
   const gt = useGT();
   const messages = useMessages();
@@ -1053,6 +1092,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     variantAction,
   } = props;
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
+  const links = useAtomValue(followedThreadLines(props.preview ? null : threadRef));
+  const linkedRows = links.length ? (
+    <FollowedThreadLines lines={links} open={onThreadActivate} />
+  ) : null;
   const threadKey = scopedThreadKey(threadRef);
   const canOperateThread = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
   const canTriageThread = !useEnvironmentScopeDenied(
@@ -1940,7 +1983,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         {...(fileDropHandlers ?? {})}
         className={cn(
           "list-none",
-          !outline && skipOffscreenClassName,
+          !outline && !linkedRows && skipOffscreenClassName,
           sortable?.isDragging && "relative z-20",
           props.followsGroupDrag && "z-20 bg-sidebar",
           // A dragged row sits at the depth the drop gives it.
@@ -2091,7 +2134,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               >
                 <span
                   className={cn(
-                    "inline-flex justify-end tabular-nums text-secondary-label transition-opacity",
+                    "inline-flex items-center justify-end gap-1.5 tabular-nums text-secondary-label transition-opacity",
                     hoverControlRenders && "group-any-hover/sidebar-row:opacity-0",
                     // Snooze and Settle are wider than the time, so they take its place instead of
                     // covering the title. Hidden, it must not take their clicks.
@@ -2102,6 +2145,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     snoozeMenuOpen && "pointer-events-none absolute right-0 opacity-0",
                   )}
                 >
+                  {watching ? <WatchIndicator /> : null}
                   {pendingSync ? (
                     <span className="text-xs">
                       <PendingSyncLabel />
@@ -2222,6 +2266,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           </div>
           {multiline ? metaLine : null}
         </ThreadHoverCardTrigger>
+        {linkedRows}
       </li>
     );
   }
@@ -2239,7 +2284,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         sortable?.isDragging && "relative z-20",
         props.dragInGroup && "ps-5",
       )}
-      style={{ ...sortableRootProps.style, containIntrinsicSize: `auto ${cardHeight}` }}
+      style={{
+        ...sortableRootProps.style,
+        containIntrinsicSize: linkedRows
+          ? `auto calc(${cardHeight} + ${links.length * 1.5}rem)`
+          : `auto ${cardHeight}`,
+      }}
     >
       <ThreadHoverCardTrigger
         card={detailsTooltip}
@@ -2318,9 +2368,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                           // put it.
                           snoozeMenuOpen && "absolute right-0 opacity-0",
                         ),
-                    "flex items-center self-center justify-self-end tabular-nums text-secondary-label",
+                    "flex items-center gap-1.5 self-center justify-self-end tabular-nums text-secondary-label",
                   )}
                 >
+                  {statusInSlot && watching ? <WatchIndicator /> : null}
                   {statusInSlot && statusNode !== null ? (
                     statusNode
                   ) : timeInStatusSlot ? (
@@ -2412,6 +2463,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           {metaLine}
         </div>
       </ThreadHoverCardTrigger>
+      {linkedRows}
     </li>
   );
 });

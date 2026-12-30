@@ -6,8 +6,12 @@ import {
   MemberId,
   MemberLinkAccess,
   type MemberThread,
+  MultiplayerError,
+  type ThreadWatch,
+  type ThreadWatchAction,
   OWNER_MEMBER_ID,
 } from "@t3tools/contracts/multiplayer";
+import { spokeAt } from "@t3tools/contracts/orchestrationV2";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -76,6 +80,7 @@ const toBinding = (row: {
 
 export type StoreChange =
   | { readonly type: "people" }
+  | { readonly type: "watch"; readonly memberId: MemberId; readonly threadId: ThreadId }
   | { readonly type: "thread"; readonly thread: MemberThread };
 
 /** Typed codes are read without case, spaces or dashes, so they are hashed that way too. */
@@ -93,6 +98,9 @@ const createTables = Effect.fn("MultiplayerStore.createTables")(function* (
   yield* Effect.forEach(
     [
       ...grantTables,
+      `CREATE TABLE IF NOT EXISTS thread_watches (
+        member_id TEXT NOT NULL, thread_id TEXT NOT NULL, seen INTEGER NOT NULL,
+        PRIMARY KEY (member_id, thread_id))`,
       `CREATE TABLE IF NOT EXISTS shared_environment (
         id INTEGER PRIMARY KEY CHECK (id = 1), instructions TEXT NOT NULL DEFAULT '',
         purpose TEXT NOT NULL DEFAULT '')`,
@@ -284,6 +292,61 @@ const make = Effect.gen(function* () {
     return !blocked.length;
   }, Effect.orDie);
 
+  const canWatch = Effect.fn("MultiplayerStore.canWatch")(function* (
+    id: MemberId,
+    threadId: ThreadId,
+  ) {
+    return isShared ? yield* isActive(id) : id === OWNER_MEMBER_ID;
+  }, Effect.orDie);
+
+  const watches = Effect.fn("MultiplayerStore.watches")(function* (
+    memberId: MemberId,
+    threadId?: ThreadId,
+  ) {
+    const rows = yield* sql<ThreadWatch>`
+      SELECT w.thread_id AS threadId, w.seen FROM thread_watches w
+      JOIN orchestration_v2_projection_threads t ON t.thread_id = w.thread_id
+      WHERE w.member_id = ${memberId} AND t.deleted_at IS NULL
+      ${threadId === undefined ? sql`` : sql`AND w.thread_id = ${threadId}`}`.pipe(
+      Effect.tapError((cause) => Effect.logWarning("Could not load watched threads.", { cause })),
+      Effect.mapError(() => new MultiplayerError({ detail: "Could not load watched threads." })),
+    );
+    return yield* Effect.filter(rows, (row) => canWatch(memberId, row.threadId));
+  });
+
+  const changeWatch = Effect.fn("MultiplayerStore.changeWatch")(
+    function* (memberId: MemberId, { action, threadId, through }: ThreadWatchAction) {
+      if (!(yield* canWatch(memberId, threadId))) {
+        return yield* new MultiplayerError({
+          detail: "You no longer have access to this environment.",
+        });
+      }
+      if (action === "unwatch") {
+        yield* sql`DELETE FROM thread_watches WHERE member_id = ${memberId} AND thread_id = ${threadId}`;
+      } else {
+        const shell = yield* projections.getThreadShell(threadId);
+        if (!shell || shell.archivedAt || shell.deletedAt) {
+          return yield* new MultiplayerError({ detail: "That thread is unavailable." });
+        }
+        const seen = Math.min(through, spokeAt(shell)?.epochMilliseconds ?? 0);
+        // A late read from a second device must never recreate an unwatched thread.
+        if (action === "watch") {
+          yield* sql`INSERT OR IGNORE INTO thread_watches (member_id, thread_id, seen)
+          VALUES (${memberId}, ${threadId}, ${seen})`;
+        } else {
+          yield* sql`UPDATE thread_watches SET seen = ${seen}
+          WHERE member_id = ${memberId} AND thread_id = ${threadId} AND seen < ${seen}`;
+        }
+      }
+      yield* publish({ type: "watch", memberId, threadId });
+    },
+    Effect.mapError((error) =>
+      error._tag === "MultiplayerError"
+        ? error
+        : new MultiplayerError({ detail: "Could not update watched threads." }),
+    ),
+  );
+
   return MultiplayerStore.of({
     isShared: () => isShared,
     instructions: () => instructions,
@@ -361,6 +424,8 @@ const make = Effect.gen(function* () {
     }, Effect.orDie),
     linkSession: (sessionId) => linkSessions.get(sessionId),
     isActive,
+    watches,
+    changeWatch,
     compactions: Effect.fn("MultiplayerStore.compactions")(function* (threadId) {
       const [row] = yield* sql<{ count: number }>`
         SELECT COUNT(*) AS count FROM orchestration_v2_projection_turn_items
@@ -381,6 +446,14 @@ export class MultiplayerStore extends Context.Service<
     /** What the commons is for. No agent session gets it; empty when the owner wrote none. */
     readonly purpose: () => string;
     readonly setPurpose: (text: string) => Effect.Effect<void>;
+    readonly watches: (
+      memberId: MemberId,
+      threadId?: ThreadId,
+    ) => Effect.Effect<ReadonlyArray<ThreadWatch>, MultiplayerError>;
+    readonly changeWatch: (
+      memberId: MemberId,
+      action: ThreadWatchAction,
+    ) => Effect.Effect<void, MultiplayerError>;
     readonly changes: PubSub.PubSub<StoreChange>;
     readonly peopleChanged: Effect.Effect<void>;
     readonly members: () => ReadonlyArray<StoredMember>;

@@ -56,6 +56,7 @@ import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.
 import { runAs } from "./CurrentPerson.ts";
 import * as MultiplayerStore from "./MultiplayerStore.ts";
 import * as PersonalAccounts from "./PersonalAccounts.ts";
+import * as SharedThreads from "./SharedThreads.ts";
 
 /** Everything needed to work together, and nothing that configures or shares the environment. */
 export const MEMBER_SCOPES: ReadonlyArray<AuthEnvironmentScope> = [
@@ -105,6 +106,7 @@ export const layer = Layer.effect(
     const auth = yield* EnvironmentAuth.EnvironmentAuth;
     const sessionStore = yield* SessionStore.SessionStore;
     const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const joins = yield* SharedThreads.SharedThreadJoins;
     const terminals = yield* TerminalManager.TerminalManager;
     const accounts = yield* PersonalAccounts.PersonalAccounts;
     const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
@@ -196,15 +198,27 @@ export const layer = Layer.effect(
       } satisfies MultiplayerPeople;
     });
 
+    // Read after subscribing so a queued change cannot roll back the snapshot.
+    const watchEvent = (memberId: MemberId, threadId: ThreadId) =>
+      Effect.map(store.watches(memberId, threadId), (rows): MultiplayerEvent => ({
+        type: "watch",
+        threadId,
+        seen: rows[0]?.seen ?? null,
+      }));
+
     const events: Multiplayer["Service"]["events"] = (caller) =>
       Stream.unwrap(
         Effect.gen(function* () {
           const live = yield* PubSub.subscribe(store.changes);
+          const syncWatches =
+            caller.memberId !== MultiplayerStore.NOBODY &&
+            caller.scopes.includes(AuthOrchestrationOperateScope);
           const snapshot = Effect.gen(function* () {
             return {
               type: "snapshot",
               people: yield* peopleFor(caller),
               threads: store.allThreads(),
+              ...(syncWatches ? { watches: yield* store.watches(caller.memberId) } : {}),
             } satisfies MultiplayerEvent;
           });
           const people = Effect.map(peopleFor(caller), (value): MultiplayerEvent => ({
@@ -217,6 +231,10 @@ export const layer = Layer.effect(
             Stream.mapEffect(() => people),
           );
           const changes = Stream.fromSubscription(live).pipe(
+            Stream.filter(
+              (change) =>
+                change.type !== "watch" || (syncWatches && change.memberId === caller.memberId),
+            ),
           );
         }),
       );
@@ -554,6 +572,16 @@ export const layer = Layer.effect(
               LINK_CODE_TTL,
             );
             return { token: issued.credential, expiresAt: DateTime.formatIso(issued.expiresAt) };
+          }
+          case "thread.watch":
+            yield* store.changeWatch(me, action);
+            return {};
+          case "thread.join": {
+            if (!store.isShared()) return { threadId: action.threadId };
+            const threadId = yield* joins
+              .join(action.threadId, me, { createdBy: "user", creationSource: "web" })
+              .pipe(Effect.mapError(({ detail }) => fail(detail)));
+            return { threadId };
           }
         }
       },
