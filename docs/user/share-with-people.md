@@ -107,7 +107,15 @@ The link goes one way: nothing in the commons can start work or open files on yo
 
 In **Settings → Sharing & access → People** of the commons on your computer, you can also unlink or change **Add other devices automatically**. Existing links keep this setting off until you turn it on. On a phone you can unlink a computer or replace a link while joining. For links between personal machines, automatic enrollment is optional and requires full access.
 
-With a full-access link, an agent on your own computer can also send a committed local branch to the commons without signing the commons in to GitHub, and bring back branches pushed there for review before you push or open a pull request from your own computer. The first send of each branch asks for your approval because everyone in the commons can read its full reachable history. Uncommitted changes, Git LFS files and submodules are not sent. This suits a commons that lasts only as long as one piece of work. For a lasting one, [connect the commons to GitHub](#set-up-the-machine) instead. In a project sent this way, `git push origin` keeps going to the commons, not to GitHub.
+With a full-access link, an agent on your own computer can also send a committed local branch to the commons without signing the commons in to GitHub, and bring back branches pushed there for review before you push or open a pull request from your own computer. The first send of each branch asks for your approval because everyone in the commons can read its full reachable history. Uncommitted changes, Git LFS files and submodules are not sent. This suits a commons that lasts only as long as one piece of work. For a lasting one, [connect the commons to GitHub](#set-up-the-machine) instead.
+
+In a project sent this way, `origin` on the commons is a hub that Z3 keeps there, not GitHub, even though its address names GitHub. The Git menu there says **Push to commons hub**. To get work from the commons onto GitHub:
+
+1. On the commons, commit the work and push its branch.
+2. On your own computer, ask an agent in the same project to receive that branch. It shows what is new, and warns you when the commons has commits that were not pushed.
+3. Review it, then ask the agent to push it or open a pull request. Receiving never publishes anything.
+
+After you send newer commits, someone on the commons has to pull them into the checkout there.
 
 ## Let Claude in Slack read along
 

@@ -30,6 +30,7 @@ import * as Semaphore from "effect/Semaphore";
 import { isPeerGitProjectId } from "@t3tools/contracts/peerLink";
 import * as ServerConfig from "../config.ts";
 import { withCommandMetrics } from "../observability/Metrics.ts";
+import { hubDirectory, hubsRoot } from "../peer/gitBridge/hubPath.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as LegacyV1ThreadImporter from "../orchestration-v2/legacy/LegacyV1ThreadImporter.ts";
@@ -41,6 +42,7 @@ import {
   type ProjectCommand,
 } from "../orchestration-v2/ProjectCommands.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import { projectMatcher } from "./projectQuery.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import { planThreadDeletion } from "../orchestration-v2/ThreadDeletion.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -195,6 +197,8 @@ export class ProjectService extends Context.Service<
     readonly listPage: (input: {
       readonly cursor: number;
       readonly limit: number;
+      /** Keeps projects that `projectMatcher` accepts, and counts `cursor` in those. */
+      readonly query?: string | undefined;
     }) => Effect.Effect<
       { readonly projects: ReadonlyArray<Project>; readonly nextCursor: number | null },
       ProjectOperationError
@@ -1034,12 +1038,12 @@ export const make = Effect.gen(function* () {
         yield* clearProjectSettingsOverrides(projectId);
         if (
           isPeerGitProjectId(projectId) &&
-          (yield* fileSystem.lstat(path.join(stateDir, "peer-git-hubs")).pipe(
+          (yield* fileSystem.lstat(hubsRoot(path, stateDir)).pipe(
             Effect.map((info) => info.type === "Directory"),
             Effect.orElseSucceed(() => false),
           ))
         ) {
-          const hubDir = path.join(stateDir, "peer-git-hubs", projectId + ".git");
+          const hubDir = hubDirectory(path, stateDir, projectId);
           if (
             Option.isSome(spawner) &&
             (yield* fileSystem.exists(hubDir).pipe(Effect.orElseSucceed(() => false))) &&
@@ -1123,10 +1127,13 @@ export const make = Effect.gen(function* () {
   });
 
   const listPage: ProjectService["Service"]["listPage"] = Effect.fn("ProjectService.listPage")(
-    function* ({ cursor, limit }) {
-      const rows = yield* listRows({ page: { cursor, limit: limit + 1 } });
+    function* ({ cursor, limit, query }) {
+      // A repository's name is not in the table, so a query reads every project before it pages.
+      const rows = yield* listRows(
+        query === undefined ? { page: { cursor, limit: limit + 1 } } : undefined,
+      );
       const projects = yield* Effect.forEach(
-        rows.slice(0, limit),
+        query === undefined ? rows.slice(0, limit) : rows,
         (row) =>
           // A catalog lookup needs repository identities. Refreshing every project's folders
           // here competes with turn startup for the same filesystem workers.
@@ -1142,6 +1149,13 @@ export const make = Effect.gen(function* () {
           ),
         { concurrency: 8 },
       );
+      if (query !== undefined) {
+        const matches = projects.filter(projectMatcher(query));
+        return {
+          projects: matches.slice(cursor, cursor + limit),
+          nextCursor: matches.length > cursor + limit ? cursor + limit : null,
+        };
+      }
       return { projects, nextCursor: rows.length > limit ? cursor + limit : null };
     },
   );

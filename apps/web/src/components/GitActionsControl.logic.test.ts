@@ -195,6 +195,24 @@ describe("when: ref has no upstream configured", () => {
   });
 });
 
+describe("when: origin is a commons hub", () => {
+  it("names the hub as where a push goes, and offers no PR", () => {
+    const hub = status({ pushesToHub: true, aheadCount: 1, aheadOfDefaultCount: 1 });
+    assert.deepEqual(
+      buildMenuItems(hub, false).map((item) => item.label),
+      ["Commit", "Push to commons hub"],
+    );
+    const push = { action: "push", label: "Push to commons hub" } as const;
+    assert.deepInclude(resolveQuickAction(hub, false), push);
+    assert.deepInclude(resolveQuickAction({ ...hub, hasUpstream: false }, false), push);
+    assert.deepInclude(resolveQuickAction({ ...hub, hasWorkingTreeChanges: true }, false), {
+      action: "commit_push",
+      label: "Commit & push to commons hub",
+    });
+    assert.notStrictEqual(resolveQuickAction({ ...hub, aheadCount: 0 }, false).action, "create_pr");
+  });
+});
+
 describe("requiresDefaultBranchConfirmation", () => {
   it("requires confirmation for push actions on default ref", () => {
     assert.isFalse(requiresDefaultBranchConfirmation("commit", true));

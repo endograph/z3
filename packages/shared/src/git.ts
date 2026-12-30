@@ -511,6 +511,7 @@ function toLocalStatusPart(status: VcsStatusResult): VcsStatusLocalResult {
       ? { sourceControlProvider: status.sourceControlProvider }
       : {}),
     hasPrimaryRemote: status.hasPrimaryRemote,
+    ...(status.pushesToHub === undefined ? {} : { pushesToHub: status.pushesToHub }),
     isDefaultRef: status.isDefaultRef,
     refName: status.refName,
     ...(status.headSha ? { headSha: status.headSha } : {}),

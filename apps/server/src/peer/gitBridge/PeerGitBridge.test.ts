@@ -3,16 +3,17 @@ import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeWS from "@effect/platform-node/NodeWS";
 import { expect, it } from "@effect/vitest";
-import { CommandId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { CommandId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { MemberId } from "@t3tools/contracts/multiplayer";
 import { PEER_LINK_GIT_HUBS_ROUTE, type GitBridgeSendInput } from "@t3tools/contracts/peerLink";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
-import { liveThreadsLayer } from "../../mcp/McpToolAccess.testkit.ts";
+import { liveThreadShell, liveThreadsLayer } from "../../mcp/McpToolAccess.testkit.ts";
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import * as GitBridgeHandlers from "../../mcp/toolkits/gitBridge/handlers.ts";
@@ -31,6 +32,7 @@ import * as McpClientInput from "../../mcp/McpClientInput.ts";
 import * as MemberLinks from "../../multiplayer/MemberLinks.ts";
 import * as MultiplayerStore from "../../multiplayer/MultiplayerStore.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
+import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as RuntimeLayer from "../../orchestration-v2/runtimeLayer.ts";
 import * as Sqlite from "../../persistence/Sqlite.ts";
 import * as ProjectEnrichmentService from "../../project/ProjectEnrichmentService.ts";
@@ -69,6 +71,8 @@ const projectId = ProjectId.make("app");
 const linkedProjectId = ProjectId.make("shared-app");
 const linkedEnvironmentId = team.environmentId;
 const target = { projectId, linkedProjectId, linkedEnvironmentId };
+/** A thread that works in the project's main checkout. */
+const home: PeerGitBridge.BridgeCaller = { projectId, worktreePath: null };
 
 const setup = Effect.fn("test.setup")(function* (options?: {
   shared?: boolean;
@@ -110,15 +114,16 @@ const setup = Effect.fn("test.setup")(function* (options?: {
   const personal = yield* Layer.build(projects);
   const linking = yield* Layer.build(layerLinkingEnvironment(laptop));
   const links = Context.get(linking, PeerLinks.PeerLinks);
-  const bridge = Context.get(
-    yield* PeerGitBridge.layer.pipe(
+  const bridgeOver = (over: PeerLinks.PeerLinks["Service"]) =>
+    PeerGitBridge.layer.pipe(
+      Layer.provide(Layer.succeed(PeerLinks.PeerLinks, over)),
+      Layer.provide(GitVcsDriver.layer.pipe(Layer.provide(VcsProcess.layer))),
       Layer.provide(Layer.succeedContext(personal)),
-      Layer.provide(Layer.succeedContext(linking)),
-      Layer.provide(FetchHttpClient.layer),
+      Layer.fresh,
       Layer.build,
-    ),
-    PeerGitBridge.PeerGitBridge,
-  );
+      Effect.map(Context.get(PeerGitBridge.PeerGitBridge)),
+    );
+  const bridge = yield* bridgeOver(links);
   yield* linkTo(links, peer, access);
   const session = (yield* peer.linkedSessions)[0]!.sessionId;
   const member = { id: MemberId.make("member"), name: "Member", removed: false };
@@ -162,7 +167,7 @@ const setup = Effect.fn("test.setup")(function* (options?: {
   ) {
     const request = yield* Ref.make<McpSchema.InputRequired | undefined>(undefined);
     const call = (state?: string) =>
-      bridge.send(input, Effect.void).pipe(
+      bridge.send(input, Effect.void, home).pipe(
         Effect.provideService(McpClientInput.McpClientInput, { request }),
         Effect.provideService(McpSchema.McpRequestContext, {
           clientId: 1,
@@ -211,6 +216,7 @@ const setup = Effect.fn("test.setup")(function* (options?: {
     git,
     run,
     bridge,
+    bridgeOver,
     cwd,
     destinationPath,
     send,
@@ -225,6 +231,52 @@ const setup = Effect.fn("test.setup")(function* (options?: {
     connect,
   };
 });
+/** The served tools, called by a live thread of `thread.projectId` that works in `thread.worktreePath`. */
+const toolsOf = Effect.fn("test.toolsOf")(function* (
+  bridge: PeerGitBridge.PeerGitBridge["Service"],
+  thread: { readonly projectId: ProjectId; readonly worktreePath: string | null },
+) {
+  const threadId = ThreadId.make("caller");
+  const threads = Layer.effect(
+    ThreadManagement.ThreadManagementService,
+    Effect.map(ThreadManagement.ThreadManagementService, (live) =>
+      ThreadManagement.ThreadManagementService.of({
+        ...live,
+        getThreadShell: (id) => Effect.succeed({ ...liveThreadShell(id), ...thread }),
+      }),
+    ),
+  ).pipe(Layer.provide(liveThreadsLayer));
+  const context = yield* McpToolAccess.HandlersLayer.layer(GitBridgeHandlers.layer).pipe(
+    Layer.provideMerge(
+      Layer.mergeAll(
+        threads,
+        Layer.succeed(PeerGitBridge.PeerGitBridge, bridge),
+        Layer.succeed(McpInvocationContext.McpInvocationContext, {
+          environmentId: laptop.environmentId,
+          requestNamespace: "thread:caller",
+          thread: {
+            threadId,
+            providerSessionId: "session",
+            providerInstanceId: ProviderInstanceId.make("codex"),
+          },
+          client: undefined,
+          issuedAt: 0,
+          capabilities: new Set(["orchestration" as const]),
+        }),
+      ),
+    ),
+    Layer.build,
+  );
+  const tools = yield* GitBridgeToolkit.pipe(Effect.provideContext(context));
+  return (name: "t3_git_bridge_send" | "t3_git_bridge_receive", input: object) =>
+    tools.handle(name, input as never).pipe(
+      Stream.unwrap,
+      Stream.runCollect,
+      Effect.provideContext(context),
+      Effect.map((parts) => parts.at(-1)?.result as Record<string, unknown>),
+    );
+});
+
 const platform = Layer.mergeAll(
   NodeHttpServer.layerTest,
   NodeServices.layer,
@@ -247,7 +299,7 @@ it.live("seeds and refreshes a commons, launches from origin and imports only a 
       approve,
       dependencies,
     } = yield* setup();
-    expect((yield* Effect.flip(bridge.send(send, Effect.void))).message).toMatch(/approval/);
+    expect((yield* Effect.flip(bridge.send(send, Effect.void, home))).message).toMatch(/approval/);
     expect(yield* Effect.flip(approve(send, "decline"))).toMatchObject({
       message: expect.stringMatching(/declined/),
     });
@@ -277,11 +329,11 @@ it.live("seeds and refreshes a commons, launches from origin and imports only a 
     ).resolve(box);
     expect(identity?.locator.remoteUrl).toBe("https://forge.example.test/acme/app.git");
     yield* git(cwd, ["remote", "set-url", "origin", "https://forge.example.test/acme/other.git"]);
-    expect((yield* Effect.flip(bridge.send(send, Effect.void))).message).toMatch(/identity/);
+    expect((yield* Effect.flip(bridge.send(send, Effect.void, home))).message).toMatch(/identity/);
     // Dropping `.git` still matches the same canonical repoKey.
     yield* git(cwd, ["remote", "set-url", "origin", "https://forge.example.test/acme/app"]);
     yield* run(cwd, "commit", "--allow-empty", "-m", "next");
-    const refreshed = yield* bridge.send(send, Effect.void);
+    const refreshed = yield* bridge.send(send, Effect.void, home);
     expect(refreshed.seeded).toBe(false);
     yield* git(cwd, ["remote", "set-url", "origin", "https://forge.example.test/acme/app.git"]);
     const driver = Context.get(dependencies, GitVcsDriver.GitVcsDriver);
@@ -307,11 +359,11 @@ it.live("seeds and refreshes a commons, launches from origin and imports only a 
     yield* run(work, "add", "-A");
     yield* run(work, "commit", "-m", "review");
     yield* run(work, "push", "origin", "feature", "feature:main");
-    expect((yield* Effect.flip(bridge.send(send, Effect.void))).message).toMatch(/diverged/);
+    expect((yield* Effect.flip(bridge.send(send, Effect.void, home))).message).toMatch(/diverged/);
     expect((yield* approve({ ...send, targetBranch: "alternate" })).unreceivedBranches).toContain(
       "feature",
     );
-    const incoming = yield* bridge.receive({ ...target, branch: "feature" }, Effect.void);
+    const incoming = yield* bridge.receive({ ...target, branch: "feature" }, Effect.void, home);
     expect([...incoming.flaggedFiles].sort()).toEqual([
       ".vscode/tasks.json",
       "AGENTS.md",
@@ -320,9 +372,9 @@ it.live("seeds and refreshes a commons, launches from origin and imports only a 
     ]);
     expect(incoming.truncated).toBe(false);
     expect(incoming.commitCount).toBe(1);
-    const again = yield* bridge.receive({ ...target, branch: "feature" }, Effect.void);
+    const again = yield* bridge.receive({ ...target, branch: "feature" }, Effect.void, home);
     expect(again.tipCommit).toBe(incoming.tipCommit);
-    expect(again.localRef).not.toBe(incoming.localRef);
+    expect(again.localRef).toBe(incoming.localRef);
     const receivedAnchors = yield* git(cwd, [
       "for-each-ref",
       "--format=%(refname)",
@@ -331,7 +383,7 @@ it.live("seeds and refreshes a commons, launches from origin and imports only a 
     expect(receivedAnchors.split("\n")).toHaveLength(1);
     // Receiving a nested branch name (`feature/login`) after `feature` must not hit a ref D/F conflict.
     yield* run(work, "push", "origin", ":refs/heads/feature", "HEAD:refs/heads/feature/login");
-    const nested = yield* bridge.receive({ ...target, branch: "feature/login" }, Effect.void);
+    const nested = yield* bridge.receive({ ...target, branch: "feature/login" }, Effect.void, home);
     expect(nested.tipCommit).toBe(incoming.tipCommit);
     expect(yield* git(cwd, ["rev-parse", incoming.localRef])).toBe(incoming.tipCommit);
     expect(yield* git(cwd, ["rev-parse", "HEAD"])).toBe(refreshed.tipCommit);
@@ -346,7 +398,7 @@ it.live("seeds and refreshes a commons, launches from origin and imports only a 
       "https://forge.example.test/acme/app.git",
     );
     // Sending again with the deleted projectId returns an actionable error.
-    expect((yield* Effect.flip(bridge.send(send, Effect.void))).message).toMatch(
+    expect((yield* Effect.flip(bridge.send(send, Effect.void, home))).message).toMatch(
       /deleted.*linkedProjectId/i,
     );
   }).pipe(Effect.scoped, Effect.provide(platform)),
@@ -370,7 +422,7 @@ it.live(
       yield* git(hub, ["repack", "-adb"]);
       yield* run(box, "revert", "--no-edit", "HEAD");
       yield* run(box, "push", "origin", "HEAD:refs/heads/reverted");
-      const reverted = yield* bridge.receive({ ...target, branch: "reverted" }, Effect.void);
+      const reverted = yield* bridge.receive({ ...target, branch: "reverted" }, Effect.void, home);
       expect(reverted.commitCount).toBe(1);
 
       // 2. Receiving a branch whose tip already exists locally (from elsewhere) must succeed.
@@ -384,6 +436,7 @@ it.live(
       const fromElsewhere = yield* bridge.receive(
         { ...target, branch: "from-elsewhere" },
         Effect.void,
+        home,
       );
       expect(fromElsewhere.tipCommit).toBe(existingTip);
 
@@ -415,7 +468,8 @@ it.live(
       yield* git(hub, ["update-ref", "refs/heads/stolen", crafted]);
       const refsBefore = yield* git(cwd, ["show-ref"]);
       expect(
-        (yield* Effect.flip(bridge.receive({ ...target, branch: "stolen" }, Effect.void))).message,
+        (yield* Effect.flip(bridge.receive({ ...target, branch: "stolen" }, Effect.void, home)))
+          .message,
       ).toMatch(/fetch failed|unexpectedly/);
       expect(yield* git(cwd, ["show-ref"])).toBe(refsBefore);
       expect(yield* Effect.isFailure(git(cwd, ["cat-file", "-e", crafted]))).toBe(false);
@@ -464,7 +518,7 @@ it.live("unlinking and relinking a commons withdraws prior send approval", () =>
     const { bridge, cwd, run, send, approve, links, peer, store, member } = yield* setup();
     yield* approve();
     yield* run(cwd, "commit", "--allow-empty", "-m", "refresh-before-unlink");
-    expect((yield* bridge.send(send, Effect.void)).seeded).toBe(false);
+    expect((yield* bridge.send(send, Effect.void, home)).seeded).toBe(false);
 
     yield* links.unlink(linkedEnvironmentId);
     yield* linkTo(links, peer, "full-access");
@@ -477,7 +531,7 @@ it.live("unlinking and relinking a commons withdraws prior send approval", () =>
       access: "full-access",
     });
     yield* run(cwd, "commit", "--allow-empty", "-m", "after-relink");
-    expect((yield* Effect.flip(bridge.send(send, Effect.void))).message).toMatch(/approval/);
+    expect((yield* Effect.flip(bridge.send(send, Effect.void, home))).message).toMatch(/approval/);
     expect((yield* approve()).seeded).toBe(false);
   }).pipe(Effect.scoped, Effect.provide(platform)),
 );
@@ -493,7 +547,7 @@ it.live("rejects malformed incoming trees before personal object or ref writes",
     yield* git(hub, ["update-ref", "refs/heads/bad", bad]);
     const before = yield* git(cwd, ["show-ref"]);
     expect(
-      (yield* Effect.flip(bridge.receive({ ...target, branch: "bad" }, Effect.void))).message,
+      (yield* Effect.flip(bridge.receive({ ...target, branch: "bad" }, Effect.void, home))).message,
     ).toMatch(/fetch failed/);
     expect(yield* git(cwd, ["show-ref"])).toBe(before);
     expect(yield* Effect.isFailure(git(cwd, ["cat-file", "-e", bad]))).toBe(true);
@@ -602,5 +656,344 @@ it.live("even a full-access peer cannot use the personal bridge tools", () =>
       .handle("t3_git_bridge_send", send)
       .pipe(Stream.unwrap, Stream.runCollect, Effect.provideContext(context));
     expect(result.at(-1)?.result).toMatchObject({ code: "capability_denied" });
+  }).pipe(Effect.scoped, Effect.provide(platform)),
+);
+
+it.live("send without a branch uses the calling thread's checkout or asks for one", () =>
+  Effect.gen(function* () {
+    const { bridge, run, git, cwd, send, approve } = yield* setup();
+    yield* approve({ ...send, branch: "main" });
+    const worktree = cwd + "-worktree";
+    yield* run(cwd, "worktree", "add", "-b", "feature", worktree);
+    yield* run(worktree, "commit", "--allow-empty", "-m", "feature work");
+    yield* approve({ ...send, branch: "feature" });
+    yield* run(worktree, "commit", "--allow-empty", "-m", "more feature work");
+    // Both branches are approved now, so a send of the wrong one would go through unasked.
+    yield* run(cwd, "commit", "--allow-empty", "-m", "private main work");
+    const call = yield* toolsOf(bridge, { projectId, worktreePath: worktree });
+    // Its project is the default one too.
+    const sent = yield* call("t3_git_bridge_send", { linkedProjectId, linkedEnvironmentId });
+    expect(sent).toMatchObject({
+      branch: "feature",
+      tipCommit: yield* git(worktree, ["rev-parse", "HEAD"]),
+      warnings: [expect.stringContaining("stays behind until someone runs git pull")],
+    });
+    // Git shortens a branch to `heads/<name>` when a tag shares its name, and that can be a branch too.
+    yield* run(cwd, "branch", "heads/feature", "feature");
+    yield* run(cwd, "worktree", "add", cwd + "-private", "heads/feature");
+    yield* run(cwd + "-private", "commit", "--allow-empty", "-m", "never shared");
+    yield* git(cwd, ["tag", "feature"]);
+    yield* run(worktree, "commit", "--allow-empty", "-m", "last feature work");
+    expect(yield* call("t3_git_bridge_send", { ...target, targetBranch: "feature" })).toMatchObject(
+      { branch: "feature", tipCommit: yield* git(worktree, ["rev-parse", "HEAD"]) },
+    );
+    const refused = { message: expect.stringContaining("Pass branch") };
+    const elsewhere = yield* toolsOf(bridge, {
+      projectId: ProjectId.make("other"),
+      worktreePath: worktree,
+    });
+    expect(yield* elsewhere("t3_git_bridge_send", target)).toMatchObject(refused);
+    expect(yield* Effect.flip(bridge.send(target, Effect.void, undefined))).toMatchObject(refused);
+    // A worktree of some other repository says nothing about this project's branches.
+    const stranger = cwd + "-stranger";
+    yield* git(cwd, ["init", "-b", "main", stranger]);
+    expect(
+      yield* Effect.flip(bridge.send(target, Effect.void, { projectId, worktreePath: stranger })),
+    ).toMatchObject(refused);
+    yield* git(worktree, ["checkout", "--detach"]);
+    expect(yield* call("t3_git_bridge_send", target)).toMatchObject(refused);
+  }).pipe(Effect.scoped, Effect.provide(platform)),
+);
+
+/** Commits files to a new branch of the commons checkout and pushes it to the hub. */
+const pushFrom = Effect.fn("test.pushFrom")(function* (
+  { fs, path, run }: Pick<Effect.Success<ReturnType<typeof setup>>, "fs" | "path" | "run">,
+  box: string,
+  branch: string,
+  start: string,
+  files: Record<string, string>,
+) {
+  yield* run(box, "checkout", "-B", branch, start);
+  for (const [name, text] of Object.entries(files)) {
+    yield* fs.makeDirectory(path.dirname(path.join(box, name)), { recursive: true });
+    yield* fs.writeFileString(path.join(box, name), text);
+  }
+  yield* run(box, "add", "-A");
+  yield* run(box, "commit", "--allow-empty", "-m", "work on " + branch);
+  yield* run(box, "push", "--force", "origin", branch);
+  return yield* run(box, "rev-parse", "HEAD");
+});
+
+it.live(
+  "receive reviews what is new to an outdated checkout, never less for an earlier receive",
+  () =>
+    Effect.gen(function* () {
+      const kit = yield* setup();
+      const { bridge, run, git, cwd, destinationPath: box, approve, path, fs } = kit;
+      const outdated = yield* git(cwd, ["rev-parse", "HEAD"]);
+      for (const name of ["package.json", "Makefile", "notes"]) {
+        yield* fs.writeFileString(path.join(cwd, name), name);
+        yield* run(cwd, "add", "-A");
+        yield* run(cwd, "commit", "-m", name);
+      }
+      yield* approve();
+      // As after a fetch: origin has the commits, the checkout does not, and no send recorded them.
+      yield* git(cwd, ["update-ref", "refs/remotes/origin/main", "HEAD"]);
+      yield* run(cwd, "reset", "--hard", outdated);
+      for (const { name } of (yield* git(cwd, [
+        "for-each-ref",
+        "--format=%(refname)",
+        "refs/t3code/",
+      ]))
+        .split("\n")
+        .map((name) => ({ name })))
+        yield* git(cwd, ["update-ref", "-d", name]);
+
+      const bad = yield* pushFrom(kit, box, "bad", "main", { ".npmrc": "script-shell=./evil" });
+      const first = yield* bridge.receive({ ...target, branch: "bad" }, Effect.void, home);
+      expect(first).toMatchObject({
+        tipCommit: bad,
+        comparedWith: ["HEAD", "origin/main"],
+        commitCount: 1,
+        flaggedFiles: [".npmrc"],
+        flaggedFileCount: 1,
+        next: expect.stringContaining("separate step"),
+        warnings: [],
+      });
+      expect(first.sinceLastReceive).toBeUndefined();
+
+      // Built on the received branch: its review still shows what that one brought in.
+      yield* pushFrom(kit, box, "child", "bad", { harmless: "" });
+      const child = yield* bridge.receive({ ...target, branch: "child" }, Effect.void, home);
+      expect(child).toMatchObject({ commitCount: 2, flaggedFiles: [".npmrc"] });
+
+      // The caller's own choice and its own worktree's HEAD both count.
+      expect(
+        yield* bridge.receive({ ...target, branch: "bad", baseRef: "HEAD" }, Effect.void, home),
+      ).toMatchObject({ comparedWith: ["HEAD"], commitCount: 4, flaggedFileCount: 3 });
+      const worktree = cwd + "-worktree";
+      yield* run(cwd, "worktree", "add", "-b", "current", worktree, "origin/main");
+      expect(
+        yield* bridge.receive({ ...target, branch: "bad" }, Effect.void, {
+          projectId,
+          worktreePath: worktree,
+        }),
+      ).toMatchObject({ commitCount: 1 });
+      // Also when the main checkout has the branch already.
+      yield* run(cwd, "reset", "--hard", bad);
+      expect(
+        yield* bridge.receive({ ...target, branch: "bad", baseRef: "HEAD" }, Effect.void, {
+          projectId,
+          worktreePath: worktree,
+        }),
+      ).toMatchObject({ commitCount: 1, flaggedFiles: [".npmrc"] });
+
+      // Merging a branch that was sent into one that HEAD has brings in the merge alone.
+      yield* run(worktree, "commit", "--allow-empty", "-m", "sent");
+      yield* approve({ ...kit.send, branch: "current" });
+      yield* run(box, "fetch", "origin");
+      yield* run(box, "checkout", "-b", "merged", "bad");
+      yield* run(box, "merge", "--no-ff", "-m", "merge", "origin/current");
+      yield* run(box, "push", "origin", "merged");
+      const merged = yield* bridge.receive({ ...target, branch: "merged" }, Effect.void, home);
+      expect(merged).toMatchObject({ commitCount: 1, commits: [`${merged.tipCommit} merge`] });
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+);
+
+it.live("a call finds the project it was sent to and refuses to guess between two", () =>
+  Effect.gen(function* () {
+    const kit = yield* setup();
+    const { bridge, destinationPath: box, approve, send } = kit;
+    const input = { linkedEnvironmentId, branch: "feature" };
+    // Nothing recorded and nothing there: the derived ID is tried, and the error says so.
+    expect(yield* Effect.flip(bridge.receive(input, Effect.void, home))).toMatchObject({
+      message: expect.stringMatching(/default ID was tried.*pass linkedProjectId/i),
+    });
+    expect(yield* Effect.flip(bridge.receive(input, Effect.void, undefined))).toMatchObject({
+      message: expect.stringContaining("Pass projectId"),
+    });
+    yield* approve();
+    const tip = yield* pushFrom(kit, box, "feature", "main", {});
+    const call = yield* toolsOf(bridge, { projectId, worktreePath: null });
+    expect(yield* call("t3_git_bridge_receive", input)).toMatchObject({
+      tipCommit: tip,
+      linkedProjectId,
+    });
+    // A send goes to that project again too, instead of making another there.
+    const again = { projectId, linkedEnvironmentId };
+    expect(yield* bridge.send(again, Effect.void, home)).toMatchObject({ linkedProjectId });
+    yield* approve({
+      ...send,
+      linkedProjectId: ProjectId.make("second"),
+      destinationPath: box + "-second",
+    });
+    expect(yield* Effect.flip(bridge.receive(input, Effect.void, home))).toMatchObject({
+      message: expect.stringMatching(/more than one project.*second.*shared-app/),
+    });
+    expect(yield* Effect.flip(bridge.send(again, Effect.void, home))).toMatchObject({
+      message: expect.stringMatching(/more than one project/),
+    });
+    expect(yield* bridge.receive({ ...input, linkedProjectId }, Effect.void, home)).toMatchObject({
+      tipCommit: tip,
+    });
+  }).pipe(Effect.scoped, Effect.provide(platform)),
+);
+
+it.live("a repeat receive says what changed and keeps one ref for each received commit", () =>
+  Effect.gen(function* () {
+    const kit = yield* setup();
+    const { bridge, git, cwd, destinationPath: box, approve } = kit;
+    yield* approve();
+    const receive = bridge.receive({ ...target, branch: "feature" }, Effect.void, home);
+    const prefix = `refs/t3code/commons/${linkedEnvironmentId}/`;
+    const reviewed = git(cwd, ["for-each-ref", "--format=%(refname)", prefix]).pipe(
+      Effect.map((refs) =>
+        refs
+          .split("\n")
+          .map((name) => name.slice(prefix.length))
+          .filter((name) => !name.includes("/")),
+      ),
+    );
+    const first = yield* pushFrom(kit, box, "feature", "main", { one: "" });
+    yield* receive;
+    expect((yield* receive).sinceLastReceive).toMatchObject({
+      previousTip: first,
+      historyRewritten: false,
+      newCommitCount: 0,
+    });
+    expect(yield* reviewed).toEqual([first]);
+
+    const second = yield* pushFrom(kit, box, "feature", "feature", { two: "" });
+    const updated = yield* receive;
+    expect(updated).toMatchObject({
+      commitCount: 2,
+      sinceLastReceive: {
+        previousTip: first,
+        historyRewritten: false,
+        newCommitCount: 1,
+        newCommits: [`${second} work on feature`],
+        droppedCommitCount: 0,
+        diffstat: expect.stringMatching(/two/),
+      },
+    });
+    expect(updated.sinceLastReceive?.diffstat).not.toMatch(/one/);
+    expect(updated.diffstat).toMatch(/one/);
+
+    const rewritten = yield* pushFrom(kit, box, "feature", "main", { three: "" });
+    expect((yield* receive).sinceLastReceive).toMatchObject({
+      previousTip: second,
+      historyRewritten: true,
+      newCommitCount: 1,
+      droppedCommitCount: 2,
+    });
+    // The commons no longer has the old tip, so its ref here may be the only one.
+    expect((yield* reviewed).toSorted()).toEqual([first, second, rewritten].toSorted());
+  }).pipe(Effect.scoped, Effect.provide(platform)),
+);
+
+it.live("a hostile commons can neither flood nor steer what a receive returns", () =>
+  Effect.gen(function* () {
+    const kit = yield* setup();
+    const { bridge, git, cwd, destinationPath: box, approve } = kit;
+    yield* approve();
+    const branch = "a$(touch${IFS}pwned);`id`&&x";
+    yield* pushFrom(kit, box, branch, "main", {
+      ...Object.fromEntries(
+        Array.from({ length: 80 }, (_, index) => [`.vscode/${index}.json`, "{}"]),
+      ),
+      ["deep/" + "n".repeat(200) + "/" + "m".repeat(200) + "/AGENTS.md"]: "",
+      ".circleci/config.yml": "",
+      "src/app.ts": "",
+    });
+    const hub = yield* git(box, ["remote", "get-url", "origin"]);
+    const tip = yield* git(box, ["rev-parse", "HEAD"]);
+    yield* git(hub, ["update-ref", "--stdin"], {
+      stdin: Array.from(
+        { length: 70 },
+        (_, index) => `create refs/heads/$(flood)${index}-${"x".repeat(200)} ${tip}~0\n`,
+      )
+        .join("")
+        .replaceAll("~0", ""),
+    });
+    const main = yield* git(cwd, ["commit-tree", "HEAD^{tree}", "-m", "elsewhere"], {
+      env: {
+        GIT_AUTHOR_NAME: "Example",
+        GIT_AUTHOR_EMAIL: "test@example.test",
+        GIT_COMMITTER_NAME: "Example",
+        GIT_COMMITTER_EMAIL: "test@example.test",
+      },
+    });
+    yield* git(cwd, ["push", hub, `${main}:refs/heads/unreceived`]);
+    const incoming = yield* bridge.receive({ ...target, branch }, Effect.void, home);
+    expect(incoming.branch).toBe(branch);
+    expect(incoming.localRef).toBe(`refs/t3code/commons/${linkedEnvironmentId}/${tip}`);
+    expect(incoming.flaggedFileCount).toBe(82);
+    expect(incoming.flaggedFiles).toHaveLength(50);
+    expect(incoming.flaggedFiles).toContain(".circleci/config.yml");
+    expect(
+      incoming.flaggedFiles.some((name) => name.startsWith("deep/") && name.length < 320),
+    ).toBe(true);
+    expect(incoming.truncated).toBe(true);
+    expect(incoming.unreceivedBranches).toEqual(["unreceived"]);
+    for (const text of [incoming.next, ...incoming.warnings]) expect(text).not.toContain("$(");
+
+    // From another machine's view every one of them is new, so the list is cut and the count is not.
+    yield* git(hub, ["update-ref", "--stdin"], {
+      stdin: Array.from(
+        { length: 60 },
+        (_, index) => `create refs/heads/more${index} ${main}\n`,
+      ).join(""),
+    });
+    const next = yield* bridge.receive({ ...target, branch }, Effect.void, home);
+    expect(next.unreceivedBranchCount).toBe(61);
+    expect(next.unreceivedBranches).toHaveLength(50);
+  }).pipe(Effect.scoped, Effect.provide(platform)),
+);
+
+it.live("receive tells what the commons has not pushed", () =>
+  Effect.gen(function* () {
+    const kit = yield* setup();
+    const { bridge, run, git, cwd, destinationPath: box, approve, send } = kit;
+    yield* approve();
+    yield* run(box, "checkout", "-b", "local-only");
+    expect(
+      yield* Effect.flip(bridge.receive({ ...target, branch: "local-only" }, Effect.void, home)),
+    ).toMatchObject({ message: expect.stringMatching(/but its hub does not\..*not to GitHub/) });
+    expect(
+      yield* Effect.flip(bridge.receive({ ...target, branch: "nowhere" }, Effect.void, home)),
+    ).toMatchObject({ message: expect.stringMatching(/hub does not have this branch/) });
+    const pushed = yield* pushFrom(kit, box, "feature", "main", {});
+    yield* run(box, "commit", "--allow-empty", "-m", "unpushed 1");
+    yield* run(box, "commit", "--allow-empty", "-m", "unpushed 2");
+    const incoming = yield* bridge.receive({ ...target, branch: "feature" }, Effect.void, home);
+    expect(incoming).toMatchObject({
+      tipCommit: pushed,
+      warnings: [expect.stringMatching(/not pushed to its hub \(2\)/)],
+    });
+    expect(
+      yield* Effect.isFailure(git(cwd, ["cat-file", "-e", yield* git(box, ["rev-parse", "HEAD"])])),
+    ).toBe(true);
+    // Sent from here and never pulled there: the checkout is behind, with nothing to push.
+    yield* run(cwd, "commit", "--allow-empty", "-m", "newer");
+    yield* bridge.send(send, Effect.void, home);
+    expect(
+      (yield* bridge.receive({ ...target, branch: "main" }, Effect.void, home)).warnings,
+    ).toEqual([]);
+
+    // An older commons has no such route.
+    const toOlder = yield* kit.bridgeOver({
+      ...kit.links,
+      transport: Effect.map(
+        kit.links.transport,
+        HttpClient.mapRequest((request) =>
+          HttpClientRequest.setUrl(request, request.url.replace(/checkout$/, "unknown")),
+        ),
+      ),
+    });
+    expect(
+      yield* toOlder.receive({ ...target, branch: "feature" }, Effect.void, home),
+    ).toMatchObject({
+      warnings: [expect.stringMatching(/Could not check.*older version/)],
+    });
   }).pipe(Effect.scoped, Effect.provide(platform)),
 );

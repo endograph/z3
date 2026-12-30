@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import { BridgeError, type Git } from "./bridgeGit.ts";
+import { capFlagged, type ContentKind, flaggedKind } from "./flaggedFiles.ts";
 
 /**
  * Creates a bare quarantine repository without alternates so incoming fetches can only resolve
@@ -39,16 +40,30 @@ export const seedAnchors = Effect.fn("GitBridge.seedAnchors")(function* (
   );
 });
 
-const risky =
-  /(^|\/)(?:\.github\/(?:workflows|actions)\/|\.claude\/|\.vscode\/|\.cursor\/|\.codex\/|\.husky\/|\.githooks\/|(?:\.gitlab-ci\.yml|\.mcp\.json|AGENTS\.md|CLAUDE\.md|t3\.json|\.envrc|\.lfsconfig|\.gitmodules|\.gitattributes|package\.json)$)/i;
-
 const MAX_REVIEW_COMMITS = 100;
+const DIFF = [
+  "-c",
+  "diff.external=",
+  "-c",
+  "core.textconv=false",
+  "diff",
+  "--no-ext-diff",
+  "--no-textconv",
+  "--no-renames",
+];
+
+export interface ReviewBases {
+  /** Commits this machine trusts. What none of them has is what there is to review. */
+  readonly trusted: readonly string[];
+  /** The branch's tip at the last receive. It was not necessarily reviewed, so it is no base. */
+  readonly previousTip: string | undefined;
+}
 
 export const review = Effect.fn("GitBridge.review")(function* (
   git: Git,
   dir: string,
   objects: string,
-  base: string,
+  { trusted, previousTip }: ReviewBases,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -60,51 +75,82 @@ export const review = Effect.fn("GitBridge.review")(function* (
   const alternates = path.join(dir, "objects", "info", "alternates");
   yield* fs.writeFileString(alternates, objects + "\n");
   return yield* Effect.gen(function* () {
-    const mergeBase = yield* git(dir, ["merge-base", base, tipCommit], { allowMissing: true });
+    // Several bases read as one merge of them all, so the branch starts at the newest it has of any.
+    const mergeBase = yield* git(dir, ["merge-base", tipCommit, ...new Set(trusted)], {
+      allowMissing: true,
+    });
     if (!mergeBase)
       return yield* new BridgeError({
-        message: "The commons branch has no shared history with the requested base.",
+        message: "The commons branch has no shared history with what it is compared with.",
       });
-    const range = mergeBase + ".." + tipCommit;
-    const commitCount = Number(yield* git(dir, ["rev-list", "--count", range]));
-    let truncated = commitCount > MAX_REVIEW_COMMITS;
-    const log = yield* git(
-      dir,
-      ["log", "--no-show-signature", "--format=%H %s", `-${MAX_REVIEW_COMMITS}`, range],
-      {
-        maxBytes: 32768,
-        truncate: true,
-        onTruncated: () => {
-          truncated = true;
-        },
-      },
-    );
-    const diff = [
-      "-c",
-      "diff.external=",
-      "-c",
-      "core.textconv=false",
-      "diff",
-      "--no-ext-diff",
-      "--no-textconv",
-      "--no-renames",
-    ];
-    const diffstat = yield* git(dir, [...diff, "--stat=100,70,100", range, "--"], {
-      maxBytes: 16384,
-      truncate: true,
-      onTruncated: () => {
-        truncated = true;
-      },
+    let truncated = false;
+    const onTruncated = () => {
+      truncated = true;
+    };
+    const count = (...revisions: readonly string[]) =>
+      git(dir, ["rev-list", "--count", ...revisions, "--"]).pipe(Effect.map(Number));
+    const subjects = Effect.fn("GitBridge.review.subjects")(function* (
+      ...revisions: readonly string[]
+    ) {
+      const log = yield* git(
+        dir,
+        [
+          "log",
+          "--no-show-signature",
+          "--format=%H %s",
+          `-${MAX_REVIEW_COMMITS}`,
+          ...revisions,
+          "--",
+        ],
+        { maxBytes: 32768, truncate: true, onTruncated },
+      );
+      return log ? log.split("\n") : [];
     });
-    const changes = yield* git(dir, [...diff, "--raw", "--no-abbrev", "-z", range, "--"]);
+    const stat = (from: string) =>
+      git(dir, [...DIFF, "--stat=100,70,100", from, tipCommit, "--"], {
+        maxBytes: 16384,
+        truncate: true,
+        onTruncated,
+      });
+    // The merge base covers only one of several bases, and the others' commits are not new either.
+    const incoming = [tipCommit, ...new Set(trusted.map((oid) => "^" + oid))];
+    const commitCount = yield* count(...incoming);
+    const commits = yield* subjects(...incoming);
+    const diffstat = yield* stat(mergeBase);
+    const changesSince = Effect.fn("GitBridge.review.changesSince")(function* (previous: string) {
+      const newCommitCount = yield* count(tipCommit, "^" + previous);
+      const droppedCommitCount = yield* count(previous, "^" + tipCommit);
+      if (newCommitCount > MAX_REVIEW_COMMITS) onTruncated();
+      return {
+        previousTip: previous,
+        historyRewritten: droppedCommitCount > 0,
+        newCommitCount,
+        newCommits: yield* subjects(tipCommit, "^" + previous),
+        droppedCommitCount,
+        diffstat: yield* stat(previous),
+      };
+    });
+    const sinceLastReceive =
+      previousTip === undefined ? undefined : yield* changesSince(previousTip);
+    if (commitCount > MAX_REVIEW_COMMITS) onTruncated();
+    const changes = yield* git(dir, [
+      ...DIFF,
+      "--raw",
+      "--no-abbrev",
+      "-z",
+      mergeBase,
+      tipCommit,
+      "--",
+    ]);
     const records = changes.split("\0");
-    const flagged = new Set<string>();
+    const flagged = new Map<string, number | ContentKind>();
     const blobs = new Map<string, string[]>();
     for (let i = 0; i + 1 < records.length; i += 2) {
       const file = records[i + 1]!;
-      if (risky.test(file)) flagged.add(file);
+      const kind = flaggedKind(file);
+      if (kind !== undefined) flagged.set(file, kind);
       const [, mode, , oid] = records[i]!.split(" ");
-      if (mode === "120000" || mode === "160000") flagged.add(file);
+      if (mode === "120000" || mode === "160000") flagged.set(file, "link");
       if (oid && mode?.startsWith("100")) {
         const paths = blobs.get(oid) ?? [];
         paths.push(file);
@@ -130,16 +176,22 @@ export const review = Effect.fn("GitBridge.review")(function* (
             ),
           ].map((match) => match[1]),
         );
-        for (const oid of pointers) for (const file of blobs.get(oid!) ?? []) flagged.add(file);
+        for (const oid of pointers)
+          for (const file of blobs.get(oid!) ?? [])
+            if (!flagged.has(file)) flagged.set(file, "lfs");
       }
     }
+    const flaggedFiles = capFlagged(flagged);
+    if (flaggedFiles.length < flagged.size) onTruncated();
     return {
       tipCommit,
       mergeBase,
       commitCount,
-      commits: log ? log.split("\n") : [],
+      commits,
       diffstat,
-      flaggedFiles: [...flagged],
+      flaggedFiles,
+      flaggedFileCount: flagged.size,
+      ...(sinceLastReceive === undefined ? {} : { sinceLastReceive }),
       truncated,
     };
   }).pipe(Effect.ensuring(fs.remove(alternates, { force: true }).pipe(Effect.ignore)));

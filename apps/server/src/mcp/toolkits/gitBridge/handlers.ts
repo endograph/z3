@@ -20,13 +20,21 @@ const checkCaller = Effect.fn("GitBridgeToolkit.checkCaller")(function* (caller:
 const checkAccess = Effect.fn("GitBridgeToolkit.checkAccess")(function* <R>(
   check: Effect.Effect<Caller, OrchestratorMcpFailure, R>,
 ) {
-  const access = check.pipe(Effect.flatMap(checkCaller));
-  yield* access;
+  const access = check.pipe(Effect.tap(checkCaller));
+  const { caller } = yield* access;
   const context = yield* Effect.context<R>();
-  return access.pipe(
-    Effect.provideContext(context),
-    Effect.mapError((cause) => new BridgeError({ message: cause.message, cause })),
-  );
+  return {
+    // The thread as it is now: an agent can have moved to another worktree since its run began.
+    caller:
+      caller === undefined
+        ? undefined
+        : { projectId: caller.projectId, worktreePath: caller.worktreePath },
+    recheck: access.pipe(
+      Effect.provideContext(context),
+      Effect.asVoid,
+      Effect.mapError((cause) => new BridgeError({ message: cause.message, cause })),
+    ),
+  };
 });
 const failed = Effect.mapError(
   (error: BridgeError) =>
@@ -37,15 +45,15 @@ export const layer = McpToolAccess.toLayer(GitBridgeToolkit, {
   t3_git_bridge_send: McpToolAccess.writesEnvironment((input, check) =>
     Effect.gen(function* () {
       const bridge = yield* PeerGitBridge.PeerGitBridge;
-      const access = yield* checkAccess(check);
-      return yield* bridge.send(input, access).pipe(failed);
+      const { caller, recheck } = yield* checkAccess(check);
+      return yield* bridge.send(input, recheck, caller).pipe(failed);
     }),
   ),
   t3_git_bridge_receive: McpToolAccess.writesEnvironment((input, check) =>
     Effect.gen(function* () {
       const bridge = yield* PeerGitBridge.PeerGitBridge;
-      const access = yield* checkAccess(check);
-      return yield* bridge.receive(input, access).pipe(failed);
+      const { caller, recheck } = yield* checkAccess(check);
+      return yield* bridge.receive(input, recheck, caller).pipe(failed);
     }),
   ),
 });

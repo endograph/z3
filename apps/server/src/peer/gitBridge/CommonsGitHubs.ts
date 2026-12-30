@@ -1,6 +1,7 @@
 import { CommandId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   isPeerGitProjectId,
+  type PeerGitCheckoutStatus,
   type PeerGitHubInput,
   type PeerGitHubResult,
   type PeerGitService,
@@ -29,6 +30,7 @@ import * as ServerSettings from "../../serverSettings.ts";
 import { prepareDestination } from "../../sourceControl/SourceControlRepositoryService.ts";
 import { withSocketHeartbeat } from "../../socketHeartbeat.ts";
 import { BridgeError, bridgeCommand, bridgeFailure, checkBranch, makeGit } from "./bridgeGit.ts";
+import { hubDirectory, hubsRoot } from "./hubPath.ts";
 import { binaryFrames, idleWatchdog, STREAM_MAX_DURATION } from "./gitPipe.ts";
 
 export class CommonsGitHubs extends Context.Service<
@@ -39,6 +41,11 @@ export class CommonsGitHubs extends Context.Service<
       id: ProjectId,
       branch: string,
     ) => Effect.Effect<PeerGitHubResult, BridgeError>;
+    /** Compares the checkout's branch with the hub's. Reads both and changes neither. */
+    readonly checkoutStatus: (
+      id: ProjectId,
+      branch: string,
+    ) => Effect.Effect<PeerGitCheckoutStatus, BridgeError>;
     readonly stream: (
       id: ProjectId,
       service: PeerGitService,
@@ -71,7 +78,8 @@ const make = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const settings = yield* ServerSettings.ServerSettingsService;
   const projects = yield* ProjectService.ProjectService;
-  const root = path.join((yield* ServerConfig.ServerConfig).stateDir, "peer-git-hubs");
+  const { stateDir } = yield* ServerConfig.ServerConfig;
+  const root = hubsRoot(path, stateDir);
   const locks = yield* KeyedLock.make<ProjectId>();
   const active = new Map<string, number>();
 
@@ -81,7 +89,7 @@ const make = Effect.gen(function* () {
         code: "invalid_project_id",
         message: "Invalid hub project ID.",
       });
-    const dir = path.join(root, id + ".git");
+    const dir = hubDirectory(path, stateDir, id);
     for (const entry of [root, dir]) {
       if ((yield* fs.exists(entry)) && (yield* fs.lstat(entry)).type !== "Directory") {
         return yield* new BridgeError({ code: "invalid_hub", message: "Invalid hub directory." });
@@ -356,6 +364,32 @@ const make = Effect.gen(function* () {
     Effect.mapError(bridgeFailure("Could not materialize the commons checkout.")),
   );
 
+  const checkoutStatus = Effect.fn("CommonsGitHubs.checkoutStatus")(
+    function* (id: ProjectId, branch: string) {
+      const dir = yield* directory(id);
+      const hub = yield* metadata(dir);
+      yield* checkBranch(git, dir, branch);
+      const tipIn = (cwd: string) =>
+        git(cwd, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}^{commit}`], {
+          allowMissing: true,
+        });
+      // Worktrees share their branches with the checkout, so this sees what agents commit in them.
+      const checkedOut = yield* tipIn(hub.destination);
+      if (!checkedOut) return { unpushedCommits: null };
+      const pushed = yield* tipIn(dir);
+      const revisions = [checkedOut, ...(pushed ? ["^" + pushed] : [])];
+      const count = yield* git(hub.destination, ["rev-list", "--count", ...revisions, "--"], {
+        // A personal machine can have sent commits that the checkout never pulled. Git splits an
+        // unquoted value at the path separator.
+        env: {
+          GIT_ALTERNATE_OBJECT_DIRECTORIES: `"${path.join(dir, "objects").replace(/["\\]/g, "\\$&")}"`,
+        },
+      });
+      return { unpushedCommits: Number(count) };
+    },
+    Effect.mapError(bridgeFailure("Could not read the commons checkout.")),
+  );
+
   const stream = Effect.fn("CommonsGitHubs.stream")(
     function* (
       id: ProjectId,
@@ -471,6 +505,6 @@ const make = Effect.gen(function* () {
       Effect.ignore,
     );
   }
-  return CommonsGitHubs.of({ allocate, materialize, stream });
+  return CommonsGitHubs.of({ allocate, materialize, checkoutStatus, stream });
 });
 export const layer = Layer.effect(CommonsGitHubs, make);

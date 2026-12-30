@@ -1,5 +1,6 @@
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import {
+  PEER_LINK_GIT_HUB_CHECKOUT_ROUTE,
   PEER_LINK_GIT_HUBS_ROUTE,
   PEER_LINK_GIT_HUB_MATERIALIZE_ROUTE,
   PEER_LINK_GIT_HUB_STREAM_ROUTE,
@@ -39,7 +40,7 @@ const admitGitLink = Effect.gen(function* () {
 });
 
 const handle = Effect.fn("GitBridge.handle")(function* (
-  action: "allocate" | "materialize" | "stream",
+  action: "allocate" | "materialize" | "checkout" | "stream",
 ) {
   const admission = yield* admitGitLink;
   if (HttpServerResponse.isHttpServerResponse(admission)) return admission;
@@ -56,9 +57,12 @@ const handle = Effect.fn("GitBridge.handle")(function* (
       const { branch } = yield* request.json.pipe(Effect.flatMap(decodePeerGitMaterializeInput));
       return HttpServerResponse.jsonUnsafe(yield* hubs.materialize(id, branch));
     }
-    const service = yield* decodePeerGitService(
-      new URLSearchParams(request.url.split("?", 2)[1]).get("service"),
-    );
+    const query = new URLSearchParams(request.url.split("?", 2)[1]);
+    if (action === "checkout") {
+      const { branch } = yield* decodePeerGitMaterializeInput({ branch: query.get("branch") });
+      return HttpServerResponse.jsonUnsafe(yield* hubs.checkoutStatus(id, branch));
+    }
+    const service = yield* decodePeerGitService(query.get("service"));
     if (request.headers.upgrade?.toLowerCase() !== "websocket")
       return refusal(400, "upgrade_required");
     delete NodeHttpServerRequest.toIncomingMessage(request).headers["sec-websocket-extensions"];
@@ -85,5 +89,6 @@ const handle = Effect.fn("GitBridge.handle")(function* (
 export const layer = Layer.mergeAll(
   HttpRouter.add("POST", PEER_LINK_GIT_HUBS_ROUTE, handle("allocate")),
   HttpRouter.add("POST", PEER_LINK_GIT_HUB_MATERIALIZE_ROUTE, handle("materialize")),
+  HttpRouter.add("GET", PEER_LINK_GIT_HUB_CHECKOUT_ROUTE, handle("checkout")),
   HttpRouter.add("GET", PEER_LINK_GIT_HUB_STREAM_ROUTE, handle("stream")),
 );
