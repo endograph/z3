@@ -5,6 +5,7 @@ import { AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { MEMBER_ENROLL_PATH, MemberId } from "@t3tools/contracts/multiplayer";
 import { BETA_PASS_PATH, BETA_SIGN_IN_PATH } from "@t3tools/shared/betaPass";
+import { EMAIL_ATTESTATION_TYP } from "@t3tools/shared/emailAttestation";
 import { hostKeyThumbprint } from "@t3tools/shared/hostRequest";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
@@ -136,6 +137,7 @@ it.effect("a pass is checked before a code is spent, and admits the session it w
       yield* issuePass({ iat: iat - 100, exp: iat }),
       yield* issuePass({ exp: iat + 73 * 3600 }),
       yield* issuePass({}, stranger),
+      yield* issuePass({}, current, undefined, EMAIL_ATTESTATION_TYP),
     ]) {
       expect(yield* Effect.flip(redeem(code, wrong))).toMatchObject(refused);
     }

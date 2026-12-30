@@ -11,7 +11,10 @@ import * as CliError from "effect/cli/CliError";
 import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerOwnership from "../serverOwnership.ts";
+import { readUse } from "./isCommons.ts";
 import * as MultiplayerStore from "./MultiplayerStore.ts";
+import { alreadyUsed, NEEDS_PUBLIC_URL } from "./publicUrl.ts";
+import { checkSignInSettings } from "./signInService.ts";
 
 const NOTICE =
   "This environment is a commons: everyone you add can use every file, login and program this computer account can. Each person signs in to their own coding agents. Run it on a machine or account set aside for that, not on someone's own.";
@@ -25,13 +28,22 @@ export const startShared = Effect.fn("startShared")(function* (
     allowFile?: string | undefined;
   } = {},
 ) {
+  const fs = yield* FileSystem.FileSystem;
   if ((yield* HostProcess.Platform) === "win32") {
     return yield* new CliError.UserError({ cause: "A commons needs Linux or macOS." });
   }
+  // Refuses without touching the database. The store decides again, under the lock.
+  const use = yield* Effect.sync(() => readUse(config.dbPath));
+  if (use === "used") return yield* new CliError.UserError({ cause: alreadyUsed(config.baseDir) });
+  if (use === "unused" && config.publicUrl === undefined) {
+    return yield* new CliError.UserError({ cause: NEEDS_PUBLIC_URL });
+  }
+  // The server stops on these too, but by then this would be a commons for good.
+  yield* checkSignInSettings.pipe(
+    Effect.mapError((problem) => new CliError.UserError({ cause: problem })),
+  );
   const file =
-    options.allowFile === undefined
-      ? undefined
-      : yield* (yield* FileSystem.FileSystem).readFileString(options.allowFile);
+    options.allowFile === undefined ? undefined : yield* fs.readFileString(options.allowFile);
   const { owner, allowed } = yield* Effect.try({
     try: () => ({
       owner: options.owner === undefined ? [] : parseMemberKeys(options.owner),
@@ -49,7 +61,11 @@ export const startShared = Effect.fn("startShared")(function* (
     // A server that runs here would go on as the personal one it is.
     yield* ServerOwnership.holdServerOwnershipLock(config.serverRuntimeStatePath);
     const sql = yield* SqlClient.SqlClient;
-    const reason = yield* MultiplayerStore.startShared(sql, config.baseDir);
+    const reason = yield* MultiplayerStore.startShared(
+      sql,
+      config.baseDir,
+      config.publicUrl?.origins,
+    );
     if (reason === null) yield* sql.withTransaction(provision(sql, owner, allowed));
     return reason;
   }).pipe(

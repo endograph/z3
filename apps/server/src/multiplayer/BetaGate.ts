@@ -14,7 +14,6 @@ import {
   BETA_PASS_REQUEST_TYP,
   BETA_SIGN_IN_PATH,
   BetaSignInRequest,
-  betaPassIssuer,
   isBetaPassFor,
   readBetaPass,
 } from "@t3tools/shared/betaPass";
@@ -53,27 +52,8 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { requestUrl } from "../requestUrl.ts";
 import { emailOrigins } from "./emailOrigins.ts";
 import * as MultiplayerStore from "./MultiplayerStore.ts";
+import { pinnedIssuer } from "./signInService.ts";
 import { invitedId, isInvited, isInvitedId, isPersonSubject } from "./threadInvites.ts";
-
-declare const __T3CODE_BUILD_BETA_PASS_ISSUER__: string | undefined;
-declare const __T3CODE_BUILD_BETA_PASS_PUBLIC_KEYS__: string | undefined;
-
-const buildValues = Config.all({
-  issuer: Config.String("T3CODE_BETA_PASS_ISSUER").pipe(
-    Config.withDefault(
-      typeof __T3CODE_BUILD_BETA_PASS_ISSUER__ === "undefined"
-        ? ""
-        : __T3CODE_BUILD_BETA_PASS_ISSUER__,
-    ),
-  ),
-  publicKeys: Config.String("T3CODE_BETA_PASS_PUBLIC_KEYS").pipe(
-    Config.withDefault(
-      typeof __T3CODE_BUILD_BETA_PASS_PUBLIC_KEYS__ === "undefined"
-        ? ""
-        : __T3CODE_BUILD_BETA_PASS_PUBLIC_KEYS__,
-    ),
-  ),
-});
 
 type Refusal = EnvironmentAuth.ServerAuthInvalidCredentialError;
 type ShownPass = { readonly until: number };
@@ -184,8 +164,7 @@ const makeGate = Effect.gen(function* () {
   const store = yield* MultiplayerStore.MultiplayerStore;
   // Read from the database once, as an environment becomes a commons before it starts, for good.
   if (!store.isShared()) return undefined;
-  const values = yield* buildValues;
-  const pinned = yield* Effect.sync(() => betaPassIssuer(values.issuer, values.publicKeys));
+  const pinned = yield* pinnedIssuer;
   const config = yield* ServerConfig.ServerConfig;
   const mode =
     config.betaGate ??
@@ -199,7 +178,7 @@ const makeGate = Effect.gen(function* () {
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const digest = yield* Digest.Digest;
   const signingKey = yield* EnvironmentSigningKey;
-  const origins = yield* emailOrigins;
+  const { origins } = yield* emailOrigins;
   const environment = {
     id: yield* (yield* ServerEnvironment.ServerEnvironmentIdentity).getEnvironmentId,
     keyThumbprint: hostKeyThumbprint(signingKey.publicKey) ?? undefined,

@@ -32,11 +32,22 @@ NodeTest.test("only intact Z3 releases bootstrap a new home", async (t) => {
     NodePath.join(content, "t3"),
     `#!/bin/sh
 set -eu
+if [ "$1" = __public-url ]; then exec "${process.execPath}" "$HOME/parse.mjs" "$2"; fi
 echo "$1" >> "$HOME/calls"
 if [ "$1" = install ]; then mkdir -p "$T3CODE_INSTALL_BIN_DIR"; ln -sf "$0" "$T3CODE_INSTALL_BIN_DIR/t3"; fi
 if [ "$1" = service ] && [ ! -e "$HOME/ready" ]; then exit 1; fi
 `,
     { mode: 0o755 },
+  );
+  // The server's own parser, without the rest of the server.
+  const parser = new URL("../../apps/server/src/multiplayer/publicUrl.ts", import.meta.url).href;
+  NodeFS.writeFileSync(
+    NodePath.join(root, "parse.mjs"),
+    `import { parsePublicUrl } from "${parser}";
+const parsed = parsePublicUrl([process.argv[2]]);
+if ("problem" in parsed) { console.error(parsed.problem); process.exit(1); }
+console.log(parsed.origins.join(",") || "none");
+`,
   );
   for (const platform of serverPlatforms) {
     const file = NodePath.join(root, serverArchiveName(version, platform));
@@ -82,8 +93,9 @@ if [ "$1" = service ] && [ ! -e "$HOME/ready" ]; then exit 1; fi
   NodeFS.writeFileSync(NodePath.join(root, "systemctl"), '#!/bin/sh\n[ -f "$HOME/manager" ]\n', {
     mode: 0o755,
   });
-  const run = (ARCHIVE) =>
-    NodeChildProcess.spawnSync("sh", ["-s", "--", "--commons"], {
+  const commons = ["--commons", "--public-url", "https://commons.example.com"];
+  const run = (ARCHIVE, args = commons) =>
+    NodeChildProcess.spawnSync("sh", ["-s", "--", ...args], {
       input: script,
       encoding: "utf8",
       env: { HOME: root, PATH: root + ":/usr/bin:/bin", ARCHIVE },
@@ -91,9 +103,23 @@ if [ "$1" = service ] && [ ! -e "$HOME/ready" ]; then exit 1; fi
   NodeAssert.strict.notEqual(run("z3-server.json").status, 0);
   NodeAssert.strict.equal(NodeFS.existsSync(NodePath.join(root, ".z3")), false);
   const archive = serverArchiveName(version, "linux-x64");
+  NodeAssert.strict.match(run(archive, ["--commons"]).stderr, /--public-url https/);
   NodeAssert.strict.notEqual(run(archive).status, 0);
   NodeAssert.strict.equal(NodeFS.existsSync(NodePath.join(root, ".z3")), false);
   NodeFS.writeFileSync(NodePath.join(root, "manager"), "");
+  for (const address of [
+    "",
+    "https://commons.example.com/join",
+    "https://Commons.example.com",
+    "https://commons.example.com:443",
+    "none,https://commons.example.com",
+    "https://commons.example.com\nX=1",
+  ]) {
+    const refused = run(archive, ["--commons", "--public-url", address]);
+    NodeAssert.strict.notEqual(refused.status, 0, address);
+    NodeAssert.strict.match(refused.stderr, /--public-url/);
+    NodeAssert.strict.equal(NodeFS.existsSync(NodePath.join(root, ".z3")), false);
+  }
   NodeAssert.strict.notEqual(run("z3-server.json").status, 0);
   NodeAssert.strict.equal(NodeFS.existsSync(NodePath.join(root, ".z3")), false);
   NodeAssert.strict.notEqual(run(archive).status, 0);
@@ -116,7 +142,7 @@ if [ "$1" = service ] && [ ! -e "$HOME/ready" ]; then exit 1; fi
   NodeAssert.strict.equal(result.status, 0, result.stderr);
   NodeAssert.strict.equal(
     NodeFS.readFileSync(NodePath.join(root, ".z3/service.env"), "utf8"),
-    "T3CODE_SHARED=true\n",
+    "T3CODE_SHARED=true\nT3CODE_PUBLIC_URL=https://commons.example.com\n",
   );
   NodeAssert.strict.notEqual(run(archive).status, 0);
   NodeAssert.strict.equal(

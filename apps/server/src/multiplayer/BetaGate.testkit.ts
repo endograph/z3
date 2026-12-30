@@ -28,6 +28,7 @@ export const issuePass = Effect.fnUntraced(function* (
   overrides: Record<string, unknown> = {},
   signer = current,
   key = makeDpopKey(),
+  typ = BETA_PASS_TYP,
 ) {
   const iat = yield* nowSeconds;
   const kid = Buffer.from(
@@ -36,7 +37,7 @@ export const issuePass = Effect.fnUntraced(function* (
     ),
   ).toString("base64url");
   const body = [
-    { alg: "ML-DSA-65", kid, typ: BETA_PASS_TYP },
+    { alg: "ML-DSA-65", kid, typ },
     {
       iss: issuer,
       aud: "z3-commons",

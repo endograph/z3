@@ -22,9 +22,9 @@ export const HOST_GUIDE = `This environment is the user's alone and cannot becom
 1. Ask what you do not know: what the commons is for and who it is for, where it should run and which projects it needs.
 2. Use an ordinary account there that nobody uses for themselves, such as t3code, without sudo. Its home is everyone's.
 3. As that account, put the projects in its home and install T3 Code, the agents and gh. Use the build of T3 Code this environment runs; if you cannot tell which, ask. If "t3 serve --help" has no --commons, it is another one.
-4. Have the machine run this as that account at every start: t3 serve --commons
-   If it exits, it says why; fix that and start it again.
-5. Give it an address everyone who takes part can open: T3 Connect, HTTPS or Tailscale.
+4. Choose the address everyone who takes part will open, such as https://commons.example.com, and point it at the server there, over HTTPS or Tailscale. Ask the user if you do not know it.
+5. Have the machine run this as that account at every start: t3 serve --commons --public-url <that address>
+   A new commons does not start without --public-url, and inviting people by email works only at that address. Only if it is reached through T3 Connect alone or from the machine itself, use --public-url none. If it exits, it says why; fix that and start it again.
 6. Check it: http://127.0.0.1:<port>/.well-known/t3/environment answers there.
 7. Connect it to the user, through T3 Connect or with a pairing link for that address, from this command as that account: t3 pair --ttl 15m
    They become its owner and add the others themselves in Settings, under People. Never ask for the links they send to others. Suggest that they save what the commons is for there too, as its Purpose, and offer a short text from their answer in step 1. Other people and agents read it to decide what belongs there.
@@ -34,7 +34,7 @@ ${TOOLS_GUIDE}
 
 ${LAUNCHER_GUIDE}`;
 
-export const ADD_PEOPLE_GUIDE = `This environment is a commons. Its owner adds people in Settings, Sharing & access, People, and sends each their link. Never ask for a link. Each person signs in to their own coding agents, in Settings, under Providers, and never uses someone else's. GitHub, Git and all other logins here are common.
+export const ADD_PEOPLE_GUIDE = `This environment is a commons. Its owner adds people in Settings, Sharing & access, People, and sends each their link. Never ask for a link. Each person signs in to their own coding agents, in Settings, under Providers, and never uses someone else's. GitHub, Git and all other logins here are common. If the owner cannot invite people by email, the server may not know the address people open. Tell them that a start with --public-url <that address> sets it. Whether, when and with which address is the owner's decision, as a restart interrupts everyone's work here: never restart the server on your own.
 
 ${TOOLS_GUIDE}
 
