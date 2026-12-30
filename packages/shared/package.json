@@ -6,6 +6,7 @@
     "./memberIdentity": "./src/memberIdentity.ts",
     "./memberPqc": "./src/memberPqc.ts",
     "./emailAttestation": "./src/emailAttestation.ts",
+    "./betaPass": "./src/betaPass.ts",
     "./directoryEntries": "./src/directoryEntries.ts",
     "./read-aloud": "./src/readAloud.ts",
     "./formatBytes": "./src/formatBytes.ts",

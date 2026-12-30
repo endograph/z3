@@ -347,6 +347,15 @@ class HybridT3Platform : HybridT3PlatformSpec() {
     AndroidDeviceSignals.networkPathListener = listener
   }
 
+  override fun openAuthURL(url: String, scheme: String): Promise<String?> =
+    Promise.async {
+      val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      AndroidHost.context.startActivity(intent)
+      null
+    }
+
   override fun openURL(url: String): Promise<Boolean> =
     Promise.async {
       try {

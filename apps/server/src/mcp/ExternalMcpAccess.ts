@@ -60,6 +60,7 @@ export const makeExternalMcpResolver = Effect.gen(function* () {
         providerInstanceId: ProviderInstanceId.make("external"),
       },
       client: undefined,
+      externalSessionId: session.sessionId,
     } satisfies McpInvocationScope;
   });
 });

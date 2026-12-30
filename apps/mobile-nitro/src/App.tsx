@@ -22,6 +22,7 @@ import pierrePullRequestIcon from "./ui/icons/pierre/pull-request.svg";
 import squircleDotFillIcon from "./ui/icons/pierre/squircle-dot-fill.svg";
 import squircleDotIcon from "./ui/icons/pierre/squircle-dot.svg";
 import { installStoreUpdateChecks } from "./features/appStore/storeUpdate.ts";
+import { BetaGate } from "./features/connection/BetaGate.tsx";
 import { ConnectDeviceApprovalCoordinator } from "./features/connection/ConnectDeviceApprovalCoordinator.tsx";
 import { WelcomeCoordinator } from "./features/connection/WelcomeCoordinator.tsx";
 import { HomeScreen, reselectThreads } from "./features/home/HomeScreen.tsx";
@@ -174,6 +175,16 @@ const ROUTE_FOR_TAB: Readonly<Record<NavigationTab, keyof TabRoutes>> = {
 };
 
 export function App() {
+  return (
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <BetaGate>
+        <OpenApp />
+      </BetaGate>
+    </RegistryContext.Provider>
+  );
+}
+
+function OpenApp() {
   // Restore unsent threads once navigation mounts.
   useEffect(() => {
     installAppLinks();
@@ -205,7 +216,7 @@ export function App() {
   }, []);
 
   return (
-    <RegistryContext.Provider value={appAtomRegistry}>
+    <>
       <ConnectDeviceApprovalCoordinator />
       <WidgetSyncCoordinator />
       <NavigationContainer
@@ -230,7 +241,7 @@ export function App() {
       <WelcomeCoordinator />
       <GlobalVoiceInputControl />
       <HardwareKeyboardCommandProvider />
-    </RegistryContext.Provider>
+    </>
   );
 }
 
