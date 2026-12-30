@@ -1,4 +1,8 @@
+import { followedThreadLabel } from "@t3tools/client-runtime/state/follows";
+import { openAppLink } from "../../navigation/rootNavigation.ts";
+import { otherMemberOf } from "@t3tools/client-runtime/state/multiplayer";
 import { useAtomValue } from "@effect/atom-react";
+import { memberHandle, threadByline } from "@t3tools/client-runtime/state/thread-watches";
 import { threadWatches } from "../../state/threadWatches.ts";
 import { MACHINE_SYMBOLS } from "@t3tools/client-runtime/machine-symbols";
 import { toServerClock } from "@t3tools/client-runtime/clock";
@@ -85,6 +89,7 @@ import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment } from "../../state/server.ts";
 import { environmentServerConfigsAtom, useNowAfter } from "../../state/threadList.ts";
 import { environmentThreadShells, warmThread } from "../../state/threads.ts";
+import { followedThreadLines } from "../../state/threadSharing.ts";
 import { type MenuEntry, ContextMenu } from "../../ui/ContextMenu.tsx";
 import { Icon, preloadIcons } from "../../ui/Icon.tsx";
 import { MenuOverlay } from "../../ui/MenuButton.tsx";
@@ -1284,6 +1289,43 @@ export function threadRowsEqual(left: ThreadRowData, right: ThreadRowData): bool
   );
 }
 
+export function FollowedThreadLines({ thread }: { thread: EnvironmentThreadShell }) {
+  const m = useMessages();
+  const theme = useTheme();
+  const links = useAtomValue(
+    followedThreadLines({ environmentId: thread.environmentId, threadId: thread.id }),
+  );
+  if (!links.length) return null;
+  return (
+    <View layout={{ paddingLeft: 44, paddingRight: 18, paddingBottom: 6 }}>
+      {links.map((line) => {
+        const target = line.thread;
+        return (
+          <Pressable
+            key={line.key}
+            disabled={!target}
+            layout={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 36 }}
+            onPress={() =>
+              target &&
+              openAppLink({
+                kind: "thread",
+                environmentId: target.environmentId,
+                threadId: target.id,
+              })
+            }
+          >
+            <Icon name="link" size={14} color={theme.muted} />
+            <Text numberOfLines={1} fontSize={14} color={theme.muted} layout={{ flex: 1 }}>
+              {followedThreadLabel(line, m(msg("Untitled thread")))}
+            </Text>
+            {target ? <Icon name="chevron.right" size={11} color={theme.muted} /> : null}
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 function ThreadListRowView(props: ThreadRowData) {
   const theme = useTheme();
   const rowStyles = themeRowStyles(theme);
@@ -1907,7 +1949,8 @@ function ThreadListRowView(props: ThreadRowData) {
         />
       ) : null}
       {bodyWithSelection}
-      {((variant === "card" && !grouped) || item.item.groupEnd === true) &&
+      {selectionMode &&
+      ((variant === "card" && !grouped) || item.item.groupEnd === true) &&
       item.showTrailingDivider &&
       !sidebarPane ? (
         <View layout={DIVIDER_LAYOUT} style={rowStyles.dividerBg} />
@@ -1941,24 +1984,35 @@ function ThreadListRowView(props: ThreadRowData) {
   // The swipe view stays mounted while the row cannot swipe: swiping becomes available once the
   // host answers, and a row whose root changed then would be built a second time.
   return (
-    <SwipeActions
-      actions={swipeActionSpecs}
-      hasActions={canSwipe}
-      compact={variant !== "card"}
-      resetKey={`${thread.environmentId}:${thread.id}:${variant}:${snoozedRow}:${thread.settledAt}:${thread.unsettledAt}:${thread.snoozedUntil}:${thread.pinnedAt}:${canSwipe}:${customButtons?.primary}:${customButtons?.secondary}`}
-      background={
-        sidebarPane ? theme.drawer : context.selected ? theme.splitSelection : theme.screen
-      }
-      {...(sidebarPane ? { layout: SIDEBAR_ROW_LAYOUT, style: rowStyles.sidebarSwipe } : {})}
-      onAction={(id) => {
-        // A full swipe slides the row offscreen. Only the triage actions remove it.
-        return handleAction(id, shownPresets("swipe")) ?? Promise.resolve(false);
-      }}
-    >
-      <ContextMenu items={menuItems} onSelect={(id) => void handleAction(id, shownPresets("menu"))}>
-        {row}
-      </ContextMenu>
-    </SwipeActions>
+    <>
+      <SwipeActions
+        actions={swipeActionSpecs}
+        hasActions={canSwipe}
+        compact={variant !== "card"}
+        resetKey={`${thread.environmentId}:${thread.id}:${variant}:${snoozedRow}:${thread.settledAt}:${thread.unsettledAt}:${thread.snoozedUntil}:${thread.pinnedAt}:${canSwipe}:${customButtons?.primary}:${customButtons?.secondary}`}
+        background={
+          sidebarPane ? theme.drawer : context.selected ? theme.splitSelection : theme.screen
+        }
+        {...(sidebarPane ? { layout: SIDEBAR_ROW_LAYOUT, style: rowStyles.sidebarSwipe } : {})}
+        onAction={(id) => {
+          // A full swipe slides the row offscreen. Only the triage actions remove it.
+          return handleAction(id, shownPresets("swipe")) ?? Promise.resolve(false);
+        }}
+      >
+        <ContextMenu
+          items={menuItems}
+          onSelect={(id) => void handleAction(id, shownPresets("menu"))}
+        >
+          {row}
+        </ContextMenu>
+      </SwipeActions>
+      <FollowedThreadLines thread={thread} />
+      {((variant === "card" && !grouped) || item.item.groupEnd === true) &&
+      item.showTrailingDivider &&
+      !sidebarPane ? (
+        <View layout={DIVIDER_LAYOUT} style={rowStyles.dividerBg} />
+      ) : null}
+    </>
   );
 }
 

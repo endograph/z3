@@ -16,6 +16,11 @@ import {
   createThreadEnvironmentAtoms,
   createThreadFamilyAtoms,
 } from "@t3tools/client-runtime/state/threads";
+import {
+  createFollowedActivityAtom,
+  createThreadFollowAtoms,
+  createFollowedThreadLines,
+} from "@t3tools/client-runtime/state/follows";
 import { createMultiplayerAtoms } from "@t3tools/client-runtime/state/multiplayer";
 import { isBranchPullRequestLinkedElsewhere } from "@t3tools/client-runtime/thread-pull-requests";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -93,6 +98,18 @@ export const multiplayerEnvironment = createMultiplayerAtoms(
   multiplayerMemory,
 );
 
+export const threadFollows = createThreadFollowAtoms(connectionAtomRuntime, {
+  isSupportedAtom: Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(
+      (get) =>
+        get(serverEnvironment.configValueAtom(environmentId))?.environment.capabilities
+          .threadFollows === true,
+    ),
+  ),
+  threadStateAtom: environmentThreads.stateAtom,
+  multiplayerAtom: multiplayerEnvironment.stateAtom,
+});
+
 export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
@@ -101,6 +118,15 @@ export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   threadFamilyAtom: threadFamilies.familyAtom,
   hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
   threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
+  withFollowedActivityAtom: createFollowedActivityAtom(
+    multiplayerEnvironment.stateAtom,
+    threadFollows.graphAtom,
+  ),
+});
+export const followedThreadLines = createFollowedThreadLines({
+  graphAtom: threadFollows.graphAtom,
+  multiplayerAtom: multiplayerEnvironment.stateAtom,
+  threadShellAtom: environmentThreadShells.quietThreadShellAtom,
 });
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,
