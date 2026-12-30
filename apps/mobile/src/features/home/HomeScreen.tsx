@@ -87,6 +87,7 @@ import {
 import { useSidebarRowThreadKey } from "../threads/useSidebarRowThreadKey";
 import { useThreadListNow } from "../threads/use-thread-list-now";
 import { useSearchScrollRestoration } from "../layout/workspace/useSearchScrollRestoration";
+import { useScrollToTopOnReselect } from "../layout/workspace/useScrollToTopOnReselect";
 import { ThreadJumpHintBadge } from "../keyboard/ThreadJumpHintBadge";
 import { useThreadJumpShortcuts } from "../keyboard/threadKeyboardShortcuts";
 import { usePendingThreadOrder } from "../../state/thread-order";
@@ -128,7 +129,6 @@ import {
   homeProjectIconFallbacksByKey,
   findHomeProjectScope,
   type HomeProjectSortOrder,
-  sortHomeProjectScopes,
 } from "./homeThreadList";
 import { createSwipeRowActivation } from "./swipe-row-activation";
 import { SwipeableScrollGateProvider, useSwipeableScrollGate } from "./thread-swipe-actions";
@@ -366,6 +366,12 @@ export function HomeScreen(props: HomeScreenProps) {
     void listRef.current?.scrollToOffset({
       offset: restoredOffset - listTopInsetRef.current,
       animated: false,
+    });
+  });
+  useScrollToTopOnReselect("threads", () => {
+    void listRef.current?.scrollToOffset({
+      offset: Platform.OS === "ios" ? -listTopInsetRef.current : 0,
+      animated: true,
     });
   });
   const swipeRowActivation = createSwipeRowActivation();
@@ -606,32 +612,20 @@ export function HomeScreen(props: HomeScreenProps) {
   const visibleThreads = threadListItems.flatMap((item) =>
     item.type === "list-thread" ? [item.item.thread] : [],
   );
-  const hasVisibleThreads = visibleThreads.length > 0;
-  const { onHasSelectableThreadsChange } = props;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mirrors filtered visible thread availability up to HomeRouteScreen's Android header filter menu
-  useEffect(() => {
-    onHasSelectableThreadsChange?.(hasVisibleThreads);
-  }, [hasVisibleThreads, onHasSelectableThreadsChange]);
-  const {
-    selectionMode,
-    selectedThreadKeys,
-    startSelection,
-    toggleSelection,
-    cancelSelection,
-    selectionBar,
-  } = useThreadListSelection({
-    selection: props.selection,
-    onSelectionChange: props.onSelectionChange,
-    visibleThreads,
-    active: props.visible,
-    now,
-    listEnvironments,
-    rowPermissionsByEnvironmentId,
-    resolvedSnoozePresets,
-    queuedThreadKeys,
-    actions: props.bulkActions,
-    onBeforeEnterSelection: () => openSwipeableRef.current?.close(),
-  });
+  const { selectionMode, selectedThreadKeys, startSelection, toggleSelection, selectionBar } =
+    useThreadListSelection({
+      selection: props.selection,
+      onSelectionChange: props.onSelectionChange,
+      visibleThreads,
+      active: props.visible,
+      now,
+      listEnvironments,
+      rowPermissionsByEnvironmentId,
+      resolvedSnoozePresets,
+      queuedThreadKeys,
+      actions: props.bulkActions,
+      onBeforeEnterSelection: () => openSwipeableRef.current?.close(),
+    });
   const homeListItems = insertThreadListShelfSpacer(threadListItems);
   const hasAnyThreads =
     botThreads.length > 0 ||
@@ -1196,8 +1190,6 @@ export function HomeScreen(props: HomeScreenProps) {
                 recycleItems
                 extraData={extraData}
                 ListHeaderComponent={listHeader}
-                // Lifted above the rows so an iOS filter menu's dismissal morph is not covered.
-                ListHeaderComponentStyle={{ zIndex: 1 }}
                 ListFooterComponent={
                   settledShelfExpanded && threadListLayout.hiddenSettledCount > 0 ? (
                     <ThreadListShowMoreRow

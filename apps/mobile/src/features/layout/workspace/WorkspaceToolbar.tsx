@@ -67,6 +67,8 @@ export function WorkspaceToolbar(props: {
   const isTabActive = (tab: typeof selectedTab) =>
     tab === "settings" ? tabActive : isListTabActive(tab);
   const foldedSearch = deviceType === "duo-folded";
+  const showThreadFilters =
+    !workspace.settingsOpen && selectedTab === "threads" && isListTabActive("threads");
   const primaryColumn = use(NativePrimaryColumnContext);
   // UIKit hosts integrated search outside the sidebar's sliding content.
   // Mount it after native appearance so it cannot precede the pane's reveal.
