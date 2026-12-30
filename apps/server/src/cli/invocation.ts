@@ -1,3 +1,4 @@
+import { hasFeature } from "@t3tools/shared/distribution";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -167,7 +168,7 @@ function formatCliCommand(input: {
   readonly version: string;
 }): string {
   const runner = detectCliRunner(input.entryPath);
-  if (runner === null) {
+  if (runner === null || !hasFeature("serverUpdates")) {
     return `t3 ${input.subcommand}`;
   }
   return `${runner} ${suggestedPackageSpec(input.version)} ${input.subcommand}`;
