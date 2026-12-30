@@ -26,6 +26,7 @@
     "explore": "The Explore page for environments, people and projects.",
     "outside-reader": "The owner can authorize an outside app to list, search and read threads as itself, then disconnect it under People.",
     "branding": "Apply the Z3 name and artwork to a build and check the result in z3/brand.",
-    "releases": "Build server and client bundles from a checked upstream release or a verified commit between releases."
+    "releases": "Build server and client bundles from a checked upstream release or a verified commit between releases.",
+    "mobile-releases": "Prepare, build and distribute iOS releases."
   }
 }
