@@ -15,6 +15,7 @@ import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import * as BetaGate from "../multiplayer/BetaGate.ts";
 import * as CloudSpeech from "./CloudSpeech.ts";
 import * as LocalSpeechSynthesis from "./LocalSpeechSynthesis.ts";
 import * as SpeechAligner from "./SpeechAligner.ts";
@@ -47,6 +48,7 @@ const withSource = (
     }),
   );
   return SpeechSynthesisStreams.layer.pipe(
+    Layer.provide(BetaGate.layerOff),
     Layer.provide(
       Layer.succeed(
         CloudSpeech.CloudSpeech,

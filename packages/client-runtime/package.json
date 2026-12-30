@@ -103,6 +103,8 @@
     "./member-join": "./src/memberJoin.ts",
     "./member-link": "./src/memberLink.ts",
     "./member-people": "./src/memberPeople.ts",
+    "./beta-pass": "./src/betaPass.ts",
+    "./beta-sign-in": "./src/betaSignIn.ts",
     "./member-enrollment": "./src/memberEnrollment.ts",
     "./scheduled-task-destination": "./src/scheduledTaskDestination.ts",
     "./linked-thread": "./src/linkedThread.ts",

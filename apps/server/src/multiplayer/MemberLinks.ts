@@ -15,6 +15,8 @@ import * as McpOAuth from "../auth/McpOAuth.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import { FOLLOWER_TOOLS } from "../mcp/McpInvocationContext.ts";
+import { BETA_PASS_PATH } from "@t3tools/shared/betaPass";
+import { BetaGate } from "./BetaGate.ts";
 import {
   hashLinkCode,
   type LinkBinding,
@@ -24,6 +26,7 @@ import {
 import {
   bindFollowSession,
   followerOf,
+  invitedId,
   invitedThreads,
   isInvited,
   isInvitedSession,
@@ -38,6 +41,7 @@ const ASK_IN_APP =
 
 const INVITED_ROUTES: ReadonlySet<string> = new Set([
   "/api/auth/session",
+  BETA_PASS_PATH,
   "/api/auth/websocket-ticket",
   // Apps ask for a ticket by its use. The other uses stay closed.
   "/api/auth/websocket-ticket/rpc",
@@ -145,6 +149,7 @@ export const layerOAuth = Layer.effect(
     const auth = yield* EnvironmentAuth.EnvironmentAuth;
     const sessions = yield* SessionStore.SessionStore;
     const sql = yield* SqlClient.SqlClient;
+    const gate = yield* BetaGate;
     const approved = new Map<string, { readonly link: LinkBinding; readonly expiresAt: number }>();
     /** The same for people invited to single threads, who link nothing but a follow. */
     const followers = new Map<string, { readonly id: string; readonly expiresAt: number }>();
@@ -163,6 +168,20 @@ export const layerOAuth = Layer.effect(
       }),
       approve: Effect.fn("MemberLinks.approve")(function* (input) {
         const { decision, authorization } = input;
+        if (decision._tag === "pairing-code") {
+          // Asked before the code is spent, so it still works once its person is admitted.
+          const codeHash = hashLinkCode(decision.code);
+          const [asker] = yield* sql<{ person_id: string | null; member_id: string | null }>`
+            SELECT person_id, NULL AS member_id FROM shared_thread_follow_codes
+              WHERE code_hash = ${codeHash}
+            UNION ALL SELECT NULL, member_id FROM shared_link_codes
+              WHERE code_hash = ${codeHash}`.pipe(Effect.orDie);
+          const { person_id: personId, member_id: memberId } = asker ?? {};
+          const principal = personId
+            ? invitedId(personId)
+            : memberId && memberSubject(MemberId.make(memberId));
+          if (principal && !(yield* gate.admits(principal))) return yield* refused;
+        }
         const follower =
           decision._tag === "pairing-code"
             ? yield* takeFollowCode(sql, hashLinkCode(decision.code)).pipe(Effect.orDie)
@@ -209,6 +228,7 @@ export const layerOAuth = Layer.effect(
         const code = input.token.code === undefined ? "" : Redacted.value(input.token.code);
         const follower = followers.get(code);
         if (follower !== undefined) {
+          if (!(yield* gate.admits(follower.id))) return yield* invalid;
           followers.delete(code);
           const issued = yield* base.exchangeCode(input);
           const session = yield* sessions
@@ -228,6 +248,9 @@ export const layerOAuth = Layer.effect(
         }
         if (!store.isShared()) return yield* base.exchangeCode(input);
         const entry = approved.get(code);
+        if (entry && !(yield* gate.admits(memberSubject(entry.link.memberId)))) {
+          return yield* invalid;
+        }
         approved.delete(code);
         if (
           entry === undefined ||

@@ -12,7 +12,7 @@ import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
-import { preloadWelcomeArt, WelcomeIntro } from "../../components/ui/WelcomeIntro";
+import { preloadWelcomeArt, WelcomeIntro, welcomePalettes } from "../../components/ui/WelcomeIntro";
 import { useControlTheme } from "../../components/ui/useControlTheme";
 import { releaseLaunchSplashForWelcome } from "../../lib/launch-splash";
 import { resetRootStack } from "../../lib/root-stack-reset";
@@ -28,7 +28,7 @@ export function WelcomeRouteScreen() {
   const ownComputer = gt`Connect my own computer`;
   const focused = useIsFocused();
   const accountPresented = useAtomValue(accountSheetPresentedAtom);
-  const colors = palettes[useControlTheme().colorScheme];
+  const colors = welcomePalettes[useControlTheme().colorScheme];
   const { isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
   const paired = useAtomValue(
     environmentCatalog.catalogValueAtom,
@@ -166,7 +166,7 @@ export function WelcomeAfterSignOut() {
     catalog.isReady ? catalog.entries.size === 0 : undefined,
   );
   const { colorScheme } = useControlTheme();
-  const colors = palettes[colorScheme];
+  const colors = welcomePalettes[colorScheme];
   const accountPresented = useAtomValue(accountSheetPresentedAtom);
   const wasSignedIn = useRef(false);
   const [cover, setCover] = useState<"hidden" | "fading" | "ready">("hidden");

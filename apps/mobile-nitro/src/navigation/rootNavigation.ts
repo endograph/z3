@@ -14,6 +14,7 @@ import type { ComponentRef } from "react";
 import { Platform } from "nitro-ui-core";
 import type { NavigationContainer } from "nitro-ui-navigation";
 
+import { betaSignIn } from "../connection/betaPass.ts";
 import { m } from "../i18n/messages.ts";
 
 import {
@@ -116,8 +117,9 @@ export function flushRootNavigation(): void {
   const link = queued;
   queued = null;
   syncComposeTabVisibility();
-  // Before the link: its thread is not on a stack yet, so recording would drop its pending prompt.
-  recordRootNavigationState();
+  // A link is recorded by the state change it makes. Recording Chats first would open Welcome over
+  // it, and recording right after it, before its thread is on a stack, would drop its prompt.
+  if (link === null || link.kind === "chats") recordRootNavigationState();
   if (link !== null) openAppLink(link);
 }
 
@@ -735,12 +737,12 @@ export function installAppLinks(): void {
   installed = true;
   const platform = t3Platform();
   platform.setOpenURLListener((url) => {
-    const link = parseAppLink(url);
-    if (link !== null) openAppLink(link);
+    if (betaSignIn.accept(url) !== undefined || acceptMemberCallback(url)) return;
     const link = parseAppLink(url.replace(/^z3:\/\/pair\?/u, "t3nitro://connections/new?"));
+    if (link !== null) betaSignIn.whenOpen(() => openAppLink(link));
   });
   platform.setNotificationResponseListener((body) => {
     const link = notificationLinkFromBody(body);
-    if (link !== null) openAppLink(link);
+    if (link !== null) betaSignIn.whenOpen(() => openAppLink(link));
   });
 }

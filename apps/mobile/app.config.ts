@@ -14,6 +14,12 @@ const APP_VARIANT = resolveAppVariant(repoEnv.APP_VARIANT);
 const isIosPersonalTeamBuild = repoEnv.T3CODE_IOS_PERSONAL_TEAM === "1";
 const joinHost = repoEnv.Z3_JOIN_HOST?.trim();
 const sharedHost = repoEnv.Z3_SHARED_HOST?.trim();
+// Undefined, not empty, so builds without the beta keep their fingerprint.
+const betaPassIssuer = repoEnv.T3CODE_BETA_PASS_ISSUER?.trim() || undefined;
+const betaPassPublicKeys = repoEnv.T3CODE_BETA_PASS_PUBLIC_KEYS?.trim() || undefined;
+if ((betaPassIssuer === undefined) !== (betaPassPublicKeys === undefined)) {
+  throw new Error("Set both T3CODE_BETA_PASS_ISSUER and T3CODE_BETA_PASS_PUBLIC_KEYS, or neither.");
+}
 const invitationDomains =
   joinHost && sharedHost ? [`applinks:${joinHost}`, `applinks:${sharedHost}`] : [];
 const runtimeVersionPolicy =
@@ -499,6 +505,10 @@ const config: ExpoConfig = {
     appVariant: APP_VARIANT,
     joinHost,
     sharedHost,
+    betaPass: betaPassIssuer && {
+      issuer: betaPassIssuer,
+      publicKeys: betaPassPublicKeys,
+    },
     iosPersonalTeamBuild: isIosPersonalTeamBuild,
     relay: {
       url: repoEnv.T3CODE_RELAY_URL ?? null,

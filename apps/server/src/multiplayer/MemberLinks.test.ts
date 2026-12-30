@@ -30,6 +30,7 @@ import * as PeerClientPairing from "../peer/PeerClientPairing.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as BetaGate from "./BetaGate.ts";
 import * as MemberLinks from "./MemberLinks.ts";
 import { MEMBER_SCOPES } from "./Multiplayer.ts";
 import * as MultiplayerStore from "./MultiplayerStore.ts";
@@ -39,6 +40,7 @@ const layer = Layer.mergeAll(
   MemberLinks.layerOAuth.pipe(Layer.provide(McpOAuth.layer)),
   PeerClientPairing.layerIssuer,
 ).pipe(
+  Layer.provide(BetaGate.layerOff),
   Layer.provideMerge(MemberLinks.layerAuth),
   Layer.provideMerge(EnvironmentAuth.layer),
   Layer.provideMerge(MultiplayerStore.layer.pipe(Layer.provide(ProjectionStore.layer))),
