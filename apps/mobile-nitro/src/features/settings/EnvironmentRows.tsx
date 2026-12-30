@@ -1,4 +1,5 @@
 import { MACHINE_SYMBOLS } from "@t3tools/client-runtime/machine-symbols";
+import { ACCESS_ENDED } from "@t3tools/client-runtime/state/thread-access";
 import { useAtomValue } from "@effect/atom-react";
 import {
   connectionCatalogDisplayUrl,
@@ -14,7 +15,6 @@ import {
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { Discovery, relayOfflineReasonMessage } from "@t3tools/client-runtime/relay";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { ACCESS_ENDED } from "@t3tools/client-runtime/state/thread-access";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
 import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
@@ -36,8 +36,8 @@ import {
   environmentPresentations,
   updateBearerConnection,
 } from "../../state/environments.ts";
-import { useAccessEnded } from "../../state/multiplayer.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
+import { useAccessEnded } from "../../state/multiplayer.ts";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { Switch } from "../../ui/Switch.tsx";

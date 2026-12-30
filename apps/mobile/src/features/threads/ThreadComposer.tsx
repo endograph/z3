@@ -1,4 +1,6 @@
 import { hasFeature } from "@t3tools/shared/distribution";
+import { needsPersonalSignIn } from "@t3tools/client-runtime/provider-instance-settings";
+import { providerNames } from "@t3tools/client-runtime/provider-sign-in";
 import { leadingBoundary } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
@@ -7,8 +9,6 @@ import { useAppearancePreferences } from "../settings/appearance/AppearancePrefe
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { needsPersonalSignIn } from "@t3tools/client-runtime/provider-instance-settings";
-import { providerNames } from "@t3tools/client-runtime/provider-sign-in";
 import { isSkillReloadCommand } from "@t3tools/client-runtime/providerSkills";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";

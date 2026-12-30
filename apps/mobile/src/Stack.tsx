@@ -208,15 +208,15 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   Settings: msg("Settings"),
   SettingsEnvironments: msg("Environments"),
   SettingsEnvironmentDetail: msg("Environment"),
-  SettingsAccess: msg("Sharing & access"),
-  SettingsAccessClient: msg("Client"),
-  SettingsAccessPermissions: msg("Your permissions"),
-  SettingsPairingLink: msg("New pairing link"),
   SettingsPeople: msg("People"),
   SettingsPerson: msg("Person"),
   SettingsAddPerson: msg("Add person"),
   SettingsCommonsPurpose: msg({ context: "noun, what a shared environment is for" })`Purpose`,
   SettingsAgentInstructions: msg("Instructions for agents here"),
+  SettingsAccess: msg("Sharing & access"),
+  SettingsAccessClient: msg("Client"),
+  SettingsAccessPermissions: msg("Your permissions"),
+  SettingsPairingLink: msg("New pairing link"),
   SettingsEnvironmentNewThreads: msg("Threads"),
   SettingsEnvironmentSourceControl: msg("Source control & issues"),
   SettingsSourceControlProvider: msg({
@@ -313,23 +313,6 @@ const SETTINGS_SCREENS = {
     linking: "settings/environments/:environmentId",
     options: settingsPage(),
   }),
-  SettingsAccess: createNativeStackScreen({
-    screen: SettingsAccessRouteScreen,
-    linking: "settings/access",
-    options: settingsPage(),
-  }),
-  SettingsAccessClient: createNativeStackScreen({
-    screen: SettingsAccessClientRouteScreen,
-    options: settingsPage(),
-  }),
-  SettingsAccessPermissions: createNativeStackScreen({
-    screen: SettingsAccessPermissionsRouteScreen,
-    options: settingsPage(),
-  }),
-  SettingsPairingLink: createNativeStackScreen({
-    screen: SettingsPairingLinkRouteScreen,
-    options: settingsPage(),
-  }),
   SettingsPeople: createNativeStackScreen({
     screen: SettingsPeopleRouteScreen,
     linking: "settings/people",
@@ -349,6 +332,23 @@ const SETTINGS_SCREENS = {
   }),
   SettingsAgentInstructions: createNativeStackScreen({
     screen: SettingsAgentInstructionsRouteScreen,
+    options: settingsPage(),
+  }),
+  SettingsAccess: createNativeStackScreen({
+    screen: SettingsAccessRouteScreen,
+    linking: "settings/access",
+    options: settingsPage(),
+  }),
+  SettingsAccessClient: createNativeStackScreen({
+    screen: SettingsAccessClientRouteScreen,
+    options: settingsPage(),
+  }),
+  SettingsAccessPermissions: createNativeStackScreen({
+    screen: SettingsAccessPermissionsRouteScreen,
+    options: settingsPage(),
+  }),
+  SettingsPairingLink: createNativeStackScreen({
+    screen: SettingsPairingLinkRouteScreen,
     options: settingsPage(),
   }),
   // Old links to New threads and Agent behavior open Threads, which absorbed them.

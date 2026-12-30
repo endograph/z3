@@ -263,17 +263,16 @@ export function useSidebarRowThreadKey(openThreadKey: string | null): string | n
 }
 
 /** The threads that lists arrange; see `steadyShellsHoldingAtom`. Search reads the live rows. */
-export const navigationShells = ownOnly(
-  createEnvironmentThreadShellAtoms({
-    catalogValueAtom: environmentCatalog.catalogValueAtom,
-    connectionPhaseAtom: shownConnectionPhaseAtom,
-    snapshotAtom: steadyShells.snapshotAtom,
-    shellStateAtom: environmentShell.stateValueAtom,
-    threadFamilyAtom: threadFamilies.familyAtom,
-    hiddenThreadTagsAtom: () => NO_HIDDEN_TAGS,
-    threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
-  }).navigationThreadShellsAtom,
-);
+const allNavigationShells = createEnvironmentThreadShellAtoms({
+  catalogValueAtom: environmentCatalog.catalogValueAtom,
+  connectionPhaseAtom: shownConnectionPhaseAtom,
+  snapshotAtom: steadyShells.snapshotAtom,
+  shellStateAtom: environmentShell.stateValueAtom,
+  threadFamilyAtom: threadFamilies.familyAtom,
+  hiddenThreadTagsAtom: () => NO_HIDDEN_TAGS,
+  threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
+}).navigationThreadShellsAtom;
+export const navigationShells = ownOnly(allNavigationShells);
 export const steadyNavigationThreadShellsAtom = Atom.make((get) => {
   const shells = get(navigationShells);
   const shared = new Map(

@@ -1,3 +1,6 @@
+import { useIsInvited } from "../../state/multiplayer.ts";
+import { CommonsLinksSection, CommonsPurposeSection } from "./CommonsPurpose.tsx";
+
 import { useAtomValue } from "@effect/atom-react";
 import { AuthEnvironmentMaintainScope, sessionGrantsScope } from "@t3tools/contracts/auth";
 import { sessionPermissionsUnavailableMessage } from "@t3tools/shared/authScopeOptions";
@@ -11,11 +14,9 @@ import { View } from "nitro-ui-renderer";
 import { useMessages } from "../../i18n/messages.ts";
 import type { SettingsRoutes } from "../../routes.ts";
 import { environmentPresentations } from "../../state/environments.ts";
-import { useIsInvited } from "../../state/multiplayer.ts";
 import { environmentSession } from "../../state/server.ts";
 import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import { useTheme } from "../../ui/theme.ts";
-import { CommonsLinksSection, CommonsPurposeSection } from "./CommonsPurpose.tsx";
 import { Note, SettingsPage, ToggleRow } from "./controls.tsx";
 import { selectOnlySettingsEnvironment } from "./EnvironmentPicker.tsx";
 import { ProvidersSection, RoutesSection, ServerUpdateSection } from "./EnvironmentSections.tsx";

@@ -82,10 +82,10 @@ import {
   shouldHandleAppLink,
   takeCachedAndroidNotificationPath,
 } from "./lib/appLinking";
-import { consumeAndroidLaunchIntent } from "./native/androidLaunchIntent";
 import { BetaGate } from "./features/multiplayer/BetaGate";
 import { betaSignIn, installBetaPass, takeLaunchLink } from "./features/multiplayer/betaPass";
 import { pairingNavigationUrl } from "./features/multiplayer/pairingLinks";
+import { consumeAndroidLaunchIntent } from "./native/androidLaunchIntent";
 import { hasCloudPublicConfig } from "./features/cloud/publicConfig";
 import { WelcomeAfterSignOut } from "./features/connection/WelcomeRouteScreen";
 import { takeScheduledTaskNewLink } from "./features/settings/scheduled-task-editor-state";
