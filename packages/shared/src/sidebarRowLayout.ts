@@ -44,19 +44,19 @@ export type DefaultStoredSidebarRowLayout = Readonly<
 };
 
 // Stored as "id" or "id:form". Spacers may repeat; every other item appears once.
-// The card as it looked before rows could be arranged, so nobody's sidebar changes until they edit
-// it. Running subagents is new; it only shows while a thread runs some.
+// The provider leads the last line, which leaves its end to the mark of a shared thread. That mark is
+// no item: it tells who can read the thread, so every layout shows it.
 export const DEFAULT_STORED_SIDEBAR_ROW_LAYOUT: DefaultStoredSidebarRowLayout = {
   top: ["projectIcon", "projectName", "spacer", "time"],
   middle: ["title"],
   bottom: [
+    "agents",
     "environment:wide",
     "spacer",
     "terminals",
     "subagents",
     "pullRequest",
     "issues",
-    "agents",
   ],
   hidden: ["branch:wide"],
 };
