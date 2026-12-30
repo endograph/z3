@@ -64,6 +64,7 @@ import type { RootRoutes, TabRoutes, TabStackRoutes, UsageRoutes } from "./route
 import { invitations } from "./state/multiplayer.ts";
 import { beginNewChat, restoreUnsentNewChats } from "./state/newChat.ts";
 import { preferencesAtom, preferencesLoadedAtom } from "./state/preferences.ts";
+import { installImageWarmer } from "./state/imageWarmer.ts";
 import { installIdleThreadPages } from "./state/threads.ts";
 import { appAtomRegistry } from "./state/registry.ts";
 import { workspaceConnections } from "./state/threadList.ts";
@@ -204,10 +205,12 @@ function OpenApp() {
     const stopAgentPreferences = installAgentPreferences();
     const stopMovedThreadDrafts = installMovedThreadDrafts();
     const stopIdleThreadPages = installIdleThreadPages();
+    const stopImageWarmer = installImageWarmer();
     const stopStoreUpdateChecks = installStoreUpdateChecks();
     return () => {
       stopMovedThreadDrafts();
       stopIdleThreadPages();
+      stopImageWarmer();
       stopStoreUpdateChecks();
       stopDraftFlush();
       stopAgentPreferences();

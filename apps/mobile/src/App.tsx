@@ -72,6 +72,7 @@ import {
   installIdleThreadPages,
   threadEnvironment,
 } from "./state/threads";
+import { installImageWarmer } from "./state/image-warmer";
 import { environmentShell, shellCachesReadAtom } from "./state/shell";
 import { OverlayPortalHost } from "./components/ui/OverlayPortal";
 import { useControlTheme } from "./components/ui/useControlTheme";
@@ -335,6 +336,7 @@ const appServiceDisposers = [
   installPermissionUpdateNotice(),
   installThreadOutboxDelivery(),
   installIdleThreadPages(),
+  installImageWarmer(),
   installComposerAttachmentUploads(),
   startIncomingShareInbox(),
   installAgentNotificationNavigation(linkToAppPath, isOthersThreadLink),

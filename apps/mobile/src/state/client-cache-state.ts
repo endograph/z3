@@ -4,7 +4,7 @@ import * as Atom from "effect/reactivity/Atom";
 
 import * as MobileDatabase from "../persistence/mobile-database";
 import { projectFaviconDatabaseCache } from "../lib/projectFaviconDatabaseCache";
-import { clearThreadAvatarCache } from "../lib/threadAvatarCache";
+import { threadAvatarCache } from "../lib/threadAvatarCache";
 import * as Runtime from "../lib/runtime";
 import { dropStartupShells } from "./startup-shells";
 
@@ -74,21 +74,19 @@ export const clientCacheSummaryAtom = clientCacheRuntime
 
 export const clearClientCacheAtom = clientCacheRuntime
   .fn((scope: ClientCacheClearScope, get) =>
-    Effect.promise(() =>
-      scope.type === "all"
-        ? projectFaviconDatabaseCache.clearAll()
-        : projectFaviconDatabaseCache.clearEnvironment(scope.environmentId),
+    Effect.forEach(
+      [projectFaviconDatabaseCache, threadAvatarCache],
+      (cache) =>
+        Effect.promise(() =>
+          scope.type === "all" ? cache.clearAll() : cache.clearEnvironment(scope.environmentId),
+        ),
+      { concurrency: "unbounded", discard: true },
     ).pipe(
       Effect.andThen(MobileDatabase.MobileDatabase),
       Effect.flatMap((database) =>
         scope.type === "all"
           ? database.clearAllCaches
           : database.clearEnvironmentCache(scope.environmentId),
-      ),
-      Effect.tap(() =>
-        Effect.sync(() =>
-          clearThreadAvatarCache(scope.type === "all" ? undefined : scope.environmentId),
-        ),
       ),
       Effect.tap(() =>
         Effect.sync(() => {
