@@ -74,6 +74,12 @@ export function useThreadPeople(threadRef: ScopedThreadRef | null, isDraft = fal
   };
 }
 
+/** Whether anyone but the viewer can read the open thread. A commons counts, even with nobody in it yet. */
+export function useIsThreadShared(threadRef: ScopedThreadRef | null): boolean {
+  const { commons, people } = useThreadPeople(threadRef);
+  return commons !== null || people.length > 0;
+}
+
 export function readInviteAddress(environmentId: EnvironmentId): InviteAddress {
   const { hostname, origin, protocol } = window.location;
   const isServedHere = protocol.startsWith("http") && environmentId === readPrimaryEnvironmentId();

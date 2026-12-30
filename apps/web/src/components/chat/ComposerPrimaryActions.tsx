@@ -16,7 +16,6 @@ import {
   PlayIcon,
   CornerUpRightIcon,
   ListPlusIcon,
-  UsersIcon,
 } from "lucide-react";
 import { useEnvironmentIdentificationMode } from "~/hooks/useSettings";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -275,10 +274,9 @@ export function SendSharingBadge() {
   return (
     <span
       aria-hidden
-      className="pointer-events-none absolute bottom-0 right-0 flex size-3.5 items-center justify-center rounded-full bg-background text-muted-foreground"
-    >
-      <UsersIcon className="size-2.5" strokeWidth={2.5} />
-    </span>
+      // The ring takes the composer's own surface, so the dot reads as cut into the button's rim.
+      className="pointer-events-none absolute -right-px -bottom-px size-[11px] rounded-full border-2 border-(--chat-composer-glass-surface) bg-guest-foreground bg-clip-padding"
+    />
   );
 }
 

@@ -117,6 +117,9 @@ export const SHARED_THREAD = msg({ context: "a thread other people can read" })`
 export const OTHERS_CAN_READ = msg("Others can read this thread");
 export const OTHERS_WILL_READ = msg("Others can read this thread once you send");
 
+/** Mobile thread headers narrower than this keep their room for the title. */
+export const SHARED_MARK_MIN_WIDTH = 480;
+
 export const SHARING = msg("Sharing");
 export const INVITE_TO_COMMONS = msg("Invite to commons");
 export const EMAIL_INVITES_UNAVAILABLE = msg("Inviting by email is not set up on this machine.");

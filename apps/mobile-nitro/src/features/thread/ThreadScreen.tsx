@@ -179,6 +179,8 @@ import {
   ACCESS_ENDED,
   ACCESS_ENDED_DETAIL,
   SHARING,
+  OTHERS_CAN_READ,
+  SHARED_MARK_MIN_WIDTH,
   threadSharingSummary,
 } from "@t3tools/client-runtime/state/thread-access";
 import { HomeEmptyState } from "../home/ThreadListParts.tsx";
@@ -728,6 +730,7 @@ function ThreadContent(props: { readonly inspectorPreview?: ThreadInspectorPrevi
       : {}),
   });
   const { commons, people } = useThreadPeople(threadRef);
+  const isShared = commons !== null || people.length > 0;
   const otherPerson = otherMemberOf(commons, threadId);
   const terminalMenuItems = useThreadTerminalMenu({
     enabled: !isInvited && !otherPerson,
@@ -1188,6 +1191,20 @@ function ThreadContent(props: { readonly inspectorPreview?: ThreadInspectorPrevi
             systemImage: "arrow.up.left.and.arrow.down.right",
           },
         ]),
+    // On a phone another button leaves no room for the title; the send button's dot marks it there.
+    ...(isShared &&
+    !isInvited &&
+    inspectorPreview === undefined &&
+    contentSides.contentWidth >= SHARED_MARK_MIN_WIDTH
+      ? [
+          {
+            id: "shared",
+            title: m(OTHERS_CAN_READ),
+            systemImage: "person.2",
+            tintColor: theme.request,
+          },
+        ]
+      : []),
     ...(hostPressure === null
       ? []
       : [
@@ -1454,6 +1471,8 @@ function ThreadContent(props: { readonly inspectorPreview?: ThreadInspectorPrevi
                       inspectorPreview?.onBackToAgents?.();
                     } else if (id === "maximize") {
                       inspectorPreview?.onMaximize();
+                    } else if (id === "shared") {
+                      navigation.push("ShareThread", threadRef);
                     } else if (id === "host-pressure" && hostPressure !== null) {
                       showThreadHostPressureNote(hostPressure);
                     } else if (id === "devices") {
@@ -1583,7 +1602,7 @@ function ThreadContent(props: { readonly inspectorPreview?: ThreadInspectorPrevi
           <Composer
             threadRef={threadRef}
             bottomInset={bottomInset}
-            isShared={commons !== null || people.length > 0}
+            isShared={isShared}
             workspaceMissing={missingWorkspace !== null}
             run={composerRun}
             accessory={composerAccessory}

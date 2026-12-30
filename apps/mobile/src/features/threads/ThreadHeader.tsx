@@ -31,8 +31,15 @@ import { useNavigation } from "@react-navigation/native";
 import { useCanFollow } from "../../state/threadFollows";
 import { useIsInvited } from "../../state/invitations";
 import { canShareThreadAtom, useThreadPeople } from "../../state/threadSharing";
-import { SHARING, threadSharingSummary } from "@t3tools/client-runtime/state/thread-access";
+import {
+  OTHERS_CAN_READ,
+  SHARED_MARK_MIN_WIDTH,
+  SHARING,
+  threadSharingSummary,
+} from "@t3tools/client-runtime/state/thread-access";
 import { useThreadPersonMenu } from "../multiplayer/useThreadPersonMenu";
+import { useControlTheme } from "../../components/ui/useControlTheme";
+import { SHARED_TINT } from "./guestMessageStyle";
 import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
 import { useThreadListNow } from "./use-thread-list-now";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -214,6 +221,17 @@ export function ThreadHeader(props: {
   const canShare = useAtomValue(canShareThreadAtom(threadRef?.environmentId ?? null));
   const { commons, people } = useThreadPeople(threadRef);
   const sharing = threadSharingSummary(canShare, people, commons, m);
+  const { colorScheme } = useControlTheme();
+  // On a phone another button leaves no room for the title; the send button's dot marks it there.
+  const hasRoom = panes.contentPaneWidth >= SHARED_MARK_MIN_WIDTH;
+  if (hasRoom && threadRef && !isInvited && (commons !== null || people.length > 0))
+    actions.unshift({
+      accessibilityLabel: m(OTHERS_CAN_READ),
+      icon: "person.2",
+      tintColor: SHARED_TINT[colorScheme],
+      subtitle: sharing?.description,
+      onPress: () => navigation.navigate("ShareThread", ref),
+    });
   if (sharing)
     titleMenu.push({
       id: "thread-share",

@@ -2,7 +2,7 @@ import { AppActivityIndicator } from "./AppActivityIndicator";
 import { Column, Text as NativeText, RNHostView } from "@expo/ui/jetpack-compose";
 import { useGT } from "gt-react-native";
 import { use, useState, type ReactNode } from "react";
-import { View } from "react-native";
+import { type ColorValue, View } from "react-native";
 
 import type { AppSymbolName } from "./AppSymbol";
 import { NativeAppBar } from "./NativeAppBar.android";
@@ -24,6 +24,7 @@ export interface AndroidHeaderAction {
   readonly subtitle?: string;
   readonly destructive?: boolean;
   readonly iconScale?: number;
+  readonly tintColor?: ColorValue;
   readonly overflowOnly?: boolean;
 }
 
@@ -34,6 +35,7 @@ export function AndroidHeaderIconButton(props: {
   readonly disabled?: boolean;
   readonly selected?: boolean;
   readonly iconScale?: number;
+  readonly tintColor?: ColorValue;
 }) {
   return <IconButton {...props} tintColorClassName="accent-header-foreground" />;
 }
@@ -156,6 +158,7 @@ export function AndroidScreenHeader(props: {
                     selected={action.selected}
                     icon={action.icon}
                     iconScale={action.iconScale}
+                    tintColor={action.tintColor}
                     onPress={action.onPress}
                   />
                 ),

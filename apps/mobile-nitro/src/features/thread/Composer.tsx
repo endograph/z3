@@ -337,16 +337,19 @@ function RoundButton(props: {
               isUserInteractionEnabled={false}
               layout={{
                 position: "absolute",
-                right: 0,
-                bottom: 0,
-                width: 14,
-                height: 14,
+                right: -1,
+                bottom: -1,
+                width: 12,
+                height: 12,
                 alignItems: "center",
                 justifyContent: "center",
               }}
-              style={{ background: theme.card, cornerRadius: 7 }}
+              style={{ background: theme.composerSurface, cornerRadius: 6 }}
             >
-              <Icon name="person.2" size={11} color={theme.iconMuted} />
+              <View
+                layout={{ width: 8, height: 8 }}
+                style={{ background: theme.request, cornerRadius: 4 }}
+              />
             </View>
           ) : null}
         </View>

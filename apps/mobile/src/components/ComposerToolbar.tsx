@@ -346,15 +346,9 @@ export function ComposerActionButton(props: {
         {props.sharingLabel ? (
           <View
             pointerEvents="none"
-            className="absolute bottom-0 right-0 size-[14px] items-center justify-center rounded-full bg-card"
+            className="absolute -bottom-px -right-px size-[12px] items-center justify-center rounded-full bg-composer-surface"
           >
-            <SymbolView
-              name="person.2"
-              size={11}
-              tintColorClassName="accent-icon-muted"
-              type="monochrome"
-              weight="semibold"
-            />
+            <View className="size-[8px] rounded-full bg-adaptive-fuchsia-600-300" />
           </View>
         ) : null}
       </View>
