@@ -66,6 +66,7 @@ final class SwipeActionsHostView: UIView, UIGestureRecognizerDelegate {
     didSet {
       // Rows re-render often with the same actions; rebuilding their buttons costs a frame.
       guard actions != oldValue else { return }
+      tray = actions.filter { $0.leading == leading }
       updatePanEnabled()
       buttonsNeedUpdating = true
       accessibilityActionsDirty = true
@@ -134,7 +135,10 @@ final class SwipeActionsHostView: UIView, UIGestureRecognizerDelegate {
   /// The rows below closing up after a full swipe; it outlives this view's reuse for another row.
   private weak var gapClose: SwipeGapClose?
 
-  private var actionsWidth: CGFloat { Metrics.slotWidth * CGFloat(actions.count) }
+  private var leading = false
+  private var direction: CGFloat { leading ? -1 : 1 }
+  private var tray: [SwipeAction] = []
+  private var actionsWidth: CGFloat { Metrics.slotWidth * CGFloat(tray.count) }
   private var fullSwipeThreshold: CGFloat {
     max(actionsWidth + 44, bounds.width * 0.58)
   }
@@ -259,12 +263,12 @@ final class SwipeActionsHostView: UIView, UIGestureRecognizerDelegate {
     let height = bounds.height
     let width = actionsWidth
     actionsView.bounds = CGRect(x: 0, y: 0, width: width, height: height)
-    actionsView.center = CGPoint(x: bounds.width - width / 2, y: height / 2)
+    actionsView.center = CGPoint(x: leading ? width / 2 : bounds.width - width / 2, y: height / 2)
     // Slides in glued to the content's trailing edge, then stays pinned while the pill stretches.
-    actionsView.transform = CGAffineTransform(translationX: max(width - reveal, 0), y: 0)
-    for view in contentViews { view.transform = CGAffineTransform(translationX: -reveal, y: 0) }
+    actionsView.transform = CGAffineTransform(translationX: direction * max(width - reveal, 0), y: 0).scaledBy(x: direction, y: 1)
+    for view in contentViews { view.transform = CGAffineTransform(translationX: -direction * reveal, y: 0) }
     cover.isHidden = false
-    cover.frame = CGRect(x: 0, y: 0, width: max(bounds.width - reveal, 0), height: height)
+    cover.frame = CGRect(x: leading ? reveal : 0, y: 0, width: max(bounds.width - reveal, 0), height: height)
     layoutButtons(height: height)
   }
 
@@ -300,6 +304,8 @@ final class SwipeActionsHostView: UIView, UIGestureRecognizerDelegate {
       button.pill.frame = CGRect(
         x: circleLeft - pillStretch, y: circleTop, width: circle + pillStretch, height: circle)
       button.pill.layer.cornerRadius = circle / 2
+      button.icon.transform = CGAffineTransform(scaleX: direction, y: 1)
+      button.label.transform = button.icon.transform
       button.icon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(
         pointSize: isCompact ? Metrics.compactIcon : Metrics.icon, weight: .semibold)
       button.icon.frame = CGRect(
@@ -325,7 +331,7 @@ final class SwipeActionsHostView: UIView, UIGestureRecognizerDelegate {
   private func rebuildButtons() {
     buttonsNeedUpdating = false
     for button in buttons { button.removeFromSuperview() }
-    buttons = actions.map { action in
+    buttons = tray.map { action in
       let button = SwipeActionButton(action: action, labelColor: labelColor)
       if action.menu.isEmpty {
         button.addAction(
@@ -390,9 +396,13 @@ final class SwipeActionsHostView: UIView, UIGestureRecognizerDelegate {
     guard !dismissed else { return false }
     let velocity = pan.velocity(in: self)
     guard abs(velocity.x) > abs(velocity.y) else { return false }
-    guard reveal > 0 || velocity.x < 0 else { return false }
     resolveLazyActions(force: true)
-    return !actions.isEmpty
+    if reveal == 0, animator == nil, leading != (velocity.x > 0) {
+      leading = velocity.x > 0
+      tray = actions.filter { $0.leading == leading }
+      buttonsNeedUpdating = true
+    }
+    return !tray.isEmpty
   }
 
   /// A row that reports a press after a short hold (Pressable's `onPressStart`) may already hold
@@ -409,9 +419,9 @@ final class SwipeActionsHostView: UIView, UIGestureRecognizerDelegate {
     case .began:
       cancelContentHolds()
       if let animator, animator.isRunning {
-        let current = contentViews.first?.layer.presentation()?.affineTransform().tx ?? -reveal
+        let current = contentViews.first?.layer.presentation()?.affineTransform().tx ?? -direction * reveal
         animator.stopAnimation(true)
-        reveal = max(-current, 0)
+        reveal = max(-direction * current, 0)
       }
       animator = nil
       panStartReveal = reveal
@@ -420,14 +430,14 @@ final class SwipeActionsHostView: UIView, UIGestureRecognizerDelegate {
       Self.openRow = self
       haptics.prepare()
     case .changed:
-      let limit = actions.first?.fullSwipe == "none" ? actionsWidth : bounds.width
-      reveal = min(max(panStartReveal - recognizer.translation(in: self).x, 0), limit)
+      let limit = tray.first?.fullSwipe == "none" ? actionsWidth : bounds.width
+      reveal = min(max(panStartReveal - direction * recognizer.translation(in: self).x, 0), limit)
       let nowArmed = reveal >= fullSwipeThreshold
       if nowArmed, !armed { haptics.impactOccurred() }
       armed = nowArmed
       apply()
     case .ended, .cancelled, .failed:
-      let velocity = recognizer.velocity(in: self).x
+      let velocity = direction * recognizer.velocity(in: self).x
       if recognizer.state == .ended, reveal >= fullSwipeThreshold {
         commitFullSwipe()
         return
@@ -487,7 +497,7 @@ final class SwipeActionsHostView: UIView, UIGestureRecognizerDelegate {
   }
 
   private func commitFullSwipe() {
-    guard let action = actions.first, action.fullSwipe != "none" else { return }
+    guard let action = tray.first, action.fullSwipe != "none" else { return }
     if action.fullSwipe == "close" {
       close()
       onAction?.callAndForget(action.id)
@@ -501,7 +511,7 @@ final class SwipeActionsHostView: UIView, UIGestureRecognizerDelegate {
       duration: 0.22, controlPoint1: CGPoint(x: 0.215, y: 0.61), controlPoint2: CGPoint(x: 0.355, y: 1))
     animator.addAnimations { [weak self] in
       guard let self else { return }
-      for view in self.contentViews { view.transform = CGAffineTransform(translationX: -self.reveal, y: 0) }
+      for view in self.contentViews { view.transform = CGAffineTransform(translationX: -self.direction * self.reveal, y: 0) }
       self.actionsView.alpha = 0
     }
     animator.addCompletion { [weak self] _ in

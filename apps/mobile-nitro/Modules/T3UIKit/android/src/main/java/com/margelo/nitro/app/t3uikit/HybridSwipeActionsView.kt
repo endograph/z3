@@ -192,7 +192,11 @@ private class SwipeActionsHostView(context: Context) : NitroViewGroup(context) {
 
   /** The action a swipe in this direction runs: left the first, right the second. */
   private fun actionFor(offset: Float): SwipeAction? =
-    if (offset < 0f) resolvedActions.getOrNull(0) else if (offset > 0f) resolvedActions.getOrNull(1) else null
+    when {
+      offset < 0f -> resolvedActions.firstOrNull { !it.leading }
+      offset > 0f -> resolvedActions.firstOrNull { it.leading } ?: resolvedActions.getOrNull(1)
+      else -> null
+    }
 
   fun resetSnap() {
     gone = false
