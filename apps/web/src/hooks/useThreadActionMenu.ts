@@ -432,6 +432,7 @@ export function useThreadActionMenu(input: {
             threadTitle: thread.title,
             current: getThreadAvatar(threadKey, currentTags),
             environmentId: threadRef.environmentId,
+            threadId: threadRef.threadId,
             projectCwd: projectCwd ?? threadProject?.workspaceRoot ?? null,
             projectName: threadProject?.title ?? null,
             canUploadAsset: canWriteTags,

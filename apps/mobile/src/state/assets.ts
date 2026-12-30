@@ -6,6 +6,7 @@ import {
   blockedAssetUrlState,
   createAssetEnvironmentAtoms,
   createProjectFaviconUrlAtomFamily,
+  createThreadAvatarImageAtomFamily,
   EMPTY_ASSET_URL_ATOM,
   makeRevisionedAssetUrlFamily,
   type OpenAssetUrl,
@@ -28,6 +29,7 @@ import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { whenLaunchQuietOnScreen } from "../lib/launchSettled";
 import { projectFaviconDatabaseCache } from "../lib/projectFaviconDatabaseCache";
+import { threadAvatarCache } from "../lib/threadAvatarCache";
 import { type AssetUrlState, deriveAssetUrlState } from "./asset-url-state";
 import { appAtomRegistry } from "./atom-registry";
 import { environmentProjectCloneListAtom } from "./projectClones";
@@ -45,6 +47,13 @@ export const projectFaviconUrlAtom = createProjectFaviconUrlAtomFamily({
   imageCache: projectFaviconDatabaseCache,
   beforeMint: Effect.promise(whenLaunchQuietOnScreen),
   projectClones: environmentProjectCloneListAtom,
+});
+
+/** A thread's uploaded avatar as an image source; see `createThreadAvatarImageAtomFamily`. */
+export const threadAvatarImageAtom = createThreadAvatarImageAtomFamily({
+  createUrl: assetEnvironment.createUrl,
+  preparedConnectionValueAtom: environmentSession.preparedConnectionValueAtom,
+  cache: threadAvatarCache,
 });
 
 const revisionedAssetUrl = makeRevisionedAssetUrlFamily(assetEnvironment.createUrl);
