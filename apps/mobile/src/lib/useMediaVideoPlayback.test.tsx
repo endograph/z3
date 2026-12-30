@@ -16,6 +16,11 @@ const mocks = vi.hoisted(() => ({
   thumbnail: vi.fn<(key: string, source: unknown, signal: AbortSignal) => Promise<null>>(),
 }));
 vi.mock("@react-navigation/native", () => ({ useIsFocused: () => mocks.focused }));
+vi.mock("expo-constants", () => ({ default: { expoConfig: null } }));
+vi.mock("./rootNavigation", () => ({
+  rootNavigationRef: { navigate: vi.fn() },
+  whenRootNavigationReady: (run: () => void) => run(),
+}));
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
   StyleSheet: { absoluteFill: {} },

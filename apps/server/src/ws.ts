@@ -202,6 +202,8 @@ import * as Workflows from "./workflows/Workflows.ts";
 import * as WorkflowRuntime from "./workflows/WorkflowRuntime.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
 import * as FeedbackStore from "./feedback/FeedbackStore.ts";
+import * as Multiplayer from "./multiplayer/Multiplayer.ts";
+import * as MultiplayerStore from "./multiplayer/MultiplayerStore.ts";
 import * as GuestShareService from "./guest/GuestShareService.ts";
 import {
   SHELL_EVENT_BATCH_SIZE,
@@ -2344,6 +2346,7 @@ export const layerServerConfigWsRpc = (options: {
       const projectService = yield* ProjectService.ProjectService;
       const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
       const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
+      const isShared = yield* MultiplayerStore.sharedNow;
       const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
       const refusedUpdatesRef = yield* ServerSelfUpdate.RefusedUpdates;
       const eventLoopMonitor = yield* EventLoopMonitor.EventLoopMonitor;
@@ -2397,7 +2400,17 @@ export const layerServerConfigWsRpc = (options: {
                 )
               : providerRegistry.getProviders,
             currentSettings: serverSettings.getSettings,
-            environment: serverEnvironment.getDescriptor,
+            environment: serverEnvironment.getDescriptor.pipe(
+              // Its agents work for several people, so it links to nobody's machines.
+              Effect.map((descriptor) =>
+                isShared()
+                  ? {
+                      ...descriptor,
+                      capabilities: { ...descriptor.capabilities, peerLinks: false },
+                    }
+                  : descriptor,
+              ),
+            ),
             auth: serverAuth.getDescriptor(),
             scratchWorkspaceRoot: managedFolders.scratchRoot,
             lastEventLoopStall: eventLoopMonitor.latestNoticeableStall,
@@ -3489,6 +3502,12 @@ const layerWsRpc = (
         const secretRequests = yield* SecretRequests.SecretRequests;
         const feedbackStore = yield* FeedbackStore.FeedbackStore;
         const guestShares = yield* GuestShareService.GuestShareService;
+        const multiplayer = yield* Multiplayer.Multiplayer;
+        const caller = {
+          memberId: MultiplayerStore.memberOfSession(currentSession),
+          sessionId: currentSession.sessionId,
+          scopes: currentSession.scopes,
+        };
         const pullRequests = yield* PullRequestService.PullRequestService;
         const issues = yield* IssueService.IssueService;
         const threadIssues = yield* ThreadIssueService.ThreadIssueService;
@@ -4114,6 +4133,7 @@ const layerWsRpc = (
             ),
           [WS_METHODS.guestShareList]: () =>
             orchestrationEngine.listGuestShares().pipe(
+              Effect.flatMap(MultiplayerStore.managedBy(caller.memberId)),
               Effect.map((shares) => ({ shares })),
               Effect.mapError(
                 (cause) =>
@@ -4123,6 +4143,8 @@ const layerWsRpc = (
                   }),
               ),
             ),
+          [WS_METHODS.multiplayerSubscribe]: () => multiplayer.events(caller),
+          [WS_METHODS.multiplayerRun]: (input) => multiplayer.run(caller, input),
           [WS_METHODS.secretsAnswerRequest]: (input) =>
             Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
               Effect.andThen(secretRequests.answer(input)),
@@ -4397,7 +4419,7 @@ const layerWsRpc = (
           [WS_METHODS.serverGetStorageCleanupReport]: () => storageCleanup.reports,
           [WS_METHODS.serverGetDatabaseStorage]: () => databaseStorage.status,
           [WS_METHODS.serverReclaimDatabaseSpace]: () => databaseStorage.requestReclaim,
-          [WS_METHODS.peerLinksList]: (_input) =>
+          [WS_METHODS.peerLinksList]: () =>
             peerLinks.list.pipe(Effect.map((links) => ({ links }))),
           [WS_METHODS.peerLinksNames]: (_input) =>
             peerLinks.names.pipe(Effect.map((links) => ({ links }))),
@@ -5315,6 +5337,7 @@ export const makeWsRoute = <E, R>(
           surface: clientAnalyticsProps.surface,
         }),
       );
+      const memberId = MultiplayerStore.memberOfSession(session);
       const connection: WsConnectionContext = {
         session,
         clientAnalyticsProps,
@@ -5325,11 +5348,15 @@ export const makeWsRoute = <E, R>(
               ...(isTailscalePeerRequest(request) ? { tailscalePeer: true as const } : {}),
             }
           : undefined,
-        middleware,
+        middleware: RpcAuthorization.onlyOwnThreads(
+          middleware,
+          yield* MultiplayerStore.ownsThread(memberId),
+        ),
       };
       const rpcWebSocketHttpEffect = yield* Effect.gen(function* () {
         const { protocol, httpEffect } = yield* RpcServer.makeProtocolWithHttpEffectWebsocket;
         yield* startRpcServer(connection).pipe(
+          MultiplayerStore.runAsMember(memberId),
           Effect.provideService(RpcServer.Protocol, withOutputWindow(protocol, { ackWindow })),
           Effect.forkScoped,
         );

@@ -23,6 +23,7 @@ import {
   runtimeModeDenial,
 } from "./runtimeModeConfig";
 import { isLocalEnvironmentDisabled } from "../../localEnvironment";
+import { useCommonsLabel } from "~/state/environments";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { useRightPanelStore } from "~/rightPanelStore";
 import {
@@ -1613,6 +1614,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       composerThreadContexts.length +
       composerEnvironmentContexts.length,
   });
+  const commonsLabel = useCommonsLabel(environmentId);
   const composerTriggerKind = composerTrigger?.kind ?? null;
   const slashCommandAtPromptStart =
     composerTrigger?.kind === "slash-command" &&
@@ -5444,6 +5446,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   resolvedTheme={resolvedTheme}
                   isLoading={isComposerMenuLoading}
                   triggerKind={composerTriggerKind}
+                  commonsLabel={commonsLabel}
                   emptyStateText={composerMenuEmptyState}
                   highlight={composerMenuHighlight}
                   searchKey={composerMenuSearchKey}

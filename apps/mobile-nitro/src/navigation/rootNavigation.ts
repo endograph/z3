@@ -1,3 +1,4 @@
+import { acceptMemberCallback } from "@t3tools/client-runtime/member-enrollment";
 import { useAtomValue } from "@effect/atom-react";
 import { sameChangeRequestRoute } from "@t3tools/client-runtime/change-request-routes";
 import {
@@ -739,7 +740,7 @@ export function installAppLinks(): void {
   installed = true;
   const platform = t3Platform();
   platform.setOpenURLListener((url) => {
-    const link = parseAppLink(url);
+    const link = parseAppLink(url.replace(/^z3:\/\/pair\?/u, "t3nitro://connections/new?"));
     if (link !== null) openAppLink(link);
   });
   platform.setNotificationResponseListener((body) => {

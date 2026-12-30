@@ -332,6 +332,8 @@ export type SettingsRoutes = {
   Settings: undefined;
   Environments: undefined;
   Environment: { readonly environmentId: EnvironmentId };
+  /** Where its owner writes what a commons is for. */
+  CommonsPurpose: { readonly environmentId: EnvironmentId };
   Access: undefined;
   AccessPermissions: undefined;
   /** One client, by its row's key; `everywhere` shows it past the Settings filter. */

@@ -1,3 +1,5 @@
+import { COMMONS_LINK_NOTE } from "@t3tools/client-runtime/member-join";
+import { useEnvironmentServerConfig } from "../../state/entities";
 import { useAtomValue } from "@effect/atom-react";
 import {
   HANDOFF_LINK_DEFAULT_ACCESS,
@@ -48,10 +50,13 @@ export function HandoffRequestCard(props: {
   readonly iconColor: ColorValue;
 }) {
   const m = useMessages();
+  const commons = useEnvironmentServerConfig(props.environmentId)?.environment.commons;
   const { item, visibility } = props.projectedItem;
   if (item.type !== "handoff_request") return null;
   const display = handoffRequestDisplay(item, visibility, m);
   if (display.kind === "pending") {
+    if (commons)
+      return <Text className="mb-3 text-xs text-foreground-muted">{m(COMMONS_LINK_NOTE)}</Text>;
     return <PendingHandoffRequest environmentId={props.environmentId} item={item} />;
   }
   const icon: AppSymbolName =

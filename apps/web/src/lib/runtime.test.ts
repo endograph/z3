@@ -68,7 +68,7 @@ describe("web runtime relay telemetry policy", () => {
     vi.stubEnv("VITE_HOSTED_APP_URL", "https://app.example.test");
     vi.stubGlobal("window", {
       desktopBridge,
-      location: "location" in surface ? surface.location : undefined,
+      location: new URL("https://server.example.test"),
     });
     const fetchFn = vi.fn<typeof fetch>(async () => new Response(null, { status: 202 }));
     vi.stubGlobal("fetch", fetchFn);

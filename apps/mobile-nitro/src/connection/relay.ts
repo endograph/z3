@@ -1,3 +1,4 @@
+import { deviceLayer } from "./memberDevice.ts";
 import { DpopProof, ManagedRelay } from "@t3tools/client-runtime/relay";
 import { RelayMobileClientId } from "@t3tools/contracts/relay";
 import * as Effect from "effect/Effect";
@@ -16,4 +17,4 @@ const layerDpopSigner = DpopProof.layerSigner({
 export const layer = ManagedRelay.layer({
   relayUrl: RELAY_URL,
   clientId: RelayMobileClientId,
-}).pipe(Layer.provideMerge(layerDpopSigner));
+}).pipe(Layer.merge(deviceLayer), Layer.provideMerge(layerDpopSigner));

@@ -2,7 +2,11 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { mSource, msg } from "gt-react";
 
-import { getPairingTokenFromUrl } from "@t3tools/shared/remote";
+import {
+  COMMONS_SIGN_IN_CODE,
+  getPairingTokenFromUrl,
+  isCommonsSignInUrl,
+} from "@t3tools/shared/remote";
 import { readHostedPairingRequest } from "../../hostedPairing";
 import type { MessageResolver } from "../../i18n/messages";
 import { ipcErrorMessage } from "../../lib/ipcError";
@@ -206,7 +210,11 @@ export function parsePairingUrlFields(
     }
 
     const pairingCode = getPairingTokenFromUrl(url);
-    if (!pairingCode) return null;
+    if (!pairingCode) {
+      return isCommonsSignInUrl(url)
+        ? { host: url.origin, pairingCode: COMMONS_SIGN_IN_CODE }
+        : null;
+    }
     return {
       host: url.origin,
       pairingCode,

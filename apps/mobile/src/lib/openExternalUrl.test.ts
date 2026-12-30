@@ -3,8 +3,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { tryOpenExternalUrl, tryOpenWebLink } from "./openExternalUrl";
 
+const { navigate } = vi.hoisted(() => ({ navigate: vi.fn() }));
+
 vi.mock("react-native", () => ({
   Linking: { openURL: vi.fn() },
+}));
+vi.mock("expo-constants", () => ({ default: { expoConfig: null } }));
+vi.mock("./rootNavigation", () => ({
+  rootNavigationRef: { navigate },
+  whenRootNavigationReady: (run: () => void) => run(),
 }));
 
 const openURL = vi.mocked(Linking.openURL);
@@ -36,6 +43,13 @@ describe("tryOpenExternalUrl", () => {
 });
 
 describe("tryOpenWebLink", () => {
+  it("keeps a link into a commons in the app, where iOS would send it to Safari", async () => {
+    const pairingUrl = "https://work.example/pair#token=CODE&shared=1";
+    await expect(tryOpenWebLink(pairingUrl)).resolves.toBe(true);
+    expect(navigate).toHaveBeenCalledWith("ConnectionsNew", { mode: "direct", pairingUrl });
+    expect(openURL).not.toHaveBeenCalled();
+  });
+
   it("opens web, mail and phone links only", async () => {
     openURL.mockResolvedValue(undefined);
     for (const url of ["https://example.com/a", "HTTP://example.com", "mailto:a@example.com"]) {
