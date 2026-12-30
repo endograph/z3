@@ -11,11 +11,11 @@ const SLICE_MS = 4;
 const empty = Atom.make<ParsedThreadLinks | null>(null);
 
 /** Scope the parse to the mounted message. A global family would retain every streamed prefix on Hermes. */
-export function createThreadLinksAtom(markdown: string) {
-  if (!hasThreadLinks(markdown)) return empty;
+export function createThreadLinksAtom(markdown: string, appOrigins?: ReadonlyArray<string>) {
+  if (!hasThreadLinks(markdown, appOrigins)) return empty;
   return Atom.make(
     Effect.gen(function* () {
-      const task = parseThreadLinks(markdown);
+      const task = parseThreadLinks(markdown, appOrigins);
       let deadline = performance.now() + SLICE_MS;
       let step = task.next();
       while (!step.done) {

@@ -230,7 +230,7 @@ export function MemberLink(props: {
               : gt`It pairs one device, once. Send it to that person only.`
         }
       >
-        <SendLinkRows url={url} />
+        <SendLinkRows url={url} copyLabel={gt`Copy invitation link`} />
         {endpoints.length > 1 ? (
           <SettingsSelectRow
             label={gt`Address`}

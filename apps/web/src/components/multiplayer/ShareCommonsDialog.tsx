@@ -383,7 +383,7 @@ function ShareCommons({
               onClick={() => copyToClipboard(link.url)}
             >
               <LinkIcon aria-hidden />
-              {isCopied ? gt`Copied` : gt`Copy link`}
+              {isCopied ? gt`Copied` : gt`Copy join link`}
             </Button>
           </div>
         ) : null}

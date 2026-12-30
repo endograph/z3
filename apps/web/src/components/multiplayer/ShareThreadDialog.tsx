@@ -434,7 +434,7 @@ function InvitedRow({
         <>
           {hasLink && link === null ? (
             <Button size="xs" variant="ghost-muted" disabled={busy} onClick={() => void copyLink()}>
-              <T>Copy link</T>
+              {person.kind === "link" ? gt`Copy anonymous link` : gt`Copy invitation link`}
             </Button>
           ) : null}
           {canShare ? <RemoveAccessButton threadRef={threadRef} person={person} /> : null}

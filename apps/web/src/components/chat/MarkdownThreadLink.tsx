@@ -7,15 +7,17 @@ import * as Atom from "effect/reactivity/Atom";
 import { useGT, useMessages } from "gt-react";
 import { MessagesSquareIcon } from "lucide-react";
 import {
-  formatHostedThreadLink,
+  formatCopiedThreadLink,
   guessThreadLinkRef,
   threadLinkCandidates,
   type ThreadLink,
 } from "@t3tools/shared/threadLinks";
+import { destinationLink } from "@t3tools/shared/destinationLinks";
 import { unknownThreadLinkLabel } from "@t3tools/shared/threadLinksCopy";
 import { resolveLinkedThreadOpen } from "@t3tools/client-runtime/linked-thread";
 
 import { configuredHostedAppUrl } from "../../hostedPairing";
+import { copyLinkBaseAtom } from "../../state/copyLinks";
 import { useThreadRefs } from "../../state/entities";
 import { readPreparedConnection } from "../../state/session";
 import { useEnvironmentConnected, useEnvironmentSaved } from "../../state/environments";
@@ -110,6 +112,13 @@ export function MarkdownThreadLink(props: {
     : null;
   const remote = useThreadLinkShellSummary(remoteRef);
   const resolved = target ?? (remoteRef && remote ? { ref: remoteRef, metadata: remote } : null);
+  const shownRef = linked ? writtenRef : (resolved?.ref ?? writtenRef);
+  const copyBase = useAtomValue(copyLinkBaseAtom(shownRef.environmentId));
+  const copyHref = destinationLink(
+    { kind: "thread", ...shownRef },
+    copyBase,
+    configuredHostedAppUrl(),
+  );
   if (linked && linkedLabel !== undefined) {
     const knownTitle = props.label ?? written?.title ?? null;
     const title = knownTitle ?? gt`Thread on ${{ label: linkedLabel }}`;
@@ -140,7 +149,7 @@ export function MarkdownThreadLink(props: {
               />
             }
             aria-label={gt`Thread, ${{ title }}`}
-            data-markdown-copy={formatHostedThreadLink(writtenRef, title, configuredHostedAppUrl())}
+            data-markdown-copy={formatCopiedThreadLink(copyHref, title)}
           >
             <MessagesSquareIcon />
             <ContextChipLabel>{title}</ContextChipLabel>
@@ -154,13 +163,12 @@ export function MarkdownThreadLink(props: {
     const unknown = unknownThreadLinkLabel(props.link, props.environmentId, messages);
     return <UnresolvedChip label={props.label ?? unknown} tooltip={unknown} />;
   }
-  const ref = resolved?.ref ?? writtenRef;
   const title = resolved?.metadata.title.trim() || props.label || gt`Thread`;
   return (
     <ThreadContextChip
-      record={{ ...ref, title }}
+      record={{ ...shownRef, title }}
       projectId={resolved?.metadata.projectId ?? null}
-      copyMarkdown={formatHostedThreadLink(ref, title, configuredHostedAppUrl())}
+      copyMarkdown={formatCopiedThreadLink(copyHref, title)}
     />
   );
 }
