@@ -1,3 +1,5 @@
+import { COMMONS_LINK_NOTE } from "@t3tools/client-runtime/member-join";
+import { environmentServerConfigsAtom } from "../../state/threadList.ts";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -100,10 +102,15 @@ export function HandoffRequestCard(props: {
   readonly projectedItem: OrchestrationV2ProjectedTurnItem;
 }) {
   const m = useMessages();
+  const commons = useAtomValue(
+    environmentServerConfigsAtom,
+    (configs) => configs.get(props.environmentId)?.environment.commons,
+  );
   const { item, visibility } = props.projectedItem;
   if (item.type !== "handoff_request") return null;
   const display = handoffRequestDisplay(item, visibility, m);
   if (display.kind === "pending") {
+    if (commons) return <RequestNote>{m(COMMONS_LINK_NOTE)}</RequestNote>;
     return <PendingHandoffRequest environmentId={props.environmentId} item={item} />;
   }
   const icon =

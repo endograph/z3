@@ -1043,6 +1043,8 @@ export const OrchestratorMcpEnvironmentLink = Schema.Struct({
   access: AuthMcpClientAccess,
   expiresAt: IsoDateTime,
   lastError: Schema.NullOr(Schema.String),
+  /** What its owner says a commons is for, as last seen. Absent when it has none. */
+  purpose: Schema.optionalKey(Schema.String),
 });
 export type OrchestratorMcpEnvironmentLink = typeof OrchestratorMcpEnvironmentLink.Type;
 

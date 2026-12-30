@@ -286,6 +286,12 @@ import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
+import {
+  holdsOlderSettled,
+  readCanOperateThread,
+  readIsSomeoneElses,
+  useSharedEnvironmentIds,
+} from "../state/multiplayer";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
 import {
   composerDraftHasUserContent,
@@ -640,6 +646,7 @@ function useSidebarThreads(input: {
 
   const { pinnedThreads, activeThreads, workingThreads, snoozedThreads, settledThreads } =
     partition;
+  const sharedEnvironmentIds = useSharedEnvironmentIds();
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
   const olderSettledShelf = useOlderSettledShelf({
     scopes: resolveOlderSettledScopes({
@@ -660,8 +667,13 @@ function useSidebarThreads(input: {
     parkedRouteThreadKey: shelfRouteThreadKey,
     settledLimit: settledVisibleCount,
     isListedSettled: olderSettledShelf.isListed,
-    unloadedSettledCount: olderSettledShelf.unloadedCount(partition.visibleThreads),
+    // The server counts everyone's threads there, and this list shows one's own.
+    unloadedSettledCount: olderSettledShelf.unloadedCount(
+      partition.visibleThreads,
+      sharedEnvironmentIds,
+    ),
   });
+  const mayHoldOlderOwn = holdsOlderSettled(olderSettledShelf.environments, sharedEnvironmentIds);
   const olderSettledFailed = useOlderSettledShelfGrowth(
     olderSettledShelf,
     shelves.listedSettledThreads,
@@ -744,6 +756,7 @@ function useSidebarThreads(input: {
     olderSettledShelf,
     olderSettledFailed,
     hiddenSettledCount,
+    mayHoldOlderOwn,
     showMoreSettled: () =>
       setSettledTail((current) => ({
         scopeKey: current.scopeKey,
@@ -1573,6 +1586,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     olderSettledShelf,
     olderSettledFailed,
     hiddenSettledCount,
+    mayHoldOlderOwn,
     showMoreSettled,
     settledShelfExpanded,
     toggleSettledShelf,
@@ -3574,6 +3588,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       if (thread.autoSettleDisabledAt == null) toDisable.push(thread);
     }
     if (toDisable.length > 0) disableAutoSettleForThreads(toDisable);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- a server that connects later says only then what it supports
   }, [botThreads, disableAutoSettleForThreads, serverConfigs]);
   const handleToggleBotsCollapsed = useStableCallback(() => {
     if (!botsCollapsed) dismissBotsStatus();
@@ -3680,11 +3695,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           api.contextMenu.show(
             buildSidebarThreadMenuItems(
               {
-                canOperate: readEnvironmentScope(
-                  threadRef.environmentId,
-                  AuthOrchestrationOperateScope,
-                ),
-                canTriage: threadTriagePermitted(threadRef.environmentId),
+                canOperate: readCanOperateThread(threadRef),
+                canTriage:
+                  !readIsSomeoneElses(threadRef) && threadTriagePermitted(threadRef.environmentId),
                 ...(readEnvironmentThreadGroupsEnabled(thread.environmentId)
                   ? { grouped: !!thread.group }
                   : {}),
@@ -4850,7 +4863,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     }
                     return items;
                   })()}
-                  {settledShelfExpanded && hiddenSettledCount > 0 ? (
+                  {settledShelfExpanded && (hiddenSettledCount > 0 || mayHoldOlderOwn) ? (
                     <li className="list-none">
                       <button
                         type="button"
@@ -4871,18 +4884,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           ? gt`Loading`
                           : olderSettledFailed
                             ? gt`Could not load older threads. Retry`
-                            : gt`${plural(
-                                {
-                                  count: Math.min(
-                                    hiddenSettledCount,
-                                    THREAD_LIST_SETTLED_PAGE_COUNT,
-                                  ),
-                                },
-                                {
-                                  one: part`Show ${{ count: Math.min(hiddenSettledCount, THREAD_LIST_SETTLED_PAGE_COUNT) }} more`,
-                                  other: part`Show ${{ count: Math.min(hiddenSettledCount, THREAD_LIST_SETTLED_PAGE_COUNT) }} more`,
-                                },
-                              )}`}
+                            : hiddenSettledCount === 0
+                              ? gt`Show more`
+                              : gt`${plural(
+                                  {
+                                    count: Math.min(
+                                      hiddenSettledCount,
+                                      THREAD_LIST_SETTLED_PAGE_COUNT,
+                                    ),
+                                  },
+                                  {
+                                    one: part`Show ${{ count: Math.min(hiddenSettledCount, THREAD_LIST_SETTLED_PAGE_COUNT) }} more`,
+                                    other: part`Show ${{ count: Math.min(hiddenSettledCount, THREAD_LIST_SETTLED_PAGE_COUNT) }} more`,
+                                  },
+                                )}`}
                       </button>
                     </li>
                   ) : null}

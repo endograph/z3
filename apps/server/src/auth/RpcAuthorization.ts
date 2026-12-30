@@ -71,6 +71,7 @@ export const RPC_REQUIRED_SCOPES = {
   [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: AuthOrchestrationReadScope,
   [ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput]: AuthOrchestrationReadScope,
   [ORCHESTRATION_V2_WS_METHODS.subscribePromptSuggestion]: AuthOrchestrationReadScope,
+  [WS_METHODS.multiplayerSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.projectsMutate]: AuthOrchestrationOperateScope,
   [WS_METHODS.serverProbe]: AuthOrchestrationReadScope,
   [WS_METHODS.serverGetConfig]: AuthOrchestrationReadScope,
@@ -414,6 +415,52 @@ export const layer = (
       ? effect
       : Effect.tap(effect, () => onAuthorized(rpc._tag, payload));
   });
+
+/** Requests that act inside a thread without going through its commands: only its owner's. */
+const OWN_THREAD_METHODS: ReadonlySet<string> = new Set([
+  WS_METHODS.terminalOpen,
+  WS_METHODS.terminalAttach,
+  WS_METHODS.terminalObserve,
+  WS_METHODS.terminalWrite,
+  WS_METHODS.terminalResize,
+  WS_METHODS.terminalClear,
+  WS_METHODS.terminalClose,
+  WS_METHODS.secretsAnswerRequest,
+  WS_METHODS.secretsStorePasted,
+  ORCHESTRATION_V2_WS_METHODS.forceStopThread,
+]);
+
+/** Keeps a session out of other people's threads in a commons. */
+export const onlyOwnThreads = <Other, E, R>(
+  middleware: Layer.Layer<RpcScopeAuthorization | Other, E, R>,
+  ownsThread: ((threadId: string) => Effect.Effect<boolean>) | undefined,
+) =>
+  ownsThread === undefined
+    ? middleware
+    : Layer.effect(
+        RpcScopeAuthorization,
+        Effect.map(RpcScopeAuthorization, (authorize) =>
+          RpcScopeAuthorization.of((effect, options) => {
+            if (!OWN_THREAD_METHODS.has(options.rpc._tag)) return authorize(effect, options);
+            const { threadId, conversationThreadId } = options.payload as {
+              readonly threadId: string;
+              /** What an app here says goes to the agent of this one, perhaps a fork. */
+              readonly conversationThreadId?: string;
+            };
+            return Effect.flatMap(ownsThread(conversationThreadId ?? threadId), (owns) =>
+              owns
+                ? authorize(effect, options)
+                : Effect.fail(
+                    new EnvironmentAuthorizationError({
+                      message:
+                        "This thread belongs to someone else. Join it to work there in a thread of your own.",
+                      ...authScopeRequiredResponse(AuthOrchestrationOperateScope),
+                    }),
+                  ),
+            );
+          }),
+        ),
+      ).pipe(Layer.provideMerge(middleware));
 
 /** Retrying can install or restart tools even though ordinary listing is readable. */
 export const requiredScopeForDeviceList = (input: DeviceListInput): AuthEnvironmentScope =>

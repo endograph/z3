@@ -12,6 +12,10 @@ process.env.EXPO_NO_TYPESCRIPT_SETUP = "1";
 
 const APP_VARIANT = resolveAppVariant(repoEnv.APP_VARIANT);
 const isIosPersonalTeamBuild = repoEnv.T3CODE_IOS_PERSONAL_TEAM === "1";
+const joinHost = repoEnv.Z3_JOIN_HOST?.trim();
+const sharedHost = repoEnv.Z3_SHARED_HOST?.trim();
+const invitationDomains =
+  joinHost && sharedHost ? [`applinks:${joinHost}`, `applinks:${sharedHost}`] : [];
 const runtimeVersionPolicy =
   process.env.MOBILE_VERSION_POLICY ??
   (APP_VARIANT === "development" ? "appVersion" : "fingerprint");
@@ -440,14 +444,13 @@ const config: ExpoConfig = {
         dark: {
           backgroundColor: "#0a0a0a",
         },
-        // The welcome animation starts from this exact frame (WelcomeIntro). The legacy
-        // full-screen mode is the only way to fit it to the screen width.
+        // The legacy full-screen mode is the only way to fit it to the screen width.
         ios: {
-          image: "./assets/splash/welcome-light.png",
+          image: "./assets/splash/z3-light.png",
           resizeMode: "contain",
           enableFullScreenImage_legacy: true,
           dark: {
-            image: "./assets/splash/welcome-dark.png",
+            image: "./assets/splash/z3-dark.png",
             backgroundColor: "#000000",
           },
         },
@@ -498,6 +501,8 @@ const config: ExpoConfig = {
   ],
   extra: {
     appVariant: APP_VARIANT,
+    joinHost,
+    sharedHost,
     iosPersonalTeamBuild: isIosPersonalTeamBuild,
     relay: {
       url: repoEnv.T3CODE_RELAY_URL ?? null,
