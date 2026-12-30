@@ -984,7 +984,13 @@ describe("Spec: Connection Lifecycle, Routing, Wakeups, and Registry", () => {
         failure: { reason: "approval-pending" },
       }),
       Connection.remember(approvalBox),
-      Story.advance("4 seconds"),
+      // A fresh online health check during the wait must not trigger an early poll.
+      Story.Relay.refreshDiscovery(),
+      Story.advance("1 second"),
+      Connection.expectTransport(approvalBox, {
+        httpRequests: { pathname: "/oauth/token", count: 1 },
+      }),
+      Story.advance("3 seconds"),
       Story.Client.awaitPhase(approvalBox, "backoff"),
       Story.advance("4 seconds"),
       Story.Client.awaitPhase(approvalBox, "backoff"),

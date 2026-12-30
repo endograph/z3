@@ -1,16 +1,22 @@
+// oxlint-disable effecttsgo/node-builtin-import -- hashes of link codes.
+import * as NodeCrypto from "node:crypto";
 
-import { ProviderSessionId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ProviderSessionId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   MemberId,
+  MemberLinkAccess,
   type MemberThread,
   OWNER_MEMBER_ID,
 } from "@t3tools/contracts/multiplayer";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import type { AuthenticatedSession } from "../auth/EnvironmentAuth.ts";
@@ -40,10 +46,43 @@ export interface StoredMember {
   readonly removed: boolean;
 }
 
+/** Which person, from which of their environments, a link belongs to. */
+export interface LinkBinding {
+  readonly memberId: MemberId;
+  /** Tells a person's links apart. The linking side names it, so it proves nothing. */
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+  readonly access: MemberLinkAccess;
+  readonly enrollDevices?: boolean;
+  readonly keyId?: string;
+}
+
+const isLinkAccess = Schema.is(MemberLinkAccess);
+const toBinding = (row: {
+  readonly member_id: string;
+  readonly environment_id: string;
+  readonly label: string;
+  readonly access: string;
+  readonly enroll_devices?: number;
+  readonly key_id?: string | null;
+}): LinkBinding => ({
+  ...(row.enroll_devices === 1 ? { enrollDevices: true } : {}),
+  ...(row.key_id ? { keyId: row.key_id } : {}),
+  memberId: MemberId.make(row.member_id),
+  environmentId: EnvironmentId.make(row.environment_id),
+  label: row.label,
+  access: isLinkAccess(row.access) ? row.access : "read-only",
+});
+
 export type StoreChange =
   | { readonly type: "people" }
   | { readonly type: "thread"; readonly thread: MemberThread };
 
+/** Typed codes are read without case, spaces or dashes, so they are hashed that way too. */
+export const hashLinkCode = (code: string) =>
+  NodeCrypto.createHash("sha256")
+    .update(code.toUpperCase().replace(/[^0-9A-Z]/g, ""))
+    .digest("hex");
 
 // Own tables, outside the numbered migrations, so upstream can add migrations without a clash.
 // The first builds with sharing left `multiplayer_*` tables of another layout behind. Do not reuse
@@ -61,10 +100,25 @@ const createTables = Effect.fn("MultiplayerStore.createTables")(function* (
         id TEXT PRIMARY KEY, name TEXT NOT NULL, removed INTEGER NOT NULL DEFAULT 0)`,
       `CREATE TABLE IF NOT EXISTS shared_threads (thread_id TEXT PRIMARY KEY, member_id TEXT NOT NULL)`,
       `CREATE TABLE IF NOT EXISTS shared_tasks (task_id TEXT PRIMARY KEY, member_id TEXT NOT NULL)`,
+      `CREATE TABLE IF NOT EXISTS shared_link_codes (
+        code_hash TEXT PRIMARY KEY, member_id TEXT NOT NULL, environment_id TEXT NOT NULL,
+        label TEXT NOT NULL, access TEXT NOT NULL, expires_at INTEGER NOT NULL)`,
+      `CREATE TABLE IF NOT EXISTS shared_link_sessions (
+        session_id TEXT PRIMARY KEY, member_id TEXT NOT NULL, environment_id TEXT NOT NULL,
+        label TEXT NOT NULL, access TEXT NOT NULL)`,
     ],
     (statement) => sql.unsafe(statement),
     { discard: true },
   );
+  for (const table of ["shared_link_codes", "shared_link_sessions"]) {
+    const fields = yield* sql.unsafe<{ name: string }>(`PRAGMA table_info(${table})`);
+    if (!fields.some((field) => field.name === "enroll_devices"))
+      yield* sql.unsafe(
+        `ALTER TABLE ${table} ADD COLUMN enroll_devices INTEGER NOT NULL DEFAULT 0`,
+      );
+    if (!fields.some((field) => field.name === "key_id"))
+      yield* sql.unsafe(`ALTER TABLE ${table} ADD COLUMN key_id TEXT`);
+  }
   // A commons started by an earlier build has the table without it.
   const columns = yield* sql<{ name: string }>`PRAGMA table_info(shared_environment)`;
   if (!columns.some(({ name }) => name === "purpose")) {
@@ -138,6 +192,17 @@ const make = Effect.gen(function* () {
     taskOwners.set(row.task_id, MemberId.make(row.member_id));
   }
 
+  const linkSessions = new Map<string, LinkBinding>();
+  for (const row of yield* sql<{
+    session_id: string;
+    member_id: string;
+    environment_id: string;
+    label: string;
+    access: string;
+  }>`SELECT * FROM shared_link_sessions`) {
+    linkSessions.set(row.session_id, toBinding(row));
+  }
+
   const publish = (change: StoreChange) => Effect.asVoid(PubSub.publish(changes, change));
   const peopleChanged = publish({ type: "people" });
 
@@ -155,7 +220,7 @@ const make = Effect.gen(function* () {
 
   /**
    * Whose thread this is. One started by another thread, such as a delegated task, belongs to
-   * whoever that thread belongs to.
+   * whoever that thread belongs to, and one a linked environment started to whoever linked it.
    */
   const memberThread = Effect.fn("MultiplayerStore.memberThread")(function* (threadId: ThreadId) {
     const lineage: ThreadId[] = [];
@@ -180,6 +245,10 @@ const make = Effect.gen(function* () {
         current = ThreadId.make(parent);
         continue;
       }
+      memberId =
+        found.linkOrigin === undefined
+          ? undefined
+          : linkSessions.get(found.linkOrigin.sessionId)?.memberId;
       break;
     }
     const thread: MemberThread = {
@@ -250,6 +319,47 @@ const make = Effect.gen(function* () {
         ON CONFLICT(task_id) DO NOTHING`;
       taskOwners.set(taskId, memberId);
     }, Effect.orDie),
+    bindLinkCode: Effect.fn("MultiplayerStore.bindLinkCode")(function* (codeHash, binding, ttl) {
+      const now = yield* Clock.currentTimeMillis;
+      yield* sql`DELETE FROM shared_link_codes WHERE expires_at <= ${now}`;
+      yield* sql`
+        INSERT INTO shared_link_codes
+          (code_hash, member_id, environment_id, label, access, enroll_devices, key_id, expires_at)
+        VALUES (${codeHash}, ${binding.memberId}, ${binding.environmentId}, ${binding.label},
+          ${binding.access}, ${binding.enrollDevices ? 1 : 0}, ${binding.keyId ?? null}, ${now + Duration.toMillis(ttl)})`;
+    }, Effect.orDie),
+    takeLinkCode: Effect.fn("MultiplayerStore.takeLinkCode")(function* (codeHash) {
+      const now = yield* Clock.currentTimeMillis;
+      const [row] = yield* sql<{
+        member_id: string;
+        environment_id: string;
+        label: string;
+        access: string;
+        expires_at: number;
+      }>`DELETE FROM shared_link_codes WHERE code_hash = ${codeHash} RETURNING *`;
+      if (row === undefined || row.expires_at <= now) return undefined;
+      const binding = toBinding(row);
+      return members.get(binding.memberId)?.removed === false ? binding : undefined;
+    }, Effect.orDie),
+    dropLinkCodes: Effect.fn("MultiplayerStore.dropLinkCodes")(function* (memberId) {
+      yield* sql`DELETE FROM shared_link_codes WHERE member_id = ${memberId}`;
+    }, Effect.orDie),
+    bindLinkSession: Effect.fn("MultiplayerStore.bindLinkSession")(function* (sessionId, binding) {
+      yield* sql`
+        INSERT INTO shared_link_sessions (session_id, member_id, environment_id, label, access, enroll_devices, key_id)
+        VALUES (${sessionId}, ${binding.memberId}, ${binding.environmentId}, ${binding.label},
+          ${binding.access}, ${binding.enrollDevices ? 1 : 0}, ${binding.keyId ?? null})`;
+      linkSessions.set(sessionId, binding);
+      yield* peopleChanged;
+    }, Effect.orDie),
+    isLinkActive: Effect.fn("MultiplayerStore.isLinkActive")(function* (binding: LinkBinding) {
+      if (!(yield* isActive(binding.memberId))) return false;
+      if (!binding.keyId) return true;
+      const rows =
+        yield* sql`SELECT 1 FROM shared_grant_keys WHERE member_id=${binding.memberId} AND key_id=${binding.keyId} AND revoked_at IS NULL`;
+      return rows.length > 0;
+    }, Effect.orDie),
+    linkSession: (sessionId) => linkSessions.get(sessionId),
     isActive,
     compactions: Effect.fn("MultiplayerStore.compactions")(function* (threadId) {
       const [row] = yield* sql<{ count: number }>`
@@ -286,6 +396,18 @@ export class MultiplayerStore extends Context.Service<
     readonly threadsOf: (memberId: MemberId) => ReadonlyArray<MemberThread>;
     readonly taskOwner: (taskId: string) => MemberId | undefined;
     readonly claimTask: (taskId: string, memberId: MemberId) => Effect.Effect<void>;
+    readonly bindLinkCode: (
+      codeHash: string,
+      binding: LinkBinding,
+      ttl: Duration.Duration,
+    ) => Effect.Effect<void>;
+    /** Uses the code up. Undefined for one nobody issued, an expired one, and a removed person's. */
+    readonly takeLinkCode: (codeHash: string) => Effect.Effect<LinkBinding | undefined>;
+    readonly dropLinkCodes: (memberId: MemberId) => Effect.Effect<void>;
+    readonly bindLinkSession: (sessionId: string, binding: LinkBinding) => Effect.Effect<void>;
+    readonly isLinkActive: (binding: LinkBinding) => Effect.Effect<boolean>;
+    /** Kept once the session ends, so its threads stay their person's. */
+    readonly linkSession: (sessionId: string) => LinkBinding | undefined;
     readonly isActive: (memberId: MemberId) => Effect.Effect<boolean>;
     /** How often a thread's agent has replaced its context with a summary. */
     readonly compactions: (threadId: ThreadId) => Effect.Effect<number>;
@@ -316,13 +438,14 @@ export const runAsMember =
       Option.isNone(store) ? effect : runAs(store.value.personOf(memberId))(effect),
     );
 
-/** A client without a member grant cannot act for the owner. */
+/** The same for an agent signed in from outside, whose session a person's link created. */
 export const runAsMcpClient =
-  (_sessionId: string | undefined) =>
+  (sessionId: string | undefined) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
     Effect.flatMap(Effect.serviceOption(MultiplayerStore), (store) => {
       if (Option.isNone(store)) return effect;
-      return runAs(store.value.personOf(NOBODY))(effect);
+      const link = sessionId === undefined ? undefined : store.value.linkSession(sessionId);
+      return runAs(store.value.personOf(link?.memberId ?? NOBODY))(effect);
     });
 
 /** For layers that also run without sharing. */

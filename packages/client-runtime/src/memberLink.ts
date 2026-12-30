@@ -1,3 +1,6 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { MemberLink, MemberLinkAccess } from "@t3tools/contracts/multiplayer";
+import type { PeerLinkSummary } from "@t3tools/contracts/peerLink";
 import {
   COMMONS_LINK_PATH,
   getPairingTokenFromUrl,
@@ -94,3 +97,37 @@ export function memberLinkHosts(linkHost?: string, sharedHost?: string) {
     },
   };
 }
+
+/** Whether agents in one of a person's own environments can start work in a commons. */
+export type MemberLinkStanding =
+  /** One side has not answered yet, so linking could replace a link that works. */
+  | { readonly kind: "unknown" }
+  | { readonly kind: "none" }
+  /** Both sides have the same link. Whether it answers right now is `link.status`. */
+  | { readonly kind: "linked"; readonly link: PeerLinkSummary }
+  /** One side has a link the other does not know as this person's. */
+  | { readonly kind: "unconfirmed"; readonly replaces: boolean };
+
+export function memberLinkStanding(input: {
+  readonly sourceId: EnvironmentId;
+  readonly sharedId: EnvironmentId;
+  /** The links their own environment holds; null until it has listed them. */
+  readonly held: ReadonlyArray<PeerLinkSummary> | null;
+  /** The links the commons has for them; null until it has said. */
+  readonly known: ReadonlyArray<MemberLink> | null;
+}): MemberLinkStanding {
+  if (input.held === null || input.known === null) return { kind: "unknown" };
+  const held = input.held.find(
+    (link) => link.environmentId === input.sharedId && link.status !== "expired",
+  );
+  const known = input.known.filter((link) => link.environmentId === input.sourceId);
+  if (held === undefined) {
+    return known.length === 0 ? { kind: "none" } : { kind: "unconfirmed", replaces: false };
+  }
+  // The held one may be someone else's, or one that a newer link of this person replaced.
+  return known.some((link) => link.sessionId === held.sessionId)
+    ? { kind: "linked", link: held }
+    : { kind: "unconfirmed", replaces: true };
+}
+
+export const MEMBER_LINK_DEFAULT_ACCESS: MemberLinkAccess = "approval-required";

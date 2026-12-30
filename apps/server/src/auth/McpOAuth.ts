@@ -1,5 +1,6 @@
 import {
   AuthAccessWriteScope,
+  AuthSettingsWriteScope,
   AuthMcpRegistrationError,
   AuthMcpTokenError,
   AuthOrchestrationOperateScope,
@@ -240,6 +241,7 @@ export class McpOAuth extends Context.Service<
       readonly request: HttpServerRequest.HttpServerRequest;
       readonly urls: McpOAuthUrls;
       readonly token: AuthMcpTokenRequest;
+      readonly memberLink?: boolean;
     }) => Effect.Effect<AuthMcpTokenResult, AuthMcpTokenError>;
   }
 >()("t3/auth/McpOAuth") {}
@@ -538,7 +540,7 @@ const make = Effect.gen(function* () {
     });
 
   const exchangeCode: McpOAuth["Service"]["exchangeCode"] = Effect.fn("McpOAuth.exchangeCode")(
-    function* ({ request, urls, token }) {
+    function* ({ request, urls, token, memberLink }) {
       const fail = (error: AuthMcpTokenError["error"], description: string) =>
         new AuthMcpTokenError({ error, error_description: description });
       if (token.grant_type !== "authorization_code") {
@@ -577,8 +579,12 @@ const make = Effect.gen(function* () {
       ) {
         return yield* fail("invalid_grant", "The authorization code is invalid or expired.");
       }
+      const scopes = mcpClientScopes(pending.access).filter(
+        (scope) => !memberLink || scope !== AuthSettingsWriteScope,
+      );
       const issued = yield* environmentAuth
         .issueMcpClientSession({
+          scopes,
           label: pending.clientName,
           access: pending.access,
           peerLink: pending.peerLink,
@@ -600,7 +606,7 @@ const make = Effect.gen(function* () {
         access_token: issued.token,
         token_type: "Bearer",
         expires_in: Math.max(0, Math.floor((issued.expiresAt.epochMilliseconds - now) / 1000)),
-        scope: encodeOAuthScope(mcpClientScopes(pending.access)),
+        scope: encodeOAuthScope(scopes),
       };
     },
   );

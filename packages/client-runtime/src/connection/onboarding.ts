@@ -1,3 +1,4 @@
+import { isTailnetHost } from "@t3tools/shared/hostClassification";
 import { enrollmentRefusal } from "../memberJoin.ts";
 import { MemberDevice, enrollMember, isEnrollmentCode } from "../memberEnrollment.ts";
 import { msg } from "gt-i18n";
@@ -67,6 +68,13 @@ export interface PairingConnectionInput {
   readonly host?: string;
   readonly pairingCode?: string;
   readonly expectedEnvironmentId?: EnvironmentId;
+  /** Skips environments already saved or previously removed on this device. */
+  readonly adoptPeer?: {
+    readonly generation: number;
+    readonly overConnect: boolean;
+    readonly fullAccess: boolean;
+    readonly restore: boolean;
+  };
   /** An invitation to a thread lets this app read less than it may in these. */
   readonly ownEnvironmentIds?: ReadonlyArray<EnvironmentId>;
 }
@@ -159,10 +167,28 @@ function differentMachineError(label: string) {
   });
 }
 
+export function trustedEnrollmentAddress(value: string) {
+  try {
+    const url = new URL(value);
+    return (
+      !url.username &&
+      !url.password &&
+      (url.protocol === "https:" || (url.protocol === "http:" && isTailnetHost(url.hostname)))
+    );
+  } catch {
+    return false;
+  }
+}
+
 const preparePairingRegistration = Effect.fn(
   "clientRuntime.connection.onboarding.preparePairingRegistration",
 )(function* (input: PairingConnectionInput) {
   const target = yield* resolvePairingTarget(input);
+  if (input.adoptPeer && !trustedEnrollmentAddress(target.httpBaseUrl))
+    return yield* new ConnectionBlockedError({
+      reason: "configuration",
+      detail: "Automatic enrollment requires HTTPS or Tailscale.",
+    });
   const presentation = yield* ClientCapabilities.ClientPresentation;
   const descriptor = yield* fetchRemoteEnvironmentDescriptor({
     httpBaseUrl: target.httpBaseUrl,
@@ -170,9 +196,26 @@ const preparePairingRegistration = Effect.fn(
   // Checked before redeeming the one-time code, so a wrong link is not spent.
   if (
     input.expectedEnvironmentId !== undefined &&
-    descriptor.environmentId !== input.expectedEnvironmentId
+    (descriptor.environmentId !== input.expectedEnvironmentId ||
+      (input.adoptPeer !== undefined &&
+        (descriptor.capabilities.commonsEnrollment !== true ||
+          (!input.adoptPeer.fullAccess && descriptor.commons !== true))))
   ) {
     return yield* differentMachineError(descriptor.label);
+  }
+  if (input.adoptPeer) {
+    const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+    if (
+      input.adoptPeer.generation !== (yield* registry.relayGeneration) ||
+      (yield* SubscriptionRef.get(registry.entries)).has(descriptor.environmentId) ||
+      (!input.adoptPeer.restore &&
+        registry.isRemoved &&
+        (yield* registry.isRemoved(descriptor.environmentId)))
+    )
+      return yield* new ConnectionBlockedError({
+        reason: "configuration",
+        detail: "Automatic pairing was cancelled.",
+      });
   }
   const connectionId = bearerConnectionId(descriptor.environmentId, target.httpBaseUrl);
   const route = {
@@ -187,6 +230,7 @@ const preparePairingRegistration = Effect.fn(
       label: descriptor.label,
       httpBaseUrl: target.httpBaseUrl,
       wsBaseUrl: target.wsBaseUrl,
+      ...(input.adoptPeer?.overConnect ? { pairedOver: "t3-connect" as const } : {}),
     }),
   };
   // The registry checks again under its lease; this early check keeps a refused code unspent.
@@ -282,9 +326,20 @@ const registerPairingConnection = Effect.fn(
   if (
     !(yield* registry.register(
       registration,
-      { knownAddressOnly },
+      input.adoptPeer
+        ? {
+            adopt: input.adoptPeer.generation,
+            adoptPeer: true,
+            restorePeer: input.adoptPeer.restore,
+          }
+        : { knownAddressOnly },
     ))
   ) {
+    if (input.adoptPeer)
+      return yield* new ConnectionBlockedError({
+        reason: "configuration",
+        detail: "Automatic pairing was cancelled.",
+      });
     return paired;
   }
   yield* registry.setCompatibility(registration.target.environmentId, null);
