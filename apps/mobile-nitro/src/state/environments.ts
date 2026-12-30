@@ -95,3 +95,5 @@ export const pairRouteDirectly = createRuntimeCommand(connectionAtomRuntime, {
       Effect.flatMap((onboarding) => onboarding.pairDirectly(input)),
     ),
 });
+
+export const ownPresentationsAtom = environmentPresentations.presentationsAtom;

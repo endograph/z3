@@ -1,3 +1,4 @@
+import { useOwn } from "../../state/invitations";
 import { threadWatches } from "../../state/threadWatches";
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -122,7 +123,7 @@ export function useMultiplayerAction(environmentId: EnvironmentId) {
 }
 
 export const useMyThreads = (threads: ReadonlyArray<EnvironmentThreadShell>) =>
-  myThreads(useAtomValue(sharedEnvironmentsAtom), threads);
+  myThreads(useAtomValue(sharedEnvironmentsAtom), useOwn(threads));
 
 export function useIsSomeoneElses(ref: ScopedThreadRef | null): boolean {
   return useOtherPersonsThread(ref) !== null;

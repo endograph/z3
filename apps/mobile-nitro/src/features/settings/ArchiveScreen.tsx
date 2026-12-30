@@ -34,7 +34,7 @@ import { Text, View } from "nitro-ui-renderer";
 import { connectionAtomRuntime } from "../../connection/runtime.ts";
 import { m as mNow, type MessageResolver, useMessages } from "../../i18n/messages.ts";
 import { useEnvironmentSymbol } from "../../state/environmentSymbol.ts";
-import { environmentPresentations, environmentShell } from "../../state/environments.ts";
+import { ownPresentationsAtom, environmentShell } from "../../state/environments.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { readEnvironmentScope, serverEnvironment } from "../../state/server.ts";
 import { environmentThreadShells, threadEnvironment } from "../../state/threads.ts";
@@ -284,7 +284,7 @@ export function ArchiveScreen() {
   const theme = useTheme();
   const size = useTextRoles();
   const m = useMessages();
-  const presentations = useAtomValue(environmentPresentations.presentationsAtom);
+  const presentations = useAtomValue(ownPresentationsAtom);
   const [query, setQuery] = useState("");
   const [environmentId, setEnvironmentId] = useState<EnvironmentId | null>(null);
   const [sortOrder, setSortOrder] = useState<SortOrder>("newest");
