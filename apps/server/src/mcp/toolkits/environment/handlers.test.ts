@@ -355,3 +355,39 @@ it("preferences cuts writing-style instructions at a whole grapheme", () => {
     truncated: true,
   });
 });
+
+it.effect("manages server chat workspaces by id and preserves groups on rename", () =>
+  Effect.gen(function* () {
+    const toolkit = yield* EnvironmentToolkit;
+    const settings = yield* Settings.ServerSettingsService;
+    const groups = [
+      { users: ["me" as const], projects: [], environments: [environmentId] },
+      { users: [], projects: [{ environmentId, projectId }], environments: [] },
+    ];
+    yield* toolkit
+      .handle("t3_chat_workspace_set", { name: "Build", groups })
+      .pipe(Stream.unwrap, Stream.runDrain);
+    const [created] = (yield* settings.getSettings).chatWorkspaces;
+    expect(created?.name).toBe("Build");
+    const stored = yield* settings.getSettings;
+    expect(
+      Settings.redactServerSettingsForClient(stored, { secretReferences: true }).chatWorkspaces,
+    ).toEqual([]);
+    expect(
+      Settings.redactServerSettingsForClient(stored, {
+        secretReferences: true,
+        includeChatWorkspaces: true,
+      }).chatWorkspaces,
+    ).toEqual([created]);
+    const id = created!.id;
+    yield* toolkit
+      .handle("t3_chat_workspace_set", { id, name: "Release" })
+      .pipe(Stream.unwrap, Stream.runDrain);
+    const listed = yield* toolkit
+      .handle("t3_chat_workspace_list", {})
+      .pipe(Stream.unwrap, Stream.runCollect);
+    expect(listed.at(-1)?.result).toEqual({ workspaces: [{ id, name: "Release", groups }] });
+    yield* toolkit.handle("t3_chat_workspace_delete", { id }).pipe(Stream.unwrap, Stream.runDrain);
+    expect((yield* settings.getSettings).chatWorkspaces).toEqual([]);
+  }).pipe(Effect.provide(layerEnvironment())),
+);
