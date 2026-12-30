@@ -230,6 +230,8 @@ export interface Preferences {
   readonly threadListCollapsedProjectFolders?: readonly string[];
   /** Thread groups collapsed or expanded away from how their section starts. */
   readonly threadListToggledGroups?: readonly string[];
+  /** foxnet status orb: free (xRatio, yRatio) position across the app window, on this device only. */
+  readonly statusOrbPosition?: { readonly xRatio: number; readonly yRatio: number };
   readonly threadListFilters?: ThreadListFilters;
   readonly threadSearchHistory?: ReadonlyArray<string>;
   readonly pullRequestListFilters?: PullRequestListPreferences;
@@ -359,6 +361,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     threadListWorkingShelfExpanded?: boolean;
     threadListCollapsedProjectFolders?: readonly string[];
     threadListToggledGroups?: readonly string[];
+    statusOrbPosition?: { readonly xRatio: number; readonly yRatio: number };
     threadListFilters?: ThreadListFilters;
     threadSearchHistory?: ReadonlyArray<string>;
     pullRequestListFilters?: PullRequestListPreferences;
@@ -593,6 +596,33 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (typeof parsed.threadListSettledShelfExpanded === "boolean") {
     preferences.threadListSettledShelfExpanded = parsed.threadListSettledShelfExpanded;
+  }
+  if (
+    typeof parsed.statusOrbPosition === "object" &&
+    parsed.statusOrbPosition !== null &&
+    !Array.isArray(parsed.statusOrbPosition)
+  ) {
+    const orb = parsed.statusOrbPosition as Record<string, unknown>;
+    if (
+      typeof orb.xRatio === "number" &&
+      Number.isFinite(orb.xRatio) &&
+      typeof orb.yRatio === "number" &&
+      Number.isFinite(orb.yRatio)
+    ) {
+      preferences.statusOrbPosition = {
+        xRatio: Math.max(0, Math.min(1, orb.xRatio)),
+        yRatio: Math.max(0, Math.min(1, orb.yRatio)),
+      };
+    } else if (
+      (orb.edge === "left" || orb.edge === "right") &&
+      typeof orb.yRatio === "number" &&
+      Number.isFinite(orb.yRatio)
+    ) {
+      preferences.statusOrbPosition = {
+        xRatio: orb.edge === "left" ? 0 : 1,
+        yRatio: Math.max(0, Math.min(1, orb.yRatio)),
+      };
+    }
   }
   if (typeof parsed.threadListSnoozedShelfExpanded === "boolean") {
     preferences.threadListSnoozedShelfExpanded = parsed.threadListSnoozedShelfExpanded;
