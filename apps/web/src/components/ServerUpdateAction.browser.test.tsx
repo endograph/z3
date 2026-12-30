@@ -138,7 +138,7 @@ describe("ServerUpdateAction", () => {
   it("shows a waiting Z3 update to members but restricts its controls to maintainers", async () => {
     using _state = setup();
     const environmentId = "test" as EnvironmentId;
-    const targetVersion = "2026.1229.2";
+    const targetVersion = "0.1.19-z3.20261229.2";
     await using screen = await renderUpdate(
       <Z3Waiting environmentId={environmentId} targetVersion={targetVersion} />,
     );

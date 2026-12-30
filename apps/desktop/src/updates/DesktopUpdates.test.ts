@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { DESKTOP_UPDATE_RESTART_MARKER_FILE } from "@t3tools/contracts/desktopBootstrap";
 import { DesktopUpdateStateSchema } from "@t3tools/contracts/ipc";
+import * as Distribution from "@t3tools/shared/distribution";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -12,6 +13,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import { vi } from "vite-plus/test";
 
 import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
@@ -114,6 +116,35 @@ describe("DesktopUpdates", () => {
         assert.equal(none.status, "up-to-date");
       }),
     ).pipe(Effect.provide(harness.layer));
+  });
+
+  it.effect("offers a Z3 build only a newer Z3 release", () => {
+    const distribution = vi.spyOn(Distribution, "distribution", "get").mockReturnValue({
+      name: "Z3",
+    } as Distribution.Distribution);
+    const harness = makeHarness({ appVersion: "0.1.19-z3.20261231.905" });
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        for (const [version, offered] of [
+          ["0.1.19-z3.20261231.59", false],
+          ["0.1.19-nightly.20270101.7100", false],
+          ["2026.1230.6", false],
+          ["0.1.20", false],
+          ["0.1.19-z3.20261231.1405", true],
+          ["0.1.20-z3.20270101.7", true],
+        ] as const) {
+          harness.emit("update-available", { version });
+          yield* flushCallbacks;
+          const { availableVersion } = yield* updates.getState;
+          assert.equal(availableVersion, offered ? version : null, version);
+        }
+      }),
+    ).pipe(
+      Effect.provide(Layer.merge(TestClock.layer(), harness.layer)),
+      Effect.ensuring(Effect.sync(() => distribution.mockRestore())),
+    );
   });
 
   it.effect("re-checks an offered update without announcing it again", () => {

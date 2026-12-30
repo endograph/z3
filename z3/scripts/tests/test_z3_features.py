@@ -28,6 +28,7 @@ class FeatureTests(unittest.TestCase):
         self.git('tag', NEW)
         self.git('switch', '-q', 'main')
         self.commit('feat: tide\n\nZ3-Feature: tide', shared='ours\n', known={'tide': 'Tide', 'bots': 'Bots'})
+        self.git('tag', 'v0.1.0-z3.20260103.1405')
         spec = importlib.util.spec_from_file_location('features', SCRIPTS / 'z3-features.py')
         self.features = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.features)
