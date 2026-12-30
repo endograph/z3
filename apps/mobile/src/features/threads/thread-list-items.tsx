@@ -1,4 +1,5 @@
 import { followedThreadLabel } from "@t3tools/client-runtime/state/follows";
+import { useIsInvited } from "../../state/invitations";
 import { useOtherPersonsThread } from "../multiplayer/useMultiplayer";
 import {
   memberHandle,
@@ -1541,7 +1542,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   readonly titleRegenerationSupported: boolean;
   readonly canOperateThread: boolean;
   readonly triageOnly: boolean;
-  readonly canShareWithGuest: boolean;
+  readonly canShare: boolean;
   readonly canMoveThreads: boolean;
   /** The thread's machine has Thread groups on and this connection may change its threads. */
   readonly canGroupThreads?: boolean;
@@ -1592,6 +1593,13 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   const ref = { environmentId: thread.environmentId, threadId: thread.id };
   const owner = useOtherPersonsThread(ref);
   const watch = useAtomValue(threadWatches.indicator(ref));
+  const { readOnly, watching, prefix } = threadByline(
+    owner,
+    useIsInvited(ref.environmentId),
+    watch,
+    gt`Read only`,
+  );
+  const displayTitle = prefix + thread.title;
   const links = useAtomValue(
     followedThreadLines(props.preview || props.selectionMode ? null : ref),
   );
@@ -1695,7 +1703,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         : null;
   const baseAccessibilityLabel = threadListRowAccessibilityLabel(
     {
-      title: thread.title,
+      title: watching ? m(watchingLabel) + ", " + displayTitle : displayTitle,
       variant,
       woke: !pendingSync && showsWoke,
       statusLabel: pendingSync ? undefined : (statusLabel?.label ?? undefined),
@@ -1744,7 +1752,9 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
 
   const handleDelete = useCallback(() => onDeleteThread(thread), [onDeleteThread, thread]);
   const handleRename = useCallback(() => onRenameThread(thread), [onRenameThread, thread]);
-  const { canOperateThread, triageOnly, canShareWithGuest } = props;
+  const canOperateThread = !readOnly && props.canOperateThread;
+  const triageOnly = !readOnly && props.triageOnly;
+  const canShare = props.canShare;
   const canContinueElsewhere = props.canMoveThreads && threadCanStartHandoff(thread.handoff);
   const canMoveWorkspace =
     useCanMoveThreadWorkspace(thread.environmentId) &&
@@ -2054,9 +2064,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
             } satisfies MenuAction,
           ]
         : []),
-      ...(canShareWithGuest
-        ? [{ id: "share-guest", title: gt`Share with guest`, image: "person.badge.plus" }]
-        : []),
+      ...(canShare ? [{ id: "share", title: gt`Share…`, image: "person.badge.plus" }] : []),
     ];
     const copyActions: MenuAction[] = [
       { id: "copy-thread", title: gt`Copy thread`, image: "text.bubble" },
@@ -2147,6 +2155,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   }, [
     autoSettleMenuItems,
     botMenuItems,
+    canShare,
     canContinueElsewhere,
     canMoveWorkspace,
     canTurnIntoProject,
@@ -2225,8 +2234,8 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       if (nativeEvent.event === "copy-thread-id") {
         copyTextWithHaptic(thread.id, { target: "thread-id" });
       }
-      if (nativeEvent.event === "share-guest") {
-        navigation.navigate("ThreadGuestShare", {
+      if (nativeEvent.event === "share") {
+        navigation.navigate("ShareThread", {
           environmentId: thread.environmentId,
           threadId: thread.id,
         });

@@ -5,7 +5,7 @@ import { memberIdentity } from "../multiplayer/memberDevice";
 import * as Clipboard from "expo-clipboard";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { COMMONS_NOTE } from "@t3tools/client-runtime/member-join";
-import { isMemberPairingUrl } from "@t3tools/client-runtime/member-link";
+import { isMemberPairingUrl, isThreadInviteUrl } from "@t3tools/client-runtime/member-link";
 import { useMessages, T, useGT } from "gt-react-native";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
@@ -40,6 +40,7 @@ import { invitationUrl, serverPairingUrl } from "../multiplayer/pairingLinks";
 import { InvitationForm } from "./InvitationForm";
 import { PairingScanCard, useCameraAccess } from "./PairingScanCard";
 import { JoinCommonsScreen } from "./JoinCommonsScreen";
+import { ThreadInviteScreen } from "./ThreadInviteScreen";
 import { linkedEnvironmentPrefillAtom } from "./linkedEnvironmentPrefill";
 import { splitEnvironmentSections } from "./environmentSections";
 import { leaveSettingsPage } from "../settings/settings-navigation";
@@ -96,7 +97,9 @@ function Pairing({
   const [joining, setJoining] = useState(isInvitation);
   const [pairingUrl, setPairingUrl] = useState(props.routePairingUrl);
   if (joining) {
-    return (
+    return isThreadInviteUrl(pairingUrl) ? (
+      <ThreadInviteScreen pairingUrl={pairingUrl} />
+    ) : (
       <JoinCommonsScreen
         pairingUrl={pairingUrl}
         onEnterDetails={() => {

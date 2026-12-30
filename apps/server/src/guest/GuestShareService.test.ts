@@ -45,6 +45,7 @@ import * as CommandOutputHub from "../orchestration-v2/CommandOutputHub.ts";
 import * as EffectOutbox from "../orchestration-v2/EffectOutbox.ts";
 import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
@@ -135,6 +136,7 @@ const layerAnalytics = Layer.succeed(
 );
 const makeLayerTest = (getHostname: Effect.Effect<string | null> = Effect.succeed("env.t3.test")) =>
   GuestShareService.layer.pipe(
+    Layer.provideMerge(MultiplayerStore.layer),
     Layer.provideMerge(
       CommandOutputHub.layer.pipe(
         Layer.provideMerge(layerOrchestration.pipe(Layer.provide(layerCleanup))),
@@ -201,6 +203,50 @@ it.effect("spends an invite once and ends the guest stream when the owner stops 
     );
     assert.isTrue(Exit.isFailure(yield* Effect.exit(guestShares.stream(session))));
     assert.isTrue(Exit.isFailure(yield* Effect.exit(guestShares.check(session))));
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("gives a thread several links, each for one browser and ended by itself", () =>
+  Effect.gen(function* () {
+    // The link an older app made stays beside them.
+    const { guestShares, orchestrator } = yield* shareThread;
+    const store = yield* MultiplayerStore.MultiplayerStore;
+    const newLink = Effect.map(guestShares.createLink(threadId), ({ url }) =>
+      url.slice(url.indexOf("#") + 1),
+    );
+    const [first, second] = [yield* newLink, yield* newLink];
+    const { token: sam } = yield* guestShares.redeem({ credential: first, name: "Sam" });
+    const again = yield* Effect.flip(guestShares.redeem({ credential: first, name: "Eve" }));
+    assert.equal(again.reason, "used");
+    const { token: ana } = yield* guestShares.redeem({ credential: second, name: "Ana" });
+
+    const [samLink, anaLink, ...others] = yield* guestShares.links;
+    assert.deepEqual(others, []);
+    assert.deepInclude(samLink, { name: "anon1", unverifiedName: "Sam", opened: true });
+    assert.deepInclude(anaLink, { name: "anon2", unverifiedName: "Ana", opened: true });
+    assert.isUndefined(yield* guestShares.linkUrl(samLink!.id));
+
+    const samReads = yield* guestShares.stream(sam);
+    const collecting = yield* Stream.runCollect(samReads).pipe(
+      Effect.forkChild({ startImmediately: true }),
+    );
+    yield* guestShares.removeLink(samLink!.id);
+    yield* store.accessChanged;
+    const received = Array.from(yield* Fiber.join(collecting));
+    assert.equal(received.at(-1)?.type, "ended");
+    // Nobody reading by one link learns of the other ways in.
+    assert.notInclude(
+      JSON.stringify(received),
+      (yield* orchestrator.getThreadRecords(threadId, [])).thread.guestShare!.id,
+    );
+    assert.isTrue(Exit.isFailure(yield* Effect.exit(guestShares.check(sam))));
+    assert.isTrue(Exit.isSuccess(yield* Effect.exit(guestShares.check(ana))));
+
+    yield* newLink;
+    assert.deepEqual(
+      (yield* guestShares.links).map((link) => link.name),
+      ["anon2", "anon3"],
+    );
   }).pipe(Effect.provide(layerTest)),
 );
 
