@@ -49,6 +49,7 @@ import {
 } from "./multiplayer.ts";
 import { v2Projection, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import {
+  createMemberProfile,
   createThreadWatches,
   threadByline,
   withWatchedThreads,
@@ -511,6 +512,55 @@ it("distinguishes the watched original from a member’s own joined thread even 
     watching: true,
     prefix: "● Read only · ",
   });
+});
+
+it("scopes a member profile to that commons, both follow directions and my verified shares", () => {
+  const registry = AtomRegistry.make();
+  const second = EnvironmentId.make("second");
+  const invitation = {
+    kind: "invited" as const,
+    threadId: bobs,
+    memberId: OWNER_MEMBER_ID,
+    name: "Alice",
+    threadTitle: "Plan",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    expiresAt: null,
+    opened: true,
+  };
+  const getProfile = createMemberProfile({
+    connectedEnvironmentIdsAtom: Atom.make([environmentId, second]),
+    stateAtom: () => Atom.make(state),
+    graphAtom: () => Atom.make(graph),
+    shellAtom: (ref) => Atom.make(presentThreadShell(ref.environmentId, shell(ref.threadId))),
+    watches: Atom.make(
+      [environmentId, second].map((id) => ({
+        ref: { environmentId: id, threadId: root },
+        thread: presentThreadShell(id, shell(root)),
+      })),
+    ),
+    accessAtom: () =>
+      Atom.make({
+        type: "access" as const,
+        canInvite: true,
+        canShare: true,
+        contacts: [],
+        entries: [
+          { ...invitation, id: "mine" },
+          { ...invitation, id: "other", threadId: root },
+          { ...invitation, id: "anonymous", kind: "link" as const },
+          { ...invitation, id: "same-name", memberId: MemberId.make("different") },
+        ],
+      }),
+  });
+  const person = registry.get(getProfile({ environmentId, memberId: OWNER_MEMBER_ID }));
+  expect(person?.watching.map((w) => w.ref)).toEqual([{ environmentId, threadId: root }]);
+  expect(person?.links.map((l) => l.ref)).toEqual([
+    { environmentId, threadId: bobs },
+    { environmentId, threadId: root },
+  ]);
+  expect(person?.shared.map((e) => e.key)).toEqual(["mine"]);
+  expect(registry.get(getProfile({ environmentId, memberId: bob }))).toBeNull();
+  registry.dispose();
 });
 
 it("keeps watches and unread marks private to the viewer and accessible environment across restarts", async () => {

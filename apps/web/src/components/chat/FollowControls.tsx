@@ -87,6 +87,22 @@ export function FollowControls({ threadRef }: { readonly threadRef: ScopedThread
     );
   return (
     <div className="flex shrink-0 items-center gap-1">
+      {otherPerson === null ? null : (
+        <Button
+          size="xs"
+          variant="ghost-muted"
+          render={
+            <Link
+              to="/environments/$environmentId"
+              params={{ environmentId: threadRef.environmentId }}
+            />
+          }
+          aria-label={gt`Back to all threads`}
+        >
+          <ArrowLeftIcon aria-hidden />
+          <span className="max-w-32 truncate max-md:sr-only">{environment ?? gt`All threads`}</span>
+        </Button>
+      )}
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger
           render={

@@ -95,6 +95,7 @@ describe("buildThreadActionMenuItems", () => {
       "new-thread-on-branch",
       "watch",
       "follow",
+      "view-environment",
       "copy-thread",
       "copy",
       "project-settings",

@@ -34,6 +34,7 @@ export type ThreadActionMenuId =
   | "unwatch"
   | "follow"
   | "share"
+  | "view-environment"
   | "move-workspace"
   | "continue-elsewhere"
   | "copy"
@@ -194,6 +195,7 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
     "project-settings",
     "mark-unread",
     "share",
+    "view-environment",
     "copy",
     "copy-path",
     "copy-branch",
@@ -549,6 +551,7 @@ export function buildSidebarThreadMenuItems(
       ...(state.canFollow
         ? [{ id: "follow" as const, label: resolve(msg("Follow a thread…")) }]
         : []),
+      { id: "view-environment", label: resolve(msg("View environment")) },
       { id: "copy-thread", label: resolve(msg("Copy link")) },
       {
         id: "copy",
@@ -593,6 +596,7 @@ const INVITED_ACTIONS: ReadonlySet<ThreadActionMenuId> = new Set([
   "popout",
   "watch",
   "unwatch",
+  "view-environment",
   "copy-thread",
 ]);
 
@@ -603,6 +607,7 @@ const READER_ACTIONS: ReadonlySet<ThreadActionMenuId> = new Set([
   "watch",
   "unwatch",
   "follow",
+  "view-environment",
   "copy-thread",
   "copy",
   "project-settings",
@@ -772,11 +777,12 @@ export function buildThreadActionMenuItems(
         ]
       : []),
     {
-      id: "copy-thread",
-      label: resolve(msg("Copy link")),
-      icon: "message-square",
+      id: "view-environment",
+      label: resolve(msg("View environment")),
+      icon: "server",
       separatorBefore: true,
     },
+    { id: "copy-thread", label: resolve(msg("Copy link")), icon: "message-square" },
     {
       id: "copy",
       label: resolve(msg({ context: "submenu of other things to copy" })`Copy other`),

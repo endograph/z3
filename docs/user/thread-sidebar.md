@@ -22,6 +22,8 @@ You can also ask an agent on your server to create, list, rename, change or dele
 
 Selecting a workspace affects only that device. If the agent changes the selected workspace, its filters update when the device syncs. Deleting it returns that device to **Home**. The agent can’t see or change workspaces you saved only on your device.
 
+On mobile, tap the **@name** on another person’s thread to see their threads you watch, follows between your threads and theirs, and threads you’ve shared with them in that commons. Anonymous links don’t identify a recipient. Tap the thread title to open the conversation.
+
 ## Start a thread
 
 Choose **New thread** and a project. On web or desktop, Shift-click to use the current project. Mobile reuses the last project unless you turn off **Settings → General → Use last project**.
