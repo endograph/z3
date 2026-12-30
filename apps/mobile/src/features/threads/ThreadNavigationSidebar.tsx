@@ -126,6 +126,7 @@ import { RecentSearchList } from "../home/RecentSearchList";
 import { useRememberThreadSearch } from "../home/useThreadSearchHistory";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
 import { useThreadListSelection } from "./ThreadListSelectionBar";
+import { useOwn } from "../../state/invitations";
 
 type SidebarListItem =
   | ThreadListRowItem
@@ -201,7 +202,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     tabActive,
   );
   const selectedThreadKey = useSidebarRowThreadKey(props.selectedThreadKey);
-  const { environments: workspaceEnvironments, state: catalogState } = useWorkspaceState();
+  const { environments: allEnvironments, state: catalogState } = useWorkspaceState();
+  const workspaceEnvironments = useOwn(allEnvironments);
   const environmentLabelsById = useSavedEnvironmentLabels();
   const openSwipeableRef = useRef<SwipeableMethods | null>(null);
   const sidebarScrollGesture = useNativeGesture();

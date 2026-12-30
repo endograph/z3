@@ -51,3 +51,7 @@ export const multiplayerEnvironment = {
   stateAtom: whereSupported(server.stateAtom),
 };
 
+
+export const ownOnly = <Item extends { readonly environmentId: EnvironmentId }>(
+  atom: Atom.Atom<ReadonlyArray<Item>>,
+) => atom;
