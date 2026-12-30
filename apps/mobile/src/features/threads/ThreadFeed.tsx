@@ -82,6 +82,9 @@ import {
 } from "./thread-context-divider";
 import { ThreadMovedDivider, ThreadHandoffRow, ThreadModelSwitchNote } from "./thread-handoff-row";
 import { GuestBubbleTint, GuestMessageName } from "./guestMessageStyle";
+import { mergeSharedMessages } from "../multiplayer/otherPeople";
+import { SharedMessageRow } from "../multiplayer/SharedMessageRow";
+import { useSharedTimeline } from "../multiplayer/useMultiplayer";
 import { ThreadGuestPendingMessage, useThreadGuestShare } from "./ThreadGuestShareBar";
 import { LinkRequestCard } from "./LinkRequestCard";
 import { FeedbackRequestCard } from "./FeedbackRequestCard";
@@ -2413,6 +2416,30 @@ function renderFeedEntry(
     );
   }
 
+  if (entry.type === "shared-message") {
+    return (
+      <SharedMessageRow
+        environmentId={props.environmentId}
+        entry={entry.entry}
+        time={
+          entry.entry.activity.type === "message" ? props.formatMessageTime(entry.createdAt) : null
+        }
+        renderMarkdown={(text) => (
+          <MarkdownImageAvailableWidthContext value={props.markdownContentWidth}>
+            <AssistantMarkdownContent
+              markdown={text}
+              environmentId={props.environmentId}
+              markdownStyles={markdownStyles.assistant}
+              linkHandlers={props.markdownLinkHandlers}
+              renderImage={props.renderMarkdownImage}
+              skills={props.skills}
+            />
+          </MarkdownImageAvailableWidthContext>
+        )}
+      />
+    );
+  }
+
   if (entry.type === "pending-fold") {
     return (
       <View className="mb-1 flex-row items-center border-b border-border-subtle px-2">
@@ -4661,6 +4688,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   if (jumpReady && revealedMessageId !== jumpToMessageId) {
     setInteractionState((current) => ({ ...current, revealedMessageId: jumpToMessageId }));
   }
+  const sharedTimeline = useSharedTimeline(props.detailRef);
   const [appendPendingTurn] = useState(createPendingTurnAppender);
   const { presentation: basePresentedFeed, failedRunIds } = useThreadFeedPresentation(
     props,
@@ -4672,12 +4700,15 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   // extraData makes LegendList recheck fixed sizes for every row, including offscreen ones.
   const presentedFeed = useMemo(
     () =>
-      appendGuestPendingMessages(
-        appendPendingTurn(basePresentedFeed, { zen: props.toolCallVisibility === "zen" }, m),
-        guestShare,
-        m,
+      mergeSharedMessages(
+        appendGuestPendingMessages(
+          appendPendingTurn(basePresentedFeed, { zen: props.toolCallVisibility === "zen" }, m),
+          guestShare,
+          m,
+        ),
+        sharedTimeline,
       ),
-    [appendPendingTurn, basePresentedFeed, props.toolCallVisibility, m, guestShare],
+    [appendPendingTurn, basePresentedFeed, props.toolCallVisibility, m, guestShare, sharedTimeline],
   );
   const pendingFoldMessageId =
     presentedFeed.findLast((entry) => entry.type === "pending-fold")?.messageId ?? null;
@@ -4738,7 +4769,9 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         props.historyControls?.gaps,
         groupedFeed,
         (row) =>
-          row.type === "guest-pending" || row.type === "pending-fold"
+          row.type === "guest-pending" ||
+          row.type === "pending-fold" ||
+          row.type === "shared-message"
             ? undefined
             : feedEntryHistoryEndOrdinal(row),
         (row) => (row.type === "run-fold" && !row.expanded ? row.runId : undefined),
@@ -5286,7 +5319,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   // corrects each row's height as it mounts — the feed visibly jumps.
   const getFixedItemSize = (entry: ThreadFeedRow, index: number) => {
     if (gapSeamsByRow.has(entry.id)) return undefined;
-    if (entry.type === "guest-pending") return undefined;
+    if (entry.type === "guest-pending" || entry.type === "shared-message") return undefined;
     if (entry.type === "pending-fold") {
       return workRowSizing.fixedRowHeight === undefined
         ? undefined
@@ -5424,7 +5457,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         props.syncing === true &&
         info.item.type !== "guest-pending" &&
         info.item.type !== "pending-fold" &&
-        info.item.pendingMessage === undefined
+        (info.item.type === "shared-message" || info.item.pendingMessage === undefined)
       }
     >
       <MessageImageGalleryScope

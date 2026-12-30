@@ -63,3 +63,33 @@ Side chats and [subagents](./subagents.md) open beside the thread. Cmd/Ctrl-clic
 Choose **Watch thread** from the thread's menu or the command palette. On a phone, tap the thread title for the menu. This puts it in your main list. When you watch someone else’s thread in a [commons](./share-with-people.md), their @name appears before the title and an eye appears beside the provider. Your own threads keep their usual titles. You can watch threads you can already read across connected environments.
 
 A dot marks a new message or result. Open the thread to clear your dot. Your agent receives nothing, and the other person's unread marks stay their own. Each environment saves your watches and read positions for your membership. They sync across your paired devices. On older servers and read-only connections, watches stay on this device. Choose **Unwatch thread** to stop.
+
+## Follow another thread
+
+Let one thread keep up with another. Its agent hears what happened in the followed thread the next time it works, so you don't have to retell it. If you want, news can also start work by itself: tell a thread "when the API changes there, update the client here", and it does so when the news comes.
+
+In the thread list, each thread that sends updates appears on its own line below the thread receiving them. Select a line to open that thread when it’s available on your device.
+
+On web and desktop, choose **Follow a thread…** from the thread's menu, the link button at its top or the command palette, or the link button on a row of an environment's page. Pick which thread follows which, then an existing thread or **New thread that follows it**. You can also ask an agent to do it.
+
+On mobile, tap the thread title and choose **Followed threads**, or open it from the command palette. Choose **Follow a thread…** to bring updates here, or **Follow from another thread…** to send this thread’s updates to one of yours. Tap the × beside a thread to unfollow it.
+
+- **What arrives**: What is asked in the followed thread and what its agent answers. It appears between your messages with that thread's title, and your agent reads it as information. It never counts as a request from you.
+- **When**: News waits and comes along with your next message. It starts nothing.
+- **Start work on news**: Turn this on when you follow a thread, or later beside it in the list. Once the followed thread has been quiet for two minutes, everything new starts one turn. If your thread is working, that waits until it is done. A settled, archived or snoozed thread is left alone.
+- **Two threads can follow each other**: A turn that news started never starts another one elsewhere. What it said still arrives with the next turn.
+
+An agent that you ask to follow a thread turns this on only when you want something done as soon as news comes. The link button at the top of the thread lists what it follows and what follows it. Unfollow there.
+
+### Budget
+
+Where news starts work, each thread may start 20 turns a day from news and read about 50,000 tokens of it in them. Every turn also reads the thread's own conversation again, so the number of turns matters as much as the amount of news. When either is used up, news waits for your next message, and the link button's list says until when. Change both there, and how long a thread has to be quiet. An agent can lower its budget but not raise it.
+
+On mobile, open **Followed threads** in the thread receiving updates. Turn on **Start work on news** beside a thread you follow. Choose **Change the budget** to adjust the limits and quiet time. Set turns or tokens to zero to pause automatic work without unfollowing.
+
+### Threads on other machines
+
+A thread can follow one on any machine that its own [links to](./remote-access.md#link-another-environment), including a [commons](./share-with-people.md). It works in the direction of the link only.
+
+- When other people can write in the followed thread's environment and not in yours, you have to accept that first. Their text will reach an agent that can use everything on your computer, and someone could use it to talk the agent into something you do not want. An agent can ask for such a follow, but only you can accept it. Accepting that news arrives does not accept that it starts work: you are asked again when you turn that on.
+- News from a linked machine takes up to a minute longer. If the machine is away, nothing is lost: your thread catches up when it is back. If you unlink it, news that already came is held back too, and arrives if you link it again.

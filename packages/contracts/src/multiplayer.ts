@@ -252,6 +252,11 @@ export const MultiplayerAction = Schema.Union([
     keyId: MemberKeyId,
   }),
   Schema.Struct({ type: Schema.Literal("member.remove"), memberId: MemberId }),
+  /**
+   * Gives the caller a thread of their own in this one's checkout, and has the two follow each
+   * other. One they already have there is opened instead.
+   */
+  Schema.Struct({ type: Schema.Literal("thread.join"), threadId: ThreadId }),
 ]);
 export type MultiplayerAction = typeof MultiplayerAction.Type;
 

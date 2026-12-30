@@ -108,6 +108,8 @@ import * as EnvironmentHandlers from "./toolkits/environment/handlers.ts";
 import { ThemeToolkit } from "./toolkits/theme/tools.ts";
 import * as SharingHandlers from "./toolkits/sharing/handlers.ts";
 import { SharingToolkit } from "./toolkits/sharing/tools.ts";
+import * as FollowHandlers from "./toolkits/follow/handlers.ts";
+import { FollowToolkit } from "./toolkits/follow/tools.ts";
 import * as ThemeHandlers from "./toolkits/theme/handlers.ts";
 import { HomeWidgetToolkit } from "./toolkits/homeWidgets/tools.ts";
 import * as HomeWidgetHandlers from "./toolkits/homeWidgets/handlers.ts";
@@ -1854,6 +1856,8 @@ const layerEnvironmentToolkit = servedToolkitRegistration(
 
 export const layerSharingToolkit = servedToolkitRegistration(SharingToolkit, SharingHandlers.layer);
 
+const layerFollowToolkit = servedToolkitRegistration(FollowToolkit, FollowHandlers.layer);
+
 const layerThemeToolkit = servedToolkitRegistration(ThemeToolkit, ThemeHandlers.layer).pipe(
   Layer.provide(ThreadCommandExecutor.layer),
 );
@@ -1958,6 +1962,7 @@ export const layerTools = Layer.mergeAll(
   layerFeedbackToolkit,
   layerEnvironmentToolkit,
   layerSharingToolkit,
+  layerFollowToolkit,
   layerThemeToolkit,
   layerHomeWidgetToolkit,
   layerPreviewControlsRegistration,

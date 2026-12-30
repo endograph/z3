@@ -132,6 +132,8 @@ import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
 import { withVisibleDel } from "../orchestration-v2/ContextHandoffDelivery.ts";
+import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
+import { followStartedRuns } from "../orchestration-v2/followStartedRuns.ts";
 import * as ContextHandoffService from "../orchestration-v2/ContextHandoffService.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import {
@@ -1929,6 +1931,7 @@ const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
   const sql = yield* SqlClient.SqlClient;
+  const personOf = yield* MultiplayerStore.personOfThread;
 
   const requireProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
@@ -4705,7 +4708,7 @@ const make = Effect.gen(function* () {
         input.afterPosition === undefined &&
         input.itemId === undefined &&
         (input.beforePosition === undefined || input.beforePosition >= timeline.totalItems);
-      const thread = threadDetail(
+      let thread = threadDetail(
         scope,
         target,
         runCount,
@@ -4724,7 +4727,7 @@ const make = Effect.gen(function* () {
               .map((run) => threadRun(target, run));
       const pageFor = (read: OrchestratorMcpThreadReadResult) =>
         threadReadPageFor(scope, input, read);
-      const { items, start } = timelineItemsWithinBudget(
+      const { items: fitting, start } = timelineItemsWithinBudget(
         {
           thread,
           recentRuns,
@@ -4746,7 +4749,24 @@ const make = Effect.gen(function* () {
         newestFirst,
         pageFor,
       );
+      let items = fitting;
       const page = timeline.items.slice(start, start + items.length);
+      if (scope.thread === undefined) {
+        // For a linked environment that follows this thread.
+        const person = yield* personOf(shell.id);
+        if (person !== null) thread = { ...thread, person };
+        const started = yield* followStartedRuns(
+          sql,
+          items.flatMap(({ type, runId }) =>
+            type === "assistant_message" && runId !== null ? [runId] : [],
+          ),
+        ).pipe(Effect.orDie);
+        items = items.map((item) =>
+          item.type === "assistant_message" && item.runId !== null && started.has(item.runId)
+            ? { ...item, startedByFollow: true as const }
+            : item,
+        );
+      }
       const returnedRunIds = new Set(
         page.filter((row) => row.sourceThreadId === target.thread.id).map((row) => row.item.runId),
       );

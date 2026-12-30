@@ -12,6 +12,7 @@ import { resolveUserMessageGrouping } from "@t3tools/client-runtime/user-message
 import { mSource, msg } from "gt-react-native";
 
 import type { MessageResolver } from "../../i18n/messages";
+import type { SharedMessageFeedEntry } from "../multiplayer/otherPeople";
 import type {
   AcknowledgedThreadMessage,
   QueuedThreadMessage,
@@ -68,7 +69,11 @@ export interface PendingFoldFeedEntry {
 }
 
 /** A row of the thread feed's list. */
-export type ThreadFeedRow = PendingThreadFeedEntry | GuestPendingFeedEntry | PendingFoldFeedEntry;
+export type ThreadFeedRow =
+  | PendingThreadFeedEntry
+  | GuestPendingFeedEntry
+  | PendingFoldFeedEntry
+  | SharedMessageFeedEntry;
 
 export type GroupedThreadFeedRow = ThreadFeedRow & {
   readonly terminalAssistant: boolean;

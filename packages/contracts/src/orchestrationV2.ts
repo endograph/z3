@@ -1804,6 +1804,8 @@ export const OrchestrationV2NotificationSource = kindUnionWithFallback(
       kind: Schema.Literal("system"),
       launchedThreadId: Schema.optional(ThreadId),
     }),
+    /** News in threads this one follows. A turn it opens never starts one in a thread following it. */
+    Schema.Struct({ kind: Schema.Literal("followed_threads") }),
   ],
   (kind) => Schema.Struct({ kind }),
   () => ({ kind: "background_task" }),
