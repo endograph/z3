@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { type StaticScreenProps, useNavigation } from "@react-navigation/native";
+import { StackActions, type StaticScreenProps, useNavigation } from "@react-navigation/native";
 import type { MultiplayerState, ThreadAccess } from "@t3tools/client-runtime/state/multiplayer";
 import {
   atomCommandFailureMessage,
@@ -7,6 +7,9 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   anonymousLinkDenial,
+  EMAIL_INVITES_UNAVAILABLE,
+  INVITE_TO_COMMONS,
+  threadInviteOptions,
   FOLLOWS_WARNING,
   hasLiveLink,
   LIVE_LINK_WARNING,
@@ -85,12 +88,12 @@ const Stack = createV5StackNavigator<ShareRoutes>();
 function SharePage({ route }: { route: { name: string; params: ScopedThreadRef } }) {
   const inviting = route.name === "Invite";
   const threadRef = route.params;
+  const { environmentId } = threadRef;
   const gt = useGT();
   const m = useMessages();
   const navigation = useNavigation<NativeStackNavigationProp<ShareRoutes>>();
   const { access, commons, people } = useThreadPeople(threadRef);
-  // An older server lets this app make a link without saying so.
-  const canShare = access?.canShare ?? commons === null;
+  const { canShare, emailInvite, showEmailNote } = threadInviteOptions(access, commons);
   const [created, setCreated] = useState<CreatedThreadLink | null>(null);
   const [pending, setPending] = useState<string | null>(null);
   const [runCreation] = useState(() => createThreadLinkRunner(setPending));
@@ -174,6 +177,37 @@ function SharePage({ route }: { route: { name: string; params: ScopedThreadRef }
               <T>Nobody yet.</T>
             </Text>
           ) : null}
+          {emailInvite !== null ? (
+            <ListSection footer={emailInvite.canInvite ? undefined : m(EMAIL_INVITES_UNAVAILABLE)}>
+              <ListActionRow
+                icon="person.badge.plus"
+                label={gt`Invite someone`}
+                disabled={!emailInvite.canInvite || creation.busy}
+                onPress={() => navigation.push("Invite", threadRef)}
+              />
+            </ListSection>
+          ) : null}
+          {commons === null ? null : (
+            <Everyone
+              threadRef={threadRef}
+              commons={commons}
+              showEmailNote={showEmailNote}
+              busy={creation.busy}
+              onInvite={() =>
+                navigation
+                  .getParent()
+                  ?.dispatch(StackActions.replace("ShareCommons", { environmentId }))
+              }
+            />
+          )}
+          {canShare ? (
+            <CreateLink
+              {...creation}
+              threadRef={threadRef}
+              isOlderServer={access === null}
+              hasLink={hasLiveLink(people)}
+            />
+          ) : null}
           {invited.length > 0 ? (
             <ListSection separated title={gt`Invited to this thread`}>
               {invited.map((person) => (
@@ -188,29 +222,6 @@ function SharePage({ route }: { route: { name: string; params: ScopedThreadRef }
           ) : null}
           {isFollowing && hasLiveLink(people) ? (
             <Notice tone="warning" message={m(LIVE_LINK_WARNING)} />
-          ) : null}
-          {commons === null ? null : <Everyone threadRef={threadRef} commons={commons} />}
-          {canShare && access !== null ? (
-            <ListSection
-              footer={
-                access.canInvite ? undefined : gt`Inviting by email is not set up on this machine.`
-              }
-            >
-              <ListActionRow
-                icon="person.badge.plus"
-                label={gt`Invite someone`}
-                disabled={!access.canInvite || creation.busy}
-                onPress={() => navigation.push("Invite", threadRef)}
-              />
-            </ListSection>
-          ) : null}
-          {canShare ? (
-            <CreateLink
-              {...creation}
-              threadRef={threadRef}
-              isOlderServer={access === null}
-              hasLink={hasLiveLink(people)}
-            />
           ) : null}
           {canShare ? (
             <Text
@@ -258,9 +269,7 @@ function InvitePerson({
   if (!access.canInvite) {
     return (
       <ListSection title={gt`Invite someone`}>
-        <Text className="px-4 py-4 text-foreground-muted">
-          <T>Inviting by email is not set up on this machine.</T>
-        </Text>
+        <Text className="px-4 py-4 text-foreground-muted">{m(EMAIL_INVITES_UNAVAILABLE)}</Text>
       </ListSection>
     );
   }
@@ -488,11 +497,18 @@ function InvitedRow({
 function Everyone({
   threadRef,
   commons,
+  showEmailNote,
+  onInvite,
+  busy,
 }: {
   readonly threadRef: ScopedThreadRef;
+  readonly showEmailNote: boolean;
+  readonly onInvite: () => void;
+  readonly busy: boolean;
   readonly commons: MultiplayerState;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const label = useSavedEnvironmentLabels().get(threadRef.environmentId) ?? gt`this environment`;
   return (
     <ListSection
@@ -500,6 +516,15 @@ function Everyone({
       title={gt`Everyone in ${{ environment: label }}`}
       footer={gt`They can read every thread here. Manage who belongs under People in Settings.`}
     >
+      {commons.people.canManage ? (
+        <ListActionRow
+          icon="person.badge.plus"
+          label={m(INVITE_TO_COMMONS)}
+          description={showEmailNote ? m(EMAIL_INVITES_UNAVAILABLE) : undefined}
+          disabled={busy}
+          onPress={onInvite}
+        />
+      ) : null}
       {commons.people.members
         .filter((member) => !member.removed)
         .map((member) => (

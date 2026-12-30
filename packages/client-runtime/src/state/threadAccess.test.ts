@@ -5,7 +5,14 @@ import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import type { MultiplayerState, ThreadAccess } from "./multiplayer.ts";
-import { hasLiveLink, openedCount, threadPeople } from "./threadAccess.ts";
+import { mSource } from "gt-i18n";
+import {
+  hasLiveLink,
+  openedCount,
+  threadPeople,
+  threadInviteOptions,
+  threadSharingSummary,
+} from "./threadAccess.ts";
 import { createMarkedSharedAtom } from "./threadSharing.ts";
 
 const threadId = ThreadId.make("thread");
@@ -86,6 +93,38 @@ it("counts someone who is both a member and invited once, and never the viewer",
     now: 0,
   });
   expect(openedCount(people, me)).toBe(2);
+});
+
+it("keeps existing access visible when sharing is off without counting unopened links", () => {
+  const people = threadPeople({
+    threadId,
+    commons: null,
+    access: { ...access, entries: [access.entries[2]!] },
+    guestShare: null,
+    now: 0,
+  });
+  expect(threadSharingSummary(false, people, null, mSource)).toEqual({
+    count: 0,
+    description: undefined,
+  });
+  expect(threadSharingSummary(false, [], null, mSource)).toBeNull();
+  expect(threadSharingSummary(true, [], null, mSource)?.count).toBe(0);
+});
+
+it("moves the email setup message into the commons only when email invites are unavailable", () => {
+  const disabled = { ...access, canInvite: false };
+  expect(threadInviteOptions(disabled, commons)).toMatchObject({
+    emailInvite: null,
+    showEmailNote: true,
+  });
+  expect(threadInviteOptions(disabled, null)).toMatchObject({
+    emailInvite: disabled,
+    showEmailNote: false,
+  });
+  expect(threadInviteOptions(access, commons)).toMatchObject({
+    emailInvite: access,
+    showEmailNote: false,
+  });
 });
 
 it("marks this person's own shared threads in a list, and only while someone can get in", () => {

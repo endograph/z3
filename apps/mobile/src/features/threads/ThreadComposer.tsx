@@ -10,6 +10,8 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { skillReloadRefresh } from "@t3tools/client-runtime/providerSkills";
+import { composerSharingLabel } from "@t3tools/client-runtime/state/thread-access";
+import { useThreadPeople } from "../../state/threadSharing";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { saveMobilePreferences } from "../../state/preferences";
@@ -43,6 +45,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useMemo,
   useRef,
   useState,
   type RefObject,
@@ -271,6 +274,7 @@ function SendActionButton(props: {
   readonly size?: "regular" | "large";
   readonly accessibilityLabel: string;
   readonly presentation: ComposerSendPresentation;
+  readonly sharingLabel: string | null;
   readonly disabled: boolean;
   readonly onSend: (followUp?: ActiveTurnComposerAction) => void;
 }) {
@@ -279,6 +283,7 @@ function SendActionButton(props: {
   const m = useMessages();
   const button = (
     <ComposerActionButton
+      sharingLabel={props.sharingLabel}
       accessibilityLabel={props.accessibilityLabel}
       size={props.size}
       icon={presentation.icon}
@@ -1010,11 +1015,18 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const attachmentsAboveText = showAttachmentStrip ? editingAttachments : null;
   const hasContentAboveText =
     errorAboveText !== null || attachmentsAboveText !== null || attachmentBlockReason !== null;
+  const threadRef = useMemo(
+    () => ({ environmentId: props.environmentId, threadId: props.selectedThread.id }),
+    [props.environmentId, props.selectedThread.id],
+  );
+  const { commons, people } = useThreadPeople(threadRef, props.isDraft);
+  const sharingLabel = composerSharingLabel(
+    commons !== null || people.length > 0,
+    props.isDraft === true,
+    messages,
+  );
   const threadPlace = (
     <ComposerThreadPlace
-      environmentId={props.environmentId}
-      threadId={props.selectedThread.id}
-      isDraft={props.isDraft === true}
       environmentLabel={props.environmentLabel}
       machineKind={resolveEnvironmentMachineKind(props.serverConfig)}
     />
@@ -1453,6 +1465,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   />
                 ) : (
                   <SendActionButton
+                    sharingLabel={sharingLabel}
                     size={usesLargeControls ? "large" : "regular"}
                     accessibilityLabel={sendBlockedReason ?? sendLabel}
                     presentation={sendPresentation}

@@ -26,6 +26,7 @@ import { viewEnvironment } from "../home/viewEnvironment.ts";
 export function useThreadTitleMenu(
   environmentId: EnvironmentId,
   thread: EnvironmentThreadShell | null,
+  sharing: { readonly title: string; readonly onPress: () => void } | null,
 ) {
   const m = useMessages();
   const denied = useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
@@ -45,6 +46,7 @@ export function useThreadTitleMenu(
     ...(canFollow
       ? [{ id: "follows", title: m(msg("Followed threads")), group: "thread", on: false }]
       : []),
+    ...(sharing ? [{ id: "thread-share", title: sharing.title, group: "thread", on: false }] : []),
     ...(watching === null
       ? []
       : [{ id: "watch", title: m(watchLabel(watching)), group: "thread", on: false }]),
@@ -56,6 +58,7 @@ export function useThreadTitleMenu(
     },
   ];
   const selectReaderItem = (id: string) => {
+    if (id === "thread-share") return sharing?.onPress();
     if (id === "follows" && ref) return openTabDetail("Chats", "ThreadFollows", ref);
     if (id === "view-environment") viewEnvironment(environmentId);
     else if (id === "watch" && ref && watching !== null)
