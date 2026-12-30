@@ -484,6 +484,14 @@ export const runAsThreadOwner =
         : Effect.flatMap(store.value.personOfThread(threadId), (person) => runAs(person)(effect)),
     );
 
+/** For what anyone here can change and nobody answers for: it reaches no one's threads or accounts. */
+export const asNobody = Effect.map(
+  Effect.serviceOption(MultiplayerStore),
+  (store) =>
+    <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+      Option.isNone(store) ? effect : runAs(store.value.personOf(NOBODY))(effect),
+);
+
 /** Scheduled tasks run as whoever saved them first. */
 export const taskOwners = Effect.map(Effect.serviceOption(MultiplayerStore), (store) => ({
   access: Effect.gen(function* () {
@@ -522,4 +530,9 @@ export const taskOwners = Effect.map(Effect.serviceOption(MultiplayerStore), (st
       Option.isNone(store)
         ? effect
         : runAs(store.value.personOf(store.value.taskOwner(taskId) ?? OWNER_MEMBER_ID))(effect),
+  /** A removed person's tasks stay, but must do nothing: not even run a check script. */
+  mayRun: (taskId: string) =>
+    Option.isNone(store) || !store.value.isShared()
+      ? Effect.succeed(true)
+      : store.value.isActive(store.value.taskOwner(taskId) ?? OWNER_MEMBER_ID),
 }));

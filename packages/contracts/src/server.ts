@@ -313,6 +313,8 @@ export const ServerProvider = Schema.Struct({
     Schema.Struct({
       canAuthenticate: Schema.Boolean,
       canInstall: Schema.Boolean,
+      /** In an environment others use too: anyone who works there may sign in and out of theirs. */
+      isPersonal: Schema.optionalKey(Schema.Boolean),
       documentationUrl: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(2_048))),
     }),
   ),

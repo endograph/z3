@@ -33,6 +33,7 @@ Any machine with Linux or macOS works, such as a virtual machine or a server. Us
    sudo -iu t3code t3 pair --ttl 15m
    ```
 
+5. Sign in to your own agents under **Settings → Providers**. Sign in to Git and `gh` in a terminal there.
 
 Whoever pairs this way owns the commons.
 
@@ -81,9 +82,14 @@ If you lose a device, sign it out of your linked computers first so it can’t r
 
 If you remove the commons, open **Add environment** to add it again through a linked computer when available. Otherwise use an invitation. In a standalone browser, choose **Add your phone** (on a phone, **Add another device**), or later use **Add a device** in the People list.
 
+Before your first message, [sign in to your own coding agents](#coding-agent-accounts). Nothing else needs setting up.
 
 **Add a device** gives someone a link for their next browser or phone, with a QR code to scan. **Remove key** signs out devices enrolled with that key and ends links and device pairings made through it. Older links created before key tracking need to be unlinked separately. Keep at least one key when a key is required. If you no longer trust someone who had terminal access, destroy the machine and rebuild from trusted sources.
 
+**Remove** signs out all of a person's devices, ends their links, stops their threads and scheduled tasks, closes their terminals, and signs out and deletes their coding agent accounts there. What they wrote stays. So do:
+
+- Programs their agents or terminals left running in the background. End them in a terminal, or restart the machine.
+- Logins they added for something other than a coding agent. Sign those out, and change what they could have copied.
 
 ## Start work there from your own computer
 
@@ -111,12 +117,23 @@ Every thread belongs to one person and runs their agent. You work in your own th
 | --------------------------------------------------- | ------------------------------------------ |
 | Projects, checkouts and worktrees                   | Your threads, to work in, and their agents |
 | Every thread, to read                               | Terminals in your threads                  |
+| Logins, MCP servers added there, and the Git author | Your coding agent accounts and their usage |
 | Its purpose, and what agents are told               | Your scheduled tasks                       |
 |                                                     | The link to your own computer              |
 
 Start a project's servers with its actions, or in a terminal. Others can open them too.
 
 Only the owner can change the commons's own settings and MCP servers, install or update agents, and add and remove people.
+
+## Coding agent accounts
+
+A coding agent account is for the person who has it, so everyone uses their own. Sign in once under **Settings → Providers**, as in any T3 Code. The phone app has the same page, so you do not need a computer. A new chat there also offers the sign-in while you still need it. Your threads, tasks, titles and commit messages then use your account, and so do `claude` and `codex` in your terminals. You only see your own account and usage. Someone who has not signed in cannot work with an agent yet; T3 Code never falls back to another person's account.
+
+[Workflows](./workflows.md) cannot use agents in a commons. Everyone there can change a workflow, so it would be unclear whose account it may use. Use a scheduled task instead.
+
+This works with Claude, Codex, Antigravity and Grok Build. The others keep one sign-in for a whole computer account, so they are not available in a commons, not even to its owner.
+
+The owner chooses which of these are turned on and how they run, for everybody. An account folder, key or variable set for a provider has no effect here, because it would sign everybody in as one person. Signing in to `claude` or `codex` outside T3 Code, for example over SSH, does not sign anyone in here either.
 
 ## Limit a command-line tool
 

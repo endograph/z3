@@ -1,5 +1,6 @@
 import * as MemberLinks from "../multiplayer/MemberLinks.ts";
 import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
+import * as PersonalAccounts from "../multiplayer/PersonalAccounts.ts";
 import * as SharedThreads from "../multiplayer/SharedThreads.ts";
 import * as WorktreeBranchSync from "./WorktreeBranchSync.ts";
 import * as GuestShareService from "../guest/GuestShareService.ts";
@@ -150,6 +151,20 @@ const layerContextHandoffServiceProvided = ContextHandoffService.layer.pipe(
   Layer.provide(IdAllocator.layer),
 );
 
+const layerPersonalAccounts = PersonalAccounts.layer.pipe(
+  Layer.provide(MultiplayerStore.layer),
+  Layer.provide(ProjectionStore.layer),
+);
+const layerDelegateLaunchesProvided = PersonalAccounts.perPerson(DelegateLaunches.layer, (route) =>
+  route(DelegateLaunches.DelegateLaunches, ({ effect }) => ({
+    quotaBlocks: effect((s) => s.quotaBlocks),
+    acquire: (...args) => effect((s) => s.acquire(...args)),
+    accepted: (...args) => effect((s) => s.accepted(...args)),
+    observe: (...args) => effect((s) => s.observe(...args)),
+    finish: (...args) => effect((s) => s.finish(...args)),
+  })),
+).pipe(Layer.provide(layerPersonalAccounts));
+
 // The server provides this same layer to PullRequestWatchReactor; memoized, they share one map.
 const layerProviderSessionManagerProvided = ProviderSessionManager.layer.pipe(
   Layer.provide(
@@ -165,14 +180,32 @@ const layerProviderSessionManagerProvided = ProviderSessionManager.layer.pipe(
   ),
 );
 
-const layerProviderAuthServiceProvided = ProviderAuthService.layer.pipe(
+const layerProviderAuthServiceProvided = PersonalAccounts.perPerson(
+  ProviderAuthService.layer,
+  (route) =>
+    route(ProviderAuthService.ProviderAuthService, ({ effect, stream }) => ({
+      reconnectProfile: (...args) => effect((s) => s.reconnectProfile(...args)),
+      importProfile: (...args) => effect((s) => s.importProfile(...args)),
+      start: (...args) => effect((s) => s.start(...args)),
+      complete: (...args) => effect((s) => s.complete(...args)),
+      respond: (...args) => effect((s) => s.respond(...args)),
+      cancel: (...args) => effect((s) => s.cancel(...args)),
+      removeMethod: (...args) => effect((s) => s.removeMethod(...args)),
+      logout: (...args) => effect((s) => s.logout(...args)),
+      tryHandlePromptCommand: (...args) => effect((s) => s.tryHandlePromptCommand(...args)),
+      subscribe: (...args) => stream((s) => s.subscribe(...args)),
+    })),
+  { over: PersonalAccounts.overOwnSignIns },
+).pipe(
+  Layer.provide(layerPersonalAccounts),
+  Layer.provide(MultiplayerStore.layer),
   Layer.provide(layerProviderSessionManagerProvided),
 );
 
 const layerRunExecutionServiceProvided = RunExecutionService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
-      DelegateLaunches.layer,
+      layerDelegateLaunchesProvided,
       McpAppModelContext.layer,
       PreviewAgentActivity.layer,
       layerCheckpointServiceProvided,
@@ -189,7 +222,7 @@ const layerRunExecutionServiceProvided = RunExecutionService.layer.pipe(
 const layerProviderTurnStartServiceProvided = ProviderTurnStartService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
-      DelegateLaunches.layer,
+      layerDelegateLaunchesProvided,
       BackgroundCompactionService.layer,
       layerContextHandoffServiceProvided,
       layerEventSink,
@@ -244,7 +277,10 @@ const layerOrchestratorProvided = SharedThreads.layerOrchestrator.pipe(
     Layer.mergeAll(
       BackgroundCompactionService.layer,
       layerCheckpointServiceProvided,
-      CommandPolicy.layer,
+      SharedThreads.layerPolicy.pipe(
+        Layer.provide(CommandPolicy.layer),
+        Layer.provide(MultiplayerStore.layer),
+      ),
       layerStores,
       layerEventSink,
       layerCommandReceiptStoreProvided,
@@ -262,9 +298,15 @@ const layerOrchestratorProvided = SharedThreads.layerOrchestrator.pipe(
 );
 
 // One scanner serves the wizard's scan and imports, so imports can reuse its candidates.
-const layerAgentSessionScannerProvided = AgentSessionScanner.layer.pipe(
-  Layer.provide(ProviderSessionRuntime.layer),
-);
+const layerAgentSessionScannerProvided = PersonalAccounts.perPerson(
+  AgentSessionScanner.layer,
+  (route) =>
+    route(AgentSessionScanner.AgentSessionScanner, ({ effect, stream }) => ({
+      scan: effect((s) => s.scan),
+      recentThreads: (...args) => stream((s) => s.recentThreads(...args)),
+    })),
+  { over: PersonalAccounts.overOwnHome },
+).pipe(Layer.provide(layerPersonalAccounts), Layer.provide(ProviderSessionRuntime.layer));
 const layerAgentSessionImporterProvided = AgentSessionImporter.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
@@ -325,6 +367,7 @@ const layerWorkflowsProvided = WorkflowRuntime.layer.pipe(
   Layer.provide(
     PeerMcpClient.layer.pipe(
       Layer.provideMerge(MemberLinks.layerPeerLinks),
+      Layer.provideMerge(MultiplayerStore.layer),
     ),
   ),
 );
@@ -387,7 +430,7 @@ const layerEffectWorkerProvided = EffectWorker.layer.pipe(
 const layerProviderRuntimeRecoveryProvided = ProviderRuntimeRecoveryService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
-      DelegateLaunches.layer,
+      layerDelegateLaunchesProvided,
       layerEffectWorkerProvided,
       layerStores,
       layerEventSink,
@@ -424,7 +467,7 @@ const layerMcpSignInProvided = McpSignIn.layer.pipe(
  * Production provides them with `layerLeaves`; tests provide their own, so both run this graph.
  */
 export const layerCore = Layer.mergeAll(
-  DelegateLaunches.layer,
+  layerDelegateLaunchesProvided,
   BackgroundCompactionService.layer,
   layerOrchestratorProvided,
   layerMcpAppRequestsProvided,
