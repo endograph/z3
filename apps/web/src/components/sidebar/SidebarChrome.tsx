@@ -1,3 +1,4 @@
+import { distribution, hasFeature } from "@t3tools/shared/distribution";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -27,6 +28,7 @@ import { useWrappedUnopened } from "../../state/wrappedNotice";
 import { cn } from "../../lib/utils";
 import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
 import { T3Wordmark } from "../T3Wordmark";
+import { Z3Mark } from "../Z3Mark";
 import {
   resolveEnvironmentIdentificationPillLabel,
   resolveSidebarStageBackdropVariant,
@@ -205,6 +207,9 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
 }
 
 function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
+  if (distribution) {
+    return <Z3Mark small className="size-7 shrink-0" />;
+  }
   return (
     <span className="inline-flex min-w-0 items-baseline gap-1 text-sm font-medium tracking-tight">
       <T3Wordmark aria-label="T3" className="h-[1cap] w-auto shrink-0" />
@@ -349,21 +354,23 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               onClick={handleUsageClick}
             />
           ) : null}
-          <SidebarUtilityItem
-            icon={
-              <>
-                <GiftIcon />
-                {isWrappedUnopened ? (
-                  <span
-                    aria-hidden
-                    className="absolute right-1 top-1 size-2 rounded-full bg-primary ring-2 ring-sidebar"
-                  />
-                ) : null}
-              </>
-            }
-            label={gt`Wrapped 2026`}
-            onClick={handleWrappedClick}
-          />
+          {hasFeature("wrapped") ? (
+            <SidebarUtilityItem
+              icon={
+                <>
+                  <GiftIcon />
+                  {isWrappedUnopened ? (
+                    <span
+                      aria-hidden
+                      className="absolute right-1 top-1 size-2 rounded-full bg-primary ring-2 ring-sidebar"
+                    />
+                  ) : null}
+                </>
+              }
+              label={gt`Wrapped 2026`}
+              onClick={handleWrappedClick}
+            />
+          ) : null}
         </>
       )}
       <SidebarThreadUndoNotice />

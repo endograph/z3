@@ -1,3 +1,4 @@
+import { hasFeature } from "@t3tools/shared/distribution";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -276,6 +277,8 @@ export function ServerUpdatesAction({
 export function canUpdateServer(
   result: AsyncResult.AsyncResult<AuthSessionState, unknown>,
 ): boolean {
+  // Updates install stock T3 Code, which would replace a server of this fork.
+  if (!hasFeature("serverUpdates")) return false;
   if (result._tag !== "Success" || !result.value.authenticated) return false;
   return sessionGrantsScope(result.value, AuthEnvironmentMaintainScope);
 }

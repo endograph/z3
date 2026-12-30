@@ -1,3 +1,4 @@
+import { distributionReleasesUrl } from "./distribution.ts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -104,6 +105,7 @@ export function desktopUpdateChannelOf(version: string): "latest" | "nightly" {
 }
 
 export function desktopDownloadPage(channel: "latest" | "nightly"): string {
+  if (distributionReleasesUrl) return distributionReleasesUrl;
   return channel === "nightly"
     ? "https://t3.codes/download?channel=nightly"
     : "https://t3.codes/download";

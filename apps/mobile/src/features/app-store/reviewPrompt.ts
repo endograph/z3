@@ -1,10 +1,12 @@
 import { createReviewPrompt } from "@t3tools/client-runtime/app-store";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import { hasStoreListing } from "@t3tools/shared/distribution";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as StoreReview from "expo-store-review";
 
 import { appAtomRegistry } from "../../state/atom-registry";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
+import { storePlatform } from "./storeUpdate";
 
 export const reviewPrompt = createReviewPrompt({
   load: () => {
@@ -17,6 +19,7 @@ export const reviewPrompt = createReviewPrompt({
     void runAtomCommand(appAtomRegistry, saveMobilePreferences, { reviewPrompt: history });
   },
   requestReview: async () => {
+    if (!hasStoreListing(storePlatform)) return;
     if (await StoreReview.isAvailableAsync()) await StoreReview.requestReview();
   },
 });

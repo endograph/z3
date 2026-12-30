@@ -1,3 +1,4 @@
+import { distribution, hasFeature } from "@t3tools/shared/distribution";
 import { scopedIdleCompaction } from "@t3tools/client-runtime/provider-advanced";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
@@ -353,7 +354,7 @@ function AboutVersionSection() {
           </Tooltip>
         }
       />
-      {hasDesktopBridge ? (
+      {hasDesktopBridge && !distribution ? (
         <SettingsRow
           {...setting("update-track")}
           description={
@@ -1328,7 +1329,7 @@ export function GeneralSettingsPanel() {
       </SettingsSection>
 
       <SettingsSection id="privacy" title={gt`Privacy & telemetry`}>
-        <TelemetrySettings />
+        {hasFeature("telemetry") ? <TelemetrySettings /> : null}
       </SettingsSection>
     </SettingsPageContainer>
   );
@@ -2796,6 +2797,32 @@ export function MaintenanceSettingsPanel() {
   );
 }
 
+function DistributionRow() {
+  if (!distribution) return null;
+  const { name, notice, repository } = distribution;
+  return (
+    <SettingsRow
+      title={name}
+      description={notice}
+      control={
+        <Button
+          render={
+            <a
+              href={`https://github.com/${repository}`}
+              target="_blank"
+              rel="noreferrer noopener"
+            />
+          }
+          size="sm"
+          variant="outline"
+        >
+          {repository}
+        </Button>
+      }
+    />
+  );
+}
+
 export function AboutSettingsPanel() {
   const subsection = useSettingsSubsection();
   const setting = useSearchableSetting();
@@ -2838,7 +2865,7 @@ export function AboutSettingsPanel() {
             />
           </>
         )}
-        <MobileAppSettingsRow />
+        {distribution ? <DistributionRow /> : <MobileAppSettingsRow />}
         {primaryEnvironmentId === null ? null : (
           <SettingsRow
             {...setting("welcome-page")}
@@ -2858,23 +2885,25 @@ export function AboutSettingsPanel() {
       </SettingsSection>
 
       <SettingsSection id="legal" title={gt`Legal`}>
-        <SettingsRow
-          {...setting("privacy-policy")}
-          description={
-            telemetryOff === undefined
-              ? gt`How we handle your data, including the pseudonymous product usage data T3 Code collects.`
-              : gt`How we handle your data. ${{ telemetryOff }}`
-          }
-          control={
-            <Button
-              render={<a href={PRIVACY_POLICY_URL} target="_blank" rel="noreferrer noopener" />}
-              size="sm"
-              variant="outline"
-            >
-              <T>View policy</T>
-            </Button>
-          }
-        />
+        {hasFeature("telemetry") ? (
+          <SettingsRow
+            {...setting("privacy-policy")}
+            description={
+              telemetryOff === undefined
+                ? gt`How we handle your data, including the pseudonymous product usage data T3 Code collects.`
+                : gt`How we handle your data. ${{ telemetryOff }}`
+            }
+            control={
+              <Button
+                render={<a href={PRIVACY_POLICY_URL} target="_blank" rel="noreferrer noopener" />}
+                size="sm"
+                variant="outline"
+              >
+                <T>View policy</T>
+              </Button>
+            }
+          />
+        ) : null}
         <SettingsRow
           {...setting("open-source-licenses")}
           description={gt`Notices for dependencies, assets, and optional tools used by T3 Code.`}

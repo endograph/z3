@@ -434,7 +434,7 @@ export default defineConfig({
       },
       {
         // Short messages on one line. Collapsing also undoes the indentation `gt generate` writes.
-        files: ["apps/*/src/i18n/translations/*.json"],
+        files: ["apps/*/src/i18n/{translations,translations-z3}/*.json"],
         options: {
           printWidth: 320,
           objectWrap: "collapse",
