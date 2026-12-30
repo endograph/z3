@@ -15,6 +15,8 @@ export const checkPublicUrlCommand = Command.make("__public-url", {
     const parsed = parsePublicUrl([address]);
     return "problem" in parsed
       ? Effect.fail(new CliError.UserError({ cause: parsed.problem }))
-      : Console.log(parsed.origins.join(",") || "none");
+      : Console.log(
+          [...(parsed.isAutomatic ? ["auto"] : []), ...parsed.origins].join(",") || "none",
+        );
   }),
 );

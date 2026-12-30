@@ -19,7 +19,7 @@ Any machine with Linux or macOS works, such as a virtual machine or a server. Us
    ```
 
 2. As that account, install T3 Code, your agents and `gh`, and put the projects in its home. Use the same build of T3 Code that your own environment runs. If `t3 serve --help` does not list `--commons`, that build cannot start one.
-3. Choose the address people will open, such as `https://commons.example.com`, and point it at this machine, over [HTTPS or Tailscale](./remote-access.md).
+3. Choose the address people will open. Point one of your own, such as `https://commons.example.com`, at this machine, over [HTTPS or Tailscale](./remote-access.md). Or [get an address below onz3.app](#get-an-address-below-onz3app), which needs no domain and no open port.
 4. Start T3 Code with that address:
 
    ```sh
@@ -41,6 +41,27 @@ Any machine with Linux or macOS works, such as a virtual machine or a server. Us
 6. Sign in to your own agents under **Settings → Providers**. Sign in to Git and `gh` in a terminal there.
 
 Whoever pairs this way owns the commons.
+
+### Get an address below onz3.app
+
+This needs a build with email sign-in, and an email address that may use it. Start the commons with `--public-url auto`:
+
+```sh
+sudo -iu t3code t3 serve --commons --public-url auto
+```
+
+It prints a link and a code. Open the link on any device, check that the page shows the same code, and sign in with your email. Whoever started the request gets control of the address, so never approve a link that someone sent you. The commons then gets an address such as `https://quiet-otter-482.onz3.app` and keeps it. You cannot choose the name. You can have three addresses.
+
+`auto` needs someone to approve it the first time only. `t3 commons-address` prints the address later.
+
+- **Anyone on the internet can reach the sign-in page** of such a commons. Only people you added get further.
+- **Cloudflare carries the traffic and can read it**, and so could whoever runs onz3.app. Use an address of your own if that is not acceptable.
+- **The key to the address is on the machine**, where everyone in the commons can copy it. If it got out, run `t3 commons-address --renew` there and approve it with the same email. The old key stops working at once, and the running server takes the new one by itself.
+- **After removing someone you distrust, start a new commons.** They may have copied more than that key, including what the commons proves itself with. They could then ask you for a renewal that looks like your own.
+- **Only one machine may use the address.** Stop the old machine before you move its data to another.
+- **This is a beta.** An address can be turned off, for example after a report of abuse. Uploads over 100 MB do not go through. For a commons that must stay up, use an address of your own.
+
+### Set up its logins
 
 For Git, GitHub and everything else that is not a coding agent, one login serves everybody: every agent, terminal, commit and pull request here uses it. Take accounts made for this commons, not anyone's personal ones, and give them access to only what the work needs. You can also [limit what a tool does there](#limit-a-command-line-tool).
 
