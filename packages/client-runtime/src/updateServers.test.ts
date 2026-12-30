@@ -37,6 +37,36 @@ function machine(
 }
 
 describe("updateServers", () => {
+  it("compares Z3 releases independently of the T3 versions in the same fleet", async () => {
+    const host = machine("signed", "2.0.0");
+    const environment = host.serverConfig!.environment;
+    const signed = {
+      ...host,
+      serverConfig: {
+        environment: {
+          ...environment,
+          capabilities: { ...environment.capabilities, z3Version: "2026.1229.1" },
+        },
+        z3Update: { phase: "idle" as const, latest: "2026.1229.2" },
+      },
+    };
+    const findUpdate = vi.fn(async (_version: string) => null);
+    const found = await findServerUpdates([signed, machine("stock", "2.0.0")], {
+      findUpdate,
+      errorText: () => "",
+    });
+    expect(findUpdate.mock.calls).toEqual([["2.0.0"]]);
+    expect(found.plan).toEqual([
+      {
+        environmentId: host.environmentId,
+        label: host.label,
+        targetVersion: "2026.1229.2",
+        skipWhenBusy: true,
+      },
+    ]);
+    expect(found.issues).toEqual([]);
+  });
+
   it("does not look up or report Z3 hosts while checking a stock server", async () => {
     using _features = vi.spyOn(Distribution, "hasFeature").mockReturnValue(false);
     const z3 = machine("commons", "1.0.0");

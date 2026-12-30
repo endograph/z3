@@ -184,6 +184,9 @@ export function useServerUpdate() {
       environmentId,
       input: {
         targetVersion,
+        ...(!quiet && config?.environment.capabilities?.z3Version && selfUpdate === "boot-service"
+          ? { z3Action: "when-idle" as const }
+          : {}),
         ...(target.channel === undefined ? {} : { channel: target.channel }),
         ...(target.targetDatabaseMigration === undefined
           ? {}
@@ -236,7 +239,11 @@ export function ServerUpdatesAction({
       managedUpdatesDenial(serverConfigs.get(target.environmentId)?.managedPolicy, messages) ===
         undefined &&
       refusedUpdateReason(serverConfigs.get(target.environmentId), target.targetVersion) === null &&
-      !refusedCrossing(target, serverConfigs.get(target.environmentId)?.environment.serverVersion),
+      !refusedCrossing(
+        target,
+        serverConfigs.get(target.environmentId)?.environment.capabilities?.z3Version ??
+          serverConfigs.get(target.environmentId)?.environment.serverVersion,
+      ),
   );
   const handleUpdate = async () => {
     if (pending.current) return;
@@ -337,7 +344,8 @@ export function ServerUpdateAction({
   const messages = useMessages();
   const isDesktopAppUpdate = selfUpdate === "desktop-managed";
   const serverConfig = useServerConfigs().get(environmentId);
-  const serverVersion = serverConfig?.environment.serverVersion;
+  const serverVersion =
+    serverConfig?.environment.capabilities?.z3Version ?? serverConfig?.environment.serverVersion;
   const refusal = refusedUpdateReason(serverConfig, targetVersion);
   const sessionStateAtom = environmentSession.sessionStateAtom(environmentId);
   const capabilities = serverConfig?.environment.capabilities;
@@ -545,5 +553,44 @@ export function OutdatedServerUpdateAction({
     <Button size="xs" variant="outline" onClick={() => void handleUpdate()}>
       {label ?? gt({ context: "verb, updates the server" })`Update`}
     </Button>
+  );
+}
+
+export function Z3Waiting({
+  environmentId,
+  targetVersion,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly targetVersion: string;
+}) {
+  const gt = useGT();
+  const session = useAtomValue(environmentSession.sessionStateAtom(environmentId));
+  const config = useServerConfigs().get(environmentId);
+  const decide = useAtomCommand(serverEnvironment.stageServerUpdate);
+  const interrupt = async () => {
+    if (await requestConfirmDialog(gt`Interrupt everyone’s work and restart the server now?`)) {
+      await decide({ environmentId, input: { targetVersion, z3Action: "interrupt-waiting" } });
+    }
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-xs" role="status">
+      {gt`Waiting for work and terminals to finish`}
+      {canUpdateServer(session, config?.environment.capabilities) ? (
+        <>
+          <Button
+            variant="outline"
+            size="xs"
+            onClick={() =>
+              void decide({ environmentId, input: { targetVersion, z3Action: "cancel" } })
+            }
+          >{gt`Cancel`}</Button>
+          <Button
+            variant="outline"
+            size="xs"
+            onClick={() => void interrupt()}
+          >{gt`Interrupt work and update now`}</Button>
+        </>
+      ) : null}
+    </div>
   );
 }

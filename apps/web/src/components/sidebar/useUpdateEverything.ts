@@ -1,4 +1,4 @@
-import { hasFeature } from "@t3tools/shared/distribution";
+import { distribution, hasFeature } from "@t3tools/shared/distribution";
 import { getMessages, useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { connectionErrorText } from "@t3tools/client-runtime/connection";
@@ -73,7 +73,7 @@ export function useUpdateEverything(
   lookUpNewest = false,
 ) {
   const { environments: ownEnvironments } = useOwnEnvironments();
-  const serverUpdates = hasFeature("serverUpdates");
+  const serverUpdates = hasFeature("serverUpdates") || !!distribution?.serverPublicKey;
   const environments = serverUpdates ? ownEnvironments : ownEnvironments.filter(isHostedByThisApp);
   const resolve = useMessages();
   const appVersion = useRunningAppVersion();
@@ -88,7 +88,10 @@ export function useUpdateEverything(
     connectionError: connectionErrorText(environment.connection, resolve),
     turnedOff: !environment.entry.enabled,
     hostedByThisApp: isHostedByThisApp(environment),
-    canMaintain: canUpdateServer(sessionStates[index]!),
+    canMaintain: canUpdateServer(
+      sessionStates[index]!,
+      environment.serverConfig?.environment.capabilities,
+    ),
     updateState: updateStates[index]!,
   }));
   // Servers follow the registry only when this app updates in the same run, so they never move
@@ -96,7 +99,7 @@ export function useUpdateEverything(
   // mirror that trails the registry, so it keeps the version this app found.
   const registry = useAtomValue(
     lookUpNewest &&
-      serverUpdates &&
+      hasFeature("serverUpdates") &&
       localUpdateVersion !== null &&
       cliReleaseChannelOf(appVersion) !== "preview" &&
       machines.every((machine) => machine.serverConfig?.managedPolicy === undefined)

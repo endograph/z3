@@ -1,3 +1,10 @@
+import { distribution } from "@t3tools/shared/distribution";
+import {
+  serverArchiveName,
+  serverPlatforms,
+  serverTreeDigest,
+} from "@t3tools/shared/serverRelease";
+import { readRelease } from "./z3Release.ts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -144,6 +151,7 @@ interface PinnedRuntimeInstallInput {
   readonly githubToken?: string | undefined;
   /** Reuse a cached runtime only while the release source still lists it, as a policy mirror does. */
   readonly requirePublishedRelease?: boolean;
+  readonly signedArchive?: { readonly fileName: string; readonly expected: string };
   readonly onProgress?: (progress: PinnedRuntimeProgress) => void;
 }
 
@@ -523,6 +531,7 @@ const publishedArchive = Effect.fn("cloud.pinned_runtime.published_archive")(fun
   input: PinnedRuntimeInstallInput,
   platformKey: CliArchivePlatformKey,
 ) {
+  if (input.signedArchive) return { ...input.signedArchive, releaseAssets: undefined };
   const fileName = cliArchiveFileName(input.version, platformKey);
   const canUseGithubApi = input.releaseBaseUrl === undefined && input.githubToken !== undefined;
   let releaseAssets: ReadonlyMap<string, string> | undefined;
@@ -710,8 +719,35 @@ const installPinnedRuntime = Effect.fn("cloud.pinned_runtime.ensure_installed")(
   );
 });
 
+const installVerifiedRuntime = Effect.fn("cloud.pinned_runtime.install_verified")(function* (
+  input: PinnedRuntimeInstallInput,
+) {
+  if (!distribution) return yield* installPinnedRuntime(input);
+  const platform = serverPlatforms.find((key) => key === `${input.platform}-${input.arch}`);
+  const failure = (cause?: unknown) =>
+    new PinnedRuntimeInstallError({ step: "verifying the signed Z3 server archive", cause });
+  if (!platform || !distribution.serverPublicKey) return yield* failure();
+  const release = yield* readRelease(input.version).pipe(
+    Effect.provideService(HttpClient.HttpClient, input.httpClient),
+    Effect.mapError(failure),
+  );
+  const asset = release.archives[platform];
+  return yield* installPinnedRuntime({
+    ...input,
+    githubToken: undefined,
+    releaseBaseUrl: `https://github.com/${distribution.repository}/releases/download`,
+    signedArchive: { fileName: serverArchiveName(input.version, platform), expected: asset.sha256 },
+    validate: (paths) =>
+      Effect.tryPromise({ try: () => serverTreeDigest(paths.versionDir), catch: failure }).pipe(
+        Effect.flatMap((digest) =>
+          digest === asset.tree ? input.validate(paths) : Effect.fail(failure()),
+        ),
+      ),
+  });
+});
+
 export const ensurePinnedRuntimeInstalled = (input: PinnedRuntimeInstallInput) =>
-  pinnedRuntimeInstallLock.withPermit(installPinnedRuntime(input));
+  pinnedRuntimeInstallLock.withPermit(installVerifiedRuntime(input));
 
 const PINNED_RUNTIME_STAGING_PREFIX = ".staging-";
 const PINNED_RUNTIME_PRUNED_PREFIX = ".pruned-";

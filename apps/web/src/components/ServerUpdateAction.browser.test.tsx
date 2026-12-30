@@ -62,6 +62,7 @@ import { resetConfirmDialogForTests } from "~/confirmDialog";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import {
   ServerUpdateAction,
+  Z3Waiting,
   ServerUpdatesAction,
   type ServerUpdateTarget,
 } from "./ServerUpdateAction";
@@ -134,6 +135,26 @@ function renderAction(props: Partial<Parameters<typeof ServerUpdateAction>[0]> =
 }
 
 describe("ServerUpdateAction", () => {
+  it("shows a waiting Z3 update to members but restricts its controls to maintainers", async () => {
+    using _state = setup();
+    const environmentId = "test" as EnvironmentId;
+    const targetVersion = "2026.1229.2";
+    await using screen = await renderUpdate(
+      <Z3Waiting environmentId={environmentId} targetVersion={targetVersion} />,
+    );
+    await click(screen, "Cancel");
+    expect(testState.updateServer).toHaveBeenCalledWith({
+      environmentId,
+      input: { targetVersion, z3Action: "cancel" },
+    });
+    await act(async () =>
+      setSession(AsyncResult.success({ ...currentSession, scopes: ["orchestration:operate"] })),
+    );
+    expect(screen.container.textContent).toContain("Waiting for work");
+    expect(button(screen, "Cancel")).toBeUndefined();
+    expect(button(screen, "Interrupt work and update now")).toBeUndefined();
+  });
+
   it.each([
     { serverUpdateScope: undefined, scopes: ["orchestration:operate"], allowed: true },
     {

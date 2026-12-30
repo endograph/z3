@@ -1,0 +1,75 @@
+#!/bin/sh
+# Rendered from the verified release by release.mjs. Use only for a new installation.
+set -eu
+umask 077
+version='@VERSION@'
+case "$(uname -s)-$(uname -m)" in
+  Darwin-arm64) platform=darwin-arm64; expected='@darwin-arm64@' ;;
+  Linux-aarch64|Linux-arm64) platform=linux-arm64; expected='@linux-arm64@' ;;
+  Linux-x86_64) platform=linux-x64; expected='@linux-x64@' ;;
+  *) echo "Z3 needs Apple silicon or Linux on arm64 or x64." >&2; exit 1 ;;
+esac
+case "${1:-}" in ""|--commons) ;; *) echo "Use install-z3.sh [--commons]" >&2; exit 1 ;; esac
+base="$HOME/.z3"
+pending="$base/.z3-installing"
+request="$version ${1:-personal}"
+resume=false
+if [ -e "$base" ] || [ -L "$base" ]; then
+  if [ -L "$base" ] || [ ! -f "$pending" ]; then
+    echo "Existing Z3 home left alone. Use ~/.z3/bin/t3 update for an installed service." >&2
+    exit 1
+  fi
+  if [ -e "$base/userdata/statev2.sqlite" ] || [ -e "$base/userdata/server-runtime.json" ]; then
+    echo "Z3 already created data. Check ~/.z3/bin/t3 service status before recovery." >&2
+    exit 1
+  fi
+  previous="$(cat "$pending")"
+  if [ "$previous" != "$request" ]; then
+    case "$platform" in
+      darwin-*) unit="$HOME/Library/LaunchAgents/codes.foxnet.z3.server.plist" ;;
+      linux-*) unit="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/z3-server.service" ;;
+    esac
+    if [ -e "$unit" ] || [ -L "$unit" ] || ! awk -v nextVersion="$version" -v mode="${1:-personal}" '
+      NR != 1 || NF != 2 || $2 != mode || $1 !~ /^[0-9]+[.][0-9]+[.][0-9]+$/ { exit 1 }
+      { split($1, a, "[.]"); split(nextVersion, b, "[.]")
+        for (i=1; i<=3; i++) if (a[i]+0 != b[i]+0) exit (a[i]+0 > b[i]+0)
+        exit 1 }
+      END { if (NR != 1) exit 1 }
+    ' "$pending"; then
+      echo "Retry the original verified Z3 installer with the original options. If a service exists, check ~/.z3/bin/t3 service status." >&2
+      exit 1
+    fi
+  fi
+  resume=true
+fi
+case "$platform" in
+  linux-*) systemctl --user show-environment >/dev/null || { echo "Z3 needs an active systemd user session." >&2; exit 1; } ;;
+  darwin-*) launchctl print "gui/$(id -u)" >/dev/null || { echo "Z3 needs a logged-in Mac user." >&2; exit 1; } ;;
+esac
+tmp="$(mktemp -d "$HOME/.z3-install.XXXXXXXX")"
+trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' INT TERM HUP
+archive="$tmp/server.tar.gz"
+curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 --max-time 600 "https://github.com/@REPOSITORY@/releases/download/v$version/z3-server-$version-$platform.tar.gz" -o "$archive"
+if command -v sha256sum >/dev/null; then actual="$(sha256sum <"$archive")"; else actual="$(shasum -a 256 <"$archive")"; fi
+[ "${actual%% *}" = "$expected" ] || { echo 'Z3 archive verification failed.' >&2; exit 1; }
+mkdir "$tmp/content"
+tar -xzf "$archive" -C "$tmp/content" --strip-components=1
+[ -x "$tmp/content/t3" ]
+printf '%s\n' "$version" >"$tmp/content/.install-complete"
+if [ "$resume" = false ]; then mkdir "$base"; fi
+printf '%s\n' "$request" >"$tmp/request"
+mv "$tmp/request" "$pending"
+mkdir -p "$base/runtime/versions"
+runtime="$base/runtime/versions/$version"
+if [ -e "$runtime" ]; then
+  diff -qr "$tmp/content" "$runtime" >/dev/null || { echo 'Incomplete Z3 install changed. Check it before retrying.' >&2; exit 1; }
+else
+  mv "$tmp/content" "$runtime"
+fi
+export T3CODE_HOME="$base" T3CODE_INSTALL_BIN_DIR="$base/bin"
+if [ "${1:-}" = --commons ]; then printf 'T3CODE_SHARED=true\n' >"$base/service.env"; fi
+"$runtime/t3" install
+"$runtime/t3" service install --base-dir "$base"
+rm "$pending"
+printf '%s\n' 'Z3 installed. Add "$HOME/.z3/bin" to PATH to use t3, or run ~/.z3/bin/t3 update.'

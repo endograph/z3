@@ -10,6 +10,7 @@ import type { EnvironmentPresentation } from "./connection/presentation.ts";
 import { refusedUpdateReason, type ServerUpdateState } from "./state/server.ts";
 
 interface ManagedConfig {
+  readonly z3Update?: ServerConfig["z3Update"];
   readonly managedPolicy?: ServerConfig["managedPolicy"];
   readonly refusedUpdates?: NonNullable<ServerConfig["refusedUpdates"]>;
 }
@@ -116,6 +117,7 @@ export function serverUpdateSkipReason(
 export const supportsServerUpdate = canSelfUpdate;
 
 export interface ServerUpdatePlanEntry {
+  readonly skipWhenBusy?: boolean;
   readonly environmentId: EnvironmentId;
   readonly label: string;
   readonly targetVersion: string;
@@ -154,15 +156,19 @@ export async function findServerUpdates(
   const lookups = new Map<string, Promise<string | null>>();
   await Promise.all(
     machines.map(async (machine) => {
-      const version = machine.serverConfig?.environment.serverVersion;
+      const z3 = machine.serverConfig?.environment.capabilities.z3Version;
+      const version = z3 ?? machine.serverConfig?.environment.serverVersion;
       if (
         !machine.connected ||
         version === undefined ||
         !allowsServerUpdate(machine.serverConfig?.environment.capabilities)
       )
         return;
-      const lookup = lookups.get(version) ?? steps.findUpdate(version);
-      lookups.set(version, lookup);
+      const latest = machine.serverConfig?.z3Update?.latest;
+      const lookup = z3
+        ? Promise.resolve(latest && compareSemverVersions(z3, latest) < 0 ? latest : null)
+        : (lookups.get(version) ?? steps.findUpdate(version));
+      if (!z3) lookups.set(version, lookup);
       const { environmentId, label } = machine;
       try {
         const targetVersion = await lookup;
@@ -170,7 +176,8 @@ export async function findServerUpdates(
         const reason =
           serverUpdateSkipReason(machine, targetVersion, resolve) ??
           refusedUpdateReason(machine.serverConfig, targetVersion);
-        if (reason === null) plan.push({ environmentId, label, targetVersion });
+        if (reason === null)
+          plan.push({ environmentId, label, targetVersion, ...(z3 ? { skipWhenBusy: true } : {}) });
         else issues.push({ label, reason });
       } catch (error) {
         issues.push({ label, reason: steps.errorText(error) });
@@ -190,7 +197,9 @@ export const serverUpdatesKey = (machines: ReadonlyArray<UpdatableMachine>): str
         ? [
             [
               environmentId,
-              serverConfig.environment.serverVersion,
+              serverConfig.environment.capabilities.z3Version ??
+                serverConfig.environment.serverVersion,
+              serverConfig.z3Update?.latest,
               canMaintain,
               updateState.status === "running",
               serverConfig.refusedUpdates ?? null,
