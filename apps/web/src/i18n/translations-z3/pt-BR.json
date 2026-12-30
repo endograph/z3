@@ -1,1 +1,12 @@
-{ "added": {}, "changed": {}, "removed": [] }
+{
+  "added": {
+    "14b17ca721181383": "Opções de todos os menus de adiamento, da mais próxima à mais distante. Os dias da semana indicam a próxima ocorrência depois de hoje. A opção aleatória escolhe um horário entre o primeiro e o último, de preferência durante o dia.",
+    "626fb172e89e6fbe": "Adiar conversa por um tempo aleatório",
+    "9dd7e2ff978102d6": "São necessárias outras duas opções",
+    "c5e52435710be245": "Para adiar aleatoriamente, são necessárias duas opções de horário.",
+    "f2c8881fc8c8661d": "adiar predefinições horários mais tarde hoje à noite amanhã próxima semana lembrar aleatório",
+    "f866ba54c717850a": "Aleatório"
+  },
+  "changed": {},
+  "removed": ["e5ff1b8fe8ba62ee", "f1057208d1899124"]
+}

@@ -45,7 +45,7 @@ import { toServerClock } from "@t3tools/client-runtime/clock";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { issueChoiceLabels } from "@t3tools/client-runtime/issue-presentation";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
+import type { SnoozeMenuSettings } from "@t3tools/client-runtime/state/thread-settled";
 import { canMarkThreadUnread } from "@t3tools/client-runtime/state/thread-selection";
 import { canSnooze, type SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
 import { shouldRecedeThreadListRow } from "@t3tools/client-runtime/state/thread-status";
@@ -796,7 +796,7 @@ export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: 
   readonly canSnooze: boolean;
   /** The snooze choices of the heading's first machine. */
   readonly snoozePresets: ReadonlyArray<SnoozePreset> | undefined;
-  readonly snoozePresetSettings: ReadonlyArray<SnoozePresetSetting> | undefined;
+  readonly snoozePresetSettings: SnoozeMenuSettings | undefined;
   readonly actions: ThreadGroupHeadingActions;
   /** The projects and machines a new thread in the group can start in. */
   readonly newThreadDestinations: ReadonlyArray<ThreadGroupDestination>;
@@ -1524,7 +1524,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   readonly onSetThreadAutoSettle: (thread: EnvironmentThreadShell, enabled: boolean) => void;
   readonly settlementSupported: boolean;
   readonly snoozeSupported: boolean;
-  readonly snoozePresets: ReadonlyArray<SnoozePresetSetting> | undefined;
+  readonly snoozePresets: SnoozeMenuSettings | undefined;
   readonly pinningSupported: boolean;
   readonly autoSettleOptOutSupported: boolean;
   readonly titleRegenerationSupported: boolean;

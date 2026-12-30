@@ -1068,7 +1068,7 @@ export async function writeAgentMcpServerOff<A>(
 /** The settings that decide how thread lists show an environment's rows. */
 export type ThreadListSettings = Pick<
   ServerSettings,
-  "hideTaggedThreads" | "hiddenThreadTags" | "threadGroupsEnabled" | "snoozePresets"
+  "hideTaggedThreads" | "hiddenThreadTags" | "threadGroupsEnabled" | "snoozePresets" | "snoozeRandomOption"
 >;
 
 /** Null while hiding is off. */

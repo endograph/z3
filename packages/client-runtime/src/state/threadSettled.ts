@@ -213,7 +213,7 @@ const WEEKDAY_INDEX = {
   saturday: 6,
 } as const;
 
-function isIndefiniteSnooze(snoozedUntil: string): boolean {
+export function isIndefiniteSnooze(snoozedUntil: string): boolean {
   return Date.parse(snoozedUntil) >= Date.parse(INDEFINITE_SNOOZE_UNTIL);
 }
 
@@ -224,11 +224,21 @@ export interface SnoozePreset {
   readonly snoozedUntil: string;
 }
 
-export interface SnoozePresetOptions {
+/** The settings a snooze menu is built from. */
+export interface SnoozeMenuSettings {
   readonly presets?: ReadonlyArray<SnoozePresetSetting>;
+  readonly random?: boolean;
+}
+
+export interface SnoozePresetOptions extends SnoozeMenuSettings {
   readonly formatTime?: (date: Date) => string;
   readonly locale?: string | undefined;
 }
+
+export const RANDOM_SNOOZE_ID = "random";
+const RANDOM_SNOOZE_LABEL = msg({ context: "snooze until a random time" })`Random`;
+const RANDOM_SNOOZE_DAY_START_HOUR = 8;
+const RANDOM_SNOOZE_DAY_END_HOUR = 20;
 
 // toLocaleTimeString builds a new ICU formatter per call, which is slow on Hermes.
 let timeOfDayFormat: Intl.DateTimeFormat | undefined;
@@ -388,7 +398,23 @@ export function resolveSnoozePreset(
   const label = snoozePresetLabel(setting, daysAhead, resolve);
   // Durations and "Next week" don't name the wake day, so a wake on another day shows it.
   const labelNamesDay = setting.kind === "at" && !(daysAhead > 1 && setting.day === "monday");
+  return {
+    id: snoozePresetId(setting),
+    label,
+    whenLabel: labelNamesDay ? formatTime(wake) : wakeLabel(wake, now, formatTime, locale),
+    snoozedUntil: wake.toISOString(),
+  };
+}
+
+/** The wake time, with its weekday (or date, a week or more out) when it is not today. */
+function wakeLabel(
+  wake: Date,
+  now: Date,
+  formatTime: (date: Date) => string,
+  locale: string | undefined,
+): string {
   const time = formatTime(wake);
+  if (isSameLocalDay(wake, now)) return time;
   // A weekday alone is ambiguous a week or more out ("Thu" on a Thursday), so name the date.
   const weekOut = snoozeDateAt(now, 7, 0, 0);
   const day: Intl.DateTimeFormatOptions =
@@ -399,22 +425,39 @@ export function resolveSnoozePreset(
           day: "numeric",
           ...(wake.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
         };
-  return {
-    id: snoozePresetId(setting),
-    label,
-    whenLabel:
-      labelNamesDay || isSameLocalDay(wake, now)
-        ? time
-        : `${snoozeDayLabel(wake, locale, day)} ${time}`,
-    snoozedUntil: wake.toISOString(),
-  };
+  return `${snoozeDayLabel(wake, locale, day)} ${time}`;
 }
 
-/** The snooze menu: soonest first, one row per wake minute. */
+/**
+ * The snooze menu: soonest first, one row per wake minute, then Indefinitely. Random, when on and
+ * there are two timed options to pick between, comes just before Indefinitely with no time shown;
+ * its `snoozedUntil` is the window's end until picked.
+ */
 export function resolveSnoozePresets(
   now: Date,
   options: SnoozePresetOptions = {},
   resolve: M = mSource,
+): ReadonlyArray<SnoozePreset> {
+  const fixed = resolveFixedSnoozePresets(now, options, resolve);
+  const timed = fixed.filter((preset) => !isIndefiniteSnooze(preset.snoozedUntil));
+  const last = timed.at(-1);
+  if (!options.random || !last || timed.length < 2) return fixed;
+  return [
+    ...timed,
+    {
+      id: RANDOM_SNOOZE_ID,
+      label: resolve(RANDOM_SNOOZE_LABEL),
+      whenLabel: "",
+      snoozedUntil: last.snoozedUntil,
+    },
+    ...fixed.slice(timed.length),
+  ];
+}
+
+function resolveFixedSnoozePresets(
+  now: Date,
+  options: SnoozePresetOptions,
+  resolve: M,
 ): ReadonlyArray<SnoozePreset> {
   // By minute, so a duration (which keeps the clock's seconds) and a set time in the same
   // minute tie, and the stable sort keeps whichever comes first in settings.
@@ -445,16 +488,19 @@ export function resolveSnoozePresets(
 /**
  * A menu choice as picked. A duration re-resolves from its setting (not the deduped menu) so it
  * starts at selection. A set time keeps the shown wake, which a day change would otherwise shift.
+ * Random rolls a wake between the shown options, preferring daytime so wakes do not pile up at dawn.
  */
-export function pickSnoozePreset(input: {
-  readonly shown: ReadonlyArray<SnoozePreset>;
-  readonly id: string;
-  readonly now: Date;
-  readonly presets?: ReadonlyArray<SnoozePresetSetting>;
-  readonly formatTime?: (date: Date) => string;
-  readonly locale?: string | undefined;
-  readonly resolve?: M;
-}): SnoozePreset | undefined {
+export function pickSnoozePreset(
+  input: SnoozePresetOptions & {
+    readonly shown: ReadonlyArray<SnoozePreset>;
+    readonly id: string;
+    readonly now: Date;
+    readonly resolve?: M;
+    /** Uniform in [0, 1); injectable for tests. */
+    readonly roll?: () => number;
+  },
+): SnoozePreset | undefined {
+  if (input.id === RANDOM_SNOOZE_ID) return pickRandomSnooze(input);
   const original = input.shown.find((preset) => preset.id === input.id);
   const ahead =
     original && Date.parse(original.snoozedUntil) > input.now.getTime() ? original : undefined;
@@ -466,6 +512,51 @@ export function pickSnoozePreset(input: {
       resolveSnoozePreset(setting, input.now, input.formatTime, input.resolve, input.locale)) ??
     ahead
   );
+}
+
+function pickRandomSnooze(input: {
+  readonly shown: ReadonlyArray<SnoozePreset>;
+  readonly now: Date;
+  readonly formatTime?: (date: Date) => string;
+  readonly locale?: string | undefined;
+  readonly resolve?: M;
+  readonly roll?: () => number;
+}): SnoozePreset | undefined {
+  const wakes = input.shown
+    .filter((preset) => preset.id !== RANDOM_SNOOZE_ID && !isIndefiniteSnooze(preset.snoozedUntil))
+    .map((preset) => Date.parse(preset.snoozedUntil));
+  if (wakes.length < 2) return undefined;
+  const start = Math.max(Math.min(...wakes), input.now.getTime());
+  const end = Math.max(...wakes);
+  if (end <= start) return undefined;
+  const wake = rollSnoozeWake(start, end, input.roll ?? Math.random);
+  return {
+    id: RANDOM_SNOOZE_ID,
+    label: (input.resolve ?? mSource)(RANDOM_SNOOZE_LABEL),
+    whenLabel: wakeLabel(wake, input.now, input.formatTime ?? snoozeTimeOfDayLabel, input.locale),
+    snoozedUntil: wake.toISOString(),
+  };
+}
+
+/** A whole minute in (start, end], uniform over its daytime hours, or over all of it if it has none. */
+function rollSnoozeWake(start: number, end: number, roll: () => number): Date {
+  const spans: Array<readonly [number, number]> = [];
+  const day = new Date(start);
+  day.setHours(0, 0, 0, 0);
+  for (; day.getTime() < end; day.setDate(day.getDate() + 1)) {
+    const from = new Date(day).setHours(RANDOM_SNOOZE_DAY_START_HOUR, 0, 0, 0);
+    const to = new Date(day).setHours(RANDOM_SNOOZE_DAY_END_HOUR, 0, 0, 0);
+    if (Math.min(to, end) > Math.max(from, start)) {
+      spans.push([Math.max(from, start), Math.min(to, end)]);
+    }
+  }
+  if (spans.length === 0) spans.push([start, end]);
+  let offset = roll() * spans.reduce((total, [from, to]) => total + to - from, 0);
+  for (const [from, to] of spans) {
+    if (offset < to - from) return new Date(Math.ceil((from + offset) / 60_000) * 60_000);
+    offset -= to - from;
+  }
+  return new Date(Math.ceil(spans.at(-1)![1] / 60_000) * 60_000);
 }
 
 export function snoozeWakeLabel(

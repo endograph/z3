@@ -9,7 +9,6 @@ import {
 import {
   resolveSnoozePreset,
   resolveSnoozePresets,
-  snoozePresetId,
 } from "@t3tools/client-runtime/state/thread-settled";
 import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
@@ -21,7 +20,11 @@ import { useFormattingLocale } from "../../i18n/I18nProvider";
 import {
   carrySnoozeRowKeys,
   reconcileSnoozeDraft,
+  snoozeOptionRowId,
+  snoozeOptionRows,
   sortSnoozeRows,
+  splitSnoozeOptionRows,
+  type SnoozeOptionRow,
 } from "./SnoozePresetsSettings.logic";
 import { formatShortTimestamp } from "../../timestampFormat";
 import { Button } from "../ui/button";
@@ -56,10 +59,11 @@ const UNIT_LABELS: Record<DurationUnit, (values: { count: number }) => string | 
     })`${plural({ count }, { one: "day", other: "days" })}`,
 };
 
-const WHEN_LABELS: Record<"after" | "today" | "tomorrow", string | Msg> = {
+const WHEN_LABELS: Record<"after" | "today" | "tomorrow" | "random", string | Msg> = {
   after: msg({ context: "snooze for a duration, as in: In 2 hours" })`In`,
   today: msg("Today"),
   tomorrow: msg("Tomorrow"),
+  random: msg({ context: "snooze until a random time" })`Random`,
 };
 // 2024-01-01 was a Monday.
 const WEEKDAY_DATES: Record<Exclude<SnoozePresetDay, "today" | "tomorrow">, Date> = {
@@ -72,12 +76,14 @@ const WEEKDAY_DATES: Record<Exclude<SnoozePresetDay, "today" | "tomorrow">, Date
   sunday: new Date(Date.UTC(2024, 0, 7)),
 };
 
+type When = "after" | "random" | SnoozePresetDay;
+
 function whenLabel(
-  value: "after" | SnoozePresetDay,
+  value: When,
   resolve: (message: string | Msg) => string,
   locale: string,
 ): string {
-  if (value === "after" || value === "today" || value === "tomorrow") {
+  if (value === "after" || value === "today" || value === "tomorrow" || value === "random") {
     return resolve(WHEN_LABELS[value]);
   }
   const name = new Intl.DateTimeFormat(locale, { weekday: "long", timeZone: "UTC" }).format(
@@ -85,7 +91,7 @@ function whenLabel(
   );
   return name.charAt(0).toLocaleUpperCase(locale) + name.slice(1);
 }
-const WHEN_VALUES = ["after", ...SnoozePresetDay.literals] as const;
+const WHEN_VALUES = ["after", ...SnoozePresetDay.literals, "random"] as const;
 
 // Offered in order when adding, skipping any already in the list.
 const ADD_CANDIDATES: ReadonlyArray<SnoozePresetSetting> = [
@@ -104,10 +110,10 @@ function splitMinutes(minutes: number): { amount: number; unit: DurationUnit } {
   return { amount: minutes, unit: "minutes" };
 }
 
-function nextCandidate(presets: ReadonlyArray<SnoozePresetSetting>): SnoozePresetSetting {
-  const used = new Set(presets.map(snoozePresetId));
+function nextCandidate(presets: ReadonlyArray<SnoozeOptionRow>): SnoozePresetSetting {
+  const used = new Set(presets.map(snoozeOptionRowId));
   return (
-    ADD_CANDIDATES.find((candidate) => !used.has(snoozePresetId(candidate))) ?? {
+    ADD_CANDIDATES.find((candidate) => !used.has(snoozeOptionRowId(candidate))) ?? {
       kind: "after",
       minutes: 60,
     }
@@ -116,11 +122,11 @@ function nextCandidate(presets: ReadonlyArray<SnoozePresetSetting>): SnoozePrese
 
 // Row order is only display order, so it does not make a list differ from the defaults.
 export function sameSnoozePresets(
-  left: ReadonlyArray<SnoozePresetSetting>,
-  right: ReadonlyArray<SnoozePresetSetting>,
+  left: ReadonlyArray<SnoozeOptionRow>,
+  right: ReadonlyArray<SnoozeOptionRow>,
 ) {
-  const ids = (presets: ReadonlyArray<SnoozePresetSetting>) =>
-    presets.map(snoozePresetId).toSorted();
+  const ids = (presets: ReadonlyArray<SnoozeOptionRow>) =>
+    presets.map(snoozeOptionRowId).toSorted();
   return Equal.equals(ids(left), ids(right));
 }
 
@@ -132,10 +138,11 @@ interface KindMemory {
 }
 
 function withWhen(
-  preset: SnoozePresetSetting,
+  preset: SnoozeOptionRow,
   when: string,
   memory: KindMemory,
-): SnoozePresetSetting | null {
+): SnoozeOptionRow | null {
+  if (when === "random") return { kind: "random" };
   if (when === "after") {
     return preset.kind === "after" ? preset : { kind: "after", minutes: memory.minutes };
   }
@@ -152,7 +159,7 @@ export function SnoozePresetsRow() {
   const searchableSetting = useSearchableSetting();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
-  const saved = settings.snoozePresets;
+  const saved = snoozeOptionRows(settings.snoozePresets, settings.snoozeRandomOption);
   const nowMinute = useNowMinute();
   const now = new Date(`${nowMinute}Z`);
   // Edits build on a local draft, so a second edit before the first save echoes back
@@ -169,10 +176,10 @@ export function SnoozePresetsRow() {
   const { presets, keys } = rows;
   const [nextKey, setNextKey] = useState(saved.length);
   // Null forces the next render to adopt the saved value, as after a failed write.
-  const [savedSource, setSavedSource] = useState<ReadonlyArray<SnoozePresetSetting> | null>(saved);
+  const [savedSource, setSavedSource] = useState<ReadonlyArray<SnoozeOptionRow> | null>(saved);
   // Environments disagree, so equal-looking edits and Reset must still write to all of them.
-  const mixed = useScopedSettingsMixed(["snoozePresets"]);
-  const [written, setWritten] = useState<ReadonlyArray<ReadonlyArray<SnoozePresetSetting>>>([]);
+  const mixed = useScopedSettingsMixed(["snoozePresets", "snoozeRandomOption"]);
+  const [written, setWritten] = useState<ReadonlyArray<ReadonlyArray<SnoozeOptionRow>>>([]);
   const freshKeys = (count: number) => {
     setNextKey(nextKey + count);
     return Array.from({ length: count }, (_, index) => nextKey + index);
@@ -187,32 +194,31 @@ export function SnoozePresetsRow() {
       setWritten(reconciled.pending);
     }
   }
-  const save = (
-    snoozePresets: ReadonlyArray<SnoozePresetSetting>,
-    nextKeys: ReadonlyArray<number> = keys,
-  ) => {
-    if (!mixed && Equal.equals(snoozePresets, presets)) return;
-    setRows({ presets: snoozePresets, keys: nextKeys });
-    setWritten((previous) => [...previous, snoozePresets]);
-    updateSettings(
-      { snoozePresets },
-      {
-        onFailed: () => {
-          setWritten([]);
-          setSavedSource(null);
-        },
+  const save = (next: ReadonlyArray<SnoozeOptionRow>, nextKeys: ReadonlyArray<number> = keys) => {
+    if (!mixed && Equal.equals(next, presets)) return;
+    const patch = splitSnoozeOptionRows(next);
+    setRows({ presets: next, keys: nextKeys });
+    // Stored form, so the echo matches however the rows were ordered.
+    setWritten((previous) => [
+      ...previous,
+      snoozeOptionRows(patch.snoozePresets, patch.snoozeRandomOption),
+    ]);
+    updateSettings(patch, {
+      onFailed: () => {
+        setWritten([]);
+        setSavedSource(null);
       },
-    );
+    });
   };
-  const replaceAt = (index: number, next: SnoozePresetSetting) =>
+  const replaceAt = (index: number, next: SnoozeOptionRow) =>
     save(presets.map((preset, candidate) => (candidate === index ? next : preset)));
 
   return (
     <SettingsRow
       serverScoped
-      settingKeys={["snoozePresets"]}
+      settingKeys={["snoozePresets", "snoozeRandomOption"]}
       {...searchableSetting("snooze-options")}
-      description={gt`Choices in every snooze menu, listed soonest first. Weekdays mean the next one after today.`}
+      description={gt`Choices in every snooze menu, listed soonest first. Weekdays mean the next one after today. Random picks a time between the soonest and latest, during the day when it can.`}
       resetAction={
         !mixed && sameSnoozePresets(presets, DEFAULT_SNOOZE_PRESETS) ? null : (
           <SettingResetButton
@@ -248,10 +254,10 @@ export function SnoozePresetsRow() {
 }
 
 function SnoozePresetList(props: {
-  presets: ReadonlyArray<SnoozePresetSetting>;
+  presets: ReadonlyArray<SnoozeOptionRow>;
   keys: ReadonlyArray<number>;
   timestampFormat: Parameters<typeof formatShortTimestamp>[1];
-  onChange: (index: number, preset: SnoozePresetSetting) => void;
+  onChange: (index: number, preset: SnoozeOptionRow) => void;
   onRemove: (index: number) => void;
   onAdd: () => void;
   onSettle: () => void;
@@ -263,9 +269,21 @@ function SnoozePresetList(props: {
   const now = new Date(`${nowMinute}Z`);
   const formatTime = (date: Date) =>
     formatShortTimestamp(date.toISOString(), props.timestampFormat, locale);
+  const stored = splitSnoozeOptionRows(props.presets);
+  const menuPresets = resolveSnoozePresets(
+    now,
+    { presets: stored.snoozePresets, random: stored.snoozeRandomOption, formatTime, locale },
+    m,
+  );
+  const randomRow = menuPresets.find((preset) => preset.id === "random");
   const seenIds = new Set<string>();
   const seenWakes = new Set<string>();
   const previews = props.presets.map((preset) => {
+    if (preset.kind === "random") {
+      return randomRow
+        ? ({ tone: "menu", label: randomRow.label, when: randomRow.whenLabel } as const)
+        : ({ tone: "muted", text: gt`Needs two other options` } as const);
+    }
     const resolved = resolveSnoozePreset(preset, now, formatTime, m, locale);
     if (resolved === null) return { tone: "muted", text: gt`Passed for today` } as const;
     if (seenIds.has(resolved.id)) {
@@ -279,7 +297,6 @@ function SnoozePresetList(props: {
     return { tone: "menu", label: resolved.label, when: resolved.whenLabel } as const;
   });
 
-  const menuPresets = resolveSnoozePresets(now, { presets: props.presets, formatTime, locale }, m);
   const repeatedLabels = new Set(
     menuPresets
       .map((preset) => preset.label)
@@ -313,7 +330,11 @@ function SnoozePresetList(props: {
             aria-label={gt`Snooze option ${{ number: index + 1 }}`}
             className="flex flex-wrap items-center gap-2"
           >
-            <SnoozePresetFields preset={preset} onChange={(next) => props.onChange(index, next)} />
+            <SnoozePresetFields
+              preset={preset}
+              randomTaken={stored.snoozeRandomOption && preset.kind !== "random"}
+              onChange={(next) => props.onChange(index, next)}
+            />
             <div className="ml-auto flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
               {preview.tone === "menu" ? (
                 <span className="truncate">
@@ -366,14 +387,16 @@ function SnoozePresetList(props: {
 }
 
 function SnoozePresetFields(props: {
-  preset: SnoozePresetSetting;
-  onChange: (preset: SnoozePresetSetting) => void;
+  preset: SnoozeOptionRow;
+  /** Another row is Random; the setting holds one. */
+  randomTaken: boolean;
+  onChange: (preset: SnoozeOptionRow) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
   const { preset, onChange } = props;
-  const when = preset.kind === "after" ? "after" : preset.day;
+  const when: When = preset.kind === "at" ? preset.day : preset.kind;
   // Switching between a duration and a set time keeps the other kind's last value, so a
   // misclick on "When" can be undone without retyping it.
   const [memory, setMemory] = useState<KindMemory>({ minutes: 60, time: "09:00" });
@@ -385,13 +408,11 @@ function SnoozePresetFields(props: {
         onValueChange={(value) => {
           const next = value === null ? null : withWhen(preset, value, memory);
           if (!next) return;
-          if (next.kind !== preset.kind) {
-            setMemory(
-              preset.kind === "after"
-                ? { ...memory, minutes: preset.minutes }
-                : { ...memory, time: preset.time },
-            );
+          if (preset.kind === "after" && next.kind !== "after") {
+            setMemory({ ...memory, minutes: preset.minutes });
           }
+          if (preset.kind === "at" && next.kind !== "at")
+            setMemory({ ...memory, time: preset.time });
           onChange(next);
         }}
       >
@@ -399,14 +420,14 @@ function SnoozePresetFields(props: {
           <SelectValue />
         </SelectTrigger>
         <SelectPopup>
-          {WHEN_VALUES.map((value) => (
+          {WHEN_VALUES.filter((value) => value !== "random" || !props.randomTaken).map((value) => (
             <SelectItem hideIndicator key={value} value={value}>
               {whenLabel(value, m, locale)}
             </SelectItem>
           ))}
         </SelectPopup>
       </Select>
-      {preset.kind === "after" ? (
+      {preset.kind === "random" ? null : preset.kind === "after" ? (
         <DurationFields
           minutes={preset.minutes}
           onChange={(minutes) => onChange({ ...preset, minutes })}

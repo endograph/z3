@@ -46,7 +46,7 @@ export interface StoredCacheRow {
 export interface HomeRow {
   readonly environmentId: EnvironmentId;
   readonly payload: string;
-  /** JSON of `[hideTaggedThreads, hiddenThreadTags, threadGroupsEnabled, snoozePresets]`, null where not set. */
+  /** JSON of `[hideTaggedThreads, hiddenThreadTags, threadGroupsEnabled, snoozePresets, snoozeRandomOption]`, null where not set. */
   readonly listSettings: string;
   /** As stored with the config, in any JSON type; null if another app version stored it. */
   readonly configDigest: unknown;
@@ -233,7 +233,8 @@ export function readHomeRowsSync(
              '$.config.settings.hideTaggedThreads',
              '$.config.settings.hiddenThreadTags',
              '$.config.settings.threadGroupsEnabled',
-             '$.config.settings.snoozePresets'
+             '$.config.settings.snoozePresets',
+             '$.config.settings.snoozeRandomOption'
            ) AS listSettings,
            CASE WHEN config.schema_version = ? THEN json_extract(config.payload, '$.digest') END
              AS configDigest

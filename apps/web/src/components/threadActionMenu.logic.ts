@@ -264,6 +264,7 @@ export const THREAD_ACTION_SHORTCUTS: Partial<Record<ThreadActionMenuId, Keybind
   unpin: "thread.pin",
   "regenerate-title": "thread.regenerateTitle",
   "mark-unread": "thread.toggleRead",
+  "snooze:random": "thread.snoozeRandom",
 };
 
 function withShortcutDetails(

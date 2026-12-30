@@ -1,1 +1,12 @@
-{ "added": {}, "changed": {}, "removed": [] }
+{
+  "added": {
+    "14b17ca721181383": "Choices in every snooze menu, listed soonest first. Weekdays mean the next one after today. Random picks a time between the soonest and latest, during the day when it can.",
+    "626fb172e89e6fbe": "Thread: Snooze at Random",
+    "9dd7e2ff978102d6": "Needs two other options",
+    "c5e52435710be245": "Snoozing at random needs two snooze options to pick between.",
+    "f2c8881fc8c8661d": "snooze presets times later tonight tomorrow next week remind random",
+    "f866ba54c717850a": "Random"
+  },
+  "changed": {},
+  "removed": ["e5ff1b8fe8ba62ee", "f1057208d1899124"]
+}
