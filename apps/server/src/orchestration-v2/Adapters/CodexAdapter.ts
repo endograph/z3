@@ -34,6 +34,7 @@ import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapsh
 import type { CodexEffectiveRuntime } from "../../provider/CodexManagedRuntime.ts";
 import { classifyCodexManagedError } from "../../provider/CodexManagedErrors.ts";
 import {
+  addCommonsSkills,
   buildCodexInitializeParams,
   codexAppServerEnvironment,
   codexDefaultReasoningEffortOverride,
@@ -2547,6 +2548,7 @@ export const createCodexAdapter = Effect.fn("CodexAdapter.createCodexAdapter")(f
     | "compatibility"
     | "models"
     | "skillNamesByCwd"
+    | "commonsSkills"
   > = {},
 ) {
   const clientFactory = yield* CodexAppServerClientFactory;
@@ -2617,6 +2619,8 @@ export interface CodexAdapterOptions {
   readonly models?: Effect.Effect<ReadonlyArray<ServerProviderModel>>;
   /** Enabled skills per workspace, shared with the driver's scan for the composer. */
   readonly skillNamesByCwd?: Map<string, ReadonlySet<string>>;
+  /** See `CommonsSkills.pluginDirectory`. */
+  readonly commonsSkills?: string | undefined;
   readonly resolveRuntime?: Effect.Effect<CodexEffectiveRuntime, ProviderSetupError, Scope.Scope>;
   readonly compatibility?: (
     version: string,
@@ -2844,6 +2848,13 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               });
             if (refused) return yield* refused;
             yield* client.notify("initialized", undefined);
+            if (adapterOptions.commonsSkills !== undefined) {
+              yield* addCommonsSkills(
+                client,
+                adapterOptions.commonsSkills,
+                input.runtimePolicy.cwd,
+              );
+            }
             // Nothing waits for this lookup. Until it ends, the program counts as not replaced.
             if (client.watchProgram !== undefined) {
               yield* client.watchProgram.pipe(
