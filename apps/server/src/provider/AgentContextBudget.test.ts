@@ -28,6 +28,7 @@ import * as DeviceService from "../device/DeviceService.ts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as Multiplayer from "../multiplayer/Multiplayer.ts";
 import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
+import * as PersonalAccounts from "../multiplayer/PersonalAccounts.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as EnvironmentThemeService from "../environmentTheme.ts";
 import * as HomeWidgets from "../homeWidgets.ts";
@@ -317,6 +318,7 @@ const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provide(PullRequestSyncReactor.layer),
   Layer.provide(
     Multiplayer.layer.pipe(
+      Layer.provide(PersonalAccounts.layer),
       Layer.provide(MultiplayerStore.layer),
       Layer.provide(EnvironmentAuth.layer),
     ),
