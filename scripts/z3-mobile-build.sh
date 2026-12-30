@@ -1,0 +1,1 @@
+../z3/scripts/z3-mobile-build.sh
