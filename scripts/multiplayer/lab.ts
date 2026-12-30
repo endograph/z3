@@ -256,7 +256,7 @@ export class Lab {
   async share() {
     this.members.set("alice", OWNER_MEMBER_ID);
     this.signIn("alice");
-    await this.start("--commons");
+    await this.start("--commons", "--public-url", "none");
     const owner = await this.owner("A");
     await owner.run({ type: "name.set", name: "Alice" });
     return owner;

@@ -1,3 +1,4 @@
+import { EMAIL_NEEDS_ADDRESS } from "@t3tools/client-runtime/commons-share";
 import { COMMONS_LINK_NOTE } from "@t3tools/client-runtime/member-join";
 import {
   memberLinkDescription,
@@ -44,9 +45,7 @@ export function CommonsLinksSection({ environmentId }: { readonly environmentId:
         />
       </GroupedSection>
       <Note>{m(COMMONS_LINK_NOTE)}</Note>
-      {access?.emailOriginMissing ? (
-        <Note>{m(msg`Set T3CODE_EMAIL_ORIGINS on the server to enable email sign-in.`)}</Note>
-      ) : null}
+      {access?.emailOriginMissing ? <Note>{m(EMAIL_NEEDS_ADDRESS)}</Note> : null}
       {people.apps.map((app) => (
         <GroupedSection key={app.sessionId}>
           <GroupedRow

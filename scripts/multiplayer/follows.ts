@@ -247,7 +247,7 @@ try {
   await shared.stop();
   await until("unreachable", () => followOf(mine, plan)?.status === "unreachable", 120);
   check("the app is told", true);
-  await shared.start("--commons");
+  await shared.start("--commons", "--public-url", "none");
   const back = await shared.owner("A again");
   await back.send(plan, "SAY Said after the restart.");
   await back.settled(plan, 5);

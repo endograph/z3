@@ -25,9 +25,11 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import type { AuthenticatedSession } from "../auth/EnvironmentAuth.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ServerConfig from "../config.ts";
 import { commentsTable } from "./appComments.ts";
 import { CurrentPerson, type Person, runAs } from "./CurrentPerson.ts";
 import { grantTables, revokeGrants } from "./grants.ts";
+import { alreadyUsed, NEEDS_PUBLIC_URL } from "./publicUrl.ts";
 import { inviteTables, invitedThreads, isInvitedId } from "./threadInvites.ts";
 
 const MEMBER_SUBJECT_PREFIX = "member:";
@@ -116,7 +118,7 @@ const createTables = Effect.fn("MultiplayerStore.createTables")(function* (
         PRIMARY KEY (member_id, thread_id))`,
       `CREATE TABLE IF NOT EXISTS shared_environment (
         id INTEGER PRIMARY KEY CHECK (id = 1), instructions TEXT NOT NULL DEFAULT '',
-        purpose TEXT NOT NULL DEFAULT '')`,
+        purpose TEXT NOT NULL DEFAULT '', public_url TEXT)`,
       `CREATE TABLE IF NOT EXISTS shared_members (
         id TEXT PRIMARY KEY, name TEXT NOT NULL, removed INTEGER NOT NULL DEFAULT 0)`,
       `CREATE TABLE IF NOT EXISTS shared_threads (thread_id TEXT PRIMARY KEY, member_id TEXT NOT NULL)`,
@@ -152,16 +154,22 @@ const createTables = Effect.fn("MultiplayerStore.createTables")(function* (
   if (!columns.some(({ name }) => name === "purpose")) {
     yield* sql`ALTER TABLE shared_environment ADD COLUMN purpose TEXT NOT NULL DEFAULT ''`;
   }
+  // NULL until its owner names the addresses. Empty says that it has none.
+  if (!columns.some(({ name }) => name === "public_url")) {
+    yield* sql`ALTER TABLE shared_environment ADD COLUMN public_url TEXT`;
+  }
 });
 
 /** Makes this environment a commons, for good. `startShared` decides whether it may be. */
 export const recordShared = Effect.fn("MultiplayerStore.recordShared")(function* (
   sql: SqlClient.SqlClient,
+  publicOrigins?: ReadonlyArray<string>,
 ) {
   yield* createTables(sql);
   yield* sql.withTransaction(
     Effect.andThen(
-      sql`INSERT INTO shared_environment (id) VALUES (1)`,
+      sql`INSERT INTO shared_environment (id, public_url)
+        VALUES (1, ${publicOrigins?.join(",") ?? null})`,
       sql`INSERT INTO shared_members (id, name) VALUES (${OWNER_MEMBER_ID}, 'Owner')`,
     ),
   );
@@ -171,14 +179,16 @@ export const recordShared = Effect.fn("MultiplayerStore.recordShared")(function*
 export const startShared = Effect.fn("MultiplayerStore.startShared")(function* (
   sql: SqlClient.SqlClient,
   baseDir: string,
+  publicOrigins: ReadonlyArray<string> | undefined,
 ) {
   yield* createTables(sql);
   if ((yield* sql`SELECT 1 FROM shared_environment`).length > 0) return null;
   const threads = yield* sql`SELECT 1 FROM orchestration_v2_projection_threads LIMIT 1`;
   if (threads.length > 0) {
-    return `Someone already works in ${baseDir}, so it cannot become a commons. Use a machine of its own for that, or another --base-dir.`;
+    return alreadyUsed(baseDir);
   }
-  yield* recordShared(sql);
+  if (publicOrigins === undefined) return NEEDS_PUBLIC_URL;
+  yield* recordShared(sql, publicOrigins);
   return null;
 });
 
@@ -192,10 +202,29 @@ const make = Effect.gen(function* () {
   const [environment] = yield* sql<{
     instructions: string;
     purpose: string;
-  }>`SELECT instructions, purpose FROM shared_environment`;
+    public_url: string | null;
+  }>`SELECT instructions, purpose, public_url FROM shared_environment`;
   const isShared = environment !== undefined;
   let instructions = environment?.instructions ?? "";
   let purpose = environment?.purpose ?? "";
+  // Tests build this without a server.
+  const given = Option.getOrUndefined(
+    yield* Effect.serviceOption(ServerConfig.ServerConfig),
+  )?.publicUrl;
+  let publicOrigins: ReadonlyArray<string> | undefined = environment?.public_url
+    ?.split(",")
+    .filter((origin) => origin !== "");
+  if (isShared && given !== undefined) {
+    if (publicOrigins === undefined || given.replacesRecorded) {
+      publicOrigins = given.origins;
+      yield* sql`UPDATE shared_environment SET public_url = ${given.origins.join(",")}`;
+    } else if (publicOrigins.join(",") !== given.origins.join(",")) {
+      const named = (origins: ReadonlyArray<string>) => origins.join(",") || "none";
+      yield* Effect.logWarning(
+        `This commons keeps its recorded address, ${named(publicOrigins)}, and ignores T3CODE_PUBLIC_URL, ${named(given.origins)}. To change it, start it once with --public-url.`,
+      );
+    }
+  }
 
   const members = new Map<MemberId, StoredMember>();
   for (const row of yield* sql<{
@@ -382,6 +411,7 @@ const make = Effect.gen(function* () {
       yield* sql`UPDATE shared_environment SET instructions = ${text}`;
       yield* peopleChanged;
     }, Effect.orDie),
+    publicOrigins: () => publicOrigins,
     purpose: () => purpose,
     setPurpose: Effect.fn("MultiplayerStore.setPurpose")(function* (text) {
       purpose = text;
@@ -478,6 +508,8 @@ export class MultiplayerStore extends Context.Service<
     readonly isShared: () => boolean;
     readonly instructions: () => string;
     readonly setInstructions: (text: string) => Effect.Effect<void>;
+    /** The addresses people open a commons at. Undefined until its owner has named them. */
+    readonly publicOrigins: () => ReadonlyArray<string> | undefined;
     /** What the commons is for. No agent session gets it; empty when the owner wrote none. */
     readonly purpose: () => string;
     readonly setPurpose: (text: string) => Effect.Effect<void>;

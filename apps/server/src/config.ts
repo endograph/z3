@@ -104,6 +104,14 @@ export class ServerConfig extends Context.Service<
     readonly devAllowedOrigins: ReadonlyArray<string>;
     readonly noBrowser: boolean;
     readonly memberOwnerConfigured?: boolean;
+    /** From `--public-url` or `T3CODE_PUBLIC_URL`. No origins means `none`. */
+    readonly publicUrl?:
+      | {
+          readonly origins: ReadonlyArray<string>;
+          /** Only the flag does. A service sets the variable on every start. */
+          readonly replacesRecorded: boolean;
+        }
+      | undefined;
     readonly startupPresentation: StartupPresentation;
     readonly desktopBootstrapToken: string | undefined;
     readonly desktopBootstrapSecret?: string | undefined;
