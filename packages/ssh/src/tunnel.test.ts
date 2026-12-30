@@ -1,4 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Runs the generated runner in a real shell.
+import * as Distribution from "@t3tools/shared/distribution";
+import { vi } from "vite-plus/test";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeHttp from "node:http";
@@ -134,6 +136,56 @@ describe("ssh tunnel scripts", () => {
       SshTunnel.buildRemoteT3RunnerScript(ARCHIVE),
       "T3_ARCHIVE_VERSION='1.2.3-preview.20260911.4'",
     );
+  });
+
+  it("borrows a running Z3 server and never runs a stock helper or archive on its data", () => {
+    using _features = vi.spyOn(Distribution, "hasFeature").mockReturnValue(false);
+    const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "z3-ssh-"));
+    try {
+      const base = NodePath.join(home, ".t3");
+      const data = NodePath.join(base, "userdata");
+      const runtime = NodePath.join(base, "runtime", "versions", ARCHIVE.archiveVersion);
+      NodeFS.mkdirSync(data, { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(data, "z3-server"), "");
+      const run = (script: string, ...args: string[]) =>
+        NodeChildProcess.spawnSync("sh", ["-s", "--", ...args], {
+          input: script,
+          encoding: "utf8",
+          env: { HOME: home, T3CODE_HOME: base, PATH: "/usr/bin:/bin" },
+        });
+      const launch = SshTunnel.buildRemoteLaunchScript({
+        ...ARCHIVE,
+        releaseBaseUrl: "http://127.0.0.1:1",
+      });
+      const stopped = run(launch, "test");
+      assert.equal(stopped.status, 1);
+      assert.include(stopped.stderr, "Start the Z3 server");
+      assert.deepEqual(NodeFS.readdirSync(base), ["userdata"]);
+      NodeFS.mkdirSync(runtime, { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(runtime, ".install-complete"), ARCHIVE.archiveVersion);
+      NodeFS.writeFileSync(NodePath.join(runtime, "t3"), "#!/bin/sh\necho stock\n", {
+        mode: 0o755,
+      });
+      const runner = SshTunnel.buildRemoteT3RunnerScript(ARCHIVE);
+      for (const arg of ["serve", "__ssh-helper", "auth"])
+        assert.include(run(runner, arg).stderr, "Start the Z3 server");
+      NodeFS.writeFileSync(
+        NodePath.join(data, "server-runtime.json"),
+        JSON.stringify({ pid: process.pid, port: 4888, origin: "http://127.0.0.1:4888" }),
+      );
+      assert.include(run(launch, "test").stdout, '"serverKind":"external"');
+      NodeFS.rmSync(data, { recursive: true });
+      NodeFS.mkdirSync(data);
+      NodeFS.writeFileSync(
+        NodePath.join(data, "statev2.sqlite"),
+        "CREATE TABLE shared_environment (",
+      );
+      assert.include(run(launch, "test").stderr, "Start the Z3 server");
+      NodeFS.rmSync(data, { recursive: true });
+      assert.equal(run(runner, "serve").stdout, "stock\n");
+    } finally {
+      NodeFS.rmSync(home, { recursive: true, force: true });
+    }
   });
 
   it("names a mirror without its credentials when its download fails", () => {

@@ -7,6 +7,7 @@ import {
   DESKTOP_READINESS_PROOF_PATH,
   isValidDesktopReadinessProof,
 } from "@t3tools/shared/desktopReadinessProof";
+import { hasFeature } from "@t3tools/shared/distribution";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -649,9 +650,11 @@ const resolveWslStartConfig = Effect.fn("desktop.backendConfiguration.resolveWsl
     WSL_RUNTIME_ARCHIVE_HASH_NAME,
   );
 
-  const hasArchive = environment.isPackaged
-    ? yield* fileSystem.exists(archivePath).pipe(Effect.orElseSucceed(() => false))
-    : false;
+  // The optional Linux archive can be a stock release. The mounted tree belongs to this app.
+  const hasArchive =
+    environment.isPackaged && hasFeature("serverUpdates")
+      ? yield* fileSystem.exists(archivePath).pipe(Effect.orElseSucceed(() => false))
+      : false;
   const archiveHash = hasArchive
     ? yield* fileSystem.readFileString(archiveHashPath).pipe(
         Effect.map(parseWslRuntimeArchiveHash),
