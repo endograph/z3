@@ -27,6 +27,7 @@ import {
   type MultiplayerPeople,
   OWNER_MEMBER_ID,
 } from "@t3tools/contracts/multiplayer";
+import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -50,8 +51,11 @@ import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
+import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import { runAs } from "./CurrentPerson.ts";
 import * as MultiplayerStore from "./MultiplayerStore.ts";
+import * as PersonalAccounts from "./PersonalAccounts.ts";
 
 /** Everything needed to work together, and nothing that configures or shares the environment. */
 export const MEMBER_SCOPES: ReadonlyArray<AuthEnvironmentScope> = [
@@ -102,6 +106,9 @@ export const layer = Layer.effect(
     const sessionStore = yield* SessionStore.SessionStore;
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const terminals = yield* TerminalManager.TerminalManager;
+    const accounts = yield* PersonalAccounts.PersonalAccounts;
+    const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
+    const providerAuth = yield* ProviderAuthService.ProviderAuthService;
     const environment = yield* ServerEnvironment.ServerEnvironment;
     const emailConfigured =
       (yield* Config.String("T3CODE_EMAIL_ATTESTER_URL").pipe(Config.withDefault(""))) !== "";
@@ -325,17 +332,39 @@ export const layer = Layer.effect(
       );
     });
 
+    /** Deleting a sign-in's folder leaves what its CLI keeps elsewhere, such as in the macOS keychain. */
+    const signOut = (all: ReadonlyArray<ProviderInstance>) =>
+      Effect.forEach(
+        all.filter((instance) => instance.auth !== undefined),
+        ({ instanceId }) =>
+          providerAuth
+            .logout({ instanceId })
+            .pipe(Effect.timeout("10 seconds"), Effect.ignoreCause),
+        { concurrency: "unbounded", discard: true },
+      );
+
     const remove = Effect.fn("Multiplayer.remove")(function* (memberId: MemberId) {
       const member = store.member(memberId);
       if (member === undefined || memberId === OWNER_MEMBER_ID) {
         return yield* fail("That person is not a member.");
       }
+      const asThem = runAs(store.personOf(memberId));
+      const signIns = yield* instances.listInstances.pipe(asThem);
       // First, so nothing new can start while the rest is stopped.
       yield* store.saveMember({ ...member, removed: true });
       const notRevoked = Effect.mapError(() =>
         fail(`Could not sign out ${member.name}'s devices. Remove them again.`),
       );
       yield* cutOff(memberId).pipe(notRevoked);
+      yield* stopWork(memberId).pipe(asThem);
+      yield* signOut(signIns).pipe(asThem);
+      yield* accounts
+        .remove(memberId)
+        .pipe(
+          Effect.mapError(() =>
+            fail(`Could not delete ${member.name}'s sign-ins from this computer.`),
+          ),
+        );
       // A pairing link redeemed during the first pass has a session by now.
       yield* cutOff(memberId).pipe(notRevoked);
     });
