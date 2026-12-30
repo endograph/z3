@@ -1341,6 +1341,8 @@ function ThreadListRowView(props: ThreadRowData) {
     displayedPresets: RowSnoozePresets,
   ): void | Promise<boolean> => {
     switch (id) {
+      case "toggle-bot":
+        return Actions.toggleBot(thread);
       case "select":
         context.onStartMultiSelect(thread);
         return;
@@ -1531,6 +1533,7 @@ function ThreadListRowView(props: ThreadRowData) {
       threadGroups,
       resolve: m,
     });
+    if (canOperate && !triageOnly) menu.push({ ...Actions.botAction(thread), systemImage: "cpu" });
     return triageOnly ? filterMenu(menu, (id) => TRIAGE_ACTION_IDS.has(id)) : menu;
   };
 

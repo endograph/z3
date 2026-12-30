@@ -129,6 +129,7 @@ import type { TerminalMetadataStreamEvent } from "@t3tools/contracts/terminal";
 import { OrchestrationSearchThreadsError } from "@t3tools/contracts/threadSearch";
 import { WorkflowRequestError } from "@t3tools/contracts/workflow";
 import { SaveThreadAvatarError } from "@t3tools/contracts/threadAvatarTag";
+import { ThreadSummarizeStatusError } from "@t3tools/contracts/botThreads";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- A synchronous digest inside the pure provider mapping.
 import * as NodeCrypto from "node:crypto";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
@@ -186,6 +187,8 @@ import * as HomeWidgets from "./homeWidgets.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ThreadManagementService from "./orchestration-v2/ThreadManagementService.ts";
+import { getSharedThreadStatusSummarizer } from "./orchestration-v2/ThreadStatusSummaryService.ts";
+import * as TextGeneration from "./textGeneration/TextGeneration.ts";
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
 import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
 import * as McpAppRequests from "./mcpApps/McpAppRequests.ts";
@@ -3542,6 +3545,20 @@ const layerWsRpc = (
         const storageCleanup = yield* StorageCleanup.StorageCleanup;
         const databaseStorage = yield* DatabaseStorage.DatabaseStorage;
         const serverSettings = yield* ServerSettings.ServerSettingsService;
+        const textGenerationOption = yield* Effect.serviceOption(TextGeneration.TextGeneration);
+        const fileSystem = yield* FileSystem.FileSystem;
+        const pathService = yield* Path.Path;
+        const summarizeThreadStatus = Option.isSome(textGenerationOption)
+          ? getSharedThreadStatusSummarizer({
+              threads: threadManagement,
+              projects: projectService,
+              serverSettings,
+              textGeneration: textGenerationOption.value,
+              fileSystem,
+              path: pathService,
+              stateDir: config.stateDir,
+            })
+          : null;
         const peerLinks = yield* PeerLinks.PeerLinks;
         const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
         const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
@@ -4965,6 +4982,14 @@ const layerWsRpc = (
               return { assetId };
             },
           ),
+          [WS_METHODS.threadSummarizeStatus]: (input) =>
+            summarizeThreadStatus === null
+              ? Effect.fail(
+                  new ThreadSummarizeStatusError({
+                    message: "Text generation is unavailable on this server.",
+                  }),
+                )
+              : summarizeThreadStatus(input),
           [WS_METHODS.subscribeVcsBranch]: (input) =>
             vcsStatusBroadcaster.streamBranchStatus(input),
           [WS_METHODS.vcsRefreshBranch]: (input) =>

@@ -47,6 +47,7 @@ import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import { RecentThreadSwitcher } from "./recentThreads/RecentThreadSwitcher";
 import ThreadSidebar from "./Sidebar";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
+import { SidebarStatusDialogs } from "./sidebar/StatusRailPopover";
 import { isAppModalPage } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
 import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
@@ -496,7 +497,7 @@ export function AppSidebarLayout({
         style={sidebarProviderStyle}
       >
         {showSidebar ? (
-          <>
+          <SidebarStatusDialogs>
             <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />
             <Sidebar
               side="left"
@@ -520,7 +521,7 @@ export function AppSidebarLayout({
               {threadSidebar}
               <SidebarRail onDoubleClick={resetSidebarWidth} />
             </Sidebar>
-          </>
+          </SidebarStatusDialogs>
         ) : null}
         {children}
         <BackgroundThreadAnnouncer />

@@ -1,3 +1,4 @@
+import { isBotThread, planBotTagChanges } from "@t3tools/contracts/botThreads";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -602,6 +603,48 @@ export async function unpinThread(input: Thread) {
     return false;
   }
   offerUndo(thread, "Unpinned", claim, plan, sequence);
+  return true;
+}
+
+export function botAction(thread: Thread) {
+  return {
+    id: "toggle-bot",
+    title: isBotThread(thread.source.tags) ? m(msg("Unmark as bot")) : m(msg("Mark as bot")),
+  };
+}
+
+export async function toggleBot(input: Thread) {
+  const thread = liveThread(input);
+  const title = m(msg("Could not update bot status"));
+  if (!checkPermission(thread, title)) return false;
+  const tags = thread.source.tags;
+  const mark = !isBotThread(tags);
+  for (const change of planBotTagChanges(tags, mark)) {
+    const result = await runAtomCommand(
+      appAtomRegistry,
+      threadEnvironment.setTag,
+      {
+        environmentId: thread.environmentId,
+        input: { threadId: thread.id, tag: change.tag, tagged: change.tagged },
+      },
+      { reportFailure: false },
+    );
+    if (result._tag !== "Success") {
+      alert(
+        title,
+        m(msg("The thread's server didn't accept the change. Try again when it's connected.")),
+      );
+      return false;
+    }
+  }
+  const config = appAtomRegistry.get(environmentServerConfigsAtom).get(thread.environmentId);
+  if (
+    mark &&
+    thread.autoSettleDisabledAt == null &&
+    config?.environment.capabilities.threadAutoSettleOptOut
+  ) {
+    return setThreadAutoSettle(thread, false);
+  }
   return true;
 }
 

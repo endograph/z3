@@ -18,6 +18,11 @@ import {
   SaveThreadAvatarResult,
 } from "./threadAvatarTag.ts";
 import {
+  ThreadSummarizeStatusError,
+  ThreadSummarizeStatusInput,
+  ThreadSummarizeStatusResult,
+} from "./botThreads.ts";
+import {
   McpAppCallToolInput,
   McpAppCallToolResult,
   McpAppReadResourceInput,
@@ -578,6 +583,7 @@ export const WS_METHODS = {
   assetsCreateUrl: "assets.createUrl",
   assetsPersistChatAttachments: "assets.persistChatAttachments",
   assetsSaveThreadAvatar: "assets.saveThreadAvatar",
+  threadSummarizeStatus: "thread.summarizeStatus",
   attachmentsCreateUploadUrl: "attachments.createUploadUrl",
   attachmentsDelete: "attachments.delete",
 
@@ -2017,6 +2023,12 @@ const WsAssetsSaveThreadAvatarRpc = Rpc.make(WS_METHODS.assetsSaveThreadAvatar, 
   error: Schema.Union([SaveThreadAvatarError, EnvironmentAuthorizationError]),
 });
 
+const WsThreadSummarizeStatusRpc = Rpc.make(WS_METHODS.threadSummarizeStatus, {
+  payload: ThreadSummarizeStatusInput,
+  success: ThreadSummarizeStatusResult,
+  error: Schema.Union([ThreadSummarizeStatusError, EnvironmentAuthorizationError]),
+});
+
 const WsAttachmentsCreateUploadUrlRpc = Rpc.make(WS_METHODS.attachmentsCreateUploadUrl, {
   payload: AttachmentCreateUploadUrlInput,
   success: AttachmentCreateUploadUrlResult,
@@ -3020,6 +3032,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsAssetsCreateUrlRpc,
   WsAssetsPersistChatAttachmentsRpc,
   WsAssetsSaveThreadAvatarRpc,
+  WsThreadSummarizeStatusRpc,
   WsAttachmentsCreateUploadUrlRpc,
   WsAttachmentsDeleteRpc,
   WsMcpAppsCallToolRpc,

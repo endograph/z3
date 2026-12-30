@@ -19,6 +19,7 @@ import {
   listThreadAvatarTags,
   type ThreadAvatar,
 } from "@t3tools/contracts/threadAvatarTag";
+import { planBotTagChanges } from "@t3tools/contracts/botThreads";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -676,6 +677,35 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
             })
             .pipe(Effect.mapError(dispatchFailure));
           sequence = added.sequence;
+        }
+        return { sequence };
+      }
+      if (input.action === "mark_bot" || input.action === "unmark_bot") {
+        // foxnet first-class bots: `bot` tag (clearing legacy `group:bots`) and disable auto-settle on mark.
+        const isBot = input.action === "mark_bot";
+        let sequence = 0;
+        for (const change of planBotTagChanges(projection.thread.tags, isBot)) {
+          const result = yield* threads
+            .dispatch({
+              commandId: yield* newCommandId(),
+              threadId: projection.thread.id,
+              type: "thread.tag.set",
+              tag: change.tag,
+              tagged: change.tagged,
+            })
+            .pipe(Effect.mapError(dispatchFailure));
+          sequence = result.sequence;
+        }
+        if (isBot && projection.thread.autoSettleDisabledAt == null) {
+          const autoSettleResult = yield* threads
+            .dispatch({
+              commandId: yield* newCommandId(),
+              threadId: projection.thread.id,
+              type: "thread.auto-settle.set",
+              enabled: false,
+            })
+            .pipe(Effect.mapError(dispatchFailure));
+          sequence = autoSettleResult.sequence;
         }
         return { sequence };
       }
