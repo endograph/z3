@@ -1,6 +1,28 @@
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
-import { resolveSnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
+import { resolveSnoozePreset, snoozePresetId } from "@t3tools/client-runtime/state/thread-settled";
 import * as Equal from "effect/Equal";
+
+/** An editor row. Random is stored in its own setting so older clients still decode the presets. */
+export type SnoozeOptionRow = SnoozePresetSetting | { readonly kind: "random" };
+
+export function snoozeOptionRowId(row: SnoozeOptionRow): string {
+  return row.kind === "random" ? "random" : snoozePresetId(row);
+}
+
+/** The rows for stored settings, Random last. */
+export function snoozeOptionRows(
+  presets: ReadonlyArray<SnoozePresetSetting>,
+  random: boolean,
+): ReadonlyArray<SnoozeOptionRow> {
+  return random ? [...presets, { kind: "random" }] : presets;
+}
+
+export function splitSnoozeOptionRows(rows: ReadonlyArray<SnoozeOptionRow>) {
+  return {
+    snoozePresets: rows.filter((row): row is SnoozePresetSetting => row.kind !== "random"),
+    snoozeRandomOption: rows.some((row) => row.kind === "random"),
+  };
+}
 
 /**
  * Reads a server value against the editor's writes still in flight. Matching one acknowledges
@@ -18,17 +40,18 @@ export function reconcileSnoozeDraft<T>(
 
 /**
  * Orders editor rows the way the menu lists them: soonest wake first, with options that
- * have no wake right now (a passed "Today") last. Ties keep their current order.
+ * have no fixed wake right now (a passed "Today", Random) last. Ties keep their current order.
  */
 export function sortSnoozeRows<K>(
-  presets: ReadonlyArray<SnoozePresetSetting>,
+  presets: ReadonlyArray<SnoozeOptionRow>,
   keys: ReadonlyArray<K>,
   now: Date,
-): { readonly presets: ReadonlyArray<SnoozePresetSetting>; readonly keys: ReadonlyArray<K> } {
+): { readonly presets: ReadonlyArray<SnoozeOptionRow>; readonly keys: ReadonlyArray<K> } {
   const order = presets
     .map((preset, index) => ({
       index,
-      wake: resolveSnoozePreset(preset, now)?.snoozedUntil ?? null,
+      wake:
+        preset.kind === "random" ? null : (resolveSnoozePreset(preset, now)?.snoozedUntil ?? null),
     }))
     .toSorted((a, b) =>
       a.wake === b.wake ? 0 : a.wake === null ? 1 : b.wake === null ? -1 : a.wake < b.wake ? -1 : 1,
@@ -45,10 +68,10 @@ export function sortSnoozeRows<K>(
  */
 export function carrySnoozeRowKeys<K>(
   current: {
-    readonly presets: ReadonlyArray<SnoozePresetSetting>;
+    readonly presets: ReadonlyArray<SnoozeOptionRow>;
     readonly keys: ReadonlyArray<K>;
   },
-  next: ReadonlyArray<SnoozePresetSetting>,
+  next: ReadonlyArray<SnoozeOptionRow>,
   freshKeys: (count: number) => ReadonlyArray<K>,
 ): ReadonlyArray<K> {
   const claimed = new Set<number>();
