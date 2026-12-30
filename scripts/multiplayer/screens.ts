@@ -47,11 +47,25 @@ const alsoDarkAndNarrow = async (page: Page, name: string) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.waitForTimeout(500 * patience);
 };
+/** A link into a commons asks first whether to use the app. */
+const useBrowser = (page: Page) => page.getByRole("button", { name: /^Use the browser/ }).click();
+const explore = async (page: Page) => {
+  await page.getByRole("button", { name: "Explore", exact: true }).click();
+  await page.getByRole("link", { name: "Open environment" }).waitFor();
+};
 const openEnvironment = async (page: Page) => {
-  await page.getByTestId("environments-row").click();
-  await page.getByRole("menuitem").first().click();
+  await explore(page);
+  await page.getByRole("link", { name: "Open environment" }).click();
   await page.waitForURL(({ pathname }) => pathname === `/environments/${environmentId}`);
   await page.getByTestId("environment-thread").first().waitFor();
+};
+/** The offer to add a phone lies over the page's own buttons. */
+const openPage = async (person: string) => {
+  const page = await open(person);
+  await page.addLocatorHandler(page.getByText("Want this on your phone?"), () =>
+    page.getByRole("button", { name: "Dismiss notification" }).first().click(),
+  );
+  return page;
 };
 const row = (page: Page, title: string, mine = false) =>
   page
@@ -106,15 +120,11 @@ try {
   let script = await lab.owner("Lab script");
   await begin(script);
 
-  let alice = await open("alice");
+  let alice = await openPage("alice");
   const link = await script.run({ type: "device.link" });
   await alice.goto(`${lab.origin}/pair#token=${link.token}`);
   await alice.getByText("Plan the demo").first().waitFor();
   await shot(alice, "alice-personal");
-  expect(
-    "one personal environment needs no environments row",
-    (await alice.getByTestId("environments-row").count()) === 0,
-  );
   await alice.goto(`${lab.origin}/environments/${environmentId}`);
   await row(alice, "Second topic", true).waitFor();
   await shot(alice, "alice-personal-environment-page");
@@ -165,12 +175,14 @@ try {
 
   // What the owner is called until they say otherwise.
   await script.run({ type: "name.set", name: "Owner" });
-  alice = await open("alice");
+  alice = await openPage("alice");
   const again = await script.run({ type: "device.link" });
   await alice.goto(`${lab.origin}/pair#token=${again.token}`);
+  await useBrowser(alice);
   await alice.getByText("Plan the demo").first().waitFor();
   await alice.goto(`${lab.origin}/settings/access`);
-  await alice.getByRole("button", { name: "Change name" }).click();
+  await alice.getByRole("button", { name: "More actions for Owner" }).click();
+  await alice.getByRole("menuitem", { name: "Change name" }).click();
   await alice.getByLabel("Your name").fill("Alice");
   await alice.getByLabel("Your name").press("Enter");
   await alice.getByLabel("Your name").waitFor({ state: "detached" });
@@ -178,30 +190,33 @@ try {
     .getByLabel("Instructions for agents here")
     .fill("Ask before changing the database schema.");
   await alice.getByRole("button", { name: "Save", exact: true }).last().click();
-  await alice.getByLabel("Name", { exact: true }).fill("Bob");
+  await alice.getByRole("button", { name: "Share", exact: true }).click();
+  const share = alice.getByRole("dialog", { name: /^Share / });
+  await share.getByLabel("Name", { exact: true }).fill("Bob");
   await alice.waitForTimeout(500 * patience);
   await shot(alice, "alice-adds-bob");
-  await alice.getByRole("button", { name: "Add person" }).click();
-  const invitation = await alice.getByLabel("Link for Bob").inputValue();
-  await alice.getByText("Not connected yet").waitFor();
+  await share.getByRole("button", { name: "Add person" }).click();
+  const invitation = await share.getByLabel("Link for Bob").inputValue();
+  await share.getByText("Not connected yet").waitFor();
   await alice.waitForTimeout(500 * patience);
   await shot(alice, "alice-gets-a-link-for-bob");
   await alsoDarkAndNarrow(alice, "alice-gets-a-link-for-bob");
 
   await joined(lab, script, "bob", "Bob");
   lab.signIn("bob");
-  const bob = await open("bob");
+  const bob = await openPage("bob");
   await bob.goto(invitation);
-  await bob.getByText("Work here with other people").waitFor();
+  await bob.getByRole("heading", { name: /^Welcome to / }).waitFor();
   await shot(bob, "bob-opens-the-link");
   await bob.setViewportSize({ width: 420, height: 800 });
   await shot(bob, "bob-opens-the-link-narrow");
   await bob.setViewportSize({ width: 1280, height: 800 });
-  await bob.getByRole("button", { name: "Continue in browser" }).click();
-  await bob.getByTestId("environments-row").waitFor();
+  await useBrowser(bob);
+  await row(bob, "Plan the demo").waitFor();
   await bob.waitForTimeout(1_000 * patience);
   await shot(bob, "bob-is-in");
-  await alice.getByLabel("Link for Bob").waitFor({ state: "detached" });
+  await share.getByLabel("Link for Bob").waitFor({ state: "detached" });
+  await share.getByRole("button", { name: "Done" }).click();
   await alice.getByRole("button", { name: "Create link" }).click();
   await alice.getByText("Only for your own devices").waitFor();
   await alice.waitForTimeout(500 * patience);
@@ -212,10 +227,9 @@ try {
     (await sidebar(bob).getByText("Plan the demo").count()) === 0,
   );
 
-  await bob.getByTestId("environments-row").click();
-  await bob.getByRole("menuitem").first().waitFor();
+  await explore(bob);
   await shot(bob, "bob-picks-an-environment");
-  await bob.keyboard.press("Escape");
+  await bob.getByRole("button", { name: "Back", exact: true }).click();
   await openEnvironment(bob);
   await row(bob, "Plan the demo").waitFor();
   await shot(bob, "bob-sees-every-thread");
@@ -336,7 +350,8 @@ try {
   await shot(bob, "bob-sees-the-shared-logins");
 
   await alice.goto(`${lab.origin}/settings/access`);
-  await alice.getByRole("button", { name: "Remove", exact: true }).click();
+  await alice.getByRole("button", { name: "More actions for Bob" }).click();
+  await alice.getByRole("menuitem", { name: "Remove", exact: true }).click();
   await alice.waitForTimeout(500 * patience);
   await shot(alice, "alice-removes-bob");
   await alice.getByRole("alertdialog").getByRole("button").last().click();

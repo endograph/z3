@@ -1,4 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
+import { memberStatus } from "@t3tools/client-runtime/commons-share";
+import { listedMembers } from "@t3tools/client-runtime/member-people";
 import {
   anonymousLinkDenial,
   FOLLOWS_WARNING,
@@ -21,7 +23,7 @@ import type { ThreadInviteContact } from "@t3tools/contracts/multiplayer";
 import { buildThreadInviteUrl } from "@t3tools/shared/remote";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { LinkIcon } from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
+import { useId, useState } from "react";
 
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useNowMinute } from "~/hooks/useNowMinute";
@@ -32,7 +34,6 @@ import { readInviteAddress, useThreadPeople } from "~/state/threadSharing";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { DialogWindow } from "../DialogWindow";
 import { StopSharingButton } from "../chat/GuestShareControls";
-import { Alert, AlertDescription } from "../ui/alert";
 import {
   Autocomplete,
   AutocompleteInput,
@@ -44,6 +45,7 @@ import { Button } from "../ui/button";
 import {
   Dialog,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogPanel,
   DialogPopup,
@@ -51,7 +53,14 @@ import {
 } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
-import { MemberAvatar } from "./MemberAvatar";
+import {
+  LinkField,
+  LocalOnly,
+  PeopleList,
+  PersonRow,
+  ShareSection,
+  ShareWarning,
+} from "./ShareParts";
 import { shareThreadDialog } from "./shareThreadDialogState";
 import { useMultiplayerAction } from "./useMultiplayerAction";
 
@@ -106,13 +115,13 @@ function ShareThreadDialog({
               />
             ) : null}
             {canShare || invited.length > 0 ? (
-              <Section title={<T>Invited to this thread</T>}>
+              <ShareSection title={<T>Invited to this thread</T>}>
                 {invited.length === 0 ? (
                   <p className="text-sm text-muted-foreground">
                     <T>Nobody yet.</T>
                   </p>
                 ) : (
-                  <ul className="flex flex-col gap-3">
+                  <PeopleList>
                     {invited.map((person) => (
                       <InvitedRow
                         key={person.id}
@@ -121,76 +130,34 @@ function ShareThreadDialog({
                         canShare={canShare}
                       />
                     ))}
-                  </ul>
+                  </PeopleList>
                 )}
                 {isFollowing && hasLiveLink(people) ? (
-                  <Warning>{m(LIVE_LINK_WARNING)}</Warning>
+                  <ShareWarning>{m(LIVE_LINK_WARNING)}</ShareWarning>
                 ) : null}
-                {canShare ? (
-                  <CreateLink
-                    threadRef={threadRef}
-                    isOlderServer={access === null}
-                    hasLink={hasLiveLink(people)}
-                  />
-                ) : null}
-              </Section>
+              </ShareSection>
             ) : null}
             {commons === null ? null : <Everyone threadRef={threadRef} commons={commons} />}
+            {canShare ? (
+              <ShareSection title={<T>Anonymous link</T>}>
+                <CreateLink
+                  threadRef={threadRef}
+                  isOlderServer={access === null}
+                  hasLink={hasLiveLink(people)}
+                />
+              </ShareSection>
+            ) : null}
           </div>
         </DialogPanel>
+        <DialogFooter>
+          <Button onClick={onClose}>
+            <T>Done</T>
+          </Button>
+        </DialogFooter>
       </DialogPopup>
     </Dialog>
   );
 }
-
-function Section({ title, children }: { readonly title: ReactNode; readonly children: ReactNode }) {
-  const id = useId();
-  return (
-    <section aria-labelledby={id} className="flex flex-col gap-3">
-      <h3 id={id} className="text-sm font-medium text-foreground">
-        {title}
-      </h3>
-      {children}
-    </section>
-  );
-}
-
-const Warning = ({ children }: { readonly children: ReactNode }) => (
-  <Alert variant="warning">
-    <AlertDescription>{children}</AlertDescription>
-  </Alert>
-);
-
-function LinkField({ label, url }: { readonly label: string; readonly url: string }) {
-  const gt = useGT();
-  const { copyToClipboard, isCopied } = useCopyToClipboard();
-  return (
-    <div className="flex items-center gap-2">
-      <Input
-        data-broadcast-field
-        readOnly
-        size="sm"
-        font="mono"
-        aria-label={label}
-        value={url}
-        onFocus={(event) => event.currentTarget.select()}
-      />
-      <Button size="sm" variant="outline" onClick={() => copyToClipboard(url)}>
-        {isCopied ? gt`Copied` : gt({ context: "verb, copy a link" })`Copy`}
-      </Button>
-    </div>
-  );
-}
-
-/** Only while nothing but this computer can reach the environment. */
-const LocalOnly = () => (
-  <Warning>
-    <T>
-      This link opens on this computer only. To let others in, turn on network access or T3 Connect
-      in Settings, under Environments.
-    </T>
-  </Warning>
-);
 
 function InvitePerson({
   threadRef,
@@ -221,11 +188,11 @@ function InvitePerson({
 
   if (!access.canInvite) {
     return (
-      <Section title={<T>Invite someone</T>}>
+      <ShareSection title={<T>Invite someone</T>}>
         <p className="text-sm text-muted-foreground">
           <T>Inviting by email is not set up on this machine.</T>
         </p>
-      </Section>
+      </ShareSection>
     );
   }
   const invite = async () => {
@@ -241,7 +208,7 @@ function InvitePerson({
   };
   const address = created === null ? null : readInviteAddress(threadRef.environmentId);
   return (
-    <Section title={<T>Invite someone</T>}>
+    <ShareSection title={<T>Invite someone</T>}>
       <form
         className="flex flex-col gap-3"
         onSubmit={(event) => {
@@ -309,7 +276,7 @@ function InvitePerson({
             />
           </div>
         </div>
-        {isFollowing ? <Warning>{m(FOLLOWS_WARNING)}</Warning> : null}
+        {isFollowing ? <ShareWarning>{m(FOLLOWS_WARNING)}</ShareWarning> : null}
         <div className="flex justify-end">
           <Button type="submit" size="sm" disabled={busy || typed === null}>
             {gt({ context: "verb, let a person into this thread" })`Invite`}
@@ -335,7 +302,7 @@ function InvitePerson({
           {address.isLocalOnly ? <LocalOnly /> : null}
         </div>
       )}
-    </Section>
+    </ShareSection>
   );
 }
 
@@ -444,45 +411,43 @@ function InvitedRow({
     if (next !== null) copyToClipboard(next.url);
   };
   return (
-    <li className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <MemberAvatar member={person} />
-        <div className="min-w-0 flex-1 basis-48">
-          <p className="flex min-w-0 items-baseline gap-2 text-sm">
-            <bdi className="truncate font-medium">{person.name}</bdi>
-            {person.email === undefined ? null : (
-              <span className="truncate text-xs text-muted-foreground">{person.email}</span>
-            )}
-          </p>
-          <p className="text-xs text-muted-foreground">
-            {person.unverifiedName === undefined ? null : (
-              <>
-                <T>
-                  Calls themselves{" "}
-                  <bdi>
-                    <Var>{person.unverifiedName}</Var>
-                  </bdi>
-                  , not verified.
-                </T>{" "}
-              </>
-            )}
-            {threadPersonStatus(person, now, m)}
-          </p>
-        </div>
-        {hasLink && link === null ? (
-          <Button size="xs" variant="ghost-muted" disabled={busy} onClick={() => void copyLink()}>
-            <T>Copy link</T>
-          </Button>
-        ) : null}
-        {canShare ? <RemoveAccessButton threadRef={threadRef} person={person} /> : null}
-      </div>
+    <PersonRow
+      name={person.name}
+      email={person.email}
+      status={
+        <>
+          {person.unverifiedName === undefined ? null : (
+            <>
+              <T>
+                Calls themselves{" "}
+                <bdi>
+                  <Var>{person.unverifiedName}</Var>
+                </bdi>
+                , not verified.
+              </T>{" "}
+            </>
+          )}
+          {threadPersonStatus(person, now, m)}
+        </>
+      }
+      actions={
+        <>
+          {hasLink && link === null ? (
+            <Button size="xs" variant="ghost-muted" disabled={busy} onClick={() => void copyLink()}>
+              <T>Copy link</T>
+            </Button>
+          ) : null}
+          {canShare ? <RemoveAccessButton threadRef={threadRef} person={person} /> : null}
+        </>
+      }
+    >
       {hasLink && link !== null ? (
         <>
           <LinkField label={gt`Link for ${{ name: person.name }}`} url={link.url} />
           {link.isLocalOnly ? <LocalOnly /> : null}
         </>
       ) : null}
-    </li>
+    </PersonRow>
   );
 }
 
@@ -525,9 +490,10 @@ function Everyone({
   readonly commons: MultiplayerState;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const label = useEnvironmentLabel(threadRef.environmentId) ?? gt`this environment`;
   return (
-    <Section
+    <ShareSection
       title={
         <T>
           Everyone in{" "}
@@ -537,24 +503,20 @@ function Everyone({
         </T>
       }
     >
-      <ul className="flex flex-wrap gap-x-4 gap-y-2">
-        {commons.people.members
-          .filter((member) => !member.removed)
-          .map((member) => (
-            <li key={member.id} className="flex min-w-0 items-center gap-1.5 text-sm">
-              <MemberAvatar member={member} />
-              <bdi className="truncate">{member.name}</bdi>
-              {member.id === commons.people.me ? (
-                <span className="text-muted-foreground">
-                  {gt({ context: "marks yourself in a list of people" })`You`}
-                </span>
-              ) : null}
-            </li>
-          ))}
-      </ul>
+      <PeopleList>
+        {listedMembers(commons.people).map((member) => (
+          <PersonRow
+            key={member.id}
+            name={member.name}
+            email={member.email}
+            isMe={member.id === commons.people.me}
+            status={memberStatus(member, m)}
+          />
+        ))}
+      </PeopleList>
       <p className="text-xs text-muted-foreground">
         <T>They can read every thread here. Manage who belongs under People in Settings.</T>
       </p>
-    </Section>
+    </ShareSection>
   );
 }

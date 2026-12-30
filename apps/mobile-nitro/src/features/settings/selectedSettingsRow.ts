@@ -22,6 +22,7 @@ const SETTINGS_ROUTE_ROW_ID: Readonly<
   Environments: "environments",
   Environment: "environments",
   CommonsPurpose: "environments",
+  CommonsPeople: "environments",
   AddEnvironment: "environments",
   LinkEnvironment: "environments",
   LinkedEnvironments: "environments",

@@ -1,3 +1,4 @@
+import { CommonsPeopleScreen } from "./CommonsPeopleScreen.tsx";
 import { TEXT_SETTINGS } from "@t3tools/client-runtime/settings-text";
 import { sourceControlProviderName } from "@t3tools/client-runtime/source-control-clients";
 import { msg } from "gt-i18n";
@@ -192,6 +193,11 @@ export function SettingsTab() {
         name="PullRequestRouting"
         component={StandardPullRequestRoutingScreen}
         options={{ title: m(msg("Pull request routing")) }}
+      />
+      <SettingsStack.Screen
+        name="CommonsPeople"
+        component={CommonsPeopleScreen}
+        options={{ title: m(msg("People")) }}
       />
       <SettingsStack.Screen
         name="CommonsPurpose"

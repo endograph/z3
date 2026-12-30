@@ -43,6 +43,7 @@ import {
   bindActiveGrantPairing,
   emailHolder,
   enrollmentLink,
+  memberEmails,
   revokeKey,
 } from "./grants.ts";
 import * as Stream from "effect/Stream";
@@ -157,12 +158,17 @@ export const layer = Layer.effect(
               Effect.mapError(() => fail("Could not list member keys.")),
             )
           : [];
+      const emails =
+        canManage && store.isShared()
+          ? yield* memberEmails(sql).pipe(Effect.mapError(() => fail("Could not list emails.")))
+          : new Map<MemberId, string>();
       return {
         shared: store.isShared(),
         me,
         canManage,
         members: store.members().map((member) => ({
           ...member,
+          ...(emails.has(member.id) ? { email: emails.get(member.id)! } : {}),
           ...(canManage
             ? { removableKeys: keys.filter((k) => k.member_id === member.id).map((k) => k.key_id) }
             : {}),
