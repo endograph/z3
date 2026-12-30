@@ -107,6 +107,8 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Menu } from "../../components/ui/Menu";
 import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
 import { ThreadGroupIcon } from "./ThreadGroupEditSheet";
+import { resolveThreadAvatarFromTags } from "@t3tools/contracts/threadAvatarTag";
+import { ThreadFace } from "./ThreadFace";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
 import { groupIconFallbacks, sameProjects } from "@t3tools/client-runtime/state/project-grouping";
 import type {
@@ -2610,6 +2612,14 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       }}
     />
   ) : undefined;
+  const threadFace = resolveThreadAvatarFromTags(thread.source?.tags) ? (
+    <ThreadFace
+      key={`${thread.environmentId}:${thread.id}`}
+      thread={thread}
+      project={props.project}
+      size={metrics.projectIconSize}
+    />
+  ) : undefined;
   const replacesProjectIcon =
     selectionMode &&
     !grouped &&
@@ -2660,7 +2670,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       layout={
         props.outline ? threadGroupRowLayout(props.outline.differences, rowLayout) : rowLayout
       }
-      projectIconReplacement={replacesProjectIcon ? selectionCheckbox : undefined}
+      projectIconReplacement={replacesProjectIcon ? selectionCheckbox : threadFace}
       error={
         showsError
           ? {
@@ -2905,15 +2915,17 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
               props.project &&
               !rowLayout.hidden.some((token) => token.id === "projectIcon") ? (
                 <View className={selected && snoozedRow ? undefined : "opacity-40"}>
-                  <ProjectFavicon
-                    environmentId={thread.environmentId}
-                    faviconPath={props.project.faviconPath}
-                    projectIcon={props.project.projectIcon}
-                    size={metrics.projectIconSize}
-                    projectTitle={props.project.title}
-                    workspaceRoot={props.project.workspaceRoot}
-                    fallbackProjects={projectIconFallbacks}
-                  />
+                  {threadFace ?? (
+                    <ProjectFavicon
+                      environmentId={thread.environmentId}
+                      faviconPath={props.project.faviconPath}
+                      projectIcon={props.project.projectIcon}
+                      size={metrics.projectIconSize}
+                      projectTitle={props.project.title}
+                      workspaceRoot={props.project.workspaceRoot}
+                      fallbackProjects={projectIconFallbacks}
+                    />
+                  )}
                 </View>
               ) : null}
             </>

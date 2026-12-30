@@ -1,3 +1,4 @@
+import { visibleMobileBots } from "@t3tools/client-runtime/state/thread-activity";
 import { foldSearchText } from "@t3tools/shared/path";
 import {
   buildBoringProjectFolderScopes,
@@ -241,6 +242,7 @@ export function useThreadList(input: {
     () => sortBotThreads(unsortedBots, botOrderMs, input.botOrderKeyOf),
     [unsortedBots, botOrderMs, input.botOrderKeyOf],
   );
+  const [botsExpanded, setBotsExpanded] = useState(false);
   const listThreads = botPartition?.nonBots ?? threads;
   // Section order does not depend on reorder permissions, so host readiness updates skip re-sorting.
   const orderedReorderSections = useMemo(
@@ -424,6 +426,7 @@ export function useThreadList(input: {
     );
     return buildThreadListRowItems({
       items: layout.items,
+      visibleBots: visibleMobileBots(botThreads, botsExpanded),
       pendingTasks,
       projectFolders: layout.projectFolders,
       workingCount: layout.workingCount,
@@ -447,6 +450,8 @@ export function useThreadList(input: {
     });
   }, [
     layout,
+    botThreads,
+    botsExpanded,
     pendingTasks,
     input.workingShelfExpanded,
     input.snoozedShelfExpanded,
@@ -463,6 +468,8 @@ export function useThreadList(input: {
     layout,
     items,
     botThreads,
+    botsExpanded,
+    setBotsExpanded,
     contentOnlyThreadKeys,
     olderSettledShelf,
     olderSettledFailed,
