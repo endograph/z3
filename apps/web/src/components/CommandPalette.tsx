@@ -151,9 +151,9 @@ import { reportProjectFailure, useProjectPin } from "../hooks/useProjectGroupUpd
 import {
   readEnvironmentProviders,
   useEnvironmentProviders,
-  useEnvironments,
   usePrimaryEnvironmentId,
 } from "../state/environments";
+import { useOwnEnvironments } from "../state/multiplayer";
 import {
   readVisibleThreadShells,
   useAnyEnvironmentHiding,
@@ -433,7 +433,7 @@ function OpenCommandPaletteDialog(props: {
   const navigate = useNavigate();
   const pathname = useLocation({ select: (location) => location.pathname });
   const { openChildSearch, setOpen } = props;
-  const { environments } = useEnvironments();
+  const { environments } = useOwnEnvironments();
   const setEnvironmentPinned = useSetEnvironmentPinned();
   const [workspaceFolder] = useState(() =>
     props.openIntent?.kind === "change-workspace-folder" ? props.openIntent.target : null,

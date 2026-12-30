@@ -17,17 +17,14 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { msg } from "gt-i18n";
 
 import { m } from "../../i18n/messages.ts";
-import {
-  environmentPresentations,
-  mcpFailuresByEnvironmentAtom,
-} from "../../state/environments.ts";
+import { ownPresentationsAtom, mcpFailuresByEnvironmentAtom } from "../../state/environments.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { environmentSession, serverEnvironment } from "../../state/server.ts";
 import { showAlert } from "../../ui/uikit.ts";
 import { useSettingsScopeFilter } from "./EnvironmentPicker.tsx";
 
 const toolsEnvironmentsAtom = createToolsEnvironmentsAtom({
-  presentationsAtom: environmentPresentations.presentationsAtom,
+  presentationsAtom: ownPresentationsAtom,
   failuresAtom: mcpFailuresByEnvironmentAtom,
   serverEnvironment,
   sessionStateAtom: environmentSession.sessionStateAtom,
@@ -35,7 +32,7 @@ const toolsEnvironmentsAtom = createToolsEnvironmentsAtom({
 
 /** Every environment, whatever the Settings filter shows. */
 export function useAllToolsEnvironments() {
-  const presentations = useAtomValue(environmentPresentations.presentationsAtom);
+  const presentations = useAtomValue(ownPresentationsAtom);
   return useAtomValue(
     toolsEnvironmentsAtom(JSON.stringify(matrixEnvironmentIds(presentations, null))),
   );
@@ -44,9 +41,7 @@ export function useAllToolsEnvironments() {
 export const readToolsEnvironments = () =>
   appAtomRegistry.get(
     toolsEnvironmentsAtom(
-      JSON.stringify(
-        matrixEnvironmentIds(appAtomRegistry.get(environmentPresentations.presentationsAtom), null),
-      ),
+      JSON.stringify(matrixEnvironmentIds(appAtomRegistry.get(ownPresentationsAtom), null)),
     ),
   );
 
@@ -65,7 +60,7 @@ export function useTools(everywhere = false) {
   const { projectGroups, ...filter } = useSettingsScopeFilter();
   const selectedIds = everywhere ? null : filter.selectedIds;
   const selectedProjectKey = everywhere ? null : filter.selectedProjectKey;
-  const presentations = useAtomValue(environmentPresentations.presentationsAtom);
+  const presentations = useAtomValue(ownPresentationsAtom);
   const all = useAtomValue(
     toolsEnvironmentsAtom(JSON.stringify(matrixEnvironmentIds(presentations, selectedIds))),
   );
