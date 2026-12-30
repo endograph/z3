@@ -25,7 +25,7 @@ const denied = (error: unknown) =>
   HttpServerResponse.json(
     isAdmissionDenied(error) && error.required
       ? { reason: "additional_factor_required", required: error.required }
-        : { reason: "invalid" },
+      : { reason: "invalid" },
     { status: 403, headers },
   );
 

@@ -1,4 +1,4 @@
-import { MemberId, OWNER_MEMBER_ID } from "@t3tools/contracts/multiplayer";
+import { type MemberId, OWNER_MEMBER_ID } from "@t3tools/contracts/multiplayer";
 import { AuthMcpTokenError } from "@t3tools/contracts/auth";
 import { PeerLinkError } from "@t3tools/contracts/peerLink";
 import * as Schema from "effect/Schema";
@@ -18,7 +18,6 @@ import { FOLLOWER_TOOLS } from "../mcp/McpInvocationContext.ts";
 import {
   hashLinkCode,
   type LinkBinding,
-  memberSubject,
   MultiplayerStore,
 } from "./MultiplayerStore.ts";
 import {

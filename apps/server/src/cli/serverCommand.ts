@@ -164,12 +164,14 @@ export const serveCommand = Command.make("serve", {
     Flag.withDescription("JSON array of --allow strings."),
     Flag.optional,
   ),
+  // Services set up during the private beta may still pass it. It does nothing now.
+  betaGate: Flag.String("beta-gate").pipe(Flag.withHidden, Flag.optional),
 }).pipe(
   Command.withShortDescription("Run T3 Code in this terminal, with no browser."),
   Command.withDescription(
     "Run T3 Code in this terminal without opening a browser, and print pairing details. The background service runs this too, without printing them: pair with `t3 pair`. To set up access from your other devices, run `t3 up`.",
   ),
-  Command.withHandler(({ shared, owner, allow, allowFile, ...flags }) =>
+  Command.withHandler(({ shared, owner, allow, allowFile, betaGate: _, ...flags }) =>
     runServerCommand(
       { ...flags, autoBootstrapProjectFromCwd: Option.none() },
       {
