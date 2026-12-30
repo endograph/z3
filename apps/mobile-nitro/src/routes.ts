@@ -255,9 +255,12 @@ export type DetailRoutes = AddProjectRoutes & {
   ThreadAgents: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
   ThreadBackgroundWork: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
   ThreadPullRequests: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
-  ThreadFollows: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
   InviteToThread: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
+  /** apps/mobile's ShareCommonsSheet and its step that adds people. */
+  ShareCommons: { readonly environmentId: EnvironmentId };
+  AddToCommons: { readonly environmentId: EnvironmentId; readonly withoutEmail: boolean };
   ShareThread: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
+  ThreadFollows: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
   ThreadHandoff: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
   ThreadWorkspace: {
     readonly environmentId: EnvironmentId;
@@ -338,6 +341,7 @@ export type SettingsRoutes = {
   Environments: undefined;
   Environment: { readonly environmentId: EnvironmentId };
   /** Where its owner writes what a commons is for. */
+  CommonsPeople: { readonly environmentId: EnvironmentId };
   CommonsPurpose: { readonly environmentId: EnvironmentId };
   Access: undefined;
   AccessPermissions: undefined;

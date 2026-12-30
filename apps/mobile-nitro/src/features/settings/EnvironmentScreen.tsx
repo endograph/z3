@@ -383,6 +383,13 @@ function CommonsBlock() {
       <View layout={{ gap: SETTINGS_SECTION_GAP }}>
         <CommonsPurposeSection environmentId={environmentId} />
         <GroupedSection separated title={m(msg("People"))}>
+          <GroupedRow
+            icon="person.badge.plus"
+            title={m(msg({ context: "verb, lets people into a commons" })`Share`)}
+            chevron
+            disabled={!access.connected}
+            onPress={() => navigation.push("ShareCommons", { environmentId })}
+          />
           {commons.people.members
             .filter((member) => !member.removed)
             .map((member) => (

@@ -72,6 +72,7 @@ import { GitCommitSheet } from "./features/threads/git/GitCommitSheet";
 import { GitConfirmSheet } from "./features/threads/git/GitConfirmSheet";
 import { GitOverviewSheet } from "./features/threads/git/GitOverviewSheet";
 import { ThreadPullRequestsSheet } from "./features/threads/ThreadPullRequestsSheet";
+import { ShareCommonsSheet } from "./features/multiplayer/ShareCommonsSheet";
 import { ShareThreadSheet } from "./features/multiplayer/ShareThreadSheet";
 import { ThreadFollowsSheet } from "./features/multiplayer/ThreadFollowsSheet";
 import { ThreadGroupEditSheet } from "./features/threads/ThreadGroupEditSheet";
@@ -127,7 +128,6 @@ import {
   SettingsAccessRouteScreen,
 } from "./features/settings/access/SettingsAccessRouteScreen";
 import {
-  SettingsAddPersonRouteScreen,
   SettingsAgentInstructionsRouteScreen,
   SettingsCommonsPurposeRouteScreen,
   SettingsPeopleRouteScreen,
@@ -222,7 +222,6 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsEnvironmentDetail: msg("Environment"),
   SettingsPeople: msg("People"),
   SettingsPerson: msg("Person"),
-  SettingsAddPerson: msg("Add person"),
   SettingsCommonsPurpose: msg({ context: "noun, what a shared environment is for" })`Purpose`,
   SettingsAgentInstructions: msg("Instructions for agents here"),
   SettingsAccess: msg("Sharing & access"),
@@ -342,10 +341,6 @@ const SETTINGS_SCREENS = {
   }),
   SettingsPerson: createNativeStackScreen({
     screen: SettingsPersonRouteScreen,
-    options: settingsPage(),
-  }),
-  SettingsAddPerson: createNativeStackScreen({
-    screen: SettingsAddPersonRouteScreen,
     options: settingsPage(),
   }),
   SettingsCommonsPurpose: createNativeStackScreen({
@@ -1042,6 +1037,10 @@ const RootStackConfig = createWorkspaceStackNavigator({
     }),
     ShareThread: createNativeStackScreen({
       screen: ShareThreadSheet,
+      options: sheetRoute({ detent: 0.82, header: "none", android: "card" }),
+    }),
+    ShareCommons: createNativeStackScreen({
+      screen: ShareCommonsSheet,
       options: sheetRoute({ detent: 0.82, header: "none", android: "card" }),
     }),
     ThreadWorkspaceFolder: createNativeStackScreen({

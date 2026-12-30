@@ -17,10 +17,11 @@ import { appAtomRegistry } from "../../state/registry.ts";
 import { alert } from "../../ui/uikit.ts";
 import { useStopGuestSharing } from "../thread/ThreadGuestShare.tsx";
 
-/** Runs an action where threads are shared, and says so when it fails. Null when it did. */
+/** Runs an action where threads are shared. Null when it failed, which `onRefused` or an alert says. */
 export async function runMultiplayerAction(
   environmentId: EnvironmentId,
   input: MultiplayerAction,
+  onRefused?: (reason: string) => void,
 ): Promise<MultiplayerActionResult | null> {
   // The answers are credentials; keep them out of the console.
   const result = await runAtomCommand(
@@ -31,10 +32,9 @@ export async function runMultiplayerAction(
   );
   if (result._tag === "Success") return result.value;
   if (!isAtomCommandInterrupted(result)) {
-    alert(
-      m(msg("That did not work")),
-      errorDisplayMessage(squashAtomCommandFailure(result), m) ?? m(msg("Try again.")),
-    );
+    const reason = errorDisplayMessage(squashAtomCommandFailure(result), m) ?? m(msg("Try again."));
+    if (onRefused) onRefused(reason);
+    else alert(m(msg("That did not work")), reason);
   }
   return null;
 }
