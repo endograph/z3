@@ -56,7 +56,7 @@ export function ThreadRowLayoutLanes(props: {
   /** The sample thread each chip shows its item from. */
   readonly sample: ThreadRowItemContent;
   readonly onDragActiveChange: (active: boolean) => void;
-  /** Opens the Icon only or Icon and name choice for an item that has one. */
+  /** Opens the choice of forms, such as Icon only, for an item that has one. */
   readonly onChooseForm: (token: SidebarRowToken) => void;
 }) {
   const gt = useGT();
