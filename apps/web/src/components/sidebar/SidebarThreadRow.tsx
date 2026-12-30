@@ -82,6 +82,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type ComponentProps,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
@@ -106,6 +107,8 @@ import { parseTimestampDate } from "../../timestampFormat";
 import type { SidebarThreadSummary } from "../../types";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { cn } from "~/lib/utils";
+import { hasModKey, useModKeyHeld } from "~/shortcutModifierState";
+import { SidebarGroup } from "../ui/sidebar";
 import { textDirection } from "~/textDirection";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import {
@@ -917,6 +920,8 @@ export function ThreadTopStatusLabel(props: {
   );
 }
 
+export type SidebarRowPage = "project" | "provider" | "environment";
+
 type SidebarThreadRowProps = {
   thread: SidebarThreadSummary;
   // "compact" is a one-line row with full-contrast title and live status for Bots rows;
@@ -991,8 +996,8 @@ type SidebarThreadRowProps = {
   onUnsnooze: (threadRef: ScopedThreadRef) => void;
   onUnpin: (threadRef: ScopedThreadRef) => void;
   onAcknowledgeWoke: (threadRef: ScopedThreadRef, visitedAt: string) => void;
-  /** Makes the environment a button. Left out, it is only shown. */
-  onOpenEnvironment?: ((environmentId: EnvironmentId) => void) | undefined;
+  /** Opens the page of a part of the row on ⌘/Ctrl-click. Left out, the parts are only shown. */
+  onOpenRowPage?: ((thread: SidebarThreadSummary, page: SidebarRowPage) => void) | undefined;
   onFileDropThreads?: ((threadRef: ScopedThreadRef, files: File[]) => void) | undefined;
   /** A sample row in the layout editor: no live git, pull request or issue lookups, no hover card. */
   preview?: boolean | undefined;
@@ -1102,43 +1107,37 @@ function FollowedThreadSharedMark({ threadRef }: { readonly threadRef: ScopedThr
   return useIsMarkedShared(threadRef) ? <SharedThreadMark className="ms-auto" /> : null;
 }
 
-/** The environment of a row, which opens its page. The row's other gestures stay off it. */
-function RowEnvironmentButton(props: {
-  readonly environmentId: EnvironmentId;
-  readonly label: string;
-  /** The name is on the row, so it needs no tooltip. */
-  readonly named: boolean;
-  readonly className?: string;
-  readonly onOpen: (environmentId: EnvironmentId) => void;
-  readonly children: ReactNode;
-}) {
-  const gt = useGT();
+/** Holds the rows, whose parts show that they are clickable while ⌘/Ctrl is held. */
+export function SidebarRowTargetsGroup(props: ComponentProps<typeof SidebarGroup>) {
+  return <SidebarGroup {...props} data-row-targets={useModKeyHeld() || undefined} />;
+}
+
+/** A part of a row that opens its own page on ⌘/Ctrl-click. Any other click is the row's. */
+function RowPageTarget({
+  onOpen,
+  className,
+  onClick,
+  ...props
+}: ComponentProps<"span"> & { readonly onOpen: (() => void) | undefined }) {
   return (
-    <SharedTooltipTrigger
-      render={
-        <button
-          type="button"
-          aria-label={gt`View environment ${{ environment: props.label }}`}
-          className={cn(
-            // The hit area reaches the neighboring items without moving them.
-            "relative cursor-pointer items-center rounded-sm outline-none after:absolute after:-inset-x-1.5 after:-inset-y-1 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring hover:[&_svg]:text-foreground",
-            props.className,
-          )}
-          onPointerDown={(event) => event.stopPropagation()}
-          onKeyDown={(event) => event.stopPropagation()}
-          onClick={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            props.onOpen(props.environmentId);
-          }}
-        />
-      }
-      side="top"
-      label={props.label}
-      disabled={props.named}
-    >
-      {props.children}
-    </SharedTooltipTrigger>
+    <span
+      {...props}
+      className={cn(
+        onOpen &&
+          // The hit area reaches the neighboring items without moving them.
+          "relative after:absolute after:-inset-x-1 after:-inset-y-0.5 after:rounded-sm empty:after:hidden in-data-row-targets:cursor-pointer in-data-row-targets:hover:text-foreground in-data-row-targets:hover:after:bg-foreground/10",
+        className,
+      )}
+      onClick={(event) => {
+        if (onOpen && hasModKey(event)) {
+          event.preventDefault();
+          event.stopPropagation();
+          onOpen();
+          return;
+        }
+        onClick?.(event);
+      }}
+    />
   );
 }
 
@@ -1162,7 +1161,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     onUnsnooze,
     onUnpin,
     onAcknowledgeWoke,
-    onOpenEnvironment,
+    onOpenRowPage,
     readOpensPullRequestsInRightPanel,
     renamingTitle,
     thread,
@@ -1698,9 +1697,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       className="size-3.5 shrink-0 text-icon-muted"
     />
   );
+  const pageOpener = (page: SidebarRowPage) => onOpenRowPage && (() => onOpenRowPage(thread, page));
   // Components are created here rather than in itemNode, where the compiler cannot cache them:
   // a fresh element would re-render each one whenever the row does.
-  const projectFavicon = resolvedAvatar ? (
+  const projectFaviconImage = resolvedAvatar ? (
     <ThreadAvatar
       avatar={resolvedAvatar.avatar}
       environmentId={thread.environmentId}
@@ -1721,21 +1721,20 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       )}
     />
   ) : null;
+  const projectFavicon = projectFaviconImage ? (
+    <RowPageTarget
+      onOpen={props.project ? pageOpener("project") : undefined}
+      className="inline-flex shrink-0 items-center"
+    >
+      {projectFaviconImage}
+    </RowPageTarget>
+  ) : null;
   const compactEnvironment =
-    props.environmentLabel === null ? null : onOpenEnvironment ? (
-      <RowEnvironmentButton
-        environmentId={thread.environmentId}
-        label={props.environmentLabel}
-        named={false}
-        className="inline-flex shrink-0"
-        onOpen={onOpenEnvironment}
-      >
-        {environmentIcon}
-      </RowEnvironmentButton>
-    ) : (
+    props.environmentLabel === null ? null : (
       <SharedTooltipTrigger
         render={
-          <span
+          <RowPageTarget
+            onOpen={pageOpener("environment")}
             role="img"
             aria-label={props.environmentLabel}
             className="inline-flex shrink-0 items-center"
@@ -1833,41 +1832,31 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         return projectFavicon;
       case "projectName":
         return props.projectDisplayName ? (
-          <span
+          <RowPageTarget
+            onOpen={props.project ? pageOpener("project") : undefined}
             className={cn(
-              "truncate font-normal text-secondary-label text-xs",
+              "flex font-normal text-secondary-label text-xs",
               sidebarRowItemFlexClassName(token, titleStretches),
             )}
-            dir={textDirection(props.projectDisplayName)}
           >
-            {props.projectDisplayName}
-          </span>
+            <span className="min-w-0 truncate" dir={textDirection(props.projectDisplayName)}>
+              {props.projectDisplayName}
+            </span>
+          </RowPageTarget>
         ) : null;
       case "environment":
         if (props.environmentLabel === null) return null;
         if (token.form === "compact") return compactEnvironment;
-        return onOpenEnvironment ? (
-          <RowEnvironmentButton
-            environmentId={thread.environmentId}
-            label={props.environmentLabel}
-            named
-            className={cn(
-              "flex gap-1.5 text-secondary-label text-xs",
-              sidebarRowItemFlexClassName(token, titleStretches),
-            )}
-            onOpen={onOpenEnvironment}
-          >
-            {namedEnvironment}
-          </RowEnvironmentButton>
-        ) : (
-          <span
+        return (
+          <RowPageTarget
+            onOpen={pageOpener("environment")}
             className={cn(
               "flex items-center gap-1.5 text-secondary-label text-xs",
               sidebarRowItemFlexClassName(token, titleStretches),
             )}
           >
             {namedEnvironment}
-          </span>
+          </RowPageTarget>
         );
       case "branch":
         if (!checkoutThread.branch && !worktreePath) return null;
@@ -1894,9 +1883,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         return issueBadge;
       case "agents":
         return (
-          <span aria-hidden className="pointer-events-none inline-flex shrink-0 items-center gap-1">
+          <RowPageTarget
+            aria-hidden
+            onOpen={pageOpener("provider")}
+            className="inline-flex shrink-0 items-center gap-1"
+          >
             {providerIcon}
-          </span>
+          </RowPageTarget>
         );
       case "spacer":
         return (
@@ -2204,7 +2197,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 </span>
               ) : null
             ) : (
-              <span
+              <RowPageTarget
+                onOpen={props.project ? pageOpener("project") : undefined}
                 className={cn(
                   "flex shrink-0 items-center transition-opacity",
                   props.statusDimmed === true
@@ -2232,7 +2226,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     className="size-4"
                   />
                 ) : null}
-              </span>
+              </RowPageTarget>
             )}
             {outline && shows("projectIcon") ? projectFavicon : null}
             {draftIndicator}
