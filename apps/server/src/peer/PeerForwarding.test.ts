@@ -7,6 +7,7 @@ import {
   EnvironmentId,
   EventId,
   MessageId,
+  NonNegativeInt,
   ProjectId,
   ProviderTurnId,
   RunId,
@@ -841,6 +842,68 @@ it.effect("a linked commons is listed with its purpose, also when it is gone", (
       const cleared = yield* listed;
       expect(cleared).toMatchObject(links({ status: "reachable" }));
       expect(JSON.stringify(cleared)).not.toContain("purpose");
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+const OldProjectToolkit = Toolkit.make(
+  Tool.make("t3_project_list", {
+    description: "The project list from before it had a query.",
+    parameters: Schema.Struct({
+      cursor: Schema.optional(NonNegativeInt),
+      limit: Schema.optional(NonNegativeInt),
+    }),
+    success: Schema.Struct({
+      projects: Schema.Array(Schema.Unknown),
+      nextCursor: Schema.NullOr(NonNegativeInt),
+    }),
+    failure: OrchestratorMcpFailure,
+    failureMode: "return",
+  }),
+);
+
+it.effect("searches the projects of an older environment that cannot", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const project = (index: number) => ({
+        id: `project:${index}`,
+        title: index % 50 === 0 ? `Web shop ${index}` : `Other ${index}`,
+        workspaceRoot: `/work/${index}`,
+      });
+      const b = yield* servePeer(
+        box,
+        McpHttpServer.toolkitRegistration(
+          OldProjectToolkit,
+          McpToolAccess.toLayer(OldProjectToolkit, {
+            t3_project_list: McpToolAccess.reads(({ cursor = 0, limit = 20 }) =>
+              Effect.succeed({
+                projects: Array.from({ length: Math.min(limit, 130 - cursor) }, (_, index) =>
+                  project(cursor + index),
+                ),
+                nextCursor: cursor + limit < 130 ? cursor + limit : null,
+              }),
+            ),
+          }),
+        ),
+      );
+      const a = yield* makeLaptop;
+      yield* linkTo(a.links, b);
+      const page = (args: object) =>
+        a
+          .call("thread:laptop-full", "t3_project_list", {
+            environmentId: box.environmentId,
+            query: "shop",
+            ...args,
+          })
+          .pipe(Effect.map((result) => result.structuredContent));
+      expect(yield* page({ limit: 2 })).toMatchObject({
+        projects: [{ id: "project:0" }, { id: "project:50" }],
+        nextCursor: 2,
+      });
+      expect(yield* page({ cursor: 2, limit: 2 })).toMatchObject({
+        projects: [{ id: "project:100" }],
+        nextCursor: null,
+      });
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

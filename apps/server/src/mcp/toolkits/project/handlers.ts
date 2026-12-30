@@ -881,7 +881,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         const scope = yield* McpInvocationContext.McpInvocationContext;
         // Identities are resolved: linked environments find this side's project by repository.
         const page = yield* projects
-          .listPage({ cursor: input.cursor ?? 0, limit: input.limit ?? 20 })
+          .listPage({ cursor: input.cursor ?? 0, limit: input.limit ?? 20, query: input.query })
           .pipe(Effect.mapError(unavailable));
         if (scope.thread !== undefined)
           return { ...page, projects: page.projects.map(agentProjectRow) };

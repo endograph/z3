@@ -857,11 +857,13 @@ function makeManager(input?: {
     if (input?.seed !== undefined) {
       yield* input.seed.pipe(Effect.provideContext(stores), Effect.orDie);
     }
+    const context = yield* Layer.build(layerManager);
     const manager = yield* GitManager.make.pipe(
-      Effect.provideContext(yield* Layer.build(layerManager)),
+      Effect.provideContext(context),
       Effect.provideContext(stores),
     );
-    return { manager, providerCalls };
+    const { stateDir } = Context.get(context, ServerConfig.ServerConfig);
+    return { manager, providerCalls, stateDir };
   });
 }
 
@@ -920,6 +922,46 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
         updatedAt: null,
       });
     }),
+  );
+
+  it.effect(
+    "status tells when a push goes to a hub of the git bridge, and looks up no PR there",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const repoDir = yield* makeTempDir("t3code-git-manager-");
+        yield* initRepo(repoDir);
+        const url = "https://github.com/acme/app.git";
+        yield* runGit(repoDir, ["remote", "add", "origin", url]);
+        const pr = {
+          number: 7,
+          title: "Unrelated",
+          url: "https://github.com/acme/app/pull/7",
+          baseRefName: "release",
+          headRefName: "main",
+        };
+        const { manager, stateDir } = yield* makeManager({
+          providerScenario: { prListByHeadSelector: { main: [pr] } },
+        });
+        const hubs = NodePath.join(stateDir, "peer-git-hubs");
+        const hub = NodePath.join(hubs, "app.git");
+        // Another project here has a hub, this one does not.
+        yield* fs.makeDirectory(hubs, { recursive: true });
+        const toForge = yield* manager.status({ cwd: repoDir });
+        expect(toForge).not.toHaveProperty("pushesToHub");
+        expect(toForge.pr).toMatchObject({ number: 7 });
+        yield* runGit(repoDir, ["config", `url.${hub}.insteadOf`, url]);
+        yield* manager.invalidateStatus(repoDir);
+        expect(yield* manager.status({ cwd: repoDir })).toMatchObject({
+          pushesToHub: true,
+          pr: null,
+        });
+        // Someone can point pushes elsewhere, and then the hub must not be promised.
+        yield* runGit(repoDir, ["remote", "add", "fork", "https://github.com/me/app.git"]);
+        yield* runGit(repoDir, ["config", "remote.pushDefault", "fork"]);
+        yield* manager.invalidateStatus(repoDir);
+        expect(yield* manager.localStatus({ cwd: repoDir })).not.toHaveProperty("pushesToHub");
+      }),
   );
 
   it.effect("status returns an explicit non-repo result for deleted directories", () =>

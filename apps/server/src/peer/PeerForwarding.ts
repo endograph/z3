@@ -33,7 +33,9 @@ import {
   unavailable,
   validateThreadWaitTimeoutMs,
 } from "../mcp/threadAccess.ts";
+import type { ProjectToolkit } from "../mcp/toolkits/project/tools.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import { projectMatcher } from "../project/projectQuery.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
 
@@ -113,13 +115,51 @@ const linkStorageFailure = (error: PeerLinkError) =>
 export const remoteTarget = (scope: Scope, environmentId: EnvironmentId | undefined) =>
   environmentId === scope.environmentId ? undefined : environmentId;
 
-// Older peers reject beforePosition during parameter validation.
-const BEFORE_POSITION_REFUSAL =
-  /^Invalid parameters for tool 't3_thread_read': (?:Unknown arguments? (?:"[^"]+", )*"beforePosition"(?:, "[^"]+")*\. Accepted arguments: |Expected no excess property\s+at \["beforePosition"\])/;
-export const refusesBeforePosition = (failure: {
+interface Refusal {
   readonly code: string;
   readonly message: string;
-}) => failure.code === "invalid_request" && BEFORE_POSITION_REFUSAL.test(failure.message);
+}
+
+/** Older peers reject an argument they don't know during parameter validation. */
+const refusesArgument = (tool: string, argument: string) => {
+  const refusal = new RegExp(
+    `^Invalid parameters for tool '${tool}': (?:Unknown arguments? (?:"[^"]+", )*"${argument}"(?:, "[^"]+")*\\. Accepted arguments: |Expected no excess property\\s+at \\["${argument}"\\])`,
+  );
+  return (failure: Refusal) => failure.code === "invalid_request" && refusal.test(failure.message);
+};
+export const refusesBeforePosition = refusesArgument("t3_thread_read", "beforePosition");
+const refusesProjectQuery = refusesArgument("t3_project_list", "query");
+
+interface ProjectListInput {
+  readonly query?: string;
+  readonly cursor?: number;
+  readonly limit?: number;
+}
+type ListedProjects = Tool.Success<(typeof ProjectToolkit)["tools"]["t3_project_list"]>;
+
+/** Bounds the reads for a peer whose cursor never ends. */
+const MAX_PROJECT_PAGES = 100;
+
+/** The page a peer that knows `query` would answer with, from the projects of one that does not. */
+const queryEveryProject = Effect.fn("PeerForwarding.queryEveryProject")(function* <E>(
+  read: (args: ProjectListInput) => Effect.Effect<ListedProjects, E>,
+  { query, cursor = 0, limit = 20, ...input }: ProjectListInput & { readonly query: string },
+) {
+  const matches = projectMatcher(query);
+  const found: Array<ListedProjects["projects"][number]> = [];
+  let next: number | null = 0;
+  // One more than the page answers whether another one follows.
+  const enough = cursor + limit + 1;
+  for (let page = 0; next !== null && found.length < enough && page < MAX_PROJECT_PAGES; page++) {
+    const listed: ListedProjects = yield* read({ ...input, cursor: next, limit: 100 });
+    found.push(...listed.projects.filter(matches));
+    next = listed.nextCursor;
+  }
+  return {
+    projects: found.slice(cursor, cursor + limit),
+    nextCursor: found.length > cursor + limit ? cursor + limit : null,
+  };
+});
 
 /** A newest-page read, retried as the peer always served it when the peer refuses the cursor. */
 const readNewestOrRetry = Effect.fn("PeerForwarding.readNewestOrRetry")(function* <A>(
@@ -338,9 +378,20 @@ const make = Effect.gen(function* () {
             );
           }),
         ) as Effect.Effect<Tool.Success<typeof tool>, OrchestratorMcpFailure>)
-      : newest === undefined
-        ? forwardTool(params)
-        : readNewestOrRetry(forwardTool, newest, params);
+      : newest !== undefined
+        ? readNewestOrRetry(forwardTool, newest, params)
+        : tool.name === "t3_project_list" && (params as ProjectListInput).query !== undefined
+          ? (forwardTool(params).pipe(
+              Effect.catchIf(refusesProjectQuery, () =>
+                queryEveryProject(
+                  forwardTool as (
+                    args: ProjectListInput,
+                  ) => Effect.Effect<ListedProjects, OrchestratorMcpFailure>,
+                  params as ProjectListInput & { readonly query: string },
+                ),
+              ),
+            ) as Effect.Effect<Tool.Success<typeof tool>, OrchestratorMcpFailure>)
+          : forwardTool(params);
     return Effect.andThen(requireEnabled, forwarded);
   };
 

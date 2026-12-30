@@ -4,6 +4,7 @@ import {
   buildMenuItems,
   type GitActionMenuItem,
   getGitActionDisabledReason,
+  hubPushNote,
 } from "@t3tools/client-runtime/state/vcs";
 import { msg, plural, part, select } from "gt-i18n";
 import { useState } from "react";
@@ -133,6 +134,7 @@ export function GitOverviewScreen(props?: { readonly inspector?: GitOverviewInsp
   };
 
   const behind = status?.behindCount ?? 0;
+  const pushNote = git.canWrite ? hubPushNote(status, m) : null;
   const worktreePath = target?.worktreePath ?? null;
   return (
     <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
@@ -160,7 +162,7 @@ export function GitOverviewScreen(props?: { readonly inspector?: GitOverviewInsp
         refreshControl={{ refreshing, onRefresh: () => void refresh() }}
       >
         {items.length > 0 || behind > 0 ? (
-          <GroupedSection key="actions">
+          <GroupedSection key="actions" {...(pushNote === null ? {} : { footer: pushNote })}>
             {[
               ...items.map(({ item, reason }) => (
                 <GroupedRow
