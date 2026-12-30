@@ -31,6 +31,22 @@ export function resolveBotStatusDot(thread: EnvironmentThreadShell): BotStatusDo
   return null;
 }
 
+/** Keep saved order within each priority and restore the full order on expansion. */
+export function visibleMobileBots(bots: readonly EnvironmentThreadShell[], expanded: boolean) {
+  if (expanded) return bots;
+  const needsYou: EnvironmentThreadShell[] = [];
+  const unread: EnvironmentThreadShell[] = [];
+  const busy: EnvironmentThreadShell[] = [];
+  for (const bot of bots) {
+    const dot = resolveBotStatusDot(bot);
+    if (dot === null) continue;
+    const group = isNeedsYouStatus(dot) ? needsYou : dot === "unread" ? unread : busy;
+    if (group.length < 2) group.push(bot);
+    if (needsYou.length === 2) return needsYou;
+  }
+  return [...needsYou, ...unread, ...busy].slice(0, 2);
+}
+
 function threadKey(thread: Pick<EnvironmentThreadShell, "environmentId" | "id">): string {
   return `${thread.environmentId}:${thread.id}`;
 }

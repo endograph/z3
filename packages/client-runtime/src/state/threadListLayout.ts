@@ -1127,6 +1127,7 @@ function createThreadListTimeLabelResolver(resolve: M) {
 export function buildThreadListRowItems<P extends ThreadListPendingTask>(input: {
   readonly items: ReadonlyArray<ThreadListItem>;
   readonly pendingTasks: ReadonlyArray<P>;
+  readonly visibleBots?: readonly EnvironmentThreadShell[];
   readonly projectFolders?: ThreadListLayout["projectFolders"];
   readonly workingCount?: number;
   readonly workingShelfExpanded?: boolean;
@@ -1156,7 +1157,7 @@ export function buildThreadListRowItems<P extends ThreadListPendingTask>(input: 
     headings.flatMap(({ heading }) => (heading.sharedWakeAt !== null ? [heading.group.id] : [])),
   );
   const timeLabel = createThreadListTimeLabelResolver(resolve);
-  const threadItems = input.items.map((item): ThreadListRowItem<P> => {
+  const threadRow = (item: ThreadListItem, bot = false): ThreadListThreadRow => {
     const snoozeWakeLabelText =
       item.snoozed &&
       item.thread.snoozedUntil != null &&
@@ -1165,10 +1166,11 @@ export function buildThreadListRowItems<P extends ThreadListPendingTask>(input: 
         ? snoozeWakeLabel(item.thread.snoozedUntil, { now: input.snoozeLabelNow }, resolve)
         : undefined;
     const move =
-      item.variant === "card"
+      !bot && item.variant === "card"
         ? input.moveAvailability?.get(`${item.thread.environmentId}:${item.thread.id}`)
         : undefined;
     const reorderSupported =
+      !bot &&
       !item.snoozed &&
       (item.pinned
         ? input.pinReorderEnvironmentIds?.has(item.thread.environmentId) === true
@@ -1187,7 +1189,8 @@ export function buildThreadListRowItems<P extends ThreadListPendingTask>(input: 
       canMoveUp: move?.canMoveUp === true,
       canMoveDown: move?.canMoveDown === true,
     };
-  });
+  };
+  const threadItems = input.items.map((item) => threadRow(item));
   const pendingItems = input.pendingTasks.map((pendingTask, index): ThreadListRowItem<P> => ({
     type: "list-pending",
     key: `list-${pendingTask.key}`,
@@ -1220,6 +1223,19 @@ export function buildThreadListRowItems<P extends ThreadListPendingTask>(input: 
   // Folders list only the active section, whose rows have no headings.
   const pinnedEnd = folders?.[0]?.startIndex ?? activeEnd;
   const result: ThreadListRowItem<P>[] = [
+    ...(input.visibleBots?.map((thread, index, bots) =>
+      threadRow(
+        {
+          thread,
+          variant: "card",
+          snoozed: false,
+          pinned: false,
+          wokeAt: null,
+          isLast: index === bots.length - 1,
+        },
+        true,
+      ),
+    ) ?? []),
     ...pendingItems,
     ...(folders != null
       ? [

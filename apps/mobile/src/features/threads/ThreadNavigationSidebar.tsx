@@ -393,6 +393,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     layout: threadListLayout,
     items: threadListItems,
     botThreads,
+    botsExpanded,
+    setBotsExpanded,
     contentOnlyThreadKeys,
     olderSettledShelf,
     olderSettledFailed,
@@ -898,16 +900,16 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         topInset={Platform.OS === "ios" ? barInset : 0}
         {...botsBarLayout}
         pane="sidebar"
-        selectedThreadKey={selectedThreadKey}
-        projectByKey={projectByKey}
-        canOperateEnvironment={(environmentId) => {
-          const perms =
-            rowPermissionsByEnvironmentId.get(environmentId) ?? DEFAULT_THREAD_ROW_PERMISSIONS;
-          return perms.canOperateThread && !perms.triageOnly;
+        expanded={botsExpanded}
+        onExpandedChange={(expanded) => {
+          setBotsExpanded(expanded);
+          void listRef.current?.scrollToOffset({
+            offset: Platform.OS === "ios" ? -barInset : 0,
+            animated: true,
+          });
         }}
-        autoSettleOptOutEnvironmentIds={autoSettleOptOutEnvironmentIds}
+        projectByKey={projectByKey}
         onSelectThread={handleSelectThread}
-        onSetThreadAutoSettle={setThreadAutoSettle}
       />
     </View>
   ) : null;

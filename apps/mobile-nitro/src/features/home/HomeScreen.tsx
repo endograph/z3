@@ -1,6 +1,8 @@
+import { visibleMobileBots } from "@t3tools/client-runtime/state/thread-activity";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { Tide } from "./Tide.tsx";
 import { ThreadFace } from "../../ui/ThreadFace.tsx";
+import { Icon } from "../../ui/Icon.tsx";
 import { ChipRow } from "../../ui/MenuChips.tsx";
 import {
   activeFilter,
@@ -113,6 +115,8 @@ import { Platform } from "nitro-ui-core";
 import { useNavigation } from "nitro-ui-navigation";
 import type { StackNavigationProp } from "nitro-ui-navigation";
 import {
+  GestureRecognizerState,
+  PanGestureRecognizer,
   ListDataSource,
   List,
   type ListDataSourceConfig,
@@ -246,6 +250,8 @@ const NO_HARDWARE_COMMANDS: ReadonlyArray<HardwareKeyboardCommand> = [];
 // already holds the right one, so React updates it instead of rebuilding it mid-scroll.
 type Rows = {
   bots: {
+    readonly expanded: boolean;
+    readonly setExpanded: (value: boolean) => void;
     readonly bots: readonly EnvironmentThreadShell[];
     readonly projects: ReadonlyMap<string, EnvironmentProject>;
   };
@@ -304,31 +310,63 @@ const SHELF_PREFERENCE = {
   settled: "threadListSettledShelfExpanded",
 } as const;
 
+function BotsStrip({ data }: { data: Rows["bots"] }) {
+  const m = useMessages();
+  const theme = useTheme();
+  const { expanded, setExpanded } = data;
+  const gestures = useMemo(() => {
+    const pan = new PanGestureRecognizer();
+    pan.onPan = (gesture, view) => {
+      if (gesture.state !== GestureRecognizerState.Ended) return;
+      const { x, y } = gesture.translation(view);
+      if (Math.abs(y) > 32 && Math.abs(x) < Math.abs(y)) setExpanded(y > 0);
+    };
+    return [pan];
+  }, [setExpanded]);
+  return (
+    <View gestureRecognizers={gestures} layout={{ flexDirection: "row" }}>
+      <View layout={{ flex: 1 }}>
+        <ChipRow inset={20}>
+          {data.bots.map((thread) => (
+            <Pressable
+              key={JSON.stringify([thread.environmentId, thread.id])}
+              accessibilityTitle={thread.title}
+              onPress={() =>
+                openAppLink({
+                  kind: "thread",
+                  environmentId: thread.environmentId,
+                  threadId: thread.id,
+                })
+              }
+              layout={{ padding: 3 }}
+            >
+              <ThreadFace
+                thread={thread}
+                project={data.projects.get(`${thread.environmentId}:${thread.projectId}`)}
+                size={26}
+              />
+            </Pressable>
+          ))}
+        </ChipRow>
+      </View>
+      <Pressable
+        accessibilityTitle={expanded ? m(msg("Close Bots")) : m(msg("Open Bots"))}
+        onPress={() => setExpanded(!expanded)}
+        layout={{
+          width: 48,
+          alignItems: "center",
+          justifyContent: "center",
+          paddingBottom: Platform.OS === "ios" ? 8 : 0,
+        }}
+      >
+        <Icon name={expanded ? "chevron.up" : "chevron.down"} size={14} color={theme.muted} />
+      </Pressable>
+    </View>
+  );
+}
+
 const chatRenderers: ListRenderers<Rows> = {
-  bots: ({ item }) => (
-    <ChipRow inset={20}>
-      {item.data.bots.map((thread) => (
-        <Pressable
-          key={JSON.stringify([thread.environmentId, thread.id])}
-          accessibilityTitle={thread.title}
-          onPress={() =>
-            openAppLink({
-              kind: "thread",
-              environmentId: thread.environmentId,
-              threadId: thread.id,
-            })
-          }
-          layout={{ padding: 3 }}
-        >
-          <ThreadFace
-            thread={thread}
-            project={item.data.projects.get(`${thread.environmentId}:${thread.projectId}`)}
-            size={26}
-          />
-        </Pressable>
-      ))}
-    </ChipRow>
-  ),
+  bots: ({ item }) => <BotsStrip data={item.data} />,
   shelfGap: ({ item }) => <View layout={{ height: item.height }} />,
   chips: ({ item }) => <MenuChips groups={item.data.groups} inset={20} />,
   shared: ({ item }) => <SharedWithYou rows={item.data.rows} />,
@@ -458,7 +496,9 @@ function threadRowCellType(
 const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]> = {
   shelfGap: () => true,
   bots: (left, right) =>
-    left.data.bots === right.data.bots && left.data.projects === right.data.projects,
+    left.data.expanded === right.data.expanded &&
+    left.data.bots === right.data.bots &&
+    left.data.projects === right.data.projects,
   chips: (left, right) => left.key === right.key,
   shared: (left, right) => sharedRowsEqual(left.data.rows, right.data.rows),
   group: (left, right) =>
@@ -769,6 +809,7 @@ function ChatsContent() {
     [workspaceData, now, searching],
   );
   const botOrderKeyOf = useAtomValueWhileVisible(botOrder.orderKeyOfAtom, focused);
+  const [botsExpanded, setBotsExpanded] = useState(false);
   const sortedBots = useMemo(
     () => sortBotThreads(bots, Date.parse(now), botOrderKeyOf),
     [bots, now, botOrderKeyOf],
@@ -1127,6 +1168,7 @@ function ChatsContent() {
     () =>
       buildThreadListRowItems({
         items: layout.items,
+        visibleBots: visibleMobileBots(sortedBots, botsExpanded),
         pendingTasks,
         projectFolders: layout.projectFolders,
         workingCount: layout.workingCount,
@@ -1145,6 +1187,8 @@ function ChatsContent() {
       }),
     [
       layout,
+      sortedBots,
+      botsExpanded,
       pendingTasks,
       workingShelfExpanded,
       snoozedShelfExpanded,
@@ -1727,7 +1771,12 @@ function ChatsContent() {
       next.unshift({
         type: "bots",
         key: "bots",
-        data: { bots: sortedBots, projects: projectByKey },
+        data: {
+          bots: sortedBots,
+          projects: projectByKey,
+          expanded: botsExpanded,
+          setExpanded: setBotsExpanded,
+        },
       });
     if (gap > 0) {
       const firstShelf = next.findIndex((row) => row.type === "shelf");
@@ -1762,6 +1811,7 @@ function ChatsContent() {
     hasAnyThreads,
     sharedRows,
     sortedBots,
+    botsExpanded,
     projectByKey,
     showsShared,
     environmentCount,

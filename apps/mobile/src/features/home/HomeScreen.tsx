@@ -593,6 +593,8 @@ function WorkspaceThreadList(props: HomeScreenProps) {
     layout: threadListLayout,
     items: threadListItems,
     botThreads,
+    botsExpanded,
+    setBotsExpanded,
     contentOnlyThreadKeys,
     olderSettledShelf,
     olderSettledFailed,
@@ -1280,17 +1282,16 @@ function WorkspaceThreadList(props: HomeScreenProps) {
                 topInset={Platform.OS === "ios" ? contentTopInset : 0}
                 {...botsBarLayout}
                 pane={sidebarSurface ? "sidebar" : "screen"}
-                selectedThreadKey={selectedThreadKey}
-                projectByKey={projectByKey}
-                canOperateEnvironment={(environmentId) => {
-                  const perms =
-                    rowPermissionsByEnvironmentId.get(environmentId) ??
-                    DEFAULT_THREAD_ROW_PERMISSIONS;
-                  return perms.canOperateThread && !perms.triageOnly;
+                expanded={botsExpanded}
+                onExpandedChange={(expanded) => {
+                  setBotsExpanded(expanded);
+                  void listRef.current?.scrollToOffset({
+                    offset: Platform.OS === "ios" ? -listTopInsetRef.current : 0,
+                    animated: true,
+                  });
                 }}
-                autoSettleOptOutEnvironmentIds={autoSettleOptOutEnvironmentIds}
+                projectByKey={projectByKey}
                 onSelectThread={selectThread}
-                onSetThreadAutoSettle={handleSetThreadAutoSettle}
               />
             </View>
           ) : null}

@@ -1,3 +1,4 @@
+import { visibleMobileBots } from "@t3tools/client-runtime/state/thread-activity";
 import { workspaceRows, defaultFilter } from "@t3tools/client-runtime/state/thread-workspaces";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
@@ -11,7 +12,6 @@ import {
 import { buildBotToggleMenuAction, isBotToggleMenuEvent } from "./bot-menu";
 import { partitionBotThreads, resolveBotStatusDot, selectActivityThreads } from "./botThreads";
 import {
-  computeBotFlightSlots,
   computePinnedBotsBarHeight,
   computeStatusRailCurtainMetrics,
   DEFAULT_STATUS_ORB_POSITION,
@@ -186,24 +186,36 @@ describe("mobile bots", () => {
     expect(isBotToggleMenuEvent("other")).toBe(false);
   });
 
-  it("computes Bots header flight slots and free global status orb positioning", () => {
+  it("keeps up to two active bots in saved order until expanded", () => {
+    const quiet = makeThread("quiet");
+    const active = ["first", "second", "third"].map((id) =>
+      makeThread(id, { hasPendingApprovals: true }),
+    );
+    const bots = [quiet, ...active];
+    expect(visibleMobileBots([quiet], false)).toEqual([]);
+    expect(visibleMobileBots(bots, false)).toEqual(active.slice(0, 2));
+    expect(visibleMobileBots(bots, true)).toEqual(bots);
+  });
+
+  it("prioritizes requests and unread results over busy bots in the two previews", () => {
+    const busy = ["first", "second"].map((id) =>
+      makeThread(id, { runtime: { status: "running" } as EnvironmentThreadShell["runtime"] }),
+    );
+    const unread = makeThread("unread", {
+      latestRun: { status: "completed", completedAt: NOW } as EnvironmentThreadShell["latestRun"],
+      lastVisitedAt: "2026-12-06T10:00:00.000Z",
+    });
+    const question = makeThread("question", { hasPendingUserInput: true });
+    const bots = [...busy, unread, question];
+    expect(visibleMobileBots(bots, false)).toEqual([question, unread]);
+    expect(visibleMobileBots([...busy, question], false)).toEqual([question, busy[0]]);
+    expect(visibleMobileBots(bots, true)).toEqual(bots);
+  });
+
+  it("computes Bots header dimensions and free global status orb positioning", () => {
     expect(computePinnedBotsBarHeight(30)).toBe(50);
     expect(pinnedBotsBarSlotCapacity(390, 30)).toBe(8);
     expect(computeStatusRailCurtainMetrics(844, 3).maxCurtainHeight).toBeGreaterThan(150);
-
-    const slots = computeBotFlightSlots({
-      botCount: 4,
-      visibleCount: 3,
-      faceSize: 30,
-      topInset: 90,
-      scrollOffsetY: 0,
-      scrollViewportHeight: 300,
-    });
-    expect(slots).toHaveLength(4);
-    expect(slots[0]?.fromX).toBe(16);
-    expect(slots[3]?.fromX).toBe(148);
-    expect(slots[0]?.isOverflow).toBe(false);
-    expect(slots[3]?.isOverflow).toBe(true);
 
     const bounds = resolveStatusOrbBounds({
       windowWidth: 390,
