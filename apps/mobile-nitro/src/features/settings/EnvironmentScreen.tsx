@@ -40,7 +40,7 @@ import { copyText, openUrl } from "../../platform/native.ts";
 import type { DetailRoutes, SettingsRoutes } from "../../routes.ts";
 import { relayEnvironmentDiscovery } from "../../state/cloud.ts";
 import { environmentCatalog, environmentPresentations } from "../../state/environments.ts";
-import { multiplayerEnvironment } from "../../state/multiplayer.ts";
+import { multiplayerEnvironment, useIsInvited } from "../../state/multiplayer.ts";
 import { peerLinkEnvironment } from "../../state/peerLinks.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment, useEnvironmentScope } from "../../state/server.ts";
@@ -99,6 +99,10 @@ const BEFORE: ReadonlyArray<PageBlock> = [
   { key: "commons", node: <CommonsBlock />, gap: 0 },
   { key: "routes-title", node: <RoutesTitle />, gap: rem(0.5) },
 ];
+const BEFORE_INVITED: ReadonlyArray<PageBlock> = BEFORE.filter(({ key }) =>
+  ["header", "problem", "use"].includes(key),
+);
+const NO_BLOCKS: ReadonlyArray<PageBlock> = [];
 const ADD_ROUTE: PageBlock = { key: "add-route", node: <AddRouteRow /> };
 const AFTER: ReadonlyArray<PageBlock> = [
   { key: "routes-footer", node: <RoutesFooter /> },
@@ -108,6 +112,8 @@ const AFTER: ReadonlyArray<PageBlock> = [
 function Environment({ presentation }: { readonly presentation: EnvironmentPresentation }) {
   const { entry } = presentation;
   const { environmentId, label } = entry.target;
+  // For someone invited to a thread here, only the connection is theirs to manage.
+  const isInvited = useIsInvited(environmentId);
   const access = useEnvironmentAccess(presentation);
   const { state, diagnosis } = useConnectionDiagnosis(presentation);
   const update = useEnvironmentUpdate({
@@ -125,11 +131,13 @@ function Environment({ presentation }: { readonly presentation: EnvironmentPrese
       <View ref={pageRef} layout={{ flex: 1 }}>
         <EnvironmentBar />
         <ReorderPage
-          before={BEFORE}
-          rows={routes.ids.map((id) => ({ key: id, node: <RouteRow routeId={id} /> }))}
+          before={isInvited ? BEFORE_INVITED : BEFORE}
+          rows={
+            isInvited ? [] : routes.ids.map((id) => ({ key: id, node: <RouteRow routeId={id} /> }))
+          }
           rowHeight={ROUTE_ROW_HEIGHT}
-          lastRow={ADD_ROUTE}
-          after={AFTER}
+          {...(isInvited ? {} : { lastRow: ADD_ROUTE })}
+          after={isInvited ? NO_BLOCKS : AFTER}
           sectionGap={SETTINGS_SECTION_GAP}
           onMove={routes.move}
         />
@@ -282,7 +290,7 @@ function ProblemBlock() {
         onPress={() => navigation.push("EnvironmentDiagnosis", { environmentId })}
       />,
     );
-  } else if (error !== null && entry.enabled && !connected && !outdated) {
+  } else if (error !== null && entry.enabled && !connected && !outdated && !access.accessEnded) {
     rows.push(
       <ProblemLine
         key="error"
@@ -364,6 +372,17 @@ function CommonsBlock() {
     <OptionalBlock>
       <View layout={{ gap: SETTINGS_SECTION_GAP }}>
         <CommonsPurposeSection environmentId={environmentId} />
+        <GroupedSection separated title={m(msg("People"))}>
+          {commons.people.members
+            .filter((member) => !member.removed)
+            .map((member) => (
+              <GroupedRow
+                key={member.id}
+                icon="person"
+                title={member.name}
+              />
+            ))}
+        </GroupedSection>
         {signIns.length > 0 ? (
           <GroupedSection separated>
             {signIns.map((provider) => (

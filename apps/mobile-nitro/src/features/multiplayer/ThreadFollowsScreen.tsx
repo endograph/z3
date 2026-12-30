@@ -34,6 +34,7 @@ import { follows } from "../../state/threadSharing.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { environmentThreadShells, environmentProjects } from "../../state/threads.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
+import { invitations } from "../../state/multiplayer.ts";
 import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { Button } from "../../ui/Button.tsx";
@@ -117,6 +118,7 @@ export function ThreadFollowsScreen() {
   const [busy, setBusy] = useState(false);
   const rows = useAtomValue(followReach.rowsAtom(current));
   const machines = useAtomValue(followMachines);
+  const invited = useAtomValue(invitations.environmentsAtom);
   const presentations = useAtomValue(environmentPresentations.presentationsAtom);
   const shells = useAtomValue(environmentThreadShells.quietThreadShellsAtom);
   const projects = useAtomValue(environmentProjects.projectsAtom);
@@ -126,6 +128,7 @@ export function ThreadFollowsScreen() {
     const machine = machines.get(id);
     return (
       machine?.writable &&
+      !invited.has(id) &&
       (!machine.state ||
         memberThreadOf(machine.state, threadId).memberId === machine.state.people.me)
     );
@@ -292,7 +295,7 @@ export function ThreadFollowsScreen() {
         followNeedsAcceptance(
           machines.get(source.environmentId)?.state ?? null,
           machines.get(follower.environmentId)?.state ?? null,
-          false,
+          invited.has(source.environmentId),
         ),
     );
   };
@@ -310,7 +313,7 @@ export function ThreadFollowsScreen() {
             threadTitleMatchesQuery(title, query),
         )
       : null;
-  const canReceive = receivers.some((id) => machines.get(id)?.writable);
+  const canReceive = receivers.some((id) => machines.get(id)?.writable && !invited.has(id));
   return (
     <View layout={{ flex: 1 }}>
       <NavigationBar title={{ text: m(msg("Followed threads")) }} />

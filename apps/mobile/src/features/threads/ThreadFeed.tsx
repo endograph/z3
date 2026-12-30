@@ -84,7 +84,7 @@ import { GuestBubbleTint, GuestMessageName } from "./guestMessageStyle";
 import { mergeSharedMessages } from "../multiplayer/otherPeople";
 import { SharedMessageRow } from "../multiplayer/SharedMessageRow";
 import { useSharedTimeline } from "../multiplayer/useMultiplayer";
-import { ThreadGuestPendingMessage, useThreadGuestShare } from "./ThreadGuestShareBar";
+import { ThreadGuestPendingMessage, useThreadGuestShare } from "./ThreadGuestShare";
 import { LinkRequestCard } from "./LinkRequestCard";
 import { FeedbackRequestCard } from "./FeedbackRequestCard";
 import { HandoffRequestCard } from "./HandoffRequestCard";
@@ -113,6 +113,7 @@ import {
   splitUserMessageFileQuotes,
   withoutVoiceReferences,
 } from "@t3tools/client-runtime/user-message";
+import { useIsInvited } from "../../state/invitations";
 import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
 import type { WorkflowOpening } from "@t3tools/client-runtime/state/subagentRuntime";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
@@ -615,9 +616,10 @@ function AssistantForkButton(props: {
     projectedItem: props.projectedItem,
     capabilities: support.providerSession?.capabilities,
   });
+  const isInvited = useIsInvited(props.environmentId);
   const runId = props.projectedItem.item.runId;
 
-  if (!canFork || runId === null) return null;
+  if (!canFork || isInvited || runId === null) return null;
 
   return (
     <Pressable

@@ -1,5 +1,5 @@
 import { emailOrigins } from "./emailOrigins.ts";
-import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
+import { AuthStandardClientScopes, AuthThreadWatchScope } from "@t3tools/contracts/auth";
 import {
   OWNER_MEMBER_ID,
   type MemberChallenge,
@@ -12,6 +12,7 @@ import {
   verifyEmailAttestation,
 } from "@t3tools/shared/emailAttestation";
 import { hostKeyThumbprint } from "@t3tools/shared/hostRequest";
+import { isThreadInviteToken } from "@t3tools/shared/remote";
 import { verifyMemberChallenge } from "@t3tools/shared/memberIdentity";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
@@ -34,6 +35,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { AdmissionDenied, admit, isAdmissionDenied } from "./grants.ts";
 import { MEMBER_SCOPES } from "./Multiplayer.ts";
 import * as MultiplayerStore from "./MultiplayerStore.ts";
+import { admitInvited, anyoneInvited, isInvited } from "./threadInvites.ts";
 
 const ChallengeClaims = Schema.fromJsonString(
   Schema.Struct({ environmentId: Schema.String, nonce: Schema.String, exp: Schema.Int }),
@@ -115,7 +117,9 @@ const make = Effect.gen(function* () {
   const challenge = Effect.fn("Enrollment.challenge")(function* (
     input?: MemberChallengeInput,
   ): Effect.fn.Return<MemberChallenge, AdmissionDenied> {
-    if (!store.isShared()) return yield* new AdmissionDenied();
+    // Someone can be invited to a single thread of a personal environment, by email only.
+    if (!store.isShared() && !(yield* anyoneInvited(sql).pipe(Effect.orDie)))
+      return yield* new AdmissionDenied();
     const nowMs = yield* Clock.currentTimeMillis;
     const nonce = Base64Url.encode(crypto.getRandomValues(new Uint8Array(32)));
     const payload = yield* encodeChallenge({
@@ -175,7 +179,16 @@ const make = Effect.gen(function* () {
   });
   const enroll = Effect.fn("Enrollment.enroll")(
     function* (body: MemberEnrollRequest, proof: Proof | undefined) {
-      if (!store.isShared() || (!proof && (!body.inviteToken || body.emailJwt || body.keyProof))) return yield* new AdmissionDenied();
+      const invitation =
+        body.inviteToken !== undefined && isThreadInviteToken(body.inviteToken)
+          ? body.inviteToken
+          : undefined;
+      if (invitation !== undefined && !proof) return yield* new AdmissionDenied();
+      if (
+        (invitation === undefined && !store.isShared()) ||
+        (!proof && (!body.inviteToken || body.emailJwt || body.keyProof))
+      )
+        return yield* new AdmissionDenied();
       const index = body.challengeToken.lastIndexOf(".");
       const payload = body.challengeToken.slice(0, index);
       if (index < 1 || !(yield* signer.verify(payload, body.challengeToken.slice(index + 1))))
@@ -199,6 +212,34 @@ const make = Effect.gen(function* () {
               envKey,
             }).pipe(Effect.provideService(Signature.Signature, signature))
           : undefined;
+      if (invitation !== undefined && proof) {
+        const person = yield* sql.withTransaction(
+          Effect.gen(function* () {
+            const admitted = yield* admitInvited(sql, { ...claims, token: invitation, identity });
+            yield* proof.consume;
+            return admitted;
+          }),
+        );
+        const issued = yield* auth.createPairingLink({
+          subject: person.id,
+          scopes: [AuthThreadWatchScope],
+          ttl: Duration.minutes(2),
+          label: person.name,
+          proofKeyThumbprint: proof.thumbprint,
+        });
+        // Removed since: the end of their pairing links did not see this one.
+        if (!(yield* isInvited(sql, person.id))) {
+          yield* auth.revokePairingLink(issued.id);
+          return yield* new AdmissionDenied();
+        }
+        yield* store.accessChanged;
+        return {
+          pairingCredential: issued.credential,
+          memberId: person.id,
+          memberName: person.name,
+          threadId: person.threadId,
+        };
+      }
       const grant = yield* sql.withTransaction(
         Effect.gen(function* () {
           const result = yield* admit(sql, { ...claims, token: body.inviteToken, key, identity });

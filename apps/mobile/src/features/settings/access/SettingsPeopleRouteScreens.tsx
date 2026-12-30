@@ -542,7 +542,8 @@ export function SettingsAddPersonRouteScreen({
   const { environmentId } = route.params;
   const gt = useGT();
   const { people, label, connected } = useCommons(environmentId);
-  const canInviteByEmail = people?.canInvite === true;
+  const access = useAtomValue(multiplayerEnvironment.accessAtom(environmentId));
+  const canInviteByEmail = access?.canInvite === true;
   const run = useMultiplayerAction(environmentId);
   const [name, setName] = useState("");
   const [inviteMode, setInviteMode] = useState<"email" | "link" | null>(null);
@@ -608,7 +609,7 @@ export function SettingsAddPersonRouteScreen({
           disabled={adding}
           returnKeyType="done"
         />
-        {people?.emailOriginMissing ? (
+        {access?.emailOriginMissing ? (
           <Text
             textRole="footnote"
             className="px-4 py-3"

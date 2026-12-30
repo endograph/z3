@@ -83,6 +83,10 @@ vi.mock("../state/threadHandoff", () => ({
   openThreadHandoffDialog: () => {},
   readCanMoveThreads: () => false,
 }));
+vi.mock("../state/multiplayer", () => ({
+  readIsInvited: () => false,
+  readIsSomeoneElses: () => false,
+}));
 vi.mock("../state/threadWatches", () => ({ readWatching: () => null }));
 vi.mock("../state/threadFollows", () => ({
   followThreadDialog: { open: () => {} },
@@ -185,7 +189,7 @@ const createMenu = (options: { readonly onFind?: (threadRef: typeof target) => v
     projectCwd: "/project",
     onStartRename: () => recordEffect("rename"),
     onFind: options.onFind,
-    canShareWithGuest: false,
+    canShare: false,
   });
 
 beforeEach(() => {

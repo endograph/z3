@@ -84,7 +84,7 @@ describe("layoutThreadListRowMenuActions", () => {
         "move-up",
         "move-down",
       ),
-      handOff: actions("continue-elsewhere", "share-guest"),
+      handOff: actions("continue-elsewhere", "share"),
       trailing: actions("copy-thread", "copy-thread-id", "auto-settle", "archive"),
       destructive: actions("delete"),
     };

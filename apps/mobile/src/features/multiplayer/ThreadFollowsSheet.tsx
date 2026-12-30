@@ -44,6 +44,7 @@ import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { useNowMinuteMs } from "../../lib/clock";
 import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
 import { useDestinationThreadShells, useProjects, useQuietThreadShell } from "../../state/entities";
+import { readIsInvited } from "../../state/invitations";
 import { environmentIdentitiesAtom } from "../../state/presentation";
 import { followReach, writableFollowersAtom } from "../../state/threadFollows";
 import { multiplayerEnvironment } from "../../state/threads";
@@ -237,6 +238,7 @@ function PickThread({
         followNeedsAcceptance(
           shared.get(source.environmentId) ?? null,
           shared.get(follower.environmentId) ?? null,
+          readIsInvited(source.environmentId),
         ),
       onClose,
     );

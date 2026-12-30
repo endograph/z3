@@ -396,6 +396,32 @@ describe("resolveInitialServerAuthGateState", () => {
     expect(testApi.calls.browserSession).toEqual([]);
   });
 
+  it.each([true, false])(
+    "never redeems a thread invitation as a pairing code, in a commons: %s",
+    async (commons) => {
+      const token = `z3t_${"a".repeat(43)}`;
+      const testApi = await installAuthApi({
+        commons,
+        session: () => unauthenticatedSession(LOOPBACK_AUTH),
+        browserSession: () => Effect.succeed(browserSession(["orchestration:read"])),
+      });
+      installTestBrowser(`http://localhost/pair#token=${token}`);
+      const { resolveInitialServerAuthGateState } = await import("./environments/primary");
+
+      await expect(resolveInitialServerAuthGateState()).resolves.toEqual({
+        status: "requires-auth",
+        auth: LOOPBACK_AUTH,
+        threadInvite: {
+          name: "Example Studio",
+          token,
+          url: `http://localhost/pair#token=${token}`,
+          joined: false,
+        },
+      });
+      expect(testApi.calls.browserSession).toEqual([]);
+    },
+  );
+
   it("reports a rejected URL token without caching false success", async () => {
     const cause = new EnvironmentAuthInvalidError({
       code: "auth_invalid",

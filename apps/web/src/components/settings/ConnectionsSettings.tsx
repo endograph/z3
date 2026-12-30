@@ -126,6 +126,7 @@ import {
   useEnvironments,
   usePrimaryEnvironment,
 } from "~/state/environments";
+import { useInvitedEnvironments } from "~/state/multiplayer";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useSetEnvironmentPinned } from "~/hooks/useEnvironmentPin";
 import { useUpdateEnvironmentSettings } from "~/hooks/useSettings";
@@ -334,6 +335,7 @@ function ConnectionsSettingsContent({
     accessEnvironmentId !== null && accessEnvironmentId === primaryEnvironmentId;
   const accessSessionState = useEnvironmentSessionState(accessEnvironmentId);
   const currentAuthPolicy = desktopBridge ? null : (accessSessionState.data?.auth.policy ?? null);
+  const invited = useInvitedEnvironments();
   const savedEnvironments = environments.filter(
     (environment) => environment.entry.target._tag !== "PrimaryConnectionTarget",
   );
@@ -357,6 +359,7 @@ function ConnectionsSettingsContent({
       const desktopAppUpdate = supportsDesktopAppUpdate(environment.serverConfig);
       if (
         !mismatch ||
+        invited.has(environment.environmentId) ||
         updateStatus === "running" ||
         !environment.entry.enabled ||
         environment.connection.phase !== "connected" ||
@@ -382,7 +385,10 @@ function ConnectionsSettingsContent({
     [
       ...(primaryEnvironment ? [primaryEnvironment] : []),
       ...savedEnvironments.filter((environment) => environment.entry.enabled),
-    ].filter((environment) => environment.connection.phase !== "unsupported"),
+    ].filter(
+      (environment) =>
+        environment.connection.phase !== "unsupported" && !invited.has(environment.environmentId),
+    ),
     (environment) => environment.pinned,
   );
   const [desktopServerExposureMutationError, setDesktopServerExposureMutationError] = useState<

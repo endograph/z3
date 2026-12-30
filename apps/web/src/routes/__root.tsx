@@ -28,6 +28,7 @@ import { ThreadGroupDialogHost } from "../components/ThreadGroupDialog";
 import { ThreadPopoutHost } from "../components/ThreadPopoutHost";
 import { ThreadAvatarDialogHost } from "../components/ThreadAvatarDialog";
 import { SidebarBotsSyncHost } from "../sidebarBotsStore";
+import { ShareThreadDialogHost } from "../components/multiplayer/ShareThreadDialog";
 import { ThreadWorkspaceDialogHost } from "../components/chat/ThreadWorkspaceDialog";
 import { ConfirmDialogHost } from "../components/ConfirmDialogHost";
 import { WorktreeLayoutApprovalDialogHost } from "../components/WorktreeLayoutApprovalDialogHost";
@@ -39,6 +40,7 @@ import { SshPasswordPromptDialog } from "../components/desktop/SshPasswordPrompt
 import { SnapShotCoordinator } from "../components/desktop/SnapShotCoordinator";
 import { DesktopAppActivationCoordinator } from "../components/desktop/DesktopAppActivationCoordinator";
 import { DesktopWebLinkCoordinator } from "../components/desktop/DesktopWebLinkCoordinator";
+import { useHasOnlyInvitations } from "../state/multiplayer";
 import { RunningThreadKeepAlive } from "../components/desktop/RunningThreadKeepAlive";
 import { ReopenClosedViewShortcut } from "../components/ReopenClosedViewShortcut";
 import { AddDeviceOffer } from "../components/multiplayer/AddDeviceOffer";
@@ -114,6 +116,14 @@ export const Route = createRootRoute({
     }
 
     const authGateState = await resolveInitialServerAuthGateState();
+    const waitingLink =
+      authGateState.status === "requires-auth"
+        ? (authGateState.commons ?? authGateState.threadInvite)
+        : undefined;
+    if (waitingLink !== undefined && location.pathname !== "/pair") {
+      const { hash } = new URL(waitingLink.url);
+      throw redirect({ to: "/pair", hash: hash.slice(1), replace: true });
+    }
     if (authGateState.status === "authenticated") {
       // Idempotent, so every navigation can ask for it.
       void configureClientTracing();
@@ -180,6 +190,7 @@ function RootRouteView() {
 function RootRouteBranch() {
   const pathname = useLocation({ select: (location) => location.pathname });
   const { authGateState } = Route.useRouteContext();
+  const hasOnlyInvitations = useHasOnlyInvitations();
   const primaryEnvironmentAuthenticated = authGateState.status === "authenticated";
   // A sync IPC read; the setting only changes across a relaunch.
   const [localEnvironmentDisabled] = useState(isLocalEnvironmentDisabled);
@@ -223,6 +234,7 @@ function RootRouteBranch() {
       <ThreadGroupDialogHost />
       <ThreadAvatarDialogHost />
       <SidebarBotsSyncHost />
+      <ShareThreadDialogHost />
       <FollowThreadDialogHost />
       <ThreadHandoffDialogHost />
       <ThreadWorkspaceDialogHost />
@@ -261,7 +273,7 @@ function RootRouteBranch() {
         </>
       ) : (
         <FirstRunGate
-          enabled={primaryEnvironmentAuthenticated}
+          enabled={primaryEnvironmentAuthenticated && !hasOnlyInvitations}
           hostedStatic={authGateState.status === "hosted-static"}
         >
           {appHosts}
