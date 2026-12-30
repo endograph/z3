@@ -5,23 +5,30 @@ import { UsersIcon } from "lucide-react";
 import { cn } from "~/lib/utils";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
-/** What a list puts directly left of the title of a thread other people can see. */
-export function SharedThreadMark({ className }: { readonly className?: string }) {
-  const label = useMessages()(OTHERS_CAN_READ);
+/** Marks a thread other people can see: left of its time in lists, and in its composer. */
+export function SharedThreadMark({
+  label: message = OTHERS_CAN_READ,
+  className,
+}: {
+  readonly label?: string;
+  readonly className?: string | undefined;
+}) {
+  const label = useMessages()(message);
   return (
     <SharedTooltipTrigger
       render={
         <span
           role="img"
           aria-label={label}
+          data-shared-thread-mark
           className={cn("inline-flex h-5 shrink-0 items-center", className)}
         />
       }
       side="top"
       label={label}
     >
-      {/* Settled rows mute every color in them. This one says who can read the thread, so it stays. */}
-      <UsersIcon aria-hidden className="size-3.5 shrink-0 text-guest-foreground!" />
+      {/* Settled rows mute the text color of everything in them. Who can read the thread stays visible. */}
+      <UsersIcon aria-hidden className="size-3.5 shrink-0 stroke-guest-foreground" />
     </SharedTooltipTrigger>
   );
 }

@@ -766,6 +766,7 @@ interface ThreadCardLive {
 interface ThreadCardProps {
   readonly displayTitle?: string;
   readonly beforeTitle?: ReactNode;
+  readonly sharedMark?: ReactNode;
   readonly watching?: boolean;
   readonly thread: EnvironmentThreadShell;
   readonly wokeAt: string | null;
@@ -911,6 +912,7 @@ export function threadCardLines(props: ThreadCardProps, theme: Theme, m: Message
               },
         environmentLabel: context.environmentLabel,
         environmentMachine: context.machine,
+        sharedMark: props.sharedMark,
         watching: props.watching,
         agents: provider,
         subagents: thread.runningSubagentCount ?? 0,
@@ -1130,6 +1132,7 @@ function defaultThreadCard(
               {...(tone.status === null ? {} : { color: tone.status })}
             />
           )}
+          {props.sharedMark}
           {props.watching ? (
             <Icon name="eye" size={14} color={tone.time} opacity={fadeOpacity} />
           ) : null}
@@ -1332,13 +1335,18 @@ export function FollowedThreadLines({ thread }: { thread: EnvironmentThreadShell
             }
           >
             <Icon name="link" size={14} color={theme.muted} />
-            {target ? (
-              <FollowedThreadSharedMark environmentId={target.environmentId} threadId={target.id} />
-            ) : null}
             <Text numberOfLines={1} fontSize={14} color={theme.muted} layout={{ flex: 1 }}>
               {followedThreadLabel(line, m(msg("Untitled thread")))}
             </Text>
-            {target ? <Icon name="chevron.right" size={11} color={theme.muted} /> : null}
+            {target ? (
+              <>
+                <FollowedThreadSharedMark
+                  environmentId={target.environmentId}
+                  threadId={target.id}
+                />
+                <Icon name="chevron.right" size={11} color={theme.muted} />
+              </>
+            ) : null}
           </Pressable>
         );
       })}
@@ -1816,14 +1824,12 @@ function ThreadListRowView(props: ThreadRowData) {
       </Text>
     </Pressable>
   ) : null;
-  const beforeTitle =
-    ownerPill ??
-    (isShared ? (
-      <SharedThreadMark
-        color={tone.status ?? theme.request}
-        opacity={folderCard?.fade ? FADE_OPACITY : 1}
-      />
-    ) : null);
+  const sharedMark = isShared ? (
+    <SharedThreadMark
+      color={tone.status ?? theme.request}
+      opacity={folderCard?.fade ? FADE_OPACITY : 1}
+    />
+  ) : null;
   const body =
     cardLayout !== null ? (
       grouped ? (
@@ -1832,7 +1838,8 @@ function ThreadListRowView(props: ThreadRowData) {
             {
               thread,
               displayTitle,
-              beforeTitle,
+              beforeTitle: ownerPill,
+              sharedMark,
               watching,
               wokeAt: item.item.wokeAt,
               pinned: item.item.pinned,
@@ -1857,7 +1864,8 @@ function ThreadListRowView(props: ThreadRowData) {
           {
             thread,
             displayTitle,
-            beforeTitle,
+            beforeTitle: ownerPill,
+            sharedMark,
             watching,
             wokeAt: item.item.wokeAt,
             pinned: item.item.pinned,
@@ -1908,7 +1916,7 @@ function ThreadListRowView(props: ThreadRowData) {
         )}
         <View layout={FLEX_ONE_LAYOUT}>
           {withBeforeTitle(
-            beforeTitle,
+            ownerPill,
             folderTitleParts === null ? (
               <Text
                 fontSize={16}
@@ -1958,6 +1966,7 @@ function ThreadListRowView(props: ThreadRowData) {
         {item.hasQueuedMessages ? (
           <Icon name="tray.and.arrow.up" size={12} color={tone.muted} />
         ) : null}
+        {sharedMark}
         {watching ? (
           <Icon name="eye" size={14} color={folderCard ? tone.time : tone.tertiary} />
         ) : null}

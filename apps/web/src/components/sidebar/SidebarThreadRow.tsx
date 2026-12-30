@@ -1076,14 +1076,14 @@ export function FollowedThreadLines({
             onClick={() => target && open(scopeThreadRef(target.environmentId, target.id))}
           >
             <Link2Icon className="size-3.5 shrink-0" aria-hidden />
+            <span dir="auto" className="truncate">
+              {followedThreadLabel(line, gt`Untitled thread`)}
+            </span>
             {target ? (
               <FollowedThreadSharedMark
                 threadRef={scopeThreadRef(target.environmentId, target.id)}
               />
             ) : null}
-            <span dir="auto" className="truncate">
-              {followedThreadLabel(line, gt`Untitled thread`)}
-            </span>
           </button>
         );
       })}
@@ -1092,7 +1092,7 @@ export function FollowedThreadLines({
 }
 
 function FollowedThreadSharedMark({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
-  return useIsMarkedShared(threadRef) ? <SharedThreadMark /> : null;
+  return useIsMarkedShared(threadRef) ? <SharedThreadMark className="ms-auto" /> : null;
 }
 
 /** The environment of a row, which opens its page. The row's other gestures stay off it. */
@@ -1508,7 +1508,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const displayTitle =
     (pill ? "" : prefix) + (resolvedAvatar ? resolvedAvatar.displayTitle : thread.title);
   const effectiveRecede = props.statusDimmed !== undefined ? props.statusDimmed : shouldRecede;
-  const titleText = isRenaming ? (
+  const title = isRenaming ? (
     <ThreadRenameInput
       title={renamingTitle}
       onTitleChange={onRenameTitleChange}
@@ -1570,16 +1570,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     </>
   );
 
-  const sharedMark = isShared ? (
-    // Slim and folder rows space their items wider than the mark sits from its title.
-    <SharedThreadMark {...(variant === "card" ? {} : { className: "-me-1" })} />
-  ) : null;
-  const title = (
-    <>
-      {sharedMark}
-      {titleText}
-    </>
-  );
+  const sharedMark = isShared ? <SharedThreadMark /> : null;
 
   const prBadgeShape = useSharedThreadPullRequestBadge(
     thread.environmentId,
@@ -1915,6 +1906,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         return (
           // Inline, the status shrinks last rather than spilling, and its icon matches the line's text.
           <span className="inline-flex min-w-0 shrink-[0.01] items-center gap-1.5 text-secondary-label text-xs tabular-nums [&_svg]:size-3.5">
+            {sharedMark}
             {watching ? <WatchIndicator /> : null}
             <span className="truncate">{statusNode ?? activityTime}</span>
           </span>
@@ -2262,6 +2254,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     snoozeMenuOpen && "pointer-events-none absolute right-0 opacity-0",
                   )}
                 >
+                  {sharedMark}
                   {watching ? <WatchIndicator /> : null}
                   {pendingSync ? (
                     <span className="text-xs">
@@ -2488,6 +2481,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     "flex items-center gap-1.5 self-center justify-self-end tabular-nums text-secondary-label",
                   )}
                 >
+                  {statusInSlot ? sharedMark : null}
                   {statusInSlot && watching ? <WatchIndicator /> : null}
                   {statusInSlot && statusNode !== null ? (
                     statusNode
@@ -2814,7 +2808,6 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="flex min-w-0 items-center gap-2.5">
             {pill}
-            {isShared ? <SharedThreadMark className="-me-1" /> : null}
             <span
               ref={isRegeneratingTitle ? observeVisibleAnimation : undefined}
               className={cn(
@@ -2844,6 +2837,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
               />
             </span>
             <span className="inline-flex min-w-8 shrink-0 items-center justify-end gap-1.5 text-xs text-muted-foreground/55 tabular-nums">
+              {isShared ? <SharedThreadMark /> : null}
               {watching ? <WatchIndicator /> : null}
               <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />
             </span>

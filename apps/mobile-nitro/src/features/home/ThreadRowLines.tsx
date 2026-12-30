@@ -110,11 +110,6 @@ const BADGE_PRESSABLE_LAYOUT = {
   marginRight: -10,
   padding: 10,
 };
-const SHARED_MARK_LAYOUT = {
-  height: TITLE_LINE_HEIGHT,
-  flexShrink: 0,
-  justifyContent: "center",
-} as const;
 const FADE_OPACITY = 0.55;
 const FADE_STYLE = { opacity: FADE_OPACITY } as const;
 const HIGHLIGHTED_TITLE_LAYOUT = {
@@ -174,7 +169,7 @@ export interface ThreadRowItemContent {
   readonly tone?: { readonly foreground: string; readonly tertiary: string; readonly time: string };
   readonly environmentId: EnvironmentId;
   readonly title: string;
-  /** Whose thread it is, or the mark of a shared one. */
+  /** Whose thread it is. */
   readonly beforeTitle?: ReactNode;
   readonly titleColor?: string;
   readonly titleDimmed?: boolean;
@@ -201,6 +196,8 @@ export interface ThreadRowItemContent {
   readonly pr: ThreadRowPrDisplay | null;
   readonly environmentLabel: string | null;
   readonly environmentMachine: EnvironmentMachineKind | undefined;
+  /** Marks a thread other people can see, directly left of the time or status. */
+  readonly sharedMark?: ReactNode;
   readonly watching?: boolean | undefined;
   readonly agents: {
     readonly instance: ThreadRowProviderInstance;
@@ -244,13 +241,9 @@ function WorktreeIcon(props: {
   );
 }
 
-/** Directly left of the title of a thread other people can see. */
+/** Directly left of the time of a thread other people can see. */
 export function SharedThreadMark(props: { readonly color: string; readonly opacity?: number }) {
-  return (
-    <View layout={SHARED_MARK_LAYOUT}>
-      <Icon name="person.2" size={14} color={props.color} opacity={props.opacity ?? 1} />
-    </View>
-  );
+  return <Icon name="person.2" size={14} color={props.color} opacity={props.opacity ?? 1} />;
 }
 
 export function withBeforeTitle(before: ReactNode, title: ReactNode) {
@@ -509,15 +502,18 @@ export function ThreadRowLines(props: {
   const m = useMessages();
   const { content, layout } = props;
   const status = props.status ?? null;
-  const withWatch = (value: ReactNode) =>
-    content.watching ? (
+  const withMarks = (value: ReactNode) =>
+    content.sharedMark || content.watching ? (
       <View layout={METADATA_TRAILING_LAYOUT}>
-        <Icon
-          name="eye"
-          size={14}
-          color={content.tone?.time ?? theme.tertiary}
-          opacity={content.fade ? FADE_OPACITY : 1}
-        />
+        {content.sharedMark}
+        {content.watching ? (
+          <Icon
+            name="eye"
+            size={14}
+            color={content.tone?.time ?? theme.tertiary}
+            opacity={content.fade ? FADE_OPACITY : 1}
+          />
+        ) : null}
         {value}
       </View>
     ) : (
@@ -531,7 +527,7 @@ export function ThreadRowLines(props: {
     if (nodes.has(token)) return nodes.get(token);
     const node =
       token.id === "time"
-        ? withWatch(status ?? renderThreadRowToken(token, content, theme, m))
+        ? withMarks(status ?? renderThreadRowToken(token, content, theme, m))
         : token.id === "projectIcon" &&
             props.projectIconReplacement !== undefined &&
             content.project !== null
@@ -560,7 +556,7 @@ export function ThreadRowLines(props: {
   const timeShown = VISIBLE_ROW_LINES.some((line) =>
     layout[line].some((token) => token.id === "time"),
   );
-  const trailing = slotTime ? itemNode(slotTime) : timeShown ? null : withWatch(status);
+  const trailing = slotTime ? itemNode(slotTime) : timeShown ? null : withMarks(status);
   const showsTopTrailing = trailing !== null || Boolean(props.topTrailing);
   // Lines under the title start where the title text does.
   const hasLeadingProjectIcon = layout[titleLine]
