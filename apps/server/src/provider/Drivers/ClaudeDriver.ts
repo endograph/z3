@@ -27,6 +27,8 @@ import { makeClaudeTextGeneration } from "../../textGeneration/ClaudeTextGenerat
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import * as ServerConfig from "../../config.ts";
+import * as CommonsSkills from "../../multiplayer/CommonsSkills.ts";
+import { withCommonsSkills } from "./ClaudeSkills.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import { makeLazyProviderAdapter } from "@t3tools/provider-core/server/lazyAdapter";
@@ -148,6 +150,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     const modelCatalog = catalogService
       .current(DRIVER_KIND)
       .pipe(Effect.map(resolveClaudeModelCatalog));
+    const commonsSkills = yield* CommonsSkills.pluginDirectory;
     const processEnv = yield* mergeClaudeProcessEnvironment(
       { ...config, enabled },
       environment,
@@ -274,6 +277,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
             onSessionInit: (cwd) => Queue.offer(workspaceRescans, cwd).pipe(Effect.asVoid),
             modelCatalog,
             routeModelCatalog: modelRoutes.route,
+            commonsSkills,
           },
         ),
     });
@@ -743,7 +747,11 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       snapshotForCwd: (cwd: string) =>
         snapshot.getSnapshot.pipe(
           Effect.flatMap((machineSnapshot) =>
-            probeClaudeWorkspaceSnapshot(effectiveConfig, machineSnapshot, cwd, processEnv),
+            withCommonsSkills(effectiveConfig, commonsSkills, cwd, processEnv).pipe(
+              Effect.flatMap((settings) =>
+                probeClaudeWorkspaceSnapshot(settings, machineSnapshot, cwd, processEnv),
+              ),
+            ),
           ),
           Effect.zipWith(workspaceUsage(cwd), (project, scoped) =>
             scoped ? { ...project, usageLimits: scoped.usageLimits } : project,
