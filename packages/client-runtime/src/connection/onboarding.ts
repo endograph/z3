@@ -1,6 +1,9 @@
+import { isTailnetHost } from "@t3tools/shared/hostClassification";
+import { enrollmentRefusal } from "../memberJoin.ts";
+import { MemberDevice, enrollMember, isEnrollmentCode } from "../memberEnrollment.ts";
 import { msg } from "gt-i18n";
 import { detailFromError, translatableDetail } from "../errors/translatable.ts";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
 import type { DesktopSshEnvironmentTarget } from "@t3tools/contracts/ipc";
 import { resolveRemotePairingTarget } from "@t3tools/shared/remote";
@@ -64,6 +67,22 @@ export interface PairingConnectionInput {
   readonly host?: string;
   readonly pairingCode?: string;
   readonly expectedEnvironmentId?: EnvironmentId;
+  /** Skips environments already saved or previously removed on this device. */
+  readonly adoptPeer?: {
+    readonly generation: number;
+    readonly overConnect: boolean;
+    readonly fullAccess: boolean;
+    readonly restore: boolean;
+  };
+  /** An invitation to a thread lets this app read less than it may in these. */
+  readonly ownEnvironmentIds?: ReadonlyArray<EnvironmentId>;
+}
+
+export interface PairedEnvironment {
+  readonly commons?: boolean;
+  readonly environmentId: EnvironmentId;
+  /** The thread that the link was an invitation to. */
+  readonly threadId?: ThreadId;
 }
 
 export interface SshConnectionInput {
@@ -89,7 +108,7 @@ export class ConnectionOnboarding extends Context.Service<
     readonly registerPairing: (
       input: PairingConnectionInput,
     ) => Effect.Effect<
-      EnvironmentId,
+      PairedEnvironment,
       ConnectionAttemptError | Persistence.ConnectionPersistenceError
     >;
     readonly registerSsh: (
@@ -109,6 +128,8 @@ export class ConnectionOnboarding extends Context.Service<
     readonly updateBearer: (
       input: BearerConnectionUpdateInput,
     ) => Effect.Effect<void, ConnectionAttemptError | Persistence.ConnectionPersistenceError>;
+    /** What answers at `host`, or null if nothing does. Nothing is sent but the question. */
+    readonly describe: (host: string) => Effect.Effect<ExecutionEnvironmentDescriptor | null>;
     /** Whether `host` answers this device as `environmentId`. Nothing is sent but the question. */
     readonly reaches: (input: {
       readonly host: string;
@@ -145,10 +166,28 @@ function differentMachineError(label: string) {
   });
 }
 
+export function trustedEnrollmentAddress(value: string) {
+  try {
+    const url = new URL(value);
+    return (
+      !url.username &&
+      !url.password &&
+      (url.protocol === "https:" || (url.protocol === "http:" && isTailnetHost(url.hostname)))
+    );
+  } catch {
+    return false;
+  }
+}
+
 const preparePairingRegistration = Effect.fn(
   "clientRuntime.connection.onboarding.preparePairingRegistration",
 )(function* (input: PairingConnectionInput) {
   const target = yield* resolvePairingTarget(input);
+  if (input.adoptPeer && !trustedEnrollmentAddress(target.httpBaseUrl))
+    return yield* new ConnectionBlockedError({
+      reason: "configuration",
+      detail: "Automatic enrollment requires HTTPS or Tailscale.",
+    });
   const presentation = yield* ClientCapabilities.ClientPresentation;
   const descriptor = yield* fetchRemoteEnvironmentDescriptor({
     httpBaseUrl: target.httpBaseUrl,
@@ -156,9 +195,26 @@ const preparePairingRegistration = Effect.fn(
   // Checked before redeeming the one-time code, so a wrong link is not spent.
   if (
     input.expectedEnvironmentId !== undefined &&
-    descriptor.environmentId !== input.expectedEnvironmentId
+    (descriptor.environmentId !== input.expectedEnvironmentId ||
+      (input.adoptPeer !== undefined &&
+        (descriptor.capabilities.commonsEnrollment !== true ||
+          (!input.adoptPeer.fullAccess && descriptor.commons !== true))))
   ) {
     return yield* differentMachineError(descriptor.label);
+  }
+  if (input.adoptPeer) {
+    const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+    if (
+      input.adoptPeer.generation !== (yield* registry.relayGeneration) ||
+      (yield* SubscriptionRef.get(registry.entries)).has(descriptor.environmentId) ||
+      (!input.adoptPeer.restore &&
+        registry.isRemoved &&
+        (yield* registry.isRemoved(descriptor.environmentId)))
+    )
+      return yield* new ConnectionBlockedError({
+        reason: "configuration",
+        detail: "Automatic pairing was cancelled.",
+      });
   }
   const connectionId = bearerConnectionId(descriptor.environmentId, target.httpBaseUrl);
   const route = {
@@ -173,6 +229,7 @@ const preparePairingRegistration = Effect.fn(
       label: descriptor.label,
       httpBaseUrl: target.httpBaseUrl,
       wsBaseUrl: target.wsBaseUrl,
+      ...(input.adoptPeer?.overConnect ? { pairedOver: "t3-connect" as const } : {}),
     }),
   };
   // The registry checks again under its lease; this early check keeps a refused code unspent.
@@ -188,6 +245,26 @@ const preparePairingRegistration = Effect.fn(
   // A key-bound session renews itself, but only on a host that can renew it. The proof is made
   // before the one-time code is sent, so a device that cannot sign keeps the code for bearer.
   const signer = yield* Effect.serviceOption(ManagedRelay.ManagedRelayDpopSigner);
+  let credential = target.credential;
+  let threadId: ThreadId | undefined;
+  if (isEnrollmentCode(credential)) {
+    const refusal = enrollmentRefusal(credential);
+    const device = yield* Effect.serviceOption(MemberDevice);
+    const refused = () =>
+      new ConnectionBlockedError({
+        reason: "configuration",
+        ...translatableDetail(refusal),
+      });
+    if (Option.isNone(device) || Option.isNone(signer)) return yield* refused();
+    const result = yield* enrollMember({
+      baseUrl: target.httpBaseUrl,
+      code: credential,
+      device: device.value,
+      signer: signer.value,
+      environmentId: descriptor.environmentId,
+    }).pipe(Effect.mapError(refused));
+    credential = result.pairingCredential;
+  }
   const dpopProof =
     descriptor.capabilities.accessTokenRenewal === true && Option.isSome(signer)
       ? yield* signer.value
@@ -200,7 +277,7 @@ const preparePairingRegistration = Effect.fn(
   if (Option.isSome(dpopProof)) {
     const access = yield* exchangeRemoteDpopAccessToken({
       httpBaseUrl: target.httpBaseUrl,
-      credential: target.credential,
+      credential,
       clientMetadata: presentation.metadata,
       dpopProof: dpopProof.value,
     }).pipe(
@@ -211,42 +288,64 @@ const preparePairingRegistration = Effect.fn(
           : mapRemoteEnvironmentError(error),
       ),
     );
-    return new BearerConnectionRegistration({
+    const registration = new BearerConnectionRegistration({
       ...route,
       credential: new DpopConnectionCredential({
         accessToken: access.access_token,
         expiresAtEpochMs: (yield* Clock.currentTimeMillis) + access.expires_in * 1_000,
       }),
     });
+    return { registration, threadId, commons: descriptor.commons === true };
   }
   const access = yield* bootstrapRemoteBearerSession({
     httpBaseUrl: target.httpBaseUrl,
-    credential: target.credential,
+    credential,
     clientMetadata: presentation.metadata,
   }).pipe(Effect.mapError(mapRemoteEnvironmentError));
 
-  return new BearerConnectionRegistration({
+  const registration = new BearerConnectionRegistration({
     ...route,
     credential: new BearerConnectionCredential({
       token: access.access_token,
     }),
   });
+  return { registration, threadId, commons: descriptor.commons === true };
 });
 
 const registerPairingConnection = Effect.fn(
   "clientRuntime.connection.onboarding.registerPairingConnection",
 )(function* (input: PairingConnectionInput) {
-  const registration = yield* preparePairingRegistration(input);
+  const { registration, threadId, commons } = yield* preparePairingRegistration(input);
+  const paired: PairedEnvironment = {
+    ...(commons ? { commons } : {}),
+    environmentId: registration.target.environmentId,
+  };
   const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
   const knownAddressOnly = input.expectedEnvironmentId === undefined;
-  if (!(yield* registry.register(registration, { knownAddressOnly }))) {
-    return registration.target.environmentId;
+  if (
+    !(yield* registry.register(
+      registration,
+      input.adoptPeer
+        ? {
+            adopt: input.adoptPeer.generation,
+            adoptPeer: true,
+            restorePeer: input.adoptPeer.restore,
+          }
+        : { knownAddressOnly },
+    ))
+  ) {
+    if (input.adoptPeer)
+      return yield* new ConnectionBlockedError({
+        reason: "configuration",
+        detail: "Automatic pairing was cancelled.",
+      });
+    return paired;
   }
   yield* registry.setCompatibility(registration.target.environmentId, null);
   yield* registry
     .setEnabled(registration.target.environmentId, true)
     .pipe(Effect.catchTags({ EnvironmentNotRegisteredError: () => Effect.void }));
-  return registration.target.environmentId;
+  return paired;
 });
 
 const DIRECT_PAIRING_REQUEST_TIMEOUT_MS = 8_000;
@@ -344,7 +443,7 @@ const pairDirectlyConnection = Effect.fn("clientRuntime.connection.onboarding.pa
       )
       .pipe(Effect.ignore);
     // The code is redeemed only after the address answers as this environment.
-    const paired = yield* preparePairingRegistration({
+    const { registration: paired } = yield* preparePairingRegistration({
       host: learned.httpBaseUrl,
       pairingCode: issued.credential,
       expectedEnvironmentId: input.environmentId,
@@ -370,23 +469,22 @@ const pairDirectlyConnection = Effect.fn("clientRuntime.connection.onboarding.pa
 
 const REACHABILITY_TIMEOUT_MS = 6_000;
 
-const reachesEnvironment = Effect.fn("clientRuntime.connection.onboarding.reachesEnvironment")(
-  function* (input: { readonly host: string; readonly environmentId: EnvironmentId }) {
+const describeEnvironment = Effect.fn("clientRuntime.connection.onboarding.describeEnvironment")(
+  function* (host: string) {
     const httpBaseUrl = yield* Effect.try({
-      try: () => normalizeHttpBaseUrl(input.host),
+      try: () => normalizeHttpBaseUrl(host),
       catch: () =>
         new ConnectionBlockedError({
           reason: "configuration",
           ...translatableDetail(msg("The environment URL is invalid.")),
         }),
     });
-    const descriptor = yield* fetchRemoteEnvironmentDescriptor({
+    return yield* fetchRemoteEnvironmentDescriptor({
       httpBaseUrl,
       timeoutMs: REACHABILITY_TIMEOUT_MS,
     });
-    return descriptor.environmentId === input.environmentId;
   },
-  Effect.orElseSucceed(() => false),
+  Effect.orElseSucceed(() => null),
 );
 
 const isBearerProfile = Schema.is(BearerConnectionProfile);
@@ -585,9 +683,15 @@ export const make = Effect.gen(function* () {
       Effect.provideService(EnvironmentRegistry.EnvironmentRegistry, registry),
       Effect.provideService(ConnectionCredentialStore.ConnectionCredentialStore, credentials),
     ),
+    describe: Effect.fnUntraced(
+      function* (host) {
+        return yield* describeEnvironment(host);
+      },
+      Effect.provideService(HttpClient.HttpClient, httpClient),
+    ),
     reaches: Effect.fnUntraced(
       function* (input) {
-        return yield* reachesEnvironment(input);
+        return (yield* describeEnvironment(input.host))?.environmentId === input.environmentId;
       },
       Effect.provideService(HttpClient.HttpClient, httpClient),
     ),

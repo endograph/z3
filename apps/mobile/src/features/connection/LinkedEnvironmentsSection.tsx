@@ -1,4 +1,6 @@
-import { useGT, plural, part } from "gt-react-native";
+import { COMMONS_LINK_NOTE } from "@t3tools/client-runtime/member-join";
+import { memberLinkDescription } from "@t3tools/client-runtime/member-people";
+import { useMessages, useGT, plural, part } from "gt-react-native";
 import { RegistryContext } from "@effect/atom-react";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import { peerLinkHealth } from "@t3tools/client-runtime/state/peerLinks";
@@ -21,6 +23,7 @@ export function LinkedEnvironmentsSection(props: {
   readonly environmentLabel: string;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const config = useEnvironmentServerConfig(props.environmentId);
   const canRead = useEnvironmentScope(props.environmentId, AuthAccessReadScope);
   const supported = canRead && offersLinkedEnvironments(config);
@@ -61,6 +64,8 @@ export function LinkedEnvironmentsSection(props: {
       };
     }, [hasLinks]),
   );
+  if (config?.environment.commons)
+    return <Text className="mt-5 text-sm text-foreground-muted">{m(COMMONS_LINK_NOTE)}</Text>;
   if (!supported || links.error || !links.data || links.data.links.length === 0) return null;
   const now = DateTime.makeUnsafe(nowMs);
   return (
@@ -95,7 +100,7 @@ export function LinkedEnvironmentsSection(props: {
                 }
                 numberOfLines={2}
               >
-                {status}
+                {memberLinkDescription(link, m)} · {status}
               </Text>
             </View>
           );

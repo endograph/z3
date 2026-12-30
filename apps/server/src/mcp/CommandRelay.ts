@@ -16,6 +16,7 @@ import * as Path from "effect/Path";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ServerConfig from "../config.ts";
+import { CurrentPerson, runAs } from "../multiplayer/CurrentPerson.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
 import * as LaunchedChild from "../process/launchedChild.ts";
 import * as SpawnWorker from "../process/SpawnWorker.ts";
@@ -91,6 +92,7 @@ const make = Effect.gen(function* () {
       const { tools } = session;
       const routes = yield* gateway.stdio(session.threadId, session.providerSessionId);
       if (!tools || !routes) return session;
+      const person = yield* CurrentPerson;
       const servers = yield* Effect.forEach(
         tools.servers,
         Effect.fnUntraced(function* ({ name, transport, eager }) {
@@ -114,7 +116,9 @@ const make = Effect.gen(function* () {
               environment: env,
               key,
               connect: (push) =>
-                Effect.runPromiseWith(context)(start(session, server, host, env, push)),
+                Effect.runPromiseWith(context)(
+                  start(session, server, host, env, push).pipe(runAs(person)),
+                ),
             });
             routes.set(
               id,

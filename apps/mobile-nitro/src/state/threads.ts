@@ -256,7 +256,7 @@ export function useSidebarRowThreadKey(openThreadKey: string | null): string | n
 }
 
 /** The threads that lists arrange; see `steadyShellsHoldingAtom`. Search reads the live rows. */
-export const steadyNavigationThreadShellsAtom = createEnvironmentThreadShellAtoms({
+const allNavigationShells = createEnvironmentThreadShellAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   connectionPhaseAtom: shownConnectionPhaseAtom,
   snapshotAtom: steadyShells.snapshotAtom,

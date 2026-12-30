@@ -42,16 +42,25 @@ vi.mock("@react-navigation/native", () => ({
   useNavigation: () => harness.navigation,
   useRoute: () => ({ name: "ConnectionsNew" }),
 }));
-vi.mock("@effect/atom-react", () => ({ useAtomValue: () => null }));
+vi.mock("../../connection/catalog", () => ({ environmentCatalog: { peerNotices: "notices" } }));
+vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => vi.fn() }));
+vi.mock("@effect/atom-react", () => ({
+  useAtomValue: (atom: unknown) => (atom === "notices" ? [] : null),
+}));
 vi.mock("@clerk/expo", () => ({ useAuth: () => ({ isLoaded: false, isSignedIn: false }) }));
 vi.mock("expo-camera", () => ({
   CameraView: () => null,
   useCameraPermissions: () => [null, vi.fn()],
 }));
+vi.mock("expo-constants", () => ({ default: { expoConfig: null } }));
+vi.mock("expo-clipboard", () => ({ setStringAsync: vi.fn() }));
+vi.mock("../multiplayer/memberDevice", () => ({ memberIdentity: vi.fn() }));
 vi.mock("expo-haptics", () => ({
   notificationAsync: harness.haptics,
   NotificationFeedbackType: { Success: "success", Error: "error" },
 }));
+vi.mock("../../components/ui/Button", () => ({ Button: () => null }));
+vi.mock("../../components/ui/Notice", () => ({ Notice: () => null }));
 vi.mock("../../components/ui/ListRow", () => ({ ListRow: () => null }));
 vi.mock("../../components/ui/Dialog", () => ({ alert: vi.fn() }));
 vi.mock("../../components/ui/ScreenScrollView", () => ({ ScreenScrollView: Children }));
@@ -106,6 +115,9 @@ vi.mock("../layout/workspace/workspace-selection-store", () => ({
 }));
 vi.mock("../cloud/publicConfig", () => ({ hasCloudPublicConfig: () => false }));
 vi.mock("../layout/account-presentation", () => ({ openAccount: vi.fn() }));
+vi.mock("./JoinCommonsScreen", () => ({
+  JoinCommonsScreen: ({ pairingUrl }: { pairingUrl: string }) => <p>{pairingUrl}</p>,
+}));
 vi.mock("./CloudEnvironmentRows", () => ({ CloudEnvironmentRows: () => null }));
 vi.mock("./environmentSections", () => ({
   splitEnvironmentSections: () => ({ connectedCloudEnvironments: [] }),
@@ -130,6 +142,7 @@ vi.mock("../../state/use-remote-environment-registry", () => ({
   }),
 }));
 
+import { pairingNavigationUrl } from "../multiplayer/pairingLinks";
 import { ConnectionsNewRouteScreen } from "./ConnectionsNewRouteScreen";
 
 it("splits a pasted pairing link and preserves the code during address edits", () => {
@@ -164,7 +177,43 @@ it("splits a pasted pairing link and preserves the code during address edits", (
       expect(address.value).toBe(value);
       expect(code.value).toBe("replacement-code");
     }
+    const invitation = "https://shared.example.com/pair#token=CODE&shared=1";
+    enter(address, `z3://pair?pairingUrl=${encodeURIComponent(invitation)}`);
+    expect(container.querySelector("p")?.textContent).toBe(invitation);
+    expect(harness.connectPress).not.toHaveBeenCalled();
   } finally {
     act(() => root.unmount());
   }
+});
+
+it("asks before using an invitation, and gives a store build no other link's address", () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  vi.stubGlobal("__DEV__", false);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const open = (pairingUrl: string) =>
+    act(() => root.render(<ConnectionsNewRouteScreen route={{ params: { pairingUrl } }} />));
+  const address = () => container.querySelector<HTMLInputElement>('input[aria-label="Address"]');
+
+  try {
+    const link = "https://shared.example.com/pair#token=CODE&shared=1";
+    open(link);
+    expect(container.querySelector("p")?.textContent).toBe(link);
+    expect(address()).toBeNull();
+    open("https://own.example.com/pair#token=CODE");
+    expect(container.querySelector("p")).toBeNull();
+    expect(address()?.value).toBe("");
+    expect(harness.connectPress).not.toHaveBeenCalled();
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+it("opens links into a commons on the pairing form, and leaves other links alone", () => {
+  const link = "https://shared.example.com/pair#token=CODE&shared=1";
+  const form = `z3://connections/new?mode=direct&pairingUrl=${encodeURIComponent(link)}`;
+  expect(pairingNavigationUrl(link)).toBe(form);
+  expect(pairingNavigationUrl(`z3://pair?pairingUrl=${encodeURIComponent(link)}`)).toBe(form);
+  const own = "https://own.example.com/pair#token=CODE";
+  expect(pairingNavigationUrl(own)).toBe(own);
 });

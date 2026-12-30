@@ -10,7 +10,7 @@ import {
   threadTitleDeadline,
 } from "@t3tools/client-runtime/state/thread-list";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
-import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import * as Dialog from "../../components/ui/Dialog";

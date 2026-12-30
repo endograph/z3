@@ -304,6 +304,15 @@ describe("headlessServeOutput", () => {
     );
   };
 
+  it.effect("does not mint or print startup credentials with --owner", () =>
+    Effect.gen(function* () {
+      const result = yield* output(false, { memberOwnerConfigured: true });
+      expect(result.issued).toBe(0);
+      expect(result.issuedCredentials).toEqual([]);
+      expect(result.text).not.toMatch(/pair|token/i);
+    }),
+  );
+
   it.effect("prints pairing details for a server run in a terminal", () =>
     Effect.gen(function* () {
       const { text, issued, issuedCredentials } = yield* output(false);

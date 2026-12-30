@@ -1,6 +1,7 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { ChevronsLeftRightEllipsisIcon, PlusIcon, TerminalIcon } from "lucide-react";
+import { peerNoticeMessage } from "@t3tools/client-runtime/member-people";
 import { useAtomValue } from "@effect/atom-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { T, useGT, useMessages, Var } from "gt-react";
@@ -17,6 +18,10 @@ import * as Option from "effect/Option";
 
 import { cn } from "../../lib/utils";
 import { formatDesktopSshTarget } from "./EnvironmentRow";
+import { COMMONS_SIGN_IN_CODE, isThreadInviteToken } from "@t3tools/shared/remote";
+import { joinFailure } from "@t3tools/client-runtime/member-join";
+import { followJoinLink, isMemberPairingUrl } from "@t3tools/client-runtime/member-link";
+import { JoinOptions } from "../multiplayer/JoinOptions";
 import { Input } from "../ui/input";
 import { CommandShortcut } from "../ui/command";
 import {
@@ -48,8 +53,11 @@ import {
 import { useEnvironmentQuery } from "~/state/query";
 import { desktopSshHostsStateAtom, filterDiscoveredSshHosts } from "~/state/desktopSshHosts";
 import { type EnvironmentPresentation, useRelayEnvironmentDiscovery } from "~/state/environments";
+import { useLinkPersonalHubOnJoin, useEnrollmentSources } from "~/state/memberLinks";
 import type { AddEnvironmentPrefill } from "~/state/linkedThreadView";
+import { requestConfirmDialog } from "../../confirmDialog";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { serverPairingUrl } from "../multiplayer/pairingLinks";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import {
   resolveShortcutCommand,
@@ -93,8 +101,22 @@ export function AddEnvironmentDialog({
   const m = useMessages();
   const gt = useGT();
   const desktopBridge = window.desktopBridge;
+  const offers = useAtomValue(environmentCatalog.peerNotices);
+  const respond = useAtomCommand(environmentCatalog.respondToPeer);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const connectPairing = useAtomCommand(connectPairingAtom, { reportFailure: false });
+  const sources = useEnrollmentSources();
+  const [commonsInvite, setCommonsInvite] = useState(false);
+  /** The pasted link behind both fields, until either is edited. */
+  const [pastedLink, setPastedLink] = useState<string | null>(null);
+  const [selectedSource, setSelectedSource] = useState<string | null | undefined>(undefined);
+  const showSources = routeTarget === null && commonsInvite && sources.length > 0;
+  const linkSource = showSources
+    ? (sources.find((source) =>
+        selectedSource === undefined ? source.local : source.environmentId === selectedSource,
+      ) ?? null)
+    : null;
+  const linkPersonalHub = useLinkPersonalHubOnJoin();
   const connectSshEnvironment = useAtomCommand(connectSshEnvironmentAtom, {
     reportFailure: false,
   });
@@ -161,6 +183,9 @@ export function AddEnvironmentDialog({
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) {
       savedBackendSessionRef.current += 1;
+      setCommonsInvite(false);
+      setPastedLink(null);
+      setSelectedSource(undefined);
       setSavedBackendMode("remote");
       setSavedBackendHost(prefill?.host ?? "");
       setSavedBackendPairingCode("");
@@ -253,6 +278,28 @@ export function AddEnvironmentDialog({
       return;
     }
 
+    if (pastedLink !== null && desktopBridge) {
+      const link = await followJoinLink(pastedLink, desktopBridge.webLinks.readJoinRedirect);
+      if (session !== savedBackendSessionRef.current) {
+        setIsAddingSavedBackend(false);
+        return;
+      }
+      const followed = link === pastedLink ? null : parsePairingUrlFields(link);
+      if (followed) {
+        const origin = followed.host;
+        const confirmed = await requestConfirmDialog(
+          isThreadInviteToken(followed.pairingCode)
+            ? gt`Open the thread shared with you at ${{ origin }}? You sign in with the email you were invited with.`
+            : gt`Join the commons at ${{ origin }}?`,
+        );
+        if (!confirmed || session !== savedBackendSessionRef.current) {
+          setIsAddingSavedBackend(false);
+          return;
+        }
+        remotePairingInput = followed;
+      }
+    }
+
     const expected = routeTarget ?? prefill;
     const result = await connectPairing({
       ...remotePairingInput,
@@ -261,10 +308,13 @@ export function AddEnvironmentDialog({
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);
+        const plain = commonsInvite ? joinFailure(error) : null;
         const message =
-          error instanceof Error
-            ? (thrownErrorMessage(error, m) ?? error.message)
-            : gt`Failed to add backend.`;
+          plain !== null
+            ? m(plain)
+            : error instanceof Error
+              ? (thrownErrorMessage(error, m) ?? error.message)
+              : gt`Failed to add backend.`;
         onErrorChange(message);
         toastManager.add(
           stackedThreadToast({
@@ -283,6 +333,9 @@ export function AddEnvironmentDialog({
       return;
     }
     handleOpenChange(false);
+    if (linkSource && result.value?.commons) {
+      void linkPersonalHub(result.value.environmentId, linkSource);
+    }
     toastManager.add(
       routeTarget
         ? {
@@ -374,7 +427,11 @@ export function AddEnvironmentDialog({
   };
 
   const handleSavedBackendHostChange = (value: string) => {
-    const parsedPairingUrl = parsePairingUrlFields(value);
+    const url = serverPairingUrl(value);
+    const parsedPairingUrl = parsePairingUrlFields(url);
+    setPastedLink(parsedPairingUrl === null ? null : url);
+    setCommonsInvite(parsedPairingUrl !== null && isMemberPairingUrl(url));
+    if (!parsedPairingUrl || !isMemberPairingUrl(url)) setSelectedSource(undefined);
     if (parsedPairingUrl) {
       setSavedBackendHost(parsedPairingUrl.host);
       setSavedBackendPairingCode(parsedPairingUrl.pairingCode);
@@ -429,6 +486,21 @@ export function AddEnvironmentDialog({
 
   const renderRemoteFields = () => (
     <div className="space-y-3">
+      {routeTarget === null &&
+        offers
+          .filter((row) => row.status !== "added")
+          .map((row) => (
+            <Button
+              key={row.via + row.environmentId}
+              type="button"
+              variant="outline"
+              disabled={row.status === "requested"}
+              onClick={() => void respond(row)}
+            >
+              {peerNoticeMessage(row, m)}
+              {row.status === "failed" ? " · " + gt`Retry` : ""}
+            </Button>
+          ))}
       <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_10rem]">
         <label className="block">
           <span className="mb-1.5 block text-xs font-medium text-foreground">
@@ -449,14 +521,27 @@ export function AddEnvironmentDialog({
           </span>
           <Input
             data-broadcast-field
-            value={savedBackendPairingCode}
-            onChange={(event) => setSavedBackendPairingCode(event.target.value)}
-            placeholder={gt`PAIRCODE`}
+            value={savedBackendPairingCode === COMMONS_SIGN_IN_CODE ? "" : savedBackendPairingCode}
+            onChange={(event) => {
+              setCommonsInvite(false);
+              setPastedLink(null);
+              setSelectedSource(undefined);
+              setSavedBackendPairingCode(event.target.value);
+            }}
+            placeholder={savedBackendPairingCode === COMMONS_SIGN_IN_CODE ? "" : gt`PAIRCODE`}
             disabled={isAddingSavedBackend}
             spellCheck={false}
           />
         </label>
       </div>
+      {showSources ? (
+        <JoinOptions
+          sources={sources}
+          selected={linkSource}
+          disabled={isAddingSavedBackend}
+          onChange={(source) => setSelectedSource(source?.environmentId ?? null)}
+        />
+      ) : null}
       <div>
         <span className="mt-1 block text-2xs text-muted-foreground">
           <T>Paste a full pairing URL here to fill both fields automatically.</T>

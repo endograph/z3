@@ -2,6 +2,7 @@ import { type AuthEnvironmentScope, AuthStandardClientScopes } from "@t3tools/co
 import type { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
 import { managedCapabilityDenial } from "@t3tools/contracts/managedPolicy";
+import { OWNER_MEMBER_ID } from "@t3tools/contracts/multiplayer";
 import {
   type PeerLinkClientPairingCredential,
   type PeerLinkClientPairingInput,
@@ -17,11 +18,15 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import { authorizeDeviceLink, bindActiveGrantPairing } from "../multiplayer/grants.ts";
+import { MEMBER_SCOPES } from "../multiplayer/Multiplayer.ts";
+import { hashLinkCode, memberSubject, MultiplayerStore } from "../multiplayer/MultiplayerStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 
@@ -89,6 +94,8 @@ export class PeerClientPairing extends Context.Service<
 const makeIssuer = Effect.gen(function* () {
   const auth = yield* EnvironmentAuth.EnvironmentAuth;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const multiplayer = yield* Effect.serviceOption(MultiplayerStore);
+  const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
   const maxRuntimeMode = serverSettings.managedPolicy?.limits?.maxRuntimeMode;
   const disabled = managedCapabilityDenial(serverSettings.managedPolicy, "linkedEnvironments");
 
@@ -98,17 +105,18 @@ const makeIssuer = Effect.gen(function* () {
     if (disabled !== undefined) {
       return yield* new PeerClientPairingRefused({ reason: "disabled", message: disabled });
     }
-    // A full-access link's agents already run as this machine's user and could run
-    // `t3 auth pairing create` themselves, so minting here adds no power. Any lower link would
-    // gain more than it holds, and so would one an administrator's ceiling holds below full access.
+    const sharedStore =
+      Option.isSome(multiplayer) && multiplayer.value.isShared() ? multiplayer.value : undefined;
+    const memberLink = sharedStore?.linkSession(caller.sessionId);
+    const memberDevice = sharedStore !== undefined && request.link === undefined;
     if (
       !caller.peerLink ||
-      caller.access !== "full-access" ||
+      (memberDevice ? memberLink?.enrollDevices !== true : caller.access !== "full-access") ||
       (maxRuntimeMode !== undefined && maxRuntimeMode !== "full-access")
     ) {
       return yield* new PeerClientPairingRefused({
         reason: "not_a_full_access_link",
-        message: "Only a full-access link may pair a client here.",
+        message: "This link cannot issue that pairing.",
       });
     }
     const via = caller.label.startsWith(PeerLinks.LINK_CLIENT_NAME_PREFIX)
@@ -116,6 +124,20 @@ const makeIssuer = Effect.gen(function* () {
       : caller.label;
     const refusedByPolicy = (error: { readonly message: string }) =>
       Effect.fail(new PeerClientPairingRefused({ reason: "policy", message: error.message }));
+    if (sharedStore !== undefined) {
+      if (Option.isNone(sql) || (request.link && !request.link.sourceEnvironmentId)) {
+        return yield* new PeerClientPairingRefused({
+          reason: "policy",
+          message: "Update both environments to link through a commons.",
+        });
+      }
+      if (memberLink === undefined || !(yield* sharedStore.isLinkActive(memberLink))) {
+        return yield* new PeerClientPairingRefused({
+          reason: "policy",
+          message: "The link does not belong to an active member of this commons.",
+        });
+      }
+    }
     if (request.link !== undefined) {
       // A link pairing code, as this machine's own Sharing & access would mint: the full-access
       // caller could mint it by running the CLI here, so no access level is more than it holds.
@@ -126,25 +148,91 @@ const makeIssuer = Effect.gen(function* () {
           caller.sessionId,
         )
         .pipe(Effect.catchTags({ ManagedPolicyRefusedError: refusedByPolicy }));
+      if (sharedStore !== undefined && memberLink !== undefined) {
+        yield* sharedStore.bindLinkCode(
+          hashLinkCode(issued.credential),
+          {
+            memberId: memberLink.memberId,
+            environmentId: request.link.sourceEnvironmentId!,
+            ...(memberLink.keyId ? { keyId: memberLink.keyId } : {}),
+            label: `via ${via}`,
+            access: request.link.access,
+          },
+          CLIENT_PAIRING_TTL,
+        );
+        if (!(yield* sharedStore.isLinkActive(memberLink))) {
+          yield* auth.revokePairingLink(issued.id).pipe(Effect.ignore);
+          return yield* new PeerClientPairingRefused({
+            reason: "policy",
+            message: "The link does not belong to an active member of this commons.",
+          });
+        }
+      }
       return { credential: issued.credential, expiresAt: issued.expiresAt };
     }
+    const isNonOwnerMember = memberLink !== undefined && memberLink.memberId !== OWNER_MEMBER_ID;
+    const allowedScopes = isNonOwnerMember ? MEMBER_SCOPES : AuthStandardClientScopes;
     // Never more than the client holds where it asked, nor more than a pairing code grants.
-    const scopes = AuthStandardClientScopes.filter((scope) => request.scopes.includes(scope));
+    const scopes = allowedScopes.filter((scope) => request.scopes.includes(scope));
     if (scopes.length === 0) {
       return yield* new PeerClientPairingRefused({
         reason: "no_scopes",
         message: "The client holds no access a pairing could carry.",
       });
     }
+    if (memberLink !== undefined && Option.isSome(sql)) {
+      yield* authorizeDeviceLink(sql.value, memberLink.memberId).pipe(
+        Effect.tapError((cause) => Effect.logDebug("Member grant cannot pair device.", { cause })),
+        Effect.mapError(
+          () =>
+            new PeerClientPairingRefused({
+              reason: "policy",
+              message: "This member grant cannot pair another device.",
+            }),
+        ),
+      );
+    }
     const clientLabel = Array.from(request.clientLabel).slice(0, CLIENT_LABEL_MAX_LENGTH).join("");
     const issued = yield* auth
       .createPairingLink({
         callerSessionId: caller.sessionId,
+        ...(memberLink ? { subject: memberSubject(memberLink.memberId) } : {}),
         scopes,
         ttl: CLIENT_PAIRING_TTL,
         label: `${clientLabel} · via ${via}`,
       })
       .pipe(Effect.catchTags({ ManagedPolicyRefusedError: refusedByPolicy }));
+    if (memberLink !== undefined && Option.isSome(sql)) {
+      yield* bindActiveGrantPairing(
+        sql.value,
+        memberLink.memberId,
+        issued.id,
+        DateTime.formatIso(issued.expiresAt),
+        memberLink.keyId,
+      ).pipe(
+        Effect.tapError((cause) =>
+          Effect.logDebug("Could not bind member grant pairing.", { cause }).pipe(
+            Effect.andThen(auth.revokePairingLink(issued.id).pipe(Effect.ignore)),
+          ),
+        ),
+        Effect.mapError(
+          () =>
+            new PeerClientPairingRefused({
+              reason: "policy",
+              message: "This member grant cannot pair another device.",
+            }),
+        ),
+      );
+    }
+    if (sharedStore !== undefined && memberLink !== undefined) {
+      if (!(yield* sharedStore.isLinkActive(memberLink))) {
+        yield* auth.revokePairingLink(issued.id).pipe(Effect.ignore);
+        return yield* new PeerClientPairingRefused({
+          reason: "policy",
+          message: "The link does not belong to an active member of this commons.",
+        });
+      }
+    }
     return { credential: issued.credential, expiresAt: issued.expiresAt };
   });
 
@@ -202,12 +290,14 @@ const make = Effect.gen(function* () {
       urls,
       reason,
     });
+    const request = payload(yield* clientLabelOf(sessionId));
+    if (request.link?.sourceEnvironmentId === environmentId) return unsupported("refused");
     // The linked environment refuses this too; asking would only spend a round trip.
-    if (access !== "full-access") return unsupported("link_access");
+    if (access !== "full-access" && (request.link !== undefined || !stored.value.enrollDevices))
+      return unsupported("link_access");
     const resolved = yield* links.resolve(input.environmentId).pipe(Effect.option);
     if (Option.isNone(resolved)) return unsupported("unreachable");
     const peer = resolved.value;
-    const request = payload(yield* clientLabelOf(sessionId));
     if (
       peer.capabilities.linkClientPairing !== true ||
       // One from before this would read the request as a client's and pair the client instead.
@@ -249,7 +339,10 @@ const make = Effect.gen(function* () {
     ask(input, client.sessionId, (clientLabel) => ({
       scopes: [],
       clientLabel,
-      link: { access: input.access },
+      link: {
+        access: input.access,
+        ...(input.sourceEnvironmentId ? { sourceEnvironmentId: input.sourceEnvironmentId } : {}),
+      },
     }));
 
   return PeerClientPairing.of({ request, requestForLink });

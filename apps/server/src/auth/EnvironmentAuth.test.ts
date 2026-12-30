@@ -11,6 +11,17 @@ import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as Schema from "effect/Schema";
+import { MemberChallenge, MemberEnrollResponse } from "@t3tools/contracts/multiplayer";
+import * as MultiplayerHttp from "../multiplayer/http.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import { memberKeyId, signMemberChallenge } from "@t3tools/shared/memberIdentity";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as Enrollment from "../multiplayer/Enrollment.ts";
+import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
+import { provision, revokeGrants } from "../multiplayer/grants.ts";
 import * as ServerConfig from "../config.ts";
 import { makeDpopKey } from "./dpop.testkit.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -45,6 +56,109 @@ const layerEnvironmentAuth = (overrides?: Partial<ServerConfig.ServerConfig["Ser
     Layer.provide(ServerEnvironment.layerIdentity),
     Layer.provide(layerServerConfig(overrides)),
   );
+
+const layerEnrollment = Enrollment.layer.pipe(
+  Layer.provide(MultiplayerStore.layer.pipe(Layer.provide(ProjectionStore.layer))),
+  Layer.provideMerge(EnvironmentAuth.layer),
+  Layer.provide(ManagedPolicy.layerTest()),
+  Layer.provide(ServerSettings.layerTest()),
+  Layer.provideMerge(
+    Layer.effectDiscard(Effect.flatMap(SqlClient.SqlClient, MultiplayerStore.recordShared)).pipe(
+      Layer.provideMerge(SqlitePersistence.layerMemory),
+    ),
+  ),
+  Layer.provideMerge(ServerSecretStore.layer),
+  Layer.provide(ServerEnvironment.layerIdentity),
+  Layer.provide(layerServerConfig()),
+);
+const decodeChallenge = Schema.decodeUnknownSync(MemberChallenge);
+const decodeEnrollment = Schema.decodeUnknownSync(MemberEnrollResponse);
+
+it.live("routes a signed owner enrollment through DPoP without exposing grants on challenge", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const enrollment = yield* Enrollment.Enrollment;
+    const auth = yield* EnvironmentAuth.EnvironmentAuth;
+    const secretStore = yield* ServerSecretStore.ServerSecretStore;
+    const routes = MultiplayerHttp.layer.pipe(
+      Layer.provideMerge(Layer.succeed(Enrollment.Enrollment, enrollment)),
+      Layer.provideMerge(Layer.succeed(ServerSecretStore.ServerSecretStore, secretStore)),
+      Layer.provideMerge(NodePlatformCrypto.layer),
+    );
+    const pair = yield* Effect.promise(() =>
+      crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-384" }, false, ["sign", "verify"]),
+    );
+    const spki = yield* Effect.promise(() => crypto.subtle.exportKey("spki", pair.publicKey));
+    yield* provision(sql, [memberKeyId("es384", new Uint8Array(spki))], []);
+    const transport = makeDpopKey();
+    const iat = Math.floor((yield* DateTime.now).epochMilliseconds / 1000);
+    const result = yield* Effect.acquireUseRelease(
+      Effect.sync(() => HttpRouter.toWebHandler(routes, { disableLogger: true })),
+      (env) =>
+        Effect.promise(async () => {
+          const post = (path: string, body: unknown, dpop?: string) =>
+            env.handler(
+              new Request("http://127.0.0.1" + path, {
+                method: "POST",
+                headers: {
+                  host: "127.0.0.1",
+                  "content-type": "application/json",
+                  ...(dpop ? { dpop } : {}),
+                },
+                body: JSON.stringify(body),
+              }),
+            );
+          const response = await post("/api/auth/member/challenge", {});
+          expect(response.headers.get("cache-control")).toBe("no-store");
+          const raw = await response.json();
+          if (!raw || typeof raw !== "object") throw new Error("Expected capabilities");
+          expect(Object.keys(raw).sort()).toEqual([
+            "challengeToken",
+            "environmentId",
+            "keyAlgorithms",
+            "methods",
+            "nonce",
+          ]);
+          const challenge = decodeChallenge(raw);
+          const body = {
+            challengeToken: challenge.challengeToken,
+            keyProof: await signMemberChallenge("es384", pair, {
+              ...challenge,
+              dpopJkt: transport.thumbprint,
+            }),
+          };
+          const path = "/api/auth/member/enroll";
+          expect((await post(path, body)).status).toBe(403);
+          const proof = transport.sign({
+            method: "POST",
+            url: "http://127.0.0.1" + path,
+            token: "",
+            iat,
+          });
+          const enrolled = await post(path, body, proof);
+          expect(enrolled.status).toBe(200);
+          expect(enrolled.headers.get("cache-control")).toBe("no-store");
+          expect((await post(path, body, proof)).status).toBe(403);
+          return decodeEnrollment(await enrolled.json());
+        }),
+      (env) => Effect.promise(() => env.dispose()),
+    );
+    expect(result.memberId).toBe("owner");
+    const access = yield* auth.exchangeBootstrapCredentialForAccessToken(
+      result.pairingCredential,
+      undefined,
+      requestMetadata,
+      { proofKeyThumbprint: transport.thumbprint, consumeProof: Effect.void },
+    );
+    expect(access.scope).toContain("access:write");
+  }).pipe(
+    Effect.provide(
+      layerEnrollment.pipe(
+        Layer.provide(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer)),
+      ),
+    ),
+  ),
+);
 
 const makeCookieRequest = (
   cookieName: string,
@@ -81,6 +195,84 @@ const requestMetadata = {
 it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
   "EnvironmentAuth.layer",
   (it) => {
+    it.effect(
+      "enrolls a device once, binds browser and OAuth pairing, and checks the grant on renewal",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const auth = yield* EnvironmentAuth.EnvironmentAuth;
+          const enrollment = yield* Enrollment.Enrollment;
+          const pair = yield* Effect.promise(() =>
+            crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-384" }, false, [
+              "sign",
+              "verify",
+            ]),
+          );
+          const key = memberKeyId(
+            "es384",
+            new Uint8Array(
+              yield* Effect.promise(() => crypto.subtle.exportKey("spki", pair.publicKey)),
+            ),
+          );
+          yield* provision(sql, [], [{ name: "Sam", email: null, keys: [key] }]);
+          const proof = { thumbprint: "transport", consume: Effect.void };
+          const device = Effect.gen(function* () {
+            const challenge = yield* enrollment.challenge();
+            const keyProof = yield* Effect.promise(() =>
+              signMemberChallenge("es384", pair, { ...challenge, dpopJkt: proof.thumbprint }),
+            );
+            const body = { challengeToken: challenge.challengeToken, keyProof };
+            expect(yield* Effect.isFailure(enrollment.enroll(body, undefined))).toBe(true);
+            const result = yield* enrollment.enroll(body, proof);
+            expect(yield* Effect.isFailure(enrollment.enroll(body, proof))).toBe(true);
+            return result;
+          });
+          const first = yield* device;
+          expect(
+            yield* Effect.isFailure(
+              auth.createBrowserSession(first.pairingCredential, requestMetadata),
+            ),
+          ).toBe(true);
+          const browser = yield* auth.createBrowserSession(
+            first.pairingCredential,
+            requestMetadata,
+            undefined,
+            proof,
+          );
+          expect(browser.response.authenticated).toBe(true);
+          const second = yield* device;
+          const token = yield* auth.exchangeBootstrapCredentialForAccessToken(
+            second.pairingCredential,
+            undefined,
+            requestMetadata,
+            { proofKeyThumbprint: proof.thumbprint, consumeProof: Effect.void },
+          );
+          expect(token.scope).not.toContain("access:write");
+          const renewed = yield* auth.renewAccessToken(
+            token.access_token,
+            proof.thumbprint,
+            Effect.void,
+          );
+          expect(yield* sql`SELECT 1 FROM shared_grant_sessions WHERE key_id=${key}`).toHaveLength(
+            2,
+          );
+          const expired = DateTime.formatIso(yield* DateTime.now);
+          yield* sql`UPDATE shared_grants SET membership_expires_at=${expired} WHERE member_id=${first.memberId}`;
+          expect(
+            yield* Effect.isFailure(
+              auth.renewAccessToken(renewed.access_token, proof.thumbprint, Effect.void),
+            ),
+          ).toBe(true);
+          yield* sql`UPDATE shared_grants SET membership_expires_at=NULL WHERE member_id=${first.memberId}`;
+          yield* revokeGrants(sql, first.memberId);
+          expect(
+            yield* Effect.isFailure(
+              auth.renewAccessToken(renewed.access_token, proof.thumbprint, Effect.void),
+            ),
+          ).toBe(true);
+        }).pipe(Effect.provide(layerEnrollment)),
+    );
+
     it.effect("exchanges the reusable dev token for a local scoped OAuth session", () =>
       Effect.gen(function* () {
         const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;

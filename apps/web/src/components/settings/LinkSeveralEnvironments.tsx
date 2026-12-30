@@ -81,9 +81,11 @@ export function LinkSeveralEnvironmentsDialog({
   const gt = useGT();
   const m = useMessages();
   const formId = useId();
-  const sourceLabel = useEnvironments().environments.find(
+  const source = useEnvironments().environments.find(
     (environment) => environment.environmentId === environmentId,
-  )?.label;
+  );
+  const sourceLabel = source?.label;
+  const [enroll, setEnroll] = useState(false);
   const known = useLinkableMachines(environmentId, open);
   const machines =
     presetOnly && preset !== undefined
@@ -162,7 +164,15 @@ export function LinkSeveralEnvironmentsDialog({
       access,
       mint: mintPairingCodeOn,
       link: async (input) => {
-        const result = await link({ environmentId, input });
+        const result = await link({
+          environmentId,
+          input:
+            enroll &&
+            access === "full-access" &&
+            source?.serverConfig?.environment.capabilities.commonsEnrollment
+              ? { ...input, enrollDevices: true }
+              : input,
+        });
         return result._tag === "Success"
           ? Result.succeed(result.value)
           : Result.fail(squashAtomCommandFailure(result));
@@ -390,6 +400,13 @@ export function LinkSeveralEnvironmentsDialog({
               </p>
             ) : null}
             <LinkAccessPicker value={access} onChange={setAccess} disabled={busy} />
+            {access === "full-access" &&
+            source?.serverConfig?.environment.capabilities.commonsEnrollment ? (
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox checked={enroll} disabled={busy} onCheckedChange={setEnroll} />
+                {gt`Add other devices automatically`}
+              </label>
+            ) : null}
             {backOffered && sourceLabel !== undefined ? (
               <label className="flex cursor-pointer items-start gap-2.5 text-sm has-data-disabled:cursor-default">
                 <Checkbox

@@ -140,6 +140,7 @@ import {
   useWorkspaceTabsSelector,
 } from "../layout/workspace/WorkspaceTabsContext";
 import { ThreadListFilters } from "./ThreadListFilters";
+import { CommonsEmptyState, useEmptyCommons } from "../multiplayer/CommonsEmptyState";
 import { deriveHomeEmptyState } from "./home-empty-state";
 import type { OpenThread } from "./HostPressurePill";
 import { ThreadUndoNotice } from "./ThreadUndoNotice";
@@ -979,11 +980,15 @@ export function HomeScreen(props: HomeScreenProps) {
     relayEnvironmentDiscovery.stateValueAtom,
     (state) => !props.catalogState.hasConnections && state.refreshing,
   );
-  const emptyState = deriveHomeEmptyState(
-    discovering ? { ...props.catalogState, isLoadingConnections: true } : props.catalogState,
-    props.projects.length,
-    m,
-  );
+  const emptyCommons = useEmptyCommons(props.environments);
+  const commonsEmptyState =
+    emptyCommons === null || hasSearchQuery || !props.catalogState.hasReadyEnvironment ? null : (
+      <CommonsEmptyState
+        environmentId={emptyCommons.environmentId}
+        label={emptyCommons.label}
+        onStartNewTask={props.onStartNewTask}
+      />
+    );
   const bottomNotice = (
     <ThreadUndoNotice
       visible={props.visible}
@@ -1028,24 +1033,28 @@ export function HomeScreen(props: HomeScreenProps) {
               }}
             >
               <View className="w-full max-w-[430px]">
-                <EmptyState
-                  title={emptyState.title}
-                  detail={emptyState.detail}
-                  actionLabel={emptyState.showsAddEnvironment ? gt`Add environment` : undefined}
-                  onAction={emptyState.showsAddEnvironment ? props.onAddConnection : undefined}
-                  action={
-                    Platform.OS === "android" && emptyState.showsAddEnvironment ? (
-                      <FloatingActionButton
-                        label={gt`Add environment`}
-                        icon="plus"
-                        variant="extended"
-                        tone="primary"
-                        onPress={props.onAddConnection}
-                      />
-                    ) : undefined
-                  }
-                  variant="plain"
-                />
+                {emptyState.loading || commonsEmptyState === null ? (
+                  <EmptyState
+                    title={emptyState.title}
+                    detail={emptyState.detail}
+                    actionLabel={emptyState.showsAddEnvironment ? gt`Add environment` : undefined}
+                    onAction={emptyState.showsAddEnvironment ? props.onAddConnection : undefined}
+                    action={
+                      Platform.OS === "android" && emptyState.showsAddEnvironment ? (
+                        <FloatingActionButton
+                          label={gt`Add environment`}
+                          icon="plus"
+                          variant="extended"
+                          tone="primary"
+                          onPress={props.onAddConnection}
+                        />
+                      ) : undefined
+                    }
+                    variant="plain"
+                  />
+                ) : (
+                  commonsEmptyState
+                )}
                 {emptyState.loading ? (
                   <View className="mt-4 items-center">
                     <AppActivityIndicator colorClassName="accent-icon-muted" />
@@ -1121,6 +1130,8 @@ export function HomeScreen(props: HomeScreenProps) {
         detail={gt`Choose another project or create a new task.`}
         variant={Platform.OS === "android" ? "plain" : undefined}
       />
+    ) : commonsEmptyState !== null ? (
+      commonsEmptyState
     ) : selectedEnvironmentLabel ? (
       <EmptyState
         title={gt`No threads in ${{ name: selectedEnvironmentLabel }}`}

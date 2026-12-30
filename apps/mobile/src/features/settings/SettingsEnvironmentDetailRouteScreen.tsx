@@ -34,6 +34,7 @@ import { environmentSession, useEnvironmentScope, readEnvironmentScope } from ".
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useRemoteConnections } from "../../state/use-remote-environment-registry";
 import { ConnectionEnvironmentRow } from "../connection/ConnectionEnvironmentRow";
+import { useMultiplayer } from "../multiplayer/useMultiplayer";
 import { EnvironmentRoutesSection } from "./EnvironmentRoutesSection";
 import { OutdatedServerUpdateSection } from "./OutdatedServerUpdateSection";
 import { SharedThreadsSection } from "./SharedThreadsSection";
@@ -47,6 +48,7 @@ import {
   canUpdateEnvironmentProvider,
   supportsEnvironmentUpdate,
 } from "./environment-maintenance";
+import { pushSettingsPage } from "./settings-navigation";
 import { environmentReleaseCheckAtom, releaseCheckValue } from "./environmentUpdateCheck";
 
 export function SettingsEnvironmentDetailRouteScreen({
@@ -106,6 +108,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
     ) ?? false;
   const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const canRead = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
+  const isCommons = useMultiplayer(environmentId) !== null;
   // Provider updates run concurrently on the server; only environment-wide actions wait for them.
   const providerUpdateBlocked = !connected || pending !== null || running;
   const busy = providerUpdateBlocked || providerBusy || updatingProviders.size > 0;
@@ -264,6 +267,14 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
               }
             />
             <SettingsSection>
+              {isCommons ? (
+                <ListRow
+                  icon="person.badge.plus"
+                  label={gt`People`}
+                  description={gt`Who works in this commons`}
+                  onPress={() => pushSettingsPage(navigation, "SettingsPeople", { environmentId })}
+                />
+              ) : null}
               <ListRow
                 icon="person.2"
                 label={gt`Sharing & access`}

@@ -12,7 +12,7 @@ import {
 } from "@t3tools/shared/hostClassification";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { QrCode } from "@t3tools/shared/qrCode";
-import { buildPairingAppLink } from "@t3tools/shared/remote";
+import { buildPairingAppLink, buildPairingUrl } from "@t3tools/shared/remote";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -23,6 +23,7 @@ import * as ServerConfig from "./config.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import { hostShellWord } from "./cli/invocation.ts";
 import * as DirectEndpoints from "./environment/DirectEndpoints.ts";
+import { isCommons } from "./multiplayer/isCommons.ts";
 import { resolveBaseDir } from "./os-jank.ts";
 
 export interface HeadlessServeAccessInfo {
@@ -235,14 +236,6 @@ const resolveListeningPort = (address: unknown, fallbackPort: number): number =>
   return fallbackPort;
 };
 
-export const buildPairingUrl = (connectionString: string, token: string): string => {
-  const url = new URL(connectionString);
-  url.pathname = "/pair";
-  url.searchParams.delete("token");
-  url.hash = new URLSearchParams([["token", token]]).toString();
-  return url.toString();
-};
-
 export const renderTerminalQrCode = (value: string, margin = 2): string => {
   const qrCode = QrCode.encodeText(value, QrCode.Ecc.MEDIUM);
   const rows: Array<string> = [];
@@ -334,11 +327,12 @@ const issueHeadlessServeAccessInfo = Effect.fn("issueHeadlessServeAccessInfo")(f
     (yield* resolveTailscaleServeConnectionString(awaitTailscaleServePublished)) ??
     (yield* resolveServeConnectionString);
   const issued = yield* serverAuth.issueStartupPairingCredential();
+  const { dbPath } = yield* ServerConfig.ServerConfig;
 
   return {
     connectionString,
     token: issued.credential,
-    pairingUrl: buildPairingUrl(connectionString, issued.credential),
+    pairingUrl: buildPairingUrl(connectionString, issued.credential, isCommons(dbPath)),
   } satisfies HeadlessServeAccessInfo;
 });
 
@@ -351,6 +345,9 @@ export const headlessServeOutput = Effect.fn("headlessServeOutput")(function* (o
   /** Ends with whether Tailscale Serve setup published this server. */
   readonly awaitTailscaleServePublished?: Effect.Effect<boolean>;
 }) {
+  if ((yield* ServerConfig.ServerConfig).memberOwnerConfigured) {
+    return `T3 Code server is ready.\nConnection string: ${yield* resolveServeConnectionString}\n`;
+  }
   if (!options.serviceManaged) {
     return formatHeadlessServeOutput(
       yield* issueHeadlessServeAccessInfo(

@@ -2,6 +2,8 @@
 
 Connect external agents (Claude Code or Codex in your terminal, ChatGPT, or any OAuth-capable MCP client) to your T3 Code environment over MCP to read projects/threads, launch and message threads, and monitor events.
 
+A [commons](./share-with-people.md), an environment you share with people, accepts no outside agents, because it could not tell whose work they start. Connect the agent to your own environment, which can reach the commons through your link.
+
 ## Quick setup
 
 Open the command palette (`Cmd/Ctrl+K`) and run **Use T3 Code in another app (MCP)** (or open **Settings → Sharing & access**), pick your app, and follow the prompts.

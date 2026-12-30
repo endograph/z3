@@ -206,6 +206,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   dismissSnapShotAnimation: (id) =>
     ipcRenderer.invoke(IpcChannels.DISMISS_SNAP_SHOT_ANIMATION_CHANNEL, id),
   acknowledgeSnapShot: (id) => ipcRenderer.invoke(IpcChannels.ACKNOWLEDGE_SNAP_SHOT_CHANNEL, id),
+  memberIdentity: (binding) => ipcRenderer.invoke(IpcChannels.MEMBER_IDENTITY_CHANNEL, binding),
   getConnectionCatalog: () => ipcRenderer.invoke(IpcChannels.GET_CONNECTION_CATALOG_CHANNEL),
   setConnectionCatalog: (catalog, sshTunnelClaim) =>
     ipcRenderer.invoke(
@@ -400,6 +401,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     };
   },
   webLinks: {
+    readJoinRedirect: (joinUrl) =>
+      ipcRenderer.invoke(IpcChannels.WEB_LINK_JOIN_REDIRECT_CHANNEL, joinUrl),
     setReady: (ready) => ipcRenderer.invoke(IpcChannels.WEB_LINK_READY_CHANNEL, ready),
     onOpen: (listener) => {
       const wrappedListener = (_event: Electron.IpcRendererEvent, url: unknown) => {

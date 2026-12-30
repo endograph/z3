@@ -16,6 +16,7 @@ import {
 } from "@t3tools/client-runtime/state/models";
 import { asLaunchingThread, isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
 import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
+import { useMyThreads } from "../../state/multiplayer";
 import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
 import { TIDE_TICK, TIDE_TICK_PITCH } from "@t3tools/shared/statusSizing";
 import { useRouter } from "@tanstack/react-router";
@@ -213,6 +214,7 @@ export function SidebarStatusDialogs({ children }: { children: ReactNode }) {
   const gt = useGT();
   const { isMobile } = useSidebarMobile();
   const expanded = useSidebarVisibility() && !isMobile;
+  const allThreads = useMyThreads(useQuietThreadShells());
   const serverConfigs = useServerConfigEnvironmentIds();
   const { botThreadKeys } = useSidebarBots();
   const delegatedUnderParent = useDelegatedUnderParent();

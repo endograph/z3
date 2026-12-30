@@ -17,6 +17,8 @@ import { connectionRoutes, hasRelayRoute, isRelayLearnedRoute } from "./routes.t
 import * as PlatformConnectionSource from "../platform/source.ts";
 import * as RelayEnvironmentDiscovery from "../relay/discovery.ts";
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
+import * as EnvironmentSessions from "../state/environmentSessions.ts";
+import { adoptPeerLinkedEnvironments } from "./peerEnrollment.ts";
 import * as RpcSession from "../rpc/session.ts";
 
 const watchDiscoveredCompatibility = Effect.fn("connection.watchDiscoveredCompatibility")(
@@ -233,13 +235,19 @@ export function layerWithOptions(options: ConnectionLayerOptions) {
       );
       yield* Deferred.await(platformApplied).pipe(
         Effect.timeoutOption("10 seconds"),
-        Effect.andThen(adoptDiscoveredEnvironments()),
+        Effect.andThen(
+          Effect.all([adoptDiscoveredEnvironments(), adoptPeerLinkedEnvironments()], {
+            concurrency: "unbounded",
+            discard: true,
+          }),
+        ),
         Effect.forkScoped,
       );
     }).pipe(Effect.withSpan("clientRuntime.connection.application.start")),
   );
   const layerServerConfigSubscription = Layer.succeed(RpcSession.ServerConfigSubscription, options);
   return layerConnectionStartup.pipe(
+    Layer.provide(EnvironmentSessions.layer),
     Layer.provideMerge(layerConnectionServices),
     Layer.provideMerge(layerServerConfigSubscription),
     Layer.provideMerge(

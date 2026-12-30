@@ -37,6 +37,7 @@ export const ConnectionCatalogDocument = Schema.Struct({
     Schema.withDecodingDefaultKey(Effect.succeed([])),
   ),
   // Environments removed on this device. T3 Connect does not add these back by itself.
+  removedPeerIds: Schema.optionalKey(Schema.Array(EnvironmentId)),
   removedEnvironmentIds: Schema.optionalKey(Schema.Array(EnvironmentId)),
   pinnedEnvironmentIds: Schema.Array(EnvironmentId).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed([])),
@@ -152,7 +153,18 @@ export function registerConnectionInCatalog(
   routes: ReadonlyArray<PersistedConnectionTarget> = [registration.target],
 ): ConnectionCatalogDocument {
   const environmentId = registration.target.environmentId;
-  const routed = setRoutesInCatalog(document, environmentId, routes);
+  const saved = setRoutesInCatalog(
+    document.removedPeerIds === undefined && document.removedEnvironmentIds?.length
+      ? { ...document, removedPeerIds: document.removedEnvironmentIds }
+      : document,
+    environmentId,
+    routes,
+  );
+  const routed =
+    saved.removedPeerIds?.includes(environmentId) &&
+    registration._tag !== "RelayConnectionRegistration"
+      ? { ...saved, removedPeerIds: saved.removedPeerIds.filter((id) => id !== environmentId) }
+      : saved;
   const next =
     routed.removedEnvironmentIds?.includes(environmentId) === true
       ? {
@@ -185,11 +197,17 @@ export function registerConnectionInCatalog(
 export function removeConnectionFromCatalog(
   document: ConnectionCatalogDocument,
   environmentId: EnvironmentId,
-  options?: { readonly preservePin?: boolean },
+  options?: { readonly preservePin?: boolean; readonly signOut?: boolean },
 ): ConnectionCatalogDocument {
   const next = setRoutesInCatalog(document, environmentId, []);
   return {
     ...next,
+    removedPeerIds: [
+      ...new Set([
+        ...(next.removedPeerIds ?? next.removedEnvironmentIds ?? []),
+        ...(options?.signOut ? [] : [environmentId]),
+      ]),
+    ],
     removedEnvironmentIds: [
       ...(next.removedEnvironmentIds ?? []).filter((id) => id !== environmentId),
       environmentId,
@@ -238,7 +256,11 @@ export function forgetRemovedConnectionsInCatalog(
   document: ConnectionCatalogDocument,
 ): ConnectionCatalogDocument {
   if ((document.removedEnvironmentIds ?? []).length === 0) return document;
-  return { ...document, removedEnvironmentIds: [] };
+  return {
+    ...document,
+    removedPeerIds: document.removedPeerIds ?? document.removedEnvironmentIds ?? [],
+    removedEnvironmentIds: [],
+  };
 }
 
 export function setConnectionPinnedInCatalog(

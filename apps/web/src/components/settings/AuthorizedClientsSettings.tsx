@@ -43,6 +43,7 @@ import { useClientSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { configuredHostedAppUrl } from "../../hostedPairing";
 import { useNowSecond } from "../../hooks/useNowSecond";
+import { OwnDevicesNote } from "../multiplayer/OwnDevicesNote";
 import { Input } from "../ui/input";
 import { Checkbox } from "../ui/checkbox";
 import {
@@ -619,6 +620,7 @@ export const CreatePairingLink = memo(function CreatePairingLink({
             </DialogDescription>
           </DialogHeader>
           <DialogPanel>
+            <OwnDevicesNote environmentId={environmentId} />
             <label className="block">
               <span className="mb-1.5 block text-xs font-medium text-foreground">
                 <T>Client label (optional)</T>

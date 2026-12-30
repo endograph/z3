@@ -33,6 +33,7 @@ import {
 } from "@t3tools/contracts/environmentHttp";
 import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import { encodeOAuthScope } from "@t3tools/shared/oauthScope";
+import { buildPairingUrl } from "@t3tools/shared/remote";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
@@ -49,6 +50,7 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerConfig from "../config.ts";
+import { isCommons } from "../multiplayer/isCommons.ts";
 import * as EnvironmentAuthPolicy from "./EnvironmentAuthPolicy.ts";
 import * as PairingGrantStore from "./PairingGrantStore.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
@@ -530,6 +532,10 @@ export class EnvironmentAuth extends Context.Service<
       credential: string,
       requestMetadata: AuthClientMetadata,
       previousSessionToken?: string,
+      memberProof?: {
+        thumbprint: string;
+        consume: Effect.Effect<void, ServerAuthInvalidCredentialError | ServerAuthInternalError>;
+      },
     ) => Effect.Effect<
       {
         readonly response: AuthBrowserSessionResult;
@@ -691,6 +697,7 @@ export class EnvironmentAuth extends Context.Service<
     /** How many times "revoke all others" has run since this server started. */
     readonly otherSessionRevocationCount: Effect.Effect<number>;
     readonly issueMcpClientSession: (input: {
+      readonly scopes?: ReturnType<typeof mcpClientScopes>;
       readonly label: string;
       readonly access: AuthMcpClientAccess;
       readonly peerLink: boolean;
@@ -1043,7 +1050,7 @@ export const make = Effect.gen(function* () {
 
   const createBrowserSession: EnvironmentAuth["Service"]["createBrowserSession"] = Effect.fn(
     "EnvironmentAuth.createBrowserSession",
-  )(function* (credential, requestMetadata, previousSessionToken) {
+  )(function* (credential, requestMetadata, previousSessionToken, memberProof) {
     if (devAuth?.matches(credential)) {
       return yield* sessions.verify(credential).pipe(
         mapSessionVerificationErrors,
@@ -1074,13 +1081,20 @@ export const make = Effect.gen(function* () {
             Effect.mapError((cause) => new ServerAuthSessionCredentialValidationError({ cause })),
           );
     const grant = yield* bootstrapCredentials
-      .consume(credential)
+      .consume(credential, memberProof ? { proofKeyThumbprint: memberProof.thumbprint } : undefined)
       .pipe(Effect.mapError(toBootstrapExchangeError));
+    if (memberProof) {
+        return yield* new ServerAuthInvalidCredentialError({
+          diagnostic: "Only members can exchange a bound browser credential.",
+        });
+      yield* memberProof.consume;
+    }
     const session = yield* issueUnlessOthersRevokedSince(
       revocationsAtStart,
       sessions
         .issue({
           method: "browser-session-cookie",
+          ...(grant.pairingId ? { pairingId: grant.pairingId } : {}),
           subject: grant.subject,
           scopes: grant.scopes,
           ...(previousSession?.method === "browser-session-cookie"
@@ -1106,7 +1120,7 @@ export const make = Effect.gen(function* () {
 
   type ResolvedBootstrapGrant = Pick<
     PairingGrantStore.BootstrapGrant,
-    "scopes" | "subject" | "label"
+    "scopes" | "subject" | "label" | "pairingId"
   > & {
     readonly method: PairingGrantStore.BootstrapGrant["method"] | "reusable-dev-token";
   };
@@ -1240,6 +1254,7 @@ export const make = Effect.gen(function* () {
                 .issue({
                   method: input?.proofKeyThumbprint ? "dpop-access-token" : "bearer-access-token",
                   subject: grant.subject,
+                  ...(grant.pairingId ? { pairingId: grant.pairingId } : {}),
                   scopes: grantedScopes,
                   ...(input?.proofKeyThumbprint
                     ? {
@@ -1629,13 +1644,7 @@ export const make = Effect.gen(function* () {
 
   const issueStartupPairingUrl: EnvironmentAuth["Service"]["issueStartupPairingUrl"] = (baseUrl) =>
     issueStartupPairingCredential().pipe(
-      Effect.map((issued) => {
-        const url = new URL(baseUrl);
-        url.pathname = "/pair";
-        url.searchParams.delete("token");
-        url.hash = new URLSearchParams([["token", issued.credential]]).toString();
-        return url.toString();
-      }),
+      Effect.map((issued) => buildPairingUrl(baseUrl, issued.credential, isCommons(config.dbPath))),
       Effect.withSpan("EnvironmentAuth.issueStartupPairingUrl"),
     );
 
@@ -1802,7 +1811,9 @@ export const make = Effect.gen(function* () {
       .issue({
         subject: MCP_CLIENT_SUBJECT,
         method: "bearer-access-token",
-        scopes: mcpClientScopes(input.access),
+        scopes: mcpClientScopes(input.access).filter(
+          (scope) => input.scopes?.includes(scope) ?? true,
+        ),
         ttl: MCP_CLIENT_SESSION_TTL,
         ...(input.access === "read-only" ? {} : { runtimeModeCeiling: input.access }),
         peerLink: input.peerLink,

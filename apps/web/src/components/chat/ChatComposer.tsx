@@ -1566,6 +1566,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       composerThreadContexts.length +
       composerEnvironmentContexts.length,
   });
+  const commonsLabel = useCommonsLabel(environmentId);
   const composerTriggerKind = composerTrigger?.kind ?? null;
   const slashCommandAtPromptStart =
     composerTrigger?.kind === "slash-command" &&
@@ -5347,6 +5348,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   resolvedTheme={resolvedTheme}
                   isLoading={isComposerMenuLoading}
                   triggerKind={composerTriggerKind}
+                  commonsLabel={commonsLabel}
                   emptyStateText={composerMenuEmptyState}
                   activeItemId={activeComposerMenuItem?.id ?? null}
                   onHighlightedItemChange={onComposerMenuItemHighlightedStable}

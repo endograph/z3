@@ -1,6 +1,9 @@
 import * as Schema from "effect/Schema";
 import { Linking } from "react-native";
 
+import { invitationUrl } from "../features/multiplayer/pairingLinks";
+import { rootNavigationRef, whenRootNavigationReady } from "./rootNavigation";
+
 const ExternalUrlTarget = Schema.Literals([
   "file-preview",
   "markdown-link",
@@ -45,6 +48,14 @@ export async function tryOpenExternalUrl(
   url: string,
   target: ExternalUrlTarget = "external-link",
 ): Promise<boolean> {
+  // iOS hands this app's own links to Safari when the app itself opens them.
+  const pairingUrl = invitationUrl(url);
+  if (pairingUrl !== null) {
+    whenRootNavigationReady(() =>
+      rootNavigationRef.navigate("ConnectionsNew", { mode: "direct", pairingUrl }),
+    );
+    return true;
+  }
   try {
     await Linking.openURL(url);
     return true;

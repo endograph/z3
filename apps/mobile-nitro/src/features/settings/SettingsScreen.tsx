@@ -82,6 +82,7 @@ function selectedSettingsRowId(detail: SelectedSplitDetail | null): string | nul
   switch (detail.name) {
     case "Environments":
     case "Environment":
+    case "CommonsPurpose":
     case "AddEnvironment":
       return "environments";
     case "Access":

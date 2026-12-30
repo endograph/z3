@@ -123,6 +123,13 @@ import {
   SettingsAccessPermissionsRouteScreen,
   SettingsAccessRouteScreen,
 } from "./features/settings/access/SettingsAccessRouteScreen";
+import {
+  SettingsAddPersonRouteScreen,
+  SettingsAgentInstructionsRouteScreen,
+  SettingsCommonsPurposeRouteScreen,
+  SettingsPeopleRouteScreen,
+  SettingsPersonRouteScreen,
+} from "./features/settings/access/SettingsPeopleRouteScreens";
 import { SettingsPairingLinkRouteScreen } from "./features/settings/access/SettingsPairingLinkRouteScreen";
 import { SettingsEnvironmentDetailRouteScreen } from "./features/settings/SettingsEnvironmentDetailRouteScreen";
 import {
@@ -198,6 +205,11 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   Settings: msg("Settings"),
   SettingsEnvironments: msg("Environments"),
   SettingsEnvironmentDetail: msg("Environment"),
+  SettingsPeople: msg("People"),
+  SettingsPerson: msg("Person"),
+  SettingsAddPerson: msg("Add person"),
+  SettingsCommonsPurpose: msg({ context: "noun, what a shared environment is for" })`Purpose`,
+  SettingsAgentInstructions: msg("Instructions for agents here"),
   SettingsAccess: msg("Sharing & access"),
   SettingsAccessClient: msg("Client"),
   SettingsAccessPermissions: msg("Your permissions"),
@@ -296,6 +308,27 @@ const SETTINGS_SCREENS = {
   SettingsEnvironmentDetail: createNativeStackScreen({
     screen: SettingsEnvironmentDetailRouteScreen,
     linking: "settings/environments/:environmentId",
+    options: settingsPage(),
+  }),
+  SettingsPeople: createNativeStackScreen({
+    screen: SettingsPeopleRouteScreen,
+    linking: "settings/people",
+    options: settingsPage(),
+  }),
+  SettingsPerson: createNativeStackScreen({
+    screen: SettingsPersonRouteScreen,
+    options: settingsPage(),
+  }),
+  SettingsAddPerson: createNativeStackScreen({
+    screen: SettingsAddPersonRouteScreen,
+    options: settingsPage(),
+  }),
+  SettingsCommonsPurpose: createNativeStackScreen({
+    screen: SettingsCommonsPurposeRouteScreen,
+    options: settingsPage(),
+  }),
+  SettingsAgentInstructions: createNativeStackScreen({
+    screen: SettingsAgentInstructionsRouteScreen,
     options: settingsPage(),
   }),
   SettingsAccess: createNativeStackScreen({
@@ -1005,7 +1038,7 @@ const RootStackConfig = createWorkspaceStackNavigator({
       screen: ConnectionsNewRouteScreen,
       linking: "connections/new",
       options: ({ route }) =>
-        route.params?.mode === "direct"
+        route.params?.mode === "direct" || route.params?.mode === "invitation"
           ? sheetRoute({ detent: "full" })
           : sheetRoute({ detent: 0.55, maxDetent: 0.7 }),
     }),

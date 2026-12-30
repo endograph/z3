@@ -1,0 +1,103 @@
+import { useAtomValue } from "@effect/atom-react";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
+import {
+  memberOf,
+  memberThreadOf,
+  type MultiplayerState,
+} from "@t3tools/client-runtime/state/multiplayer";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import {
+  type EnvironmentThreadShell,
+  presentThreadShell,
+} from "@t3tools/client-runtime/state/shell";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type {
+  Member,
+  MultiplayerAction,
+  MultiplayerActionResult,
+} from "@t3tools/contracts/multiplayer";
+import * as Atom from "effect/reactivity/Atom";
+import { useGT, useMessages } from "gt-react-native";
+
+import * as Dialog from "../../components/ui/Dialog";
+import { environmentCatalog } from "../../connection/catalog";
+import { appAtomRegistry } from "../../state/atom-registry";
+import { environmentThreadShells, multiplayerEnvironment } from "../../state/threads";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { idleThreadShell, myThreads, type SharedEnvironments } from "./otherPeople";
+
+const NOTHING = Atom.make(null);
+
+export const sharedEnvironmentsAtom = Atom.make((get): SharedEnvironments => {
+  const shared = new Map<EnvironmentId, MultiplayerState>();
+  for (const environmentId of enabledEnvironmentIds(get(environmentCatalog.catalogValueAtom))) {
+    const state = get(multiplayerEnvironment.stateAtom(environmentId));
+    if (state !== null) shared.set(environmentId, state);
+  }
+  return shared;
+}).pipe(Atom.withLabel("mobile-shared-environments"));
+
+const hasShared = (shared: SharedEnvironments) => shared.size > 0;
+export const useHasSharedEnvironment = () => useAtomValue(sharedEnvironmentsAtom, hasShared);
+
+/** Null in a personal environment. */
+export const useMultiplayer = (environmentId: EnvironmentId | null) =>
+  useAtomValue(environmentId === null ? NOTHING : multiplayerEnvironment.stateAtom(environmentId));
+
+/** Whose thread it is, when it is not this person's own. Only they control it. */
+export function useOtherPersonsThread(ref: ScopedThreadRef | null): Member | null {
+  const state = useMultiplayer(ref?.environmentId ?? null);
+  const id = useAtomValue(ref === null ? NOTHING : multiplayerEnvironment.otherMemberIdAtom(ref));
+  return state === null || id === null ? null : (memberOf(state, id) ?? null);
+}
+
+/** The same for a notification's link, `/threads/<environment>/<thread>`. */
+export function isOthersThreadLink(link: string): boolean {
+  const [, , environmentId = "", threadId = ""] = link.split("/").map(decodeURIComponent);
+  const id = EnvironmentId.make(environmentId);
+  const state = appAtomRegistry.get(sharedEnvironmentsAtom).get(id);
+  return (
+    state !== undefined &&
+    memberThreadOf(state, ThreadId.make(threadId)).memberId !== state.people.me
+  );
+}
+
+const idleShells = new WeakMap<EnvironmentThreadShell, EnvironmentThreadShell>();
+
+/** The thread as its screen may control it: another person's reads as idle. */
+export function useControllableThread(
+  ref: ScopedThreadRef | null,
+  thread: EnvironmentThreadShell | null,
+): EnvironmentThreadShell | null {
+  const others = useOtherPersonsThread(ref) !== null;
+  if (!others || thread === null) return thread;
+  let idle = idleShells.get(thread);
+  if (idle === undefined) {
+    idle = presentThreadShell(thread.environmentId, idleThreadShell(thread.source));
+    idleShells.set(thread, idle);
+  }
+  return idle;
+}
+
+/** Runs a sharing action and tells the person when the server refuses it. */
+export function useMultiplayerAction(environmentId: EnvironmentId) {
+  const gt = useGT();
+  const m = useMessages();
+  const run = useAtomCommand(multiplayerEnvironment.run, { reportFailure: false });
+  return async (input: MultiplayerAction): Promise<MultiplayerActionResult | null> => {
+    const result = await run({ environmentId, input });
+    if (result._tag === "Success") return result.value;
+    if (!isAtomCommandInterrupted(result)) {
+      Dialog.alert(
+        gt`That did not work`,
+        errorDisplayMessage(squashAtomCommandFailure(result), m) ?? gt`Try again.`,
+      );
+    }
+    return null;
+  };
+}

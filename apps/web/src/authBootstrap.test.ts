@@ -3,6 +3,8 @@ import type {
   AuthCreatePairingCredentialInput,
   AuthSessionState,
 } from "@t3tools/contracts/auth";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
 import { EnvironmentAuthInvalidError } from "@t3tools/contracts/environmentHttp";
 import type { DesktopBridge } from "@t3tools/contracts/ipc";
 import { createBrowserHistory } from "@tanstack/react-router";
@@ -93,7 +95,17 @@ function createSignal() {
 
 let disposeHttpTest: (() => Promise<void>) | undefined;
 
+const environment = (commons: boolean): ExecutionEnvironmentDescriptor => ({
+  environmentId: EnvironmentId.make("environment-test"),
+  label: "Example Studio",
+  platform: { os: "linux", arch: "arm64" },
+  serverVersion: "0.0.0",
+  ...(commons ? { commons } : {}),
+  capabilities: { repositoryIdentity: true },
+});
+
 async function installAuthApi(input: {
+  readonly commons?: boolean;
   readonly session?: () => AuthSessionState;
   readonly browserSession?: (
     credential: string,
@@ -106,6 +118,7 @@ async function installAuthApi(input: {
   }>;
 }) {
   const testApi = await installEnvironmentHttpTest({
+    descriptor: () => Effect.succeed(environment(input.commons === true)),
     ...(input.session ? { session: () => Effect.succeed(input.session!()) } : {}),
     ...(input.browserSession
       ? { browserSession: (payload) => input.browserSession!(payload.credential) }
@@ -353,6 +366,34 @@ describe("resolveInitialServerAuthGateState", () => {
       unsubscribe();
       history.destroy();
     }
+  });
+
+  it.each([
+    { path: "/pair#token=one-time", commons: true },
+    { path: "/#token=one-time", commons: true },
+    { path: "/settings?token=one-time", commons: true },
+    // From a server that does not say yet that it is a commons.
+    { path: "/pair#token=one-time&shared=1", commons: false },
+  ])("never joins a commons by itself from $path", async ({ path, commons }) => {
+    const testApi = await installAuthApi({
+      commons,
+      session: () => unauthenticatedSession(LOOPBACK_AUTH),
+      browserSession: () => Effect.succeed(browserSession(["orchestration:read"])),
+    });
+    installTestBrowser(`http://localhost${path}`);
+    const { resolveInitialServerAuthGateState } = await import("./environments/primary");
+
+    await expect(resolveInitialServerAuthGateState()).resolves.toEqual({
+      status: "requires-auth",
+      auth: LOOPBACK_AUTH,
+      commons: {
+        name: "Example Studio",
+        token: "one-time",
+        url: "http://localhost/pair#token=one-time&shared=1",
+        joined: false,
+      },
+    });
+    expect(testApi.calls.browserSession).toEqual([]);
   });
 
   it("reports a rejected URL token without caching false success", async () => {

@@ -1,3 +1,5 @@
+import { CommonsLinksSection, CommonsPurposeSection } from "./CommonsPurpose.tsx";
+
 import { useAtomValue } from "@effect/atom-react";
 import { AuthEnvironmentMaintainScope, sessionGrantsScope } from "@t3tools/contracts/auth";
 import { sessionPermissionsUnavailableMessage } from "@t3tools/shared/authScopeOptions";
@@ -106,6 +108,8 @@ export function EnvironmentScreen() {
       {presentation.serverConfig !== null && !outdated ? (
         <ProvidersSection environmentId={environmentId} />
       ) : null}
+          <CommonsLinksSection environmentId={environmentId} />
+          <CommonsPurposeSection environmentId={environmentId} />
     </SettingsPage>
   );
 }
