@@ -22,14 +22,15 @@ export type SidebarRowItemForm = "wide" | "compact" | "truncate" | "wrap";
 
 /**
  * Items with more than one look; the first form is the default. Environment and branch show as
- * icon and name ("wide") or icon only ("compact"); the title stays on one line ("truncate") or
- * wraps onto a second ("wrap").
+ * icon and name ("wide") or icon only ("compact"), and pull requests as icon and number or icon
+ * only; the title stays on one line ("truncate") or wraps onto a second ("wrap").
  */
 export const SIDEBAR_ROW_ITEM_FORMS: Partial<
   Record<SidebarRowItemId, ReadonlyArray<SidebarRowItemForm>>
 > = {
   environment: ["wide", "compact"],
   branch: ["wide", "compact"],
+  pullRequest: ["wide", "compact"],
   title: ["truncate", "wrap"],
 };
 
@@ -43,10 +44,36 @@ export type DefaultStoredSidebarRowLayout = Readonly<
   readonly keep?: ReadonlyArray<SidebarRowCollapsibleLine>;
 };
 
+/**
+ * Web and desktop's default, saved as `{}`. Two lines: every trait shares the top line, so no
+ * thread grows a third line for its pull request or subagents. Badges sit left of the spacer, so
+ * the row controls that replace the time on hover take spare room instead of moving them.
+ */
 // Stored as "id" or "id:form". Spacers may repeat; every other item appears once.
-// The provider leads the last line, which leaves its end to the mark of a shared thread. That mark is
-// no item: it tells who can read the thread, so every layout shows it.
+// The mark of a shared thread is no item: it tells who can read the thread, so every layout shows it.
 export const DEFAULT_STORED_SIDEBAR_ROW_LAYOUT: DefaultStoredSidebarRowLayout = {
+  top: [
+    "projectIcon",
+    "agents",
+    "environment:compact",
+    "terminals",
+    "subagents",
+    "pullRequest:compact",
+    "issues",
+    "spacer",
+    "time",
+  ],
+  middle: ["title"],
+  bottom: [],
+  hidden: ["projectName", "branch:wide"],
+};
+
+/**
+ * The default before Compact. It is always saved written out, and Settings recognizes it by its
+ * items, so changing them would turn everyone's saved Classic into a custom layout.
+ */
+// The provider leads the last line, which leaves its end to the mark of a shared thread.
+export const CLASSIC_STORED_SIDEBAR_ROW_LAYOUT: DefaultStoredSidebarRowLayout = {
   top: ["projectIcon", "projectName", "spacer", "time"],
   middle: ["title"],
   bottom: [
@@ -55,7 +82,7 @@ export const DEFAULT_STORED_SIDEBAR_ROW_LAYOUT: DefaultStoredSidebarRowLayout = 
     "spacer",
     "terminals",
     "subagents",
-    "pullRequest",
+    "pullRequest:wide",
     "issues",
   ],
   hidden: ["branch:wide"],
@@ -114,12 +141,15 @@ export function sidebarRowLayoutProblem(layout: StoredSidebarRowLayout): string 
 
 /** What an agent needs to arrange sidebar thread rows. `t3_theme_read` returns it. */
 export const SIDEBAR_ROW_LAYOUT_GUIDE = [
-  "Sidebar rows: `sidebarRowLayout` arranges each thread row in the sidebar and the mobile thread list. `t3_theme_read` returns the layout last set here, or the stock layout; a device's own edits may differ.",
+  "Sidebar rows: `sidebarRowLayout` arranges each thread row in the sidebar and the mobile thread list. `t3_theme_read` returns the layout last set here, or Compact; a device's own edits may differ.",
   `Lines: top, middle, bottom, and hidden. List each line's items left to right. Items: ${SIDEBAR_ROW_ITEM_IDS.join(", ")}.`,
   "Place every item once, except spacer, which may repeat and fills free space. The title cannot be hidden.",
-  'Forms: write "id:form". environment and branch take wide (icon and name) or compact (icon only). title takes truncate (one line) or wrap.',
+  'Forms: write "id:form". environment and branch take wide (icon and name) or compact (icon only). pullRequest takes wide (icon and number) or compact (icon only). title takes truncate (one line) or wrap.',
   '`keep: ["middle", "bottom"]` gives every row the same height. Without it, a line with nothing to show for a thread folds away.',
   "`agents` is the provider's logo. `time` shows how long ago a thread was active, or its status such as Working.",
-  "Each client applies a set once; a later change in that client's Settings wins. `{}` sets the stock layout.",
+  "Styles: web and desktop come with two. Compact, the default, has two lines: icons for project, provider and environment, then the title. Classic, the default before it and T3 Code's own, has three and writes out the project and environment names.",
+  '`{}` resets every client to its own default: Compact on web and desktop, the phone\'s own rows on mobile. Use it for "the default", and never write Compact out.',
+  `Asked for the old, previous, classic or T3 Code rows, or for the project name back as it was, set Classic exactly: ${JSON.stringify(CLASSIC_STORED_SIDEBAR_ROW_LAYOUT)}. Phones take it too, so say so. Settings → Appearance → Sidebar thread rows switches one computer between the two.`,
+  "Each client applies a set once; a later change in that client's Settings wins.",
   "A set replaces the rows on every client, including an arrangement the user made in Settings, which no tool can read. If they arranged rows themselves, or want one device only, set nothing: send them to Settings → Appearance (mobile: Settings → Thread rows).",
 ].join("\n");
