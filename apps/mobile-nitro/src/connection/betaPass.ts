@@ -7,6 +7,7 @@ import { makeBetaSignIn } from "@t3tools/client-runtime/beta-sign-in";
 import { DpopProof, ManagedRelay } from "@t3tools/client-runtime/relay";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import { Platform } from "nitro-ui-core";
 
 import { makeLoadOrCreateProofKey } from "../cloud/dpop.ts";
 import * as Crypto from "../platform/crypto.ts";
@@ -42,12 +43,13 @@ export const betaPass = makeBetaPass({
   random: () => new Uint8Array(t3Platform().randomBytes(32)),
   device: "Z3-Mobile",
   open: async (url) => {
-    if (!(await t3Platform().openURL(url))) throw new Error("No browser opened");
+    const link = await t3Platform().openAuthURL(url, "z3");
+    if (link !== undefined) await betaSignIn.accept(link);
   },
   fetch: startupFetch,
 });
 
-export const betaSignIn = makeBetaSignIn(betaPass);
+export const betaSignIn = makeBetaSignIn(betaPass, { browserReturns: Platform.OS === "ios" });
 
 if (betaPass.status() !== "off") {
   betaSignIn.start();
