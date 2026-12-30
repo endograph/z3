@@ -44,7 +44,8 @@ Z3-Feature: workspaces
 A new feature goes into `z3/features.json` in the same commit. A merge needs the line only if its result
 differs from what Git merges by itself, and must name a feature for every file edited in it.
 
-Git’s pre-push hook checks this for pushes to `main`. Fix missing labels before landing.
+Git's pre-push hook checks this for pushes to `main`. A checkout without installed dependencies has no
+hooks, so the builder and the signed Mac build also refuse a commit on `main` that fails. Fix missing labels before landing.
 
 ## Rewriting the stack
 
@@ -86,6 +87,40 @@ commit. The builder runs the step of the checkout it is started from, not of the
 for text size. The phone's PNGs are renders of them. Tab icons have no tile either: `favicon-*.png` in
 `assets/foxnet/z3` are renders of the two SVGs there, and the step puts a version in their address so
 that browsers fetch a changed one. Home screen, installed web app and Dock icons keep the dark tile.
+
+## The desktop app: Z3 beside vanilla
+
+Install the [Mac release](desktop-release.md) alongside T3 Code. Its update button follows
+Z3's latest published release on GitHub. Keep upstream's sidebar button when merging. The private
+beta sign-in screen uses the same desktop updater before the router or a server connection is ready.
+
+The older build has no feed, so replace it once by hand. Its scripts in `z3/desktop/` make the
+following changes to a finished copy of T3 Code.
+
+1. Replace `apps/server/dist` in `app.asar` with our server and desktop client.
+2. Put `boot.cjs` in `app.asar` as the entry point. It gives the app its own T3 home
+   (`~/.t3/z3-app`), Electron profile (`Application Support/z3`), `z3://` links and
+   name, then runs T3's main process unchanged. Menus, message boxes, the permission helper
+   and the recovery page are renamed there too, and download links go to Z3's releases.
+3. `identity.mjs <stock .app> <Z3.app> <icons>`: bundle name and id, helpers, link
+   scheme and icon (`icon.sh` compiles it). It removes the update feed, whose releases are stock.
+4. Sign it. An unsigned change hangs at launch.
+
+To use Z3 and T3 Code as clients of one independently running server, set
+`"localEnvironmentEnabled": false` in each `desktop-settings.json`.
+Neither then starts a server, and both show the same threads. Turning on "Local
+environment" in vanilla while that server has the same T3 home makes vanilla refuse
+to open ("This T3 home is unavailable") until the setting is put back; the server
+isn't affected. In Z3 the same switch starts a second, empty server.
+
+The Mac release keeps the same home, profile and page origin (`t3code://app`) as the older Z3
+build. Keep the early name override in `apps/desktop/src/boot.ts` for existing profiles without
+`own-keychain-item`. They use the old `t3code` keychain item for saved connections. New profiles
+get that marker and use Z3's own item.
+
+After a merge, check what `boot.cjs` hooks: the `desktop:get-app-branding` channel, the `data:` pages
+and `prod-resources/icon.png`. If one moved, that spot says T3 Code again and nothing else
+breaks. `identity.mjs` stops if the helpers or the feed changed.
 
 ## Link hosts for a commons
 
