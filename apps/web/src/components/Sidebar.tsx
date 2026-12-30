@@ -250,6 +250,8 @@ import { SidebarPointerSensor } from "./Sidebar.pointer";
 import { createSidebarListMotion } from "./Sidebar.motion";
 import { createSidebarShiftGuard } from "./Sidebar.shiftGuard";
 import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "./Sidebar.snooze";
+import { requestThreadAvatar } from "./threadAvatarDialogState";
+import { getThreadAvatar, saveThreadAvatar } from "../threadAvatars";
 import { deriveProviderEntriesByEnvironment } from "../providerInstances";
 import { useStableCallback } from "../hooks/useStableCallback";
 import {
@@ -1084,6 +1086,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     reportFailure: false,
   });
   const setThreadGroup = useOrchestrationCommand(threadEnvironment.setGroup, {
+    reportFailure: false,
+  });
+  const setThreadTag = useOrchestrationCommand(threadEnvironment.setTag, {
     reportFailure: false,
   });
   const { copyToClipboard: copyPathToClipboard } = useCopyToClipboard<{ path: string }>({
@@ -3540,6 +3545,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 ...(threadKey === routeThreadKey
                   ? { shortcutLabel: (command) => shortcutLabelForCommand(keybindings, command) }
                   : {}),
+                hasCustomAvatar: getThreadAvatar(threadKey, thread.source?.tags) !== null,
                 supports: {
                   settlement: configLoaded,
                   snooze: configLoaded,
@@ -3627,6 +3633,44 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           }
           case "rename":
             startThreadRename(threadRef, thread.title);
+            return;
+          case "avatar:set": {
+            const currentTags = thread.source?.tags;
+            const threadProjectGroup =
+              projectGroupsRef.current.find((project) =>
+                project.memberProjectRefs.some(
+                  (projectRef) =>
+                    projectRef.environmentId === thread.environmentId &&
+                    projectRef.projectId === thread.projectId,
+                ),
+              ) ?? null;
+            const canWriteTags =
+              configLoaded &&
+              readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope);
+            const picked = await requestThreadAvatar({
+              threadTitle: thread.title,
+              current: getThreadAvatar(threadKey, currentTags),
+              environmentId: threadRef.environmentId,
+              projectCwd: threadProjectGroup?.workspaceRoot ?? null,
+              projectName: threadProjectGroup?.displayName ?? null,
+              canUploadAsset: canWriteTags,
+            });
+            if (picked !== undefined) {
+              await saveThreadAvatar({
+                threadKey,
+                currentTags,
+                avatar: picked,
+                setServerTag: canWriteTags
+                  ? (tag, tagged) =>
+                      setThreadTag({
+                        environmentId: threadRef.environmentId,
+                        input: { threadId: threadRef.threadId, tag, tagged },
+                      })
+                  : undefined,
+              });
+            }
+            return;
+          }
             return;
           case "share-guest":
             openGuestShareDialog(threadRef);

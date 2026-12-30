@@ -4,6 +4,7 @@ import * as Atom from "effect/reactivity/Atom";
 
 import * as MobileDatabase from "../persistence/mobile-database";
 import { projectFaviconDatabaseCache } from "../lib/projectFaviconDatabaseCache";
+import { clearThreadAvatarCache } from "../lib/threadAvatarCache";
 import * as Runtime from "../lib/runtime";
 import { dropStartupShells } from "./startup-shells";
 
@@ -83,6 +84,11 @@ export const clearClientCacheAtom = clientCacheRuntime
         scope.type === "all"
           ? database.clearAllCaches
           : database.clearEnvironmentCache(scope.environmentId),
+      ),
+      Effect.tap(() =>
+        Effect.sync(() =>
+          clearThreadAvatarCache(scope.type === "all" ? undefined : scope.environmentId),
+        ),
       ),
       Effect.tap(() =>
         Effect.sync(() => {
