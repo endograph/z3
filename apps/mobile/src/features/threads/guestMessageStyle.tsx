@@ -3,6 +3,9 @@ import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 
+/** The guest color, on the icon of a thread other people can see. */
+export const SHARED_TINT_CLASS_NAME = "accent-adaptive-fuchsia-600-300";
+
 /** The guest's name above their message, where "Sent by T3 Code" sits for server messages. */
 export function GuestMessageName(props: { readonly name: string }) {
   const gt = useGT();
