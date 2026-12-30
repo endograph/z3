@@ -290,10 +290,18 @@ function DialogFooter({
   );
 }
 
-function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
+function DialogTitle({
+  className,
+  size = "default",
+  ...props
+}: DialogPrimitive.Title.Props & { size?: "default" | "sm" }) {
   return (
     <DialogPrimitive.Title
-      className={cn("wrap-anywhere font-semibold text-xl leading-snug", className)}
+      className={cn(
+        "wrap-anywhere leading-snug",
+        size === "sm" ? "font-medium text-sm" : "font-semibold text-xl",
+        className,
+      )}
       data-slot="dialog-title"
       {...props}
     />
