@@ -13,7 +13,7 @@ import { brand } from "../../brand/brand.mjs";
 import { check } from "../../brand/check.mjs";
 import { NAME, REPOSITORY } from "../../brand/config.mjs";
 import { BETA_NAMES, inspect, savedValues } from "./inspect.mjs";
-import { nextVersion, VERSION_PATTERN } from "./version.mjs";
+import { checkVersion, newVersion, upstreamVersionOf } from "./version.mjs";
 
 const { values: options } = NodeUtil.parseArgs({
   options: {
@@ -31,16 +31,7 @@ const capture = (command, args, cwd = repo) =>
   NodeChildProcess.execFileSync(command, args, { cwd, encoding: "utf8" }).trim();
 
 const commit = capture("git", ["rev-parse", `${options.ref}^{commit}`]);
-const upstreamVersion = capture("git", [
-  "describe",
-  "--tags",
-  "--match",
-  "v[0-9]*.[0-9]*.[0-9]*-nightly.*",
-  "--match",
-  "v0.*",
-  "--abbrev=0",
-  commit,
-]).slice(1);
+const upstreamVersion = upstreamVersionOf(repo, commit);
 if (options.signed) {
   NodeChildProcess.execFileSync(
     "python3",
@@ -48,9 +39,8 @@ if (options.signed) {
     { stdio: "inherit" },
   );
 }
-const version =
-  options.version ?? nextVersion(capture("git", ["tag", "--list", "v2*"]).split("\n"));
-if (!VERSION_PATTERN.test(version)) throw new Error(`${version} is not a version like 2026.1228.1`);
+const version = options.version ?? newVersion(upstreamVersion);
+checkVersion(version, upstreamVersion);
 const serverPublicKey = process.env.Z3_SERVER_PUBLIC_KEY;
 if (Boolean(serverPublicKey) !== Boolean(options.servers))
   throw new Error("Supply both --servers and Z3_SERVER_PUBLIC_KEY to ship server updates");
@@ -161,7 +151,9 @@ for (const [index, arch] of options.arch.entries()) {
     NodeFS.copyFileSync(NodePath.join(folder, name), NodePath.join(out, name));
   }
 }
-const manifests = options.arch.map((arch) => NodePath.join(work, "out", arch, "latest-mac.yml"));
+// electron-builder names the manifest of a generic feed after the version's suffix.
+const manifest = options["test-feed-port"] ? "z3-mac.yml" : "latest-mac.yml";
+const manifests = options.arch.map((arch) => NodePath.join(work, "out", arch, manifest));
 NodeFS.copyFileSync(manifests[0], NodePath.join(out, "latest-mac.yml"));
 if (manifests[1]) {
   run(
