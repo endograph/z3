@@ -1,4 +1,4 @@
-import { CommandId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { CommandId, type ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { MemberId } from "@t3tools/contracts/multiplayer";
 import type {
   OrchestrationV2AppThread,
@@ -7,9 +7,11 @@ import type {
 import { ProviderSetupError } from "@t3tools/contracts/providerSetup";
 import { orchestrationV2WorktreePending } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import { isPeerGitProjectId } from "@t3tools/contracts/peerLink";
 import { ThreadFollowError } from "@t3tools/contracts/threadFollows";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -22,6 +24,7 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderSessionManager from "../orchestration-v2/ProviderSessionManager.ts";
 import * as ThreadFollows from "../orchestration-v2/ThreadFollows.ts";
 import { prependToTurns } from "../orchestration-v2/turnContext.ts";
+import { hubDirectory } from "../peer/gitBridge/hubPath.ts";
 import * as AgentLaunch from "../process/agentLaunch.ts";
 import { CurrentPerson, type Person, runAs } from "./CurrentPerson.ts";
 import * as MultiplayerStore from "./MultiplayerStore.ts";
@@ -268,32 +271,51 @@ const formatInstructions = (instructions: string) =>
     "</environment_instructions>",
   ].join("\n");
 
+/** For agents in a project that reached this commons over Z3's git bridge: its origin names a forge. */
+export const HUB_INSTRUCTIONS = [
+  "<git_bridge>",
+  "This project came to this commons through Z3's git bridge. Its `origin` is Z3's hub on this machine, not GitHub or another forge, even though its URL names one. To hand work over, commit it and push its branch with `git push origin <branch>`. Only what is pushed there can be received by a thread on someone's personal machine, which reviews it and publishes it to the forge. Work sent from a personal machine arrives with `git pull`.",
+  "</git_bridge>",
+].join("\n");
+
 /** Opens provider sessions as the thread's owner and tells their agent what the environment's owner asks. */
 export const layerSessions = Layer.effect(
   ProviderSessionManager.ProviderSessionManagerV2,
   Effect.gen(function* () {
     const base = yield* ProviderSessionManager.ProviderSessionManagerV2;
     const store = yield* MultiplayerStore.MultiplayerStore;
-    const { baseDir } = yield* ServerConfig.ServerConfig;
+    const { baseDir, stateDir } = yield* ServerConfig.ServerConfig;
+    const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
+
+    const isInBridgedProject = Effect.fn("SharedThreads.isInBridgedProject")(
+      function* (projectId: ProjectId) {
+        return (
+          isPeerGitProjectId(projectId) &&
+          (yield* fileSystem.exists(hubDirectory(path, stateDir, projectId)))
+        );
+      },
+      Effect.orElseSucceed(() => false),
+    );
 
     const withInstructions = prependToTurns(() => {
       // What each thread's agent was told, and how often it had compacted its context by then.
       const told = new Map<ThreadId, { readonly instructions: string; readonly at: number }>();
-      return Effect.fnUntraced(function* ({ threadId }) {
+      return Effect.fnUntraced(function* ({ threadId, appThread }) {
         const instructions = store.instructions();
         const at = yield* store.compactions(threadId);
         const before = told.get(threadId);
-        const isTold =
-          before === undefined || before.at !== at
-            ? instructions === ""
-            : before.instructions === instructions;
-        return isTold
-          ? null
-          : {
-              text: formatInstructions(instructions),
-              sent: Effect.sync(() => void told.set(threadId, { instructions, at })),
-            };
+        const isNew = before === undefined || before.at !== at;
+        const texts: string[] = [];
+        if (isNew ? instructions !== "" : before.instructions !== instructions)
+          texts.push(formatInstructions(instructions));
+        if (isNew && (yield* isInBridgedProject(appThread.projectId))) texts.push(HUB_INSTRUCTIONS);
+        const sent = Effect.sync(() => void told.set(threadId, { instructions, at }));
+        if (texts.length === 0) {
+          yield* sent;
+          return null;
+        }
+        return { text: texts.join("\n\n"), sent };
       });
     });
 

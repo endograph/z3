@@ -290,6 +290,7 @@ describe("applyGitStatusStreamEvent", () => {
         baseUrl: "https://github.com",
       },
       hasPrimaryRemote: true,
+      pushesToHub: true,
       isDefaultRef: false,
       refName: "feature/demo",
       hasWorkingTreeChanges: true,
