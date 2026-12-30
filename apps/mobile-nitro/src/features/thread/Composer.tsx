@@ -95,7 +95,10 @@ import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 import { Text, View, type ViewRef } from "nitro-ui-renderer";
 
 import { useIsSplitExpanded } from "../../navigation/splitView.ts";
-import { openAppLink } from "../../navigation/rootNavigation.ts";
+import { needsPersonalSignIn } from "@t3tools/client-runtime/provider-instance-settings";
+import { providerNames } from "@t3tools/client-runtime/provider-sign-in";
+import { Button } from "../../ui/Button.tsx";
+import { openTabDetail, openAppLink } from "../../navigation/rootNavigation.ts";
 import { useIOSChromePosture, usesLargeIOSComposerControls } from "../../ui/chromePosture.ts";
 
 import { openModelPicker, useModelSummary, useThreadPicks } from "../modelPicker/ModelPicker.tsx";
@@ -2076,6 +2079,21 @@ export const Composer = memo(function Composer(props: {
           onClose={() => setUsageOpenedAt(null)}
         />
       )}
+      {(local.provider ? [local.provider] : (picks.config?.providers ?? []))
+        .filter(needsPersonalSignIn)
+        .map((provider) => (
+          <Button
+            key={provider.instanceId}
+            label={m(msg`Sign in to ${{ provider: providerNames(provider).name }}`)}
+            tone="secondary"
+            onPress={() =>
+              openTabDetail("SettingsTab", "Provider", {
+                environmentId,
+                instanceId: provider.instanceId,
+              })
+            }
+          />
+        ))}
       <ComposerFeedback composerKey={composerKey} />
       {dictation.state.error !== null ? (
         dictation.state.errorCode === "no-speech" ? (

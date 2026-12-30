@@ -10,7 +10,7 @@ import {
   providerEnvironmentWithoutNames,
 } from "@t3tools/client-runtime/provider-environment-variables";
 import {
-  canManageProviderAccount,
+  maySignInToProvider,
   managedInstanceLocks,
   managedProviderEnableDenial,
   withGenericProviderEnvironment,
@@ -267,11 +267,10 @@ export function ProviderInstanceDetail({
   const strongAdvisory = view.hasCompatibilityWarning || isReinstall;
   // The account rows below offer the install or the sign-in.
   const fixedByAccountRow =
-    !readOnly &&
     provider !== undefined &&
     (provider.installed
-      ? provider.auth.status === "unauthenticated" && canManageProviderAccount(provider)
-      : provider.setup?.canInstall === true);
+      ? provider.auth.status === "unauthenticated" && maySignInToProvider(provider, !readOnly)
+      : !readOnly && provider.setup?.canInstall === true);
   const showsProblem =
     (tone === "warning" || tone === "danger") && !fixedByAccountRow && !isReinstall && !progress;
   const missing = showsProblem ? missingProviderProgram(provider, instance.config, m) : null;

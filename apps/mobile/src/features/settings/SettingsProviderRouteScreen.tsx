@@ -1,12 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, usePreventRemove, type StaticScreenProps } from "@react-navigation/native";
 import {
-  canManageProviderAccount,
   classifyProviderEnvironmentAccess,
   describeProviderInstance,
   isProviderSwitchFixed,
+  maySignInToProvider,
   providerEnvironmentUnavailableText,
   providerInstanceRemovalPrompt,
+  providerReadOnlyNote,
   readCodexSetupMode,
   resolveRemoteOperateAccess,
   selectedProjectIds,
@@ -334,15 +335,14 @@ function ProviderDetail(props: {
     disabled,
     onOpenSecret: ({ id }) => setSheet({ kind: "secret", id }),
   });
+  const maySignIn = provider !== undefined && maySignInToProvider(provider, !locked);
   const restartNotice =
     provider && enablement.enabled && !isProviderUpdateActive(provider)
       ? getProviderRestartNotice(provider)
       : null;
   const footer = [
     restartNotice,
-    readOnly
-      ? gt`This session can view ${{ environment: environment.label }}'s providers but can't change their settings.`
-      : undefined,
+    readOnly ? m(providerReadOnlyNote(environment.label, maySignIn)) : undefined,
     denied
       ? enableDenial
       : (enablementNote ??
@@ -418,8 +418,13 @@ function ProviderDetail(props: {
             locked={locked}
           />
         ) : null}
-        {!locked && provider && canManageProviderAccount(provider) ? (
-          <ProviderAccount environment={environment} provider={provider} signInKey={signInKey} />
+        {provider && maySignIn ? (
+          <ProviderAccount
+            environment={environment}
+            provider={provider}
+            signInKey={locked ? null : signInKey}
+            canInstall={!locked}
+          />
         ) : signInKey === null ? null : (
           <SettingsSection title={gt`Account`} footer={signInKey.footer}>
             {signInKey.row}

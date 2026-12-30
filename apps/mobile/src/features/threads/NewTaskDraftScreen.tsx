@@ -1,3 +1,4 @@
+import { needsPersonalSignIn } from "@t3tools/client-runtime/provider-instance-settings";
 import { createWorktreeWhileTyping } from "@t3tools/client-runtime/state/vcs";
 import { T, useGT, useMessages, Var } from "gt-react-native";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -74,6 +75,7 @@ import { useProjectClone } from "../../state/projectClones";
 import { projectEnvironment } from "../../state/projects";
 import { sourceControlEnvironment } from "../../state/sourceControl";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { PersonalSignInButton } from "./PersonalSignInButton";
 import { ProjectCloneBanner } from "./ProjectCloneBanner";
 import {
   describeUnavailableModelSelection,
@@ -1108,13 +1110,21 @@ export function NewTaskDraftScreen(props: {
   );
 
   if (!flow.selectedModel) {
+    const signIns = environmentConnected
+      ? (selectedEnvironmentServerConfig?.providers.filter(needsPersonalSignIn) ?? [])
+      : [];
     return (
       <ThreadScreenFallback header={<AppBar title={gt`New thread`} onBack={goBack} />}>
         <KeyboardStickyView pointerEvents="box-none" style={{ flex: 1 }}>
           <View pointerEvents="box-none" className="flex-1 justify-end gap-3 p-4">
             {environmentControl}
             <Text className="text-foreground-muted">
-              {environmentConnected && selectedEnvironmentServerConfig ? (
+              {signIns.length > 0 ? (
+                <T>
+                  Your draft is saved on this device. Sign in to your own coding agent on{" "}
+                  <Var>{selectedEnvironmentLabel}</Var> to start working there.
+                </T>
+              ) : environmentConnected && selectedEnvironmentServerConfig ? (
                 <T>
                   Your draft is saved on this device. <Var>{selectedEnvironmentLabel}</Var> has no
                   model available. Install or sign in to a provider there to choose one.
@@ -1126,6 +1136,17 @@ export function NewTaskDraftScreen(props: {
                 </T>
               )}
             </Text>
+            {signIns.length > 0 ? (
+              <View className="flex-row flex-wrap gap-2">
+                {signIns.map((provider) => (
+                  <PersonalSignInButton
+                    key={provider.instanceId}
+                    environmentId={selectedProject.environmentId}
+                    provider={provider}
+                  />
+                ))}
+              </View>
+            ) : null}
             <ComposerEditor
               draftKey={flow.draftKey}
               value={flow.prompt}
