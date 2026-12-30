@@ -98,6 +98,8 @@ import { Icon, preloadIcons } from "../../ui/Icon.tsx";
 import { MenuOverlay } from "../../ui/MenuButton.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { type SwipeActionSpec, SwipeActions } from "../../ui/SwipeActions.tsx";
+import { resolveThreadAvatarFromTags } from "@t3tools/contracts/threadAvatarTag";
+import { ThreadFace } from "../../ui/ThreadFace.tsx";
 import { ProjectFavicon } from "../../ui/ProjectFavicon.tsx";
 import { type Theme, useTheme } from "../../ui/theme.ts";
 import { alert, chooseOption, copyText } from "../../ui/uikit.ts";
@@ -1801,6 +1803,14 @@ function ThreadListRowView(props: ThreadRowData) {
     (token) => token.id === "projectIcon",
   );
   const grouped = outline !== undefined;
+  const threadFace = resolveThreadAvatarFromTags(thread.source?.tags) ? (
+    <ThreadFace
+      key={rowKey}
+      thread={thread}
+      project={project ?? undefined}
+      size={PROJECT_ICON_SIZE}
+    />
+  ) : undefined;
   const replacesProjectIcon =
     selectionMode &&
     !grouped &&
@@ -1897,7 +1907,7 @@ function ThreadListRowView(props: ThreadRowData) {
             context,
             tone,
             live,
-            ...(replacesProjectIcon ? { projectIconReplacement: selectionCheckbox } : {}),
+            projectIconReplacement: replacesProjectIcon ? selectionCheckbox : threadFace,
           },
           theme,
           m,
@@ -1921,7 +1931,11 @@ function ThreadListRowView(props: ThreadRowData) {
         ) : (
           <>
             {selectionCheckbox}
-            {inFolder || project === null || !showsSlimProjectIcon ? null : (
+            {inFolder || project === null || !showsSlimProjectIcon ? null : threadFace ? (
+              <View style={{ opacity: context.selected && snoozedRow ? 1 : SLIM_ICON_OPACITY }}>
+                {threadFace}
+              </View>
+            ) : (
               <ProjectFavicon
                 environmentId={thread.environmentId}
                 projectTitle={projectTitle}
