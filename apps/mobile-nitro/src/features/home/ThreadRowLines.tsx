@@ -81,6 +81,8 @@ const PROVIDER_ROW_LAYOUT = {
   flexDirection: "row" as const,
   alignItems: "center" as const,
 };
+// Lines without a spacer still end at the right edge.
+const LINE_END_LAYOUT = { marginLeft: "auto" } as const;
 const HISTORY_ICON_LAYOUT = { marginRight: -4 } as const;
 const PROVIDER_NAME_LAYOUT = { marginLeft: 6, maxWidth: 140 } as const;
 const FLEX_GROW_LAYOUT = { flex: 1 } as const;
@@ -196,7 +198,7 @@ export interface ThreadRowItemContent {
   readonly pr: ThreadRowPrDisplay | null;
   readonly environmentLabel: string | null;
   readonly environmentMachine: EnvironmentMachineKind | undefined;
-  /** Marks a thread other people can see, directly left of the time or status. */
+  /** Marks a thread other people can see, at the end of its last line. */
   readonly sharedMark?: ReactNode;
   readonly watching?: boolean | undefined;
   readonly agents: {
@@ -241,7 +243,7 @@ function WorktreeIcon(props: {
   );
 }
 
-/** Directly left of the time of a thread other people can see. */
+/** Marks a thread other people can see. */
 export function SharedThreadMark(props: { readonly color: string; readonly opacity?: number }) {
   return <Icon name="person.2" size={14} color={props.color} opacity={props.opacity ?? 1} />;
 }
@@ -429,12 +431,12 @@ export function renderThreadRowToken(
           {historyDrivers.map((driver, index) => (
             // oxlint-disable-next-line react/no-array-index-key -- positional history slots
             <View key={index} layout={HISTORY_ICON_LAYOUT}>
-              <ProviderIcon driver={driver} size={12} opacity={0.3 * opacity} />
+              <ProviderIcon driver={driver} size={10} opacity={0.3 * opacity} />
             </View>
           ))}
           <ProviderInstanceIcon
             driver={instance.driverKind}
-            size={14}
+            size={12}
             iconUrl={iconUrl}
             displayName={instance.displayName}
             accentColor={instance.accentColor}
@@ -502,18 +504,15 @@ export function ThreadRowLines(props: {
   const m = useMessages();
   const { content, layout } = props;
   const status = props.status ?? null;
-  const withMarks = (value: ReactNode) =>
-    content.sharedMark || content.watching ? (
+  const withWatch = (value: ReactNode) =>
+    content.watching ? (
       <View layout={METADATA_TRAILING_LAYOUT}>
-        {content.sharedMark}
-        {content.watching ? (
-          <Icon
-            name="eye"
-            size={14}
-            color={content.tone?.time ?? theme.tertiary}
-            opacity={content.fade ? FADE_OPACITY : 1}
-          />
-        ) : null}
+        <Icon
+          name="eye"
+          size={14}
+          color={content.tone?.time ?? theme.tertiary}
+          opacity={content.fade ? FADE_OPACITY : 1}
+        />
         {value}
       </View>
     ) : (
@@ -527,7 +526,7 @@ export function ThreadRowLines(props: {
     if (nodes.has(token)) return nodes.get(token);
     const node =
       token.id === "time"
-        ? withMarks(status ?? renderThreadRowToken(token, content, theme, m))
+        ? withWatch(status ?? renderThreadRowToken(token, content, theme, m))
         : token.id === "projectIcon" &&
             props.projectIconReplacement !== undefined &&
             content.project !== null
@@ -556,8 +555,11 @@ export function ThreadRowLines(props: {
   const timeShown = VISIBLE_ROW_LINES.some((line) =>
     layout[line].some((token) => token.id === "time"),
   );
-  const trailing = slotTime ? itemNode(slotTime) : timeShown ? null : withMarks(status);
-  const showsTopTrailing = trailing !== null || Boolean(props.topTrailing);
+  const trailing = slotTime ? itemNode(slotTime) : timeShown ? null : withWatch(status);
+  const lastLine = VISIBLE_ROW_LINES.findLast((line) => lines[line] !== null);
+  const topSharedMark = lastLine === "top" ? content.sharedMark : null;
+  const showsTopTrailing =
+    trailing !== null || Boolean(props.topTrailing) || Boolean(topSharedMark);
   // Lines under the title start where the title text does.
   const hasLeadingProjectIcon = layout[titleLine]
     .slice(
@@ -640,8 +642,12 @@ export function ThreadRowLines(props: {
               {line === "top" && showsTopTrailing ? (
                 <View layout={isTitleLine ? TITLE_TRAILING_LAYOUT : METADATA_TRAILING_LAYOUT}>
                   {props.topTrailing}
+                  {topSharedMark}
                   {trailing}
                 </View>
+              ) : null}
+              {line === lastLine && line !== "top" && content.sharedMark ? (
+                <View layout={LINE_END_LAYOUT}>{content.sharedMark}</View>
               ) : null}
             </View>
             {isTitleLine && props.belowTitle ? props.belowTitle : null}

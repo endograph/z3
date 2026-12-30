@@ -9,7 +9,7 @@ Either way they only read. To work together with someone on one machine, use a [
 
 ## Share
 
-Open the thread's menu, its entry in the sidebar or the command palette and choose **Share…**. Once a thread is shared, a button beside its title shows how many people can open it, and opens the same window. A two-person icon also marks it in the corner of the message box and, among your own threads, left of the time in the list. It appears as soon as you invite someone, before they open the thread.
+Open the thread's menu, its entry in the sidebar or the command palette and choose **Share…**. Once a thread is shared, a button beside its title shows how many people can open it, and opens the same window. A two-person icon also marks it in the corner of the message box and, among your own threads, at the end of its row in the list. It appears as soon as you invite someone, before they open the thread.
 
 To invite a person, enter their email and name and choose **Invite**. People you invited before are suggested as you type. T3 Code sends no email: choose **Copy invitation link** and send it yourself. Only that person can use it, and it keeps working for them, so there is no harm in sending it again. Inviting needs [email sign-in](../../infra/relay/email-attester.md) on the machine.
 

@@ -308,6 +308,8 @@ function useThreadByline(threadRef: ScopedThreadRef) {
 export function SidebarProviderStack(props: {
   thread: SidebarThreadSummary;
   providerEntryByInstanceId: ReadonlyMap<string, SidebarProviderEntry>;
+  /** As small as the environment's icon beside it. */
+  small?: boolean;
 }) {
   const stack = resolveThreadProviderStack(props.thread);
   const currentInstanceId = stack[stack.length - 1]!;
@@ -326,7 +328,7 @@ export function SidebarProviderStack(props: {
       acpRegistryIconUrl={currentEntry.acpRegistryIconUrl}
       showBadge={showInstanceBadge}
       size="compact"
-      iconClassName="opacity-60"
+      iconClassName={cn("opacity-60", props.small && "size-3")}
     />
   );
   if (stack.length === 1) {
@@ -342,7 +344,12 @@ export function SidebarProviderStack(props: {
             key={instanceId}
             // The next icon overlaps this one. The mask cuts a circle around that icon's whole box
             // out of it, in rem so the cut follows the interface font size.
-            className="-mr-1.5 [mask-image:radial-gradient(circle_at_0.78125rem_50%,transparent_0.5625rem,black_0.59375rem)]"
+            className={cn(
+              "-mr-1.5",
+              props.small
+                ? "[mask-image:radial-gradient(circle_at_0.75rem_50%,transparent_0.5rem,black_0.53125rem)]"
+                : "[mask-image:radial-gradient(circle_at_0.78125rem_50%,transparent_0.5625rem,black_0.59375rem)]",
+            )}
             driverKind={entry.driverKind}
             displayName={entry.displayName}
             acpRegistryAgentId={entry.acpRegistryAgentId}
@@ -1570,8 +1577,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     </>
   );
 
-  const sharedMark = isShared ? <SharedThreadMark /> : null;
-
   const prBadgeShape = useSharedThreadPullRequestBadge(
     thread.environmentId,
     thread.projectId,
@@ -1787,6 +1792,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     <SidebarProviderStack
       thread={thread}
       providerEntryByInstanceId={props.providerEntryByInstanceId}
+      small
     />
   );
   const activityTime = <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />;
@@ -1906,7 +1912,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         return (
           // Inline, the status shrinks last rather than spilling, and its icon matches the line's text.
           <span className="inline-flex min-w-0 shrink-[0.01] items-center gap-1.5 text-secondary-label text-xs tabular-nums [&_svg]:size-3.5">
-            {sharedMark}
             {watching ? <WatchIndicator /> : null}
             <span className="truncate">{statusNode ?? activityTime}</span>
           </span>
@@ -1949,9 +1954,24 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const inFolderVariant = variant !== "card" && variant !== "slim";
   // Folder and outline rows sit under a heading and draw the title themselves: the title's line
   // keeps its other items, and every other line joins one line under it.
-  // An outline row ends the line under its title with its pull request and provider icon.
+  // In the row layout an end sits right after a spacer, or after a title stretching on a line
+  // without one. The joined line has no title, and may have lost its spacers, so it adds one back.
+  const sitsRight = (token: SidebarRowToken) => {
+    const line =
+      (["top", "middle", "bottom"] as const)
+        .map((name) => props.layout[name])
+        .find((tokens) => tokens.includes(token)) ?? [];
+    const before = line.slice(0, line.indexOf(token));
+    return (
+      before.some((item) => item.id === "spacer") ||
+      (before.some((item) => item.id === "title") && !line.some((item) => item.id === "spacer"))
+    );
+  };
+  // An outline row ends the line under its title with its pull request, and with its provider icon
+  // unless the layout puts that further left.
   const endsOutline = (token: SidebarRowToken) =>
-    variant === "outline" && (token.id === "pullRequest" || token.id === "agents");
+    variant === "outline" &&
+    (token.id === "pullRequest" || (token.id === "agents" && sitsRight(token)));
   const withoutFolderItems = (tokens: ReadonlyArray<SidebarRowToken>) =>
     tokens.filter(
       // Folder rows show the time in their own slot.
@@ -1973,19 +1993,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       .flatMap((line) => withoutFolderItems(props.layout[line]))
       .concat(outlineEnd),
   );
-  // In the row layout an end sits right after a spacer, or after a title stretching on a line
-  // without one. The joined line has no title, and may have lost its spacers, so it adds one back.
-  const sitsRight = (token: SidebarRowToken) => {
-    const line =
-      (["top", "middle", "bottom"] as const)
-        .map((name) => props.layout[name])
-        .find((tokens) => tokens.includes(token)) ?? [];
-    const before = line.slice(0, line.indexOf(token));
-    return (
-      before.some((item) => item.id === "spacer") ||
-      (before.some((item) => item.id === "title") && !line.some((item) => item.id === "spacer"))
-    );
-  };
   // The provider icon decides, or the pull request when it is the only end item that draws.
   const endLead = outlineEnd.filter((token) => nodeFor(token) !== null).at(-1);
   const endSitsRight = endLead !== undefined && sitsRight(endLead);
@@ -2007,9 +2014,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           },
           titleLine: "middle",
           // The merged line keeps whenever any of the card's lines is kept. Outline rows keep it
-          // when an end item draws, so the provider icon stays under the title.
+          // when an end item or the provider icon draws, so that icon stays under the title.
           keepLines:
-            props.layout.keepLines.length > 0 || (variant === "outline" && endLead !== undefined)
+            props.layout.keepLines.length > 0 ||
+            (variant === "outline" &&
+              (endLead !== undefined || joinedLine.some((token) => token.id === "agents")))
               ? ["bottom"]
               : [],
           hasContent: (token) => nodeFor(token) !== null,
@@ -2033,6 +2042,20 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const topTokens = tokensFor("top").filter((token) => token !== slotTime);
   // The pin sits after a leading project icon, where it sat before the line could be arranged.
   const leadingTopTokens = topTokens[0]?.id === "projectIcon" ? 1 : 0;
+  // The mark of a shared thread ends the row's last line, or joins the time on a row of one line.
+  const hasMetaLine =
+    !bottomFolds && (variant === "card" || variant === "folder-multiline" || variant === "outline");
+  const sharedMarkLine = hasMetaLine
+    ? "bottom"
+    : variant === "card" && !middleFolds
+      ? "middle"
+      : "slot";
+  const sharedMarkIn = (line: typeof sharedMarkLine) =>
+    isShared && line === sharedMarkLine ? (
+      <SharedThreadMark
+        {...(line === "slot" ? {} : { className: cn("ms-auto", line === "bottom" && "h-4") })}
+      />
+    ) : null;
   const metaLine = bottomFolds ? null : (
     <div
       className={cn(
@@ -2046,6 +2069,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       )}
     >
       {renderLine("bottom", tokensFor("bottom"))}
+      {sharedMarkIn("bottom")}
     </div>
   );
   const titleLineItems = renderLine("middle", tokensFor("middle"));
@@ -2254,7 +2278,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     snoozeMenuOpen && "pointer-events-none absolute right-0 opacity-0",
                   )}
                 >
-                  {sharedMark}
+                  {sharedMarkIn("slot")}
                   {watching ? <WatchIndicator /> : null}
                   {pendingSync ? (
                     <span className="text-xs">
@@ -2481,7 +2505,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     "flex items-center gap-1.5 self-center justify-self-end tabular-nums text-secondary-label",
                   )}
                 >
-                  {statusInSlot ? sharedMark : null}
+                  {sharedMarkIn("slot")}
                   {statusInSlot && watching ? <WatchIndicator /> : null}
                   {statusInSlot && statusNode !== null ? (
                     statusNode
@@ -2569,6 +2593,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               )}
             >
               {titleLineItems}
+              {sharedMarkIn("middle")}
             </div>
           )}
           {metaLine}

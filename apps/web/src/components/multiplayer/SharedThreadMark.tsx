@@ -5,7 +5,7 @@ import { UsersIcon } from "lucide-react";
 import { cn } from "~/lib/utils";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
-/** Marks a thread other people can see: left of its time in lists, and in its composer. */
+/** Marks a thread other people can see: at the end of its row in lists, and in its composer. */
 export function SharedThreadMark({
   label: message = OTHERS_CAN_READ,
   className,

@@ -3203,7 +3203,7 @@ export interface ThreadRowItemContent {
   readonly pullRequestAction?: { readonly label: string; readonly onPress: () => void } | null;
   readonly environmentLabel: string | null;
   readonly environmentMachine?: EnvironmentMachineKind | undefined;
-  /** Marks a thread other people can see, directly left of the time or status. */
+  /** Marks a thread other people can see, at the end of its last line. */
   readonly sharedMark?: ReactNode;
   readonly watching?: boolean;
   readonly agents: {
@@ -3254,7 +3254,7 @@ function ThreadWorktreeSymbol(props: {
   );
 }
 
-/** Directly left of the time of a thread other people can see. */
+/** Marks a thread other people can see. */
 function SharedThreadMark(props: { readonly tintColorClassName?: string | undefined }) {
   return (
     <SymbolView
@@ -3440,16 +3440,16 @@ export function threadRowItemNode(
       return agents ? (
         <View className="flex-row items-center">
           {agents.earlier?.map((provider) => (
-            // Clipped, not covered: the next logo starts 6px in, and a clip holds on any row
+            // Clipped, not covered: the next logo starts 5px in, and a clip holds on any row
             // background, including the hover one.
-            <View key={provider.instanceId} className="mr-px w-[5px] overflow-hidden opacity-30">
-              <ProviderIcon provider={provider.driver} iconUrl={provider.iconUrl} size={12} />
+            <View key={provider.instanceId} className="mr-px w-1 overflow-hidden opacity-30">
+              <ProviderIcon provider={provider.driver} iconUrl={provider.iconUrl} size={10} />
             </View>
           ))}
           <ProviderInstanceIcon
             iconUrl={agents.iconUrl}
             provider={agents.instance.driverKind}
-            size={14}
+            size={12}
             displayName={agents.instance.displayName}
             accentColor={agents.instance.accentColor}
             showBadge={agents.instance.showBadge}
@@ -3510,13 +3510,10 @@ export function ThreadRowLines(props: {
   const { content, layout } = props;
   const { metrics } = content;
   const status = props.status ?? null;
-  const withMarks = (value: ReactNode) =>
-    content.sharedMark || content.watching ? (
+  const withWatch = (value: ReactNode) =>
+    content.watching ? (
       <View className="flex-row items-center gap-1.5">
-        {content.sharedMark}
-        {content.watching ? (
-          <SymbolView name="eye" size={14} tintColorClassName={content.tone.icon} />
-        ) : null}
+        <SymbolView name="eye" size={14} tintColorClassName={content.tone.icon} />
         {value}
       </View>
     ) : (
@@ -3530,7 +3527,7 @@ export function ThreadRowLines(props: {
     if (nodes.has(token)) return nodes.get(token);
     const node =
       token.id === "time"
-        ? withMarks(status ?? threadRowItemNode(token, content, m))
+        ? withWatch(status ?? threadRowItemNode(token, content, m))
         : token.id === "projectIcon" &&
             props.projectIconReplacement !== undefined &&
             content.project
@@ -3560,8 +3557,11 @@ export function ThreadRowLines(props: {
   const timeShown = VISIBLE_ROW_LINES.some((line) =>
     layout[line].some((token) => token.id === "time"),
   );
-  const trailing = slotTime ? itemNode(slotTime) : timeShown ? null : withMarks(status);
-  const showsTopTrailing = trailing !== null || Boolean(props.topTrailing);
+  const trailing = slotTime ? itemNode(slotTime) : timeShown ? null : withWatch(status);
+  const lastLine = VISIBLE_ROW_LINES.findLast((line) => lines[line] !== null);
+  const topSharedMark = lastLine === "top" ? content.sharedMark : null;
+  const showsTopTrailing =
+    trailing !== null || Boolean(props.topTrailing) || Boolean(topSharedMark);
   // Lines under the title start where the title text does.
   const titleTextInset = layout[titleLine]
     .slice(
@@ -3638,8 +3638,12 @@ export function ThreadRowLines(props: {
                   }}
                 >
                   {props.topTrailing}
+                  {topSharedMark}
                   {trailing}
                 </View>
+              ) : null}
+              {line === lastLine && line !== "top" && content.sharedMark ? (
+                <View className="ml-auto">{content.sharedMark}</View>
               ) : null}
             </View>
             {isTitleLine && props.belowTitle ? (
