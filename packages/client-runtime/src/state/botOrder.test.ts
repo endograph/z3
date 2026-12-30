@@ -29,9 +29,9 @@ function bot(environmentId: EnvironmentId, id: string, day: number, tags = ["bot
   } as unknown as EnvironmentThreadShell;
 }
 
-function harness(connected: EnvironmentId[]) {
+function harness(connected: EnvironmentId[], stored: Record<string, string> = {}) {
   const registry = AtomRegistry.make();
-  const saved: string[] = [];
+  const saved = [JSON.stringify(stored)];
   const localAtom = createStoredBotOrderAtom({
     read: () => saved.at(-1),
     write: (json) => void saved.push(json),
@@ -153,6 +153,17 @@ describe("createBotOrder", () => {
       ),
     );
     expect(h.waiting()).toEqual(["commons:theirs"]);
+    stop();
+  });
+
+  it("never sends a stored place that is not an order key", () => {
+    const h = harness([HOME], { "home:a": "A1" });
+    h.edit((rows) =>
+      rows.map((row) => (row.id === "a" ? bot(HOME, "a", 1, ["bot", "bot-order:m"]) : row)),
+    );
+    const stop = h.order.start();
+    expect(h.writes).toEqual([]);
+    expect(h.waiting()).toEqual([]);
     stop();
   });
 });

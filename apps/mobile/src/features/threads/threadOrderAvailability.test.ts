@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { adjacentGroupMembers } from "@t3tools/client-runtime/state/thread-groups";
 import { threadStepPlace } from "@t3tools/client-runtime/state/thread-order";
+import { sortActiveThreadsByOrderKey } from "@t3tools/client-runtime/state/thread-sort";
 
 import {
   computeThreadMoveAvailability,
@@ -157,16 +159,57 @@ describe("computeThreadMoveAvailability matches the reference planner", () => {
 });
 
 describe("threadStepPlace", () => {
-  it("names the row a step passes, so rows the list leaves out are not in the way", () => {
-    const ordered = ["a", "b", "c"].map((id) => makeRow(id, "env", null, false));
-    expect(threadStepPlace(ordered, "env:b", "up")).toEqual({
-      targetId: "env:a",
-      placement: "before",
-    });
-    expect(threadStepPlace(ordered, "env:b", "down")).toEqual({
-      targetId: "env:c",
-      placement: "after",
-    });
-    expect(threadStepPlace(ordered, "env:a", "up")).toBe("up");
+  // The planner knows every row; the list on screen leaves out the bots.
+  function stepped(rows: readonly OrderRow[], movedId: string, direction: "up" | "down") {
+    const listed = (all: readonly OrderRow[]) =>
+      adjacentGroupMembers(sortActiveThreadsByOrderKey(all)).filter((row) => row.id !== "bot");
+    const step = threadStepPlace(listed(rows), movedId, direction);
+    const keys = new Map(
+      (
+        step &&
+        createThreadMovePlanner({
+          ordered: rows,
+          section: "active",
+          reorderableEnvironmentIds: new Set(rows.map((row) => row.environmentId)),
+        })(step.movedId, step.destination)
+      )?.map(({ id, orderKey }) => [id, orderKey]),
+    );
+    return listed(
+      rows.map((row) => ({
+        ...row,
+        activeOrderKey: keys.get(`env:${row.id}`) ?? row.activeOrderKey,
+      })),
+    ).map((row) => row.id as string);
+  }
+  const rowsOf = (group?: { readonly id: string }) =>
+    (
+      [
+        ["a", "f"],
+        ["bot", "j"],
+        ["b", "n"],
+        ["c", "r"],
+      ] as const
+    ).map(([id, key]) => ({
+      ...makeRow(id, "env", key, false),
+      ...(group && id !== "c" ? { group: group as OrderRow["group"] } : {}),
+    }));
+
+  it.each([
+    ["without groups", rowsOf()],
+    ["within a group", rowsOf({ id: "g" })],
+  ])("steps past the next listed row, not one the list leaves out, %s", (_, rows) => {
+    expect(stepped(rows, "env:a", "down")).toEqual(["b", "a", "c"]);
+    expect(stepped(rows, "env:b", "up")).toEqual(["b", "a", "c"]);
+    expect(stepped(rows, "env:a", "up")).toEqual(["a", "b", "c"]);
+  });
+
+  it("steps a whole group past the next listed row", () => {
+    const [a, bot, b, c] = rowsOf();
+    const group = { id: "g" } as OrderRow["group"];
+    expect(stepped([{ ...a!, group }, { ...b!, group }, bot!, c!], "env:b", "down")).toEqual([
+      "c",
+      "a",
+      "b",
+    ]);
   });
 });

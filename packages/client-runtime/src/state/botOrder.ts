@@ -4,7 +4,7 @@ import {
   sessionGrantsScope,
 } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { isBotThread, planBotOrderTagChanges } from "@t3tools/contracts/botThreads";
+import { isBotOrderKey, isBotThread, planBotOrderTagChanges } from "@t3tools/contracts/botThreads";
 import type { MultiplayerPeople } from "@t3tools/contracts/multiplayer";
 import type { ThreadTag } from "@t3tools/contracts/threadTags";
 import * as Option from "effect/Option";
@@ -170,7 +170,8 @@ export function createBotOrder(input: {
       const key = botKey(thread);
       // The row shows a write before the server has taken it, so it proves nothing until then.
       if (inFlight.has(key)) continue;
-      const changes = bot ? planBotOrderTagChanges(thread.source.tags, orderKey) : [];
+      const changes =
+        bot && isBotOrderKey(orderKey) ? planBotOrderTagChanges(thread.source.tags, orderKey) : [];
       if (changes.length === 0) {
         landed.push(key);
         continue;

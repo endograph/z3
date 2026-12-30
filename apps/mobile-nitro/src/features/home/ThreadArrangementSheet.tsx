@@ -493,7 +493,9 @@ export function ThreadArrangementSheet() {
       return;
     }
     const ordered = row.section === "pinned" ? sections.arrangeablePinned : sections.active;
-    void moveThread(row.thread, threadStepPlace(ordered, row.key, direction));
+    const place = threadStepPlace(ordered, row.key, direction);
+    const moved = ordered.find((thread) => keyOf(thread) === place?.movedId);
+    if (place && moved) void moveThread(moved, place.destination);
   };
   // The bots, when there are any, come before the sections the preview places.
   const listTop = rows.find((row) => row.key === "pinned")?.offset ?? 0;

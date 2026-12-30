@@ -115,21 +115,24 @@ function resolveStep(
 }
 
 /**
- * A step within `ordered` as the place beside the row it passes. A list that leaves rows out,
- * such as bots, needs it: a plain step could pass one of those instead.
+ * A step within `ordered` as the row to move and the place beside the row it passes. A list that
+ * leaves rows out, such as bots, needs it: a plain step could pass one of those instead. Stepping
+ * a group moves its neighbour, so the row to move can be another one.
  */
 export function threadStepPlace(
   ordered: readonly OrderRow[],
   movedId: string,
   direction: "up" | "down",
-): ThreadMoveDestination {
+): { readonly movedId: string; readonly destination: ThreadMoveDestination } | null {
   const step = resolveStep(ordered, movedId, direction);
-  if (step?.movedId !== movedId) return direction;
-  if (step.destination !== direction) return step.destination;
-  const index = ordered.findIndex((row) => rowId(row) === movedId);
-  return direction === "up"
-    ? { targetId: rowId(ordered[index - 1]!), placement: "before" }
-    : { targetId: rowId(ordered[index + 1]!), placement: "after" };
+  if (step === null || typeof step.destination !== "string") return step;
+  const up = step.destination === "up";
+  const index = ordered.findIndex((row) => rowId(row) === step.movedId);
+  const passed = ordered[index + (up ? -1 : 1)]!;
+  return {
+    movedId: step.movedId,
+    destination: { targetId: rowId(passed), placement: up ? "before" : "after" },
+  };
 }
 
 export interface PendingThreadOrder {
