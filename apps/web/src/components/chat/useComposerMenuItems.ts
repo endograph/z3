@@ -1,3 +1,4 @@
+import { hasFeature } from "@t3tools/shared/distribution";
 import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import { msg, useGT, useMessages } from "gt-react";
 import {
@@ -290,13 +291,17 @@ export function useComposerMenuItems({
           label: "/model",
           description: messages(MODEL_COMMAND_DESCRIPTION),
         },
-        {
-          id: "slash:wrapped",
-          type: "slash-command",
-          command: "wrapped",
-          label: "/wrapped",
-          description: messages(WRAPPED_COMMAND_DESCRIPTION),
-        },
+        ...(hasFeature("wrapped")
+          ? ([
+              {
+                id: "slash:wrapped",
+                type: "slash-command",
+                command: "wrapped",
+                label: "/wrapped",
+                description: messages(WRAPPED_COMMAND_DESCRIPTION),
+              },
+            ] as const)
+          : []),
         ...(secretAvailable
           ? ([
               {

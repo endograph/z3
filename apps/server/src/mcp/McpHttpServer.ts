@@ -1,3 +1,4 @@
+import { hasFeature } from "@t3tools/shared/distribution";
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import { graphemePrefix } from "@t3tools/shared/graphemes";
 import * as Cache from "effect/Cache";
@@ -396,7 +397,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
   );
   const settingsFlags = serverSettings.getSettings.pipe(
     Effect.map((settings) => ({
-      agentFeedback: settings.agentFeedback.mode,
+      agentFeedback: hasFeature("feedback") ? settings.agentFeedback.mode : ("off" as const),
       workflows: settings.workflowsEnabled,
       threadGroups: settings.threadGroupsEnabled,
     })),
