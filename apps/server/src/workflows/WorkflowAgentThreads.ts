@@ -28,6 +28,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
 import * as OrchestrationMcp from "../mcp/OrchestratorMcpService.ts";
+import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
 import { OrchestratorCommandRejectedError } from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadIssueService from "../orchestration-v2/ThreadIssueService.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
@@ -82,6 +83,8 @@ const make = Effect.gen(function* () {
   const forge = yield* WorkflowForge;
   const threadIssues = yield* ThreadIssueService.ThreadIssueService;
   const scope = yield* Effect.scope;
+  // The engine's fibers keep whoever last made it reload, so say it here.
+  const asNobody = yield* MultiplayerStore.asNobody;
   // The step records its turn only once `start` returns, so a slow or down tracker must not
   // hold that up or cost the step its agent.
   const showIssue = (issue: IssueAddress | undefined, threadId: string) =>
@@ -431,7 +434,7 @@ const make = Effect.gen(function* () {
   // Thread launches and sends are user work, not engine bookkeeping, so they are never sampled.
   return WorkflowAgents.of({
     start: Effect.fnUntraced(function* (input) {
-      return yield* withoutRoutineSpans(agents.start(input));
+      return yield* withoutRoutineSpans(agents.start(input)).pipe(asNobody);
     }),
     result: Effect.fnUntraced(function* (turn, options) {
       return yield* withoutRoutineSpans(agents.result(turn, options));
