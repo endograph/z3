@@ -3,7 +3,7 @@ import { readNewThreadProjectRef } from "../lib/newThreadProject";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { deadlineAfter } from "@t3tools/client-runtime/clock";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { createFileRoute, useRouter } from "@tanstack/react-router";
+import { createFileRoute, Navigate, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
@@ -28,6 +28,7 @@ import {
   useEnvironments,
   usePrimaryEnvironment,
 } from "../state/environments";
+import { useHasOnlyInvitations, useInvitedEnvironments } from "../state/multiplayer";
 import { expectsPrimaryEnvironment, useEnvironmentShellHasSnapshot } from "../state/shell";
 
 const PRIMARY_STARTUP_TIMEOUT_MS = 5_000;
@@ -35,10 +36,38 @@ const PRIMARY_STARTUP_TIMEOUT_MS = 5_000;
 function ChatIndexRouteView() {
   const { authGateState } = Route.useRouteContext();
   const { environments, isReady } = useEnvironments();
+  const invited = useInvitedEnvironments();
+  const hasOnlyInvitations = useHasOnlyInvitations();
+  const primary = usePrimaryEnvironment();
 
   if (authGateState.status === "hosted-static") {
     if (!isReady) return null;
     if (environments.length === 0) return <HostedEmptyState />;
+  }
+
+  // They have nothing to start a thread in, so what was shared with them is their home.
+  // Spread, since the React Compiler keeps the iterator, which gives its values once.
+  const invitedTo = [...invited.keys()][0];
+  if (hasOnlyInvitations && invitedTo !== undefined) {
+    return (
+      <Navigate
+        to="/environments/$environmentId"
+        params={{ environmentId: invitedTo }}
+        search={{}}
+        replace
+      />
+    );
+  }
+
+  if (primary?.serverConfig?.environment.commons === true) {
+    return (
+      <Navigate
+        to="/environments/$environmentId"
+        params={{ environmentId: primary.environmentId }}
+        search={{}}
+        replace
+      />
+    );
   }
 
   return <IndexDraftLanding />;
