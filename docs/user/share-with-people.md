@@ -106,7 +106,11 @@ In **Settings → Sharing & access → People** of the commons on your computer,
 Every thread belongs to one person and runs their agent. You work in your own threads and can read everyone's.
 
 - Someone else's thread is read-only, and reading it is quiet. You can **Stop** what its agent is doing now, or fork it.
+- To work on the same thing, choose **Join**. You get a thread of your own in the same folder and branch, with your own agent, and the two threads [follow each other](./thread-sidebar.md#follow-another-thread): each shows what is said in the other, and each agent hears it the next time it starts to work. To let news start work by itself, turn that on in the list behind the link button at the top. While your thread and theirs follow each other in the same folder, however that came about, the button says **Open your thread** instead. A thread of yours that only follows theirs does not count. If either stops following, **Join** gives you a new one.
 - To keep up across your devices, choose [**Watch thread**](./thread-sidebar.md#watch-a-thread) from the thread's title menu. Watched threads appear alongside yours. An @name and an eye beside the provider mark a thread you’re watching that belongs to someone else. Watching never starts work, creates a thread or sends anything to your agent.
+- To bring updates into one of your threads and give your agent that context, choose **Follow a thread…** from its menu and pick which of yours should follow it. On mobile, tap the thread title and choose **Followed threads → Follow from another thread…**. That can also be a thread on your own computer, if it links here.
+- Your thread shows as unread when something new is said in a thread of someone else that it follows, until you open it.
+- Titles, settling, snoozing, pinning, archiving and deleting are each thread's own. When someone settles a thread that yours follows, you see a small line and yours stays open. To stop working beside someone, unfollow their thread, or settle or delete yours.
 - Threads in the same folder share its files. Nobody can switch its branch while another thread's agent works in it, restore its files to an earlier point, or remove a worktree that someone's thread still uses.
 - Questions and approvals notify only the person whose agent asks, and only they can answer. Others see that the agent waits for them.
 

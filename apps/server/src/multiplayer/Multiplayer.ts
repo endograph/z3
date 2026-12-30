@@ -56,6 +56,7 @@ import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.
 import { runAs } from "./CurrentPerson.ts";
 import * as MultiplayerStore from "./MultiplayerStore.ts";
 import * as PersonalAccounts from "./PersonalAccounts.ts";
+import * as SharedThreads from "./SharedThreads.ts";
 
 /** Everything needed to work together, and nothing that configures or shares the environment. */
 export const MEMBER_SCOPES: ReadonlyArray<AuthEnvironmentScope> = [
@@ -105,6 +106,7 @@ export const layer = Layer.effect(
     const auth = yield* EnvironmentAuth.EnvironmentAuth;
     const sessionStore = yield* SessionStore.SessionStore;
     const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const joins = yield* SharedThreads.SharedThreadJoins;
     const terminals = yield* TerminalManager.TerminalManager;
     const accounts = yield* PersonalAccounts.PersonalAccounts;
     const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
@@ -583,6 +585,13 @@ export const layer = Layer.effect(
           case "thread.watch":
             yield* store.changeWatch(me, action);
             return {};
+          case "thread.join": {
+            if (!store.isShared()) return { threadId: action.threadId };
+            const threadId = yield* joins
+              .join(action.threadId, me, { createdBy: "user", creationSource: "web" })
+              .pipe(Effect.mapError(({ detail }) => fail(detail)));
+            return { threadId };
+          }
         }
       },
     );
