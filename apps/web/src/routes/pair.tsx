@@ -8,6 +8,8 @@ import {
 import { SharedPairing } from "../components/multiplayer/SharedPairing";
 import { AccessEndedPage, ThreadInvitePage } from "../components/multiplayer/ThreadInvitePage";
 
+import { takeSignInDestination, takeSignInPath } from "../signInDestination";
+
 export const Route = createFileRoute("/pair")({
   beforeLoad: async ({ context }) => {
     const { authGateState } = context;
@@ -17,6 +19,25 @@ export const Route = createFileRoute("/pair")({
       };
     }
 
+    if (authGateState.status === "authenticated") {
+      const destination = takeSignInDestination();
+      if (destination?.kind === "thread") {
+        const { environmentId, threadId } = destination;
+        throw redirect({
+          to: "/$environmentId/$threadId",
+          params: { environmentId, threadId },
+          replace: true,
+        });
+      }
+      if (destination?.kind === "environment") {
+        const { environmentId } = destination;
+        throw redirect({
+          to: "/environments/$environmentId",
+          params: { environmentId },
+          replace: true,
+        });
+      }
+    }
     // "guest" gets here only when a link on the guest page is preloaded. Sending it to "/" would
     // loop, because "/" sends it back here and a preload follows redirects without a limit.
     if (authGateState.status === "authenticated" || authGateState.status === "hosted-static") {
@@ -44,7 +65,7 @@ function PairRouteView() {
 
   const onAuthenticated = () => {
     // Recreate the connection so WebSocket and cached scopes use the new pairing cookie.
-    router.history.replace("/");
+    router.history.replace(takeSignInPath());
     router.history.flush();
     window.location.reload();
   };

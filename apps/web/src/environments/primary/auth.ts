@@ -16,6 +16,7 @@ import * as Schema from "effect/Schema";
 import * as HttpClientError from "effect/http/HttpClientError";
 
 import { recallInvited } from "@t3tools/client-runtime/state/multiplayer";
+import { type LinkDestination, parseDestinationPath } from "@t3tools/shared/destinationLinks";
 import {
   buildThreadInviteUrl,
   COMMONS_LINK_PATH,
@@ -28,6 +29,7 @@ import {
 
 import { PrimaryEnvironmentHttpClient } from "./httpClient";
 import { readDesktopPrimaryBearerToken } from "./desktopAuth";
+import { holdSignInDestination, readSignInDestination } from "../../signInDestination";
 import { runPrimaryHttp } from "../../lib/runtime";
 import { multiplayerMemory } from "../../multiplayerMemory";
 import { getMessages, msg } from "gt-react";
@@ -142,6 +144,8 @@ export interface CommonsLink {
   readonly url: string;
   /** This browser joined before, so a used link still has somewhere to go. */
   readonly joined: boolean;
+  /** The page they were going to when they had to sign in first. */
+  readonly destination?: LinkDestination;
 }
 
 type ServerAuthGateState =
@@ -377,6 +381,8 @@ const fetchEnvironmentDescriptor = () =>
 
 type WaitingLink = Omit<CommonsLink, "joined">;
 
+const readPagePath = () => window.location.pathname.replace(/\/+$/u, "");
+
 /** A link that only its person may use up, by saying where. */
 async function readWaitingLink(): Promise<{
   readonly commons?: WaitingLink;
@@ -417,14 +423,34 @@ const hadOnlyInvitations = () =>
     () => false,
   );
 
+/** Someone signed out who followed a plain link into a commons signs in there, as `/join` does. */
+async function readCommonsDestination(): Promise<CommonsLink | null> {
+  const destination = readSignInDestination();
+  if (destination === null) return null;
+  const { commons, label: name } = await fetchEnvironmentDescriptor();
+  const url = new URL(COMMONS_LINK_PATH, window.location.origin).href;
+  return commons === true
+    ? { name, token: COMMONS_SIGN_IN_CODE, url, joined: false, destination }
+    : null;
+}
+
 async function bootstrapServerAuth(urlCredential: string | null): Promise<ServerAuthGateState> {
+  const path = readPagePath();
   const currentSession = await fetchSessionState();
+  // The pairing page only passes on what the page before it held.
+  if (path !== "/pair") {
+    holdSignInDestination(
+      currentSession.authenticated || urlCredential ? null : parseDestinationPath(path),
+    );
+  }
   if (currentSession.authenticated && !urlCredential) {
     return { status: "authenticated" };
   }
 
   const bootstrapCredential = urlCredential ?? getDesktopBootstrapCredential();
   if (!bootstrapCredential) {
+    const commons = await readCommonsDestination();
+    if (commons !== null) return { status: "requires-auth", auth: currentSession.auth, commons };
     return {
       status: "requires-auth",
       auth: currentSession.auth,
@@ -465,6 +491,8 @@ export async function submitServerAuthCredential(credential: string): Promise<vo
 }
 
 export async function resolveInitialServerAuthGateState(): Promise<ServerAuthGateState> {
+  // An invitation says itself where it leads.
+  if (peekPairingTokenFromUrl() !== null) holdSignInDestination(null);
   const waiting = await readWaitingLink();
   if (waiting !== null) {
     const { auth, authenticated: joined } = await fetchSessionState();

@@ -6,6 +6,7 @@ import {
   ChevronRightIcon,
   ChevronsLeftRightEllipsisIcon,
   EllipsisIcon,
+  LinkIcon,
   PencilIcon,
   PinIcon,
   PinOffIcon,
@@ -34,6 +35,7 @@ import * as Option from "effect/Option";
 import { mSource, msg, T, useGT, useMessages, plural, part } from "gt-react";
 import type { MessageResolver } from "../../i18n/messages";
 
+import { copyEnvironmentLink } from "../../lib/copyEnvironmentLink";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { cn } from "../../lib/utils";
 import { SettingsRow } from "./settingsLayout";
@@ -590,6 +592,10 @@ export function EnvironmentActionsMenu({
           <MenuItem onClick={() => setRenameOpen(true)}>
             <PencilIcon />
             <T>Rename…</T>
+          </MenuItem>
+          <MenuItem onClick={() => void copyEnvironmentLink(environmentId)}>
+            <LinkIcon />
+            {gt`Copy link`}
           </MenuItem>
           {children}
         </MenuPopup>

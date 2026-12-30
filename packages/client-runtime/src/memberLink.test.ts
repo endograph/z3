@@ -1,7 +1,9 @@
 import { AuthSessionId, EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { PeerLinkSummary } from "@t3tools/contracts/peerLink";
 import { expect, it } from "@effect/vitest";
+import type { ServerConfig } from "@t3tools/contracts/server";
 import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
 
 import {
   followJoinLink,
@@ -10,6 +12,10 @@ import {
   memberLinkStanding,
   memberPairingUrl,
 } from "./memberLink.ts";
+import { BearerConnectionProfile } from "./connection/catalog.ts";
+import { BearerConnectionTarget } from "./connection/model.ts";
+import type { EnvironmentPresentation } from "./connection/presentation.ts";
+import { copyLinkBase, shareAddresses } from "./state/copyLinks.ts";
 
 const sourceId = EnvironmentId.make("environment-laptop");
 const sharedId = EnvironmentId.make("environment-shared");
@@ -124,4 +130,72 @@ it("follows an invitation's join address one step to the commons, and nowhere el
     expect(await follow(other, "https://work.example/join")).toBe(other);
   }
   expect(asked).toEqual([]);
+});
+
+it("starts a copied link with a commons' own https address, else with the launcher", () => {
+  const base = (commons: boolean | null, urls: ReadonlyArray<string>, linkHost?: string) =>
+    copyLinkBase({
+      config: commons === null ? null : { environment: { commons } },
+      urls,
+      linkHost,
+    });
+  const launcher = "https://links.example/open#";
+  expect(base(true, ["https://work.example/"], "links.example")).toBe("https://work.example");
+  expect(base(true, ["https://work.example"])).toBe("https://work.example");
+  for (const url of ["http://work.example", "https://localhost:3773", "https://127.0.0.1"]) {
+    expect(base(true, [url], "links.example")).toBe(launcher);
+  }
+  expect(base(true, [], "links.example")).toBe(launcher);
+  // A personal machine's address stays out of its links, also before it says what it is.
+  expect(base(false, ["https://laptop.example"], "links.example")).toBe(launcher);
+  expect(base(null, ["https://laptop.example"], "links.example")).toBe(launcher);
+  expect(base(false, ["https://laptop.example"])).toBeNull();
+});
+
+it("keeps a tailnet address out of a commons' links while it has another", () => {
+  const base = (
+    saved: string,
+    reported: ReadonlyArray<{ readonly kind: string; readonly httpBaseUrl: string }>,
+    served?: string,
+  ) => {
+    const route = { environmentId: sharedId, label: "Work", connectionId: "work" };
+    const presentation: EnvironmentPresentation = {
+      entry: {
+        target: new BearerConnectionTarget(route),
+        profile: Option.some(
+          new BearerConnectionProfile({ ...route, httpBaseUrl: saved, wsBaseUrl: saved }),
+        ),
+        enabled: true,
+      },
+      connection: { phase: "connected", error: null, traceId: null },
+      serverConfig: {
+        environment: { commons: true, platform: { machine: "server" } },
+        directEndpoints: reported,
+      } as unknown as ServerConfig,
+      refusedRouteIds: [],
+    };
+    return copyLinkBase({
+      config: presentation.serverConfig,
+      urls: shareAddresses({
+        environmentId: sharedId,
+        presentation,
+        connect: new Map(),
+        served,
+      }),
+      linkHost: "links.example",
+    });
+  };
+  const tailnet = { kind: "tailnet", httpBaseUrl: "https://machine.tailnet.ts.net" };
+  const named = { kind: "tailnet", httpBaseUrl: "https://machine.vpn.example" };
+  const open = { kind: "public", httpBaseUrl: "https://other.example" };
+  const work = "https://work.example";
+  // The address the app connects through comes before the reported ones.
+  expect(base(work, [tailnet, named, open])).toBe(work);
+  // Connected inside the tailnet, or on a page opened there.
+  expect(base(tailnet.httpBaseUrl, [tailnet, open])).toBe(open.httpBaseUrl);
+  expect(base(named.httpBaseUrl, [named, open])).toBe(open.httpBaseUrl);
+  expect(base("http://127.0.0.1:3773", [open], tailnet.httpBaseUrl)).toBe(open.httpBaseUrl);
+  expect(base("http://127.0.0.1:3773", [tailnet, open], work)).toBe(work);
+  // With no other https address, the tailnet's is what there is.
+  expect(base("http://192.168.1.5:3773", [tailnet])).toBe(tailnet.httpBaseUrl);
 });

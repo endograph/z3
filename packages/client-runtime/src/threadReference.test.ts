@@ -47,7 +47,7 @@ describe("resolveThreadReferenceCopyTarget", () => {
     expect(target).toMatchObject({
       kind: "thread",
       description: "Fix the login flow",
-      successTitle: "Thread copied",
+      successTitle: "Link copied",
     });
     const pasted = decodeComposerContextFragment(encodeComposerContextFragment(target!.fragment!));
     expect(pasted).toEqual({
