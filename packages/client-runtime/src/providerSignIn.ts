@@ -77,12 +77,15 @@ export function providerAccountStatus(
   {
     discovering,
     checking = false,
+    canInstall = true,
     environment = null,
   }: {
     /** `isDiscoveringSignInMethods`, unless asking for them failed. */
     readonly discovering: boolean;
     /** Something else is known to be under way, such as a check after an install. */
     readonly checking?: boolean;
+    /** False for someone who signs in to their own account where only the owner installs. */
+    readonly canInstall?: boolean;
     /** Names where the sign-in goes. Left out where the page can only mean one environment. */
     readonly environment?: string | null;
   },
@@ -102,7 +105,13 @@ export function providerAccountStatus(
         : msg`If ${{ provider: name }} needs an account, sign in outside T3 Code.`,
     );
   }
-  if (!provider.installed) return resolve(msg`Install ${{ provider: program }} to sign in.`);
+  if (!provider.installed) {
+    return resolve(
+      canInstall
+        ? msg`Install ${{ provider: program }} to sign in.`
+        : msg`${{ provider: program }} is not installed here. The owner can install it.`,
+    );
+  }
   if (provider.auth.status === "unknown") {
     return resolve(msg("T3 Code can't tell whether you're signed in."));
   }

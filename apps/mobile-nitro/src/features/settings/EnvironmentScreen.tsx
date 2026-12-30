@@ -1,3 +1,5 @@
+import { needsPersonalSignIn } from "@t3tools/client-runtime/provider-instance-settings";
+import { providerNames } from "@t3tools/client-runtime/provider-sign-in";
 import { useAtomValue } from "@effect/atom-react";
 import {
   environmentDraftAtom,
@@ -350,16 +352,38 @@ function UseBlock() {
 
 /** What a commons is for and this person's devices and computers in it. Empty anywhere else. */
 function CommonsBlock() {
-  const { environmentId } = useEnvironmentPage().presentation.entry.target;
-  const isCommons = useAtomValue(multiplayerEnvironment.stateAtom(environmentId)) !== null;
-  return isCommons ? (
+  const m = useMessages();
+  const navigation = useNavigation<StackNavigationProp<SettingsRoutes & DetailRoutes>>();
+  const { presentation, access } = useEnvironmentPage();
+  const { environmentId } = presentation.entry.target;
+  const commons = useAtomValue(multiplayerEnvironment.stateAtom(environmentId));
+  const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
+  if (!commons) return null;
+  const signIns = providers?.filter(needsPersonalSignIn) ?? [];
+  return (
     <OptionalBlock>
       <View layout={{ gap: SETTINGS_SECTION_GAP }}>
-        <CommonsLinksSection environmentId={environmentId} />
         <CommonsPurposeSection environmentId={environmentId} />
+        {signIns.length > 0 ? (
+          <GroupedSection separated>
+            {signIns.map((provider) => (
+              <GroupedRow
+                key={provider.instanceId}
+                icon="person.crop.circle"
+                title={m(msg`Sign in to ${{ provider: providerNames(provider).name }}`)}
+                disabled={!access.connected}
+                chevron
+                onPress={() =>
+                  navigation.push("Provider", { environmentId, instanceId: provider.instanceId })
+                }
+              />
+            ))}
+          </GroupedSection>
+        ) : null}
+        <CommonsLinksSection environmentId={environmentId} />
       </View>
     </OptionalBlock>
-  ) : null;
+  );
 }
 
 function RoutesTitle() {

@@ -11,7 +11,8 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
 import * as ServerConfig from "../config.ts";
-import { CurrentPerson } from "../multiplayer/CurrentPerson.ts";
+import { CurrentPerson, type Person } from "../multiplayer/CurrentPerson.ts";
+import * as PersonalAccounts from "../multiplayer/PersonalAccounts.ts";
 import { AGENT_THREAD_ENV } from "../preview/PortScanner.ts";
 
 /** In T3 Code's data folder: the owner's own program to start agents and terminals through. */
@@ -64,6 +65,24 @@ const findLauncher = (path: string) =>
     return { path, problem: (await canRun(path)) ? undefined : launcherProblem(path) };
   });
 
+/** Creates the folders `claude` and `codex` keep this person's sign-in in, and names them. */
+const personalFolders = Effect.fnUntraced(function* (
+  stateDir: string,
+  person: Person,
+  env: NodeJS.ProcessEnv | undefined,
+) {
+  const path = yield* Path.Path;
+  const own = PersonalAccounts.signInFolders(path, stateDir, person.id);
+  return yield* Effect.forEach(own.folders, ({ variable, folder }) => {
+    const given = env?.[variable];
+    // Another of the person's sign-ins, which the agent or terminal was started for.
+    if (given?.startsWith(own.directory + path.sep)) return Effect.succeed(`${variable}=${given}`);
+    return Effect.promise(() => NodeFSP.mkdir(folder, { recursive: true, mode: 0o700 })).pipe(
+      Effect.as(`${variable}=${folder}`),
+    );
+  });
+});
+
 /** Why this environment's agents cannot start, asked before one opens so that its thread says it. */
 export const findProblem = Effect.fn("AgentLaunch.findProblem")(function* (baseDir: string) {
   const path = yield* Path.Path;
@@ -72,7 +91,7 @@ export const findProblem = Effect.fn("AgentLaunch.findProblem")(function* (baseD
 
 /**
  * Every agent and terminal starts through `AgentScope.wrap`, which makes it the one place to name
- * the person in a commons, and to put the owner's launcher in
+ * the person in a commons, with their own sign-ins, and to put the owner's launcher in
  * front of the command. What T3 Code starts for itself passes unchanged. `docs/user/share-with-people.md` lists what is covered.
  */
 export const layer = Layer.effect(
@@ -83,7 +102,7 @@ export const layer = Layer.effect(
     const platform = yield* HostProcess.Platform;
     const environment = yield* HostProcess.Environment;
     const path = yield* Path.Path;
-    const { baseDir } = yield* ServerConfig.ServerConfig;
+    const { baseDir, stateDir } = yield* ServerConfig.ServerConfig;
     const launcherPath = path.join(baseDir, LAUNCHER);
 
     return {
@@ -115,9 +134,13 @@ export const layer = Layer.effect(
         const launch = [command, ...input.args];
         if (launcher !== undefined) launch.unshift(launcher.path);
         if (person !== undefined) {
+          const folders = yield* personalFolders(stateDir, person, input.env).pipe(
+            Effect.provideService(Path.Path, path),
+          );
           return yield* runScript(LABEL_SCRIPT, [
             person.id,
             person.name,
+            ...folders,
             "--",
             ...launch,
           ]);

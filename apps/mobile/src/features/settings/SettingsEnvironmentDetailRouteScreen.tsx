@@ -1,3 +1,5 @@
+import { needsPersonalSignIn } from "@t3tools/client-runtime/provider-instance-settings";
+import { providerNames } from "@t3tools/client-runtime/provider-sign-in";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
@@ -175,6 +177,7 @@ function Environment({ presentation }: { readonly presentation: EnvironmentPrese
 
   const canReadLinks = useEnvironmentScope(environmentId, AuthAccessReadScope);
   const offersLinks = canReadLinks && offersLinkedEnvironments(serverConfig);
+  const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
   const isCommons = useMultiplayer(environmentId) !== null;
   const offer = update.offer;
   const pressOffer = () => {
@@ -329,6 +332,20 @@ function Environment({ presentation }: { readonly presentation: EnvironmentPrese
               description={gt`Who works in this commons`}
               onPress={() => pushSettingsPage(navigation, "SettingsPeople", { environmentId })}
             />
+            {providers?.filter(needsPersonalSignIn).map((provider) => (
+              <ListRow
+                key={provider.instanceId}
+                icon="person.crop.circle"
+                label={gt`Sign in to ${{ provider: providerNames(provider).name }}`}
+                disabled={!connected}
+                onPress={() =>
+                  pushSettingsPage(navigation, "SettingsProvider", {
+                    environmentId,
+                    instanceId: provider.instanceId,
+                  })
+                }
+              />
+            ))}
           </SettingsSection>
         ) : null}
         <EnvironmentRoutesSection

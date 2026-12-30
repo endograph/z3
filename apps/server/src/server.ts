@@ -234,6 +234,7 @@ import * as Multiplayer from "./multiplayer/Multiplayer.ts";
 import * as Enrollment from "./multiplayer/Enrollment.ts";
 import * as MultiplayerHttp from "./multiplayer/http.ts";
 import * as MultiplayerStore from "./multiplayer/MultiplayerStore.ts";
+import * as PersonalAccounts from "./multiplayer/PersonalAccounts.ts";
 import * as GuestHttp from "./guest/http.ts";
 import * as LinkThreadHttp from "./peer/linkThreadHttp.ts";
 import * as CloudLink from "./cloud/CloudLink.ts";
@@ -375,17 +376,30 @@ const layerBackground = BackgroundPolicy.layer.pipe(
   Layer.provideMerge(layerServerSettings),
 );
 
-const layerUsage = UsageService.layer.pipe(
-  Layer.provide(
-    Layer.mergeAll(
-      AntigravityUsage.layer,
-      MuseUsageHome.layer,
-      CodexUsageHistory.layer,
-      CursorUsageAccounts.layer.pipe(Layer.provide(CursorAccountReader.layer)),
-    ).pipe(Layer.provide(ProviderHostLive.layer.pipe(Layer.provide(ServerSecretStore.layer)))),
-  ),
-  Layer.provide(layerServerSettings),
+const layerPersonalAccounts = PersonalAccounts.layer.pipe(
+  Layer.provide(MultiplayerStore.layer),
+  Layer.provide(ProjectionStoreV2.layer),
 );
+
+const layerUsage = PersonalAccounts.perPerson(
+  UsageService.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        AntigravityUsage.layer,
+        MuseUsageHome.layer,
+        CodexUsageHistory.layer,
+        CursorUsageAccounts.layer.pipe(Layer.provide(CursorAccountReader.layer)),
+      ).pipe(Layer.provide(ProviderHostLive.layer.pipe(Layer.provide(ServerSecretStore.layer)))),
+    ),
+  ),
+  (route) =>
+    route(UsageService.UsageService, ({ effect }) => ({
+      readSummary: (input) => effect((s) => s.readSummary(input)),
+      refreshRates: effect((s) => s.refreshRates),
+      readRates: effect((s) => s.readRates),
+    })),
+  { over: PersonalAccounts.overOwnHome },
+).pipe(Layer.provide(layerPersonalAccounts), Layer.provide(layerServerSettings));
 
 const layerResourceDiagnostics = Layer.mergeAll(
   HostResources.layer.pipe(Layer.provide(layerNativeTelemetry)),
@@ -619,6 +633,8 @@ const layerPortScanner = PortScanner.layer.pipe(
 const layerTerminal = TerminalManager.layer(
   ProviderInstanceRegistryHydration.deriveProviderInstanceConfigMap,
 ).pipe(
+  Layer.provide(PersonalAccounts.layerCurrentSettings),
+  Layer.provide(layerPersonalAccounts),
   Layer.provide(layerPtyAdapter),
   Layer.provide(layerPortScanner),
   Layer.provide(layerNativeTelemetry),
@@ -926,9 +942,13 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.provideMerge(Layer.mergeAll(layerTerminal, layerPreview, layerDevice)),
   Layer.provideMerge(HistoryReads.layer.pipe(Layer.provideMerge(layerPersistence))),
   Layer.provideMerge(Layer.mergeAll(Keybindings.layer, UsageLimitSources.layer)),
-  Layer.provideMerge(ProviderRegistry.layer),
   Layer.provideMerge(
-    ProviderInstanceRegistryHydration.layer.pipe(
+    PersonalAccounts.perPerson(
+      ProviderRegistry.layer.pipe(Layer.provideMerge(ProviderInstanceRegistryHydration.layer)),
+      PersonalAccounts.providerServices,
+      { beside: PersonalAccounts.layerInstallations, over: PersonalAccounts.overOneGate },
+    ).pipe(
+      Layer.provide(layerPersonalAccounts),
       Layer.provide(SqlitePersistence.layerConfig),
       Layer.provide(layerNativeTelemetry),
     ),
@@ -997,6 +1017,7 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
 );
 
 const layerRuntimeDependencies = Layer.merge(Multiplayer.layer, Enrollment.layer).pipe(
+  Layer.provide(layerPersonalAccounts),
   Layer.provideMerge(MultiplayerStore.layer),
   Layer.provideMerge(layerRuntimeCoreDependencies),
   Layer.provideMerge(layerUsage),
