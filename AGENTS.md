@@ -21,6 +21,11 @@ automation. After tool changes run `python3 -m unittest discover -s z3/scripts/t
 The smoke test is part of the server cache key. Typecheck merges before building.
 Keep deployment tags immutable. Changing `main` does not deploy a release.
 
+For small visual changes, one screenshot from one app in one appearance is
+enough unless the owner or coordinating thread asks for more. For web-only
+changes, prefer a web screenshot at phone width. If a native build is still
+running, hand over finished work and send the screenshot afterwards.
+
 The following upstream guidance applies to application work.
 
 # T3 Code
