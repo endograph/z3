@@ -76,6 +76,7 @@ import {
 } from "../telemetry/ProviderDimensions.ts";
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
 import * as McpClientInput from "./McpClientInput.ts";
+import * as ExternalMcpAccess from "./ExternalMcpAccess.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
 import * as McpToolExposure from "./McpToolExposure.ts";
@@ -117,6 +118,7 @@ import * as WorkflowHandlers from "./toolkits/workflow/handlers.ts";
 import * as ThreadHandlers from "./toolkits/thread/handlers.ts";
 import * as ThreadMetadataMcpService from "./ThreadMetadataMcpService.ts";
 import * as McpSessionRegistry from "./McpSessionRegistry.ts";
+import * as ThreadMessages from "./ThreadMessages.ts";
 import * as PreviewAutomationBroker from "./PreviewAutomationBroker.ts";
 import * as OrchestratorHandlers from "./toolkits/orchestrator/handlers.ts";
 import { OrchestratorToolkit } from "./toolkits/orchestrator/tools.ts";
@@ -525,20 +527,27 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       Effect.map(Option.getOrUndefined),
     );
   });
+  const externalResolver = yield* Effect.serviceOption(ExternalMcpAccess.ExternalMcpResolver);
   const authenticateRequest = Effect.fn("McpHttpServer.authenticateRequest")(function* (
     request: HttpServerRequest.HttpServerRequest,
   ) {
     const authorization = request.headers.authorization;
     const token = parseBearerToken(request) ?? "";
-    const invocation =
-      (yield* registry.resolve(token)) ??
-      (Option.isSome(clients) && token.length > 0
-        ? yield* clients.value.authenticate(request)
-        : undefined);
+    // An environment bearer token plus X-T3-Thread-Id acts on that thread (foxnet external-mcp).
+    const external = request.headers["x-t3-thread-id"] !== undefined;
+    const invocation = external
+      ? Option.isSome(externalResolver)
+        ? yield* externalResolver.value.resolve(request)
+        : undefined
+      : ((yield* registry.resolve(token)) ??
+        (Option.isSome(clients) && token.length > 0
+          ? yield* clients.value.authenticate(request)
+          : undefined));
     if (!invocation) {
       yield* Effect.logWarning("rejected MCP request with an unusable credential", {
-        reason:
-          authorization === undefined
+        reason: external
+          ? "external_access_denied"
+          : authorization === undefined
             ? "missing_authorization_header"
             : authorization.split(" ", 1)[0]?.toLowerCase() !== "bearer"
               ? "unsupported_scheme"
@@ -549,7 +558,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       return unauthorized({
         request,
         presentedToken: token.length > 0,
-        offerOAuth: Option.isSome(clients) && !looksLikeProviderToken(token),
+        offerOAuth: !external && Option.isSome(clients) && !looksLikeProviderToken(token),
       });
     }
     const asked = withModeLimit(
@@ -634,6 +643,9 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     );
   }) satisfies McpAuthMiddleware;
 }).pipe(Effect.withSpan("McpHttpServer.makeAuthMiddleware"));
+
+/** Exposed for authentication boundary tests. */
+export const __testing = { makeMcpAuthMiddleware };
 
 const layerMcpAuthMiddleware = HttpRouter.middleware<{
   provides: McpInvocationContext.McpInvocationContext;
@@ -1889,6 +1901,11 @@ export const layerDeviceToolkit = Layer.mergeAll(
   layerDeviceScreenshotRegistration,
 );
 
+const layerThreadMessagesRegistration = toolkitRegistration(
+  ThreadMessages.ThreadMessagesToolkit,
+  ThreadMessages.layer,
+);
+
 /**
  * `McpServer` for in-process calls, which provide `McpInvocationContext`
  * around `callTool` as the auth middleware does for each /mcp request.
@@ -1937,6 +1954,7 @@ export const layerTools = Layer.mergeAll(
   layerDeviceToolkit,
   layerHtmlToolkit,
   layerMessageToolkit,
+  layerThreadMessagesRegistration,
 );
 
 const enabledWhenFallbackClient = {

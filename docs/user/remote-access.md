@@ -102,3 +102,35 @@ Enable **Settings → Labs → Guest links** and T3 Connect on the online host. 
 Sign in to Connect on the phone and each host. Direct pairing alone doesn't deliver push alerts. Enable **Settings → Sharing & access → Publish agent activity** on each host (shares titles, models and status with the relay) and **Settings → Notifications → Device Notifications** on the phone.
 
 Ordinary alerts are muted in the foreground. Android needs Google Play services. Reopen after a force-stop and check system **Agent alerts**. Enable **Live Activity Updates** on iOS, **Agent Live Updates** on Android 16+ or **Ongoing Agent Activity** on older Android.
+
+See [T3 Connect troubleshooting](./t3-connect-troubleshooting.md) for step-by-step connection diagnostics, and [Outside agents](./outside-agents.md) for MCP connections.
+
+## Connect an external agent to a thread's tools
+
+An agent running outside T3 Code can use the environment's MCP tools in an existing
+thread. Configure a Streamable HTTP MCP connection to the server's `/mcp` endpoint
+with these headers:
+
+```text
+Authorization: Bearer <environment-access-token>
+X-T3-Thread-Id: <thread-id>
+```
+
+On the server host, issue an access token with
+`t3 auth session issue --label chief --ttl 30d --token-only`. Use the same T3 home
+as the running server. The token needs `orchestration:operate`; the CLI currently
+issues administrative access. Selecting a thread controls where tools act, but
+does not restrict the token's access to that thread.
+
+No T3-managed provider session is required. The connection keeps working after
+server restarts by reconnecting with the same headers. Revoking or expiring the
+client token removes MCP access too. Pinning the thread is optional and has no
+effect on authentication.
+
+Browser and device tools follow the selected project's agent-access settings.
+Browser previews also require a connected desktop client capable of hosting them.
+Serve HTML artifacts at a URL that the desktop client can reach, then open that
+URL with `preview_open`. The connection gets the same tools as a provider in
+that thread (orchestration, worktree, pull requests, browser and device), and
+acts with that thread's permission modes. It does not add chat-posting or
+notification tools.

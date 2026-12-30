@@ -1038,6 +1038,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.handoff.update":
     case "thread.link-origin.adopt":
     case "provider.switch":
+    case "message.external.post":
       return command.threadId;
     case "delegated_task.request":
     case "delegated_task.remote.request":
@@ -18653,6 +18654,116 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  /**
+   * An external client's assistant message (foxnet patch). It never starts a
+   * run; its transcript item is positioned after the latest run's items. When nothing is live or queued it rewinds the visit marker like
+   * `thread.mark-unread`, so the thread shows its normal Completed/unread
+   * state; a live or queued run keeps priority and marks unread on its own.
+   */
+  const dispatchExternalMessagePost = Effect.fn("Orchestrator.dispatchExternalMessagePost")(
+    function* (
+      command: Extract<OrchestrationV2InternalCommand, { readonly type: "message.external.post" }>,
+      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    ) {
+      const projection = yield* projectionStore
+        .getThreadRecords(command.threadId, ["runs", "messages"], {
+          messageIds: [command.messageId],
+        })
+        .pipe(mapDispatchError(command));
+      const thread = projection.thread;
+      if (thread.deletedAt !== null || projection.messages.length > 0) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause:
+            thread.deletedAt !== null
+              ? `Thread ${command.threadId} was deleted.`
+              : `Message ${command.messageId} already exists.`,
+        });
+      }
+      const now = yield* DateTime.now;
+      const emitEvent = emit(events, command);
+      const busy = projection.runs.some(
+        (run) =>
+          run.status === "preparing" ||
+          run.status === "queued" ||
+          run.status === "starting" ||
+          run.status === "running" ||
+          run.status === "waiting",
+      );
+      const latestCompletedAt = projection.runs.at(-1)?.completedAt ?? null;
+      if (!busy && latestCompletedAt !== null) {
+        const rewound = DateTime.subtract(latestCompletedAt, { milliseconds: 1 });
+        if (
+          thread.lastVisitedAt === null ||
+          DateTime.toEpochMillis(thread.lastVisitedAt) > DateTime.toEpochMillis(rewound)
+        ) {
+          // Before message.updated, whose updatedAt bump must win.
+          yield* emitEvent({
+            type: "thread.marked-unread",
+            threadId: thread.id,
+            providerInstanceId: thread.providerInstanceId,
+            occurredAt: now,
+            payload: { ...thread, lastVisitedAt: rewound },
+          });
+        }
+      }
+      const message: OrchestrationV2ConversationMessage = {
+        createdBy: "agent",
+        creationSource: "mcp",
+        id: command.messageId,
+        threadId: thread.id,
+        runId: null,
+        nodeId: null,
+        role: "assistant",
+        text: command.text,
+        attachments: [],
+        streaming: false,
+        createdAt: now,
+        updatedAt: now,
+      };
+      yield* emitEvent({
+        type: "message.updated",
+        threadId: thread.id,
+        providerInstanceId: thread.providerInstanceId,
+        occurredAt: now,
+        payload: message,
+      });
+      // Transcript positions are bucketed by run, and run-less items sort before
+      // run 1. Anchor the item to the latest run so it lands where it was posted.
+      const anchorRun = projection.runs.reduce<(typeof projection.runs)[number] | undefined>(
+        (latest, run) => (latest === undefined || run.ordinal > latest.ordinal ? run : latest),
+        undefined,
+      );
+      yield* emitEvent({
+        type: "turn-item.updated",
+        threadId: thread.id,
+        providerInstanceId: thread.providerInstanceId,
+        occurredAt: now,
+        payload: {
+          id: TurnItemId.make(`turn-item:${command.messageId}`),
+          threadId: thread.id,
+          runId: anchorRun?.id ?? null,
+          nodeId: null,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: yield* nextTurnItemOrdinal(projection),
+          status: "completed",
+          title: null,
+          startedAt: now,
+          completedAt: now,
+          updatedAt: now,
+          type: "assistant_message",
+          messageId: command.messageId,
+          text: command.text,
+          streaming: false,
+        },
+      });
+    },
+  );
+
   const dispatchCheckpointRollbackFail = Effect.fn("Orchestrator.dispatchCheckpointRollbackFail")(
     function* (
       command: Extract<
@@ -20835,6 +20946,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         break;
       case "checkpoint.rollback.fail":
         yield* dispatchCheckpointRollbackFail(command, events);
+        break;
+      case "message.external.post":
+        yield* dispatchExternalMessagePost(command, events);
         break;
       case "runtime-request.delivery.fail":
         yield* dispatchRuntimeRequestDeliveryFail(command, events);

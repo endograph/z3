@@ -4627,6 +4627,17 @@ const OrchestrationV2InternalCommand = Schema.Union([
       }),
     ),
   }),
+  /**
+   * Posts an assistant message from an authenticated external MCP client
+   * (foxnet patch). It creates no user message and starts no run.
+   */
+  Schema.Struct({
+    type: Schema.Literal("message.external.post"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    messageId: MessageId,
+    text: TrimmedNonEmptyString,
+  }),
 ]);
 export type OrchestrationV2InternalCommand = typeof OrchestrationV2InternalCommand.Type;
 
