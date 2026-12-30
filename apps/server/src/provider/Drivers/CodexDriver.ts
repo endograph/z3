@@ -25,6 +25,7 @@ import { makeCodexTextGeneration } from "../../textGeneration/CodexTextGeneratio
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import * as ServerConfig from "../../config.ts";
+import * as CommonsSkills from "../../multiplayer/CommonsSkills.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import { makeLazyProviderAdapter } from "@t3tools/provider-core/server/lazyAdapter";
@@ -297,6 +298,7 @@ export const CodexDriver: ProviderDriver<
         Effect.map((capabilities) => withCodexNativeLatestVersion(capabilities, httpClient)),
       );
 
+    const commonsSkills = yield* CommonsSkills.pluginDirectory;
     const skillNamesByCwd = new Map<string, ReadonlySet<string>>();
     const orchestrationAdapter = yield* makeLazyProviderAdapter({
       instanceId,
@@ -326,6 +328,7 @@ export const CodexDriver: ProviderDriver<
             ),
             compatibility: installation.compatibility,
             skillNamesByCwd,
+            commonsSkills,
           },
         ),
     });
@@ -347,7 +350,7 @@ export const CodexDriver: ProviderDriver<
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(Path.Path, pathService),
     );
-    const codexHelper = yield* makeCodexAppServerHelper().pipe(
+    const codexHelper = yield* makeCodexAppServerHelper(commonsSkills).pipe(
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
     );
     const checkUsageLimits = probeCodexUsageLimits({
