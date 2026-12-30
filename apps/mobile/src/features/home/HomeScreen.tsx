@@ -80,6 +80,7 @@ import {
 import { useSidebarRowThreadKey } from "../threads/useSidebarRowThreadKey";
 import { useThreadListNow } from "../threads/use-thread-list-now";
 import { useSearchScrollRestoration } from "../layout/workspace/useSearchScrollRestoration";
+import { useScrollToTopOnReselect } from "../layout/workspace/useScrollToTopOnReselect";
 import { ThreadJumpHintBadge } from "../keyboard/ThreadJumpHintBadge";
 import { useThreadJumpShortcuts } from "../keyboard/threadKeyboardShortcuts";
 import { usePendingThreadOrder } from "../../state/thread-order";
@@ -390,6 +391,12 @@ export function HomeScreen(props: HomeScreenProps) {
     void listRef.current?.scrollToOffset({
       offset: restoredOffset - listTopInsetRef.current,
       animated: false,
+    });
+  });
+  useScrollToTopOnReselect("threads", () => {
+    void listRef.current?.scrollToOffset({
+      offset: Platform.OS === "ios" ? -listTopInsetRef.current : 0,
+      animated: true,
     });
   });
   const swipeRowActivation = createSwipeRowActivation();
