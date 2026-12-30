@@ -149,9 +149,9 @@ const DIFFERENCES: readonly GroupDifferences[] = Array.from({ length: 16 }, (_, 
   ];
   const layoutFor = (subagents: boolean) => {
     const detail = [
+      ...(model ? ["agents"] : []),
       ...(environment ? ["environment:wide"] : []),
       ...(subagents ? ["subagents"] : []),
-      ...(model ? ["agents"] : []),
     ];
     // An item takes its first place, so a trait placed above is not hidden.
     return resolveSidebarRowLayout({

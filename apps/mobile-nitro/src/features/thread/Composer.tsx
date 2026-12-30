@@ -217,6 +217,7 @@ import {
   useComposerLocalCommands,
 } from "./composerLocalCommands.ts";
 import { ComposerFeedback } from "./ComposerFeedback.tsx";
+import { ComposerThreadPlace, THREAD_PLACE_RESERVE } from "./ComposerThreadPlace.tsx";
 import { ComposerUsageLimits } from "./ComposerUsageLimits.tsx";
 import { useDictation } from "./dictation.ts";
 import { globalVoiceSession } from "../voice/voiceSession.ts";
@@ -243,8 +244,27 @@ const TEXT_INSET = (BUTTON - LINE_HEIGHT) / 2;
 const MIN_MEASURABLE_WIDTH = 3 * FONT_SIZE;
 // An expanded draft's text clears the pill's rounded edge.
 const EXPANDED_TEXT_INSET = 14;
-const EDITOR_FILL_LAYOUT = { flex: 1 } as const;
-const ANDROID_EXPANDED_LAYOUT = { flex: 1, paddingTop: TEXT_INSET } as const;
+const ANDROID_EXPANDED_LAYOUT = {
+  flex: 1,
+  marginRight: THREAD_PLACE_RESERVE,
+  paddingTop: TEXT_INSET,
+} as const;
+// Every line stops short of the thread's icon in the corner.
+const EDITOR_FILL_LAYOUT = { flex: 1, marginRight: THREAD_PLACE_RESERVE } as const;
+const TEXT_CORNER_LAYOUT = {
+  position: "absolute",
+  top: 0,
+  right: 0,
+  bottom: 0,
+  width: THREAD_PLACE_RESERVE,
+} as const;
+const COMPOSER_CORNER_LAYOUT = {
+  position: "absolute",
+  top: 2,
+  right: EXPANDED_TEXT_INSET,
+  width: THREAD_PLACE_RESERVE,
+  height: BUTTON,
+} as const;
 
 type Selection = { readonly start: number; readonly end: number };
 
@@ -696,6 +716,8 @@ export function appendComposerTemplate(
 export const Composer = memo(function Composer(props: {
   readonly threadRef: ScopedThreadRef;
   readonly bottomInset: number;
+  /** Others can read the thread, or will once a new one is sent. */
+  readonly isShared: boolean;
   /**
    * Sends somewhere other than the thread (a new-thread draft); resolves an error or null. The
    * attachments are not uploaded yet, and on null their files belong to the receiver.
@@ -1748,7 +1770,7 @@ export const Composer = memo(function Composer(props: {
       : handle.measurePlaceholder(
           offeredPromptSuggestion,
           suggestionHint,
-          row.getFrame().width - 2 * EXPANDED_TEXT_INSET,
+          row.getFrame().width - 2 * EXPANDED_TEXT_INSET - THREAD_PLACE_RESERVE,
         );
     setSuggestionSize({ runId: offerId, height: measured.height, expanded: !fitsInline });
   }, [offeredPromptSuggestion, offerId, suggestionHint, textSize.inlineWidth]);
@@ -1988,6 +2010,18 @@ export const Composer = memo(function Composer(props: {
       )}
     </>
   );
+  // The corner's press focuses the draft, as it does anywhere else in the text area.
+  const focusDraft = () => {
+    if (editable) editor.current?.focus();
+  };
+  const threadPlace = (
+    <ComposerThreadPlace
+      environmentId={environmentId}
+      isShared={props.isShared}
+      isDraft={props.run === undefined}
+      lineHeight={BUTTON}
+    />
+  );
   const outerLayout = useMemo(
     () => ({
       position: "absolute" as const,
@@ -2184,7 +2218,14 @@ export const Composer = memo(function Composer(props: {
       )}
       <ComposerSurface radius={pillRadius}>
         {showAttachmentStrip ? (
-          <View layout={{ paddingLeft: 14, paddingRight: 14, paddingTop: 12, paddingBottom: 2 }}>
+          <View
+            layout={{
+              paddingLeft: 14,
+              paddingRight: 14 + THREAD_PLACE_RESERVE,
+              paddingTop: 12,
+              paddingBottom: 2,
+            }}
+          >
             <AttachmentStrip
               environmentId={environmentId}
               attachments={attachments}
@@ -2324,6 +2365,10 @@ export const Composer = memo(function Composer(props: {
                     : EDITOR_FILL_LAYOUT
                 }
               />
+              {/* On one row the composer's corner is Send's, so the icon ends the text. */}
+              <Pressable onPress={focusDraft} layout={TEXT_CORNER_LAYOUT}>
+                {showAttachmentStrip ? null : threadPlace}
+              </Pressable>
             </View>
             {expanded ? null : (
               <>
@@ -2353,6 +2398,11 @@ export const Composer = memo(function Composer(props: {
             </View>
           ) : null}
         </View>
+        {showAttachmentStrip ? (
+          <Pressable onPress={focusDraft} layout={COMPOSER_CORNER_LAYOUT}>
+            {threadPlace}
+          </Pressable>
+        ) : null}
       </ComposerSurface>
       {operateDenied ? (
         <Text fontSize={12} color={theme.muted} layout={{ paddingLeft: 16, paddingRight: 16 }}>

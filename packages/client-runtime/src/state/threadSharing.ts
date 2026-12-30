@@ -4,12 +4,13 @@ import type { ServerConfig } from "@t3tools/contracts/server";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 
+import { deadlineStore } from "../clock.ts";
 import { AVAILABLE_CONNECTION_STATE, type SupervisorConnectionState } from "../connection/model.ts";
 import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
 import { parseThreadKey, threadKey } from "./entities.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
-import type { createMultiplayerAtoms } from "./multiplayer.ts";
-import { anonymousLinkDenial, hasAccessEnded, sharedWithMe } from "./threadAccess.ts";
+import { type createMultiplayerAtoms, memberThreadOf } from "./multiplayer.ts";
+import { anonymousLinkDenial, hasAccessEnded, isAccessLive, sharedWithMe } from "./threadAccess.ts";
 import type { createThreadWatches } from "./threadWatches.ts";
 
 type MultiplayerAtoms = ReturnType<typeof createMultiplayerAtoms>;
@@ -135,6 +136,48 @@ export const createCanShareThreadAtom = (input: {
       );
     }).pipe(Atom.withLabel(`thread-sharing:available:${environmentId}`)),
   );
+
+const NEVER_PRIMARY = Atom.make(null);
+
+/**
+ * Whether a thread list marks a thread as shared: it is this person's own, and it is in a commons or
+ * someone was let into it, opened or not. A commons the app was opened at marks none, as all are.
+ *
+ * One boolean per thread, so a row renders only when its own answer changes. The link an older app
+ * made (`guestShare`) is only in a thread's details, which rows do not load, so it does not count.
+ */
+export function createMarkedSharedAtom(input: {
+  readonly multiplayer: Pick<MultiplayerAtoms, "accessAtom" | "stateAtom">;
+  /** Where the client was opened at an environment's own address. */
+  readonly primaryEnvironmentIdAtom?: Atom.Atom<EnvironmentId | null>;
+}) {
+  const letInAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get): ReadonlySet<ThreadId> => {
+      // oxlint-disable-next-line effecttsgo/global-date -- Links end at wall-clock time.
+      const now = Date.now();
+      const live = (get(input.multiplayer.accessAtom(environmentId))?.entries ?? []).filter(
+        ({ expiresAt }) => isAccessLive(expiresAt, now),
+      );
+      const nextEnd = Math.min(
+        ...live.flatMap(({ expiresAt }) => (expiresAt === null ? [] : [Date.parse(expiresAt)])),
+      );
+      get.addFinalizer(deadlineStore(nextEnd).subscribe(() => get.refreshSelf()));
+      return new Set(live.map(({ threadId }) => threadId));
+    }).pipe(Atom.withLabel(`thread-sharing:let-in:${environmentId}`)),
+  );
+  const markedAtom = Atom.family((key: string) => {
+    const { environmentId, threadId } = parseThreadKey(key);
+    return Atom.make((get) => {
+      const commons = get(input.multiplayer.stateAtom(environmentId));
+      if (commons === null) return get(letInAtom(environmentId)).has(threadId);
+      return (
+        memberThreadOf(commons, threadId).memberId === commons.people.me &&
+        get(input.primaryEnvironmentIdAtom ?? NEVER_PRIMARY) !== environmentId
+      );
+    }).pipe(Atom.withLabel(`thread-sharing:marked:${key}`));
+  });
+  return (ref: ScopedThreadRef) => markedAtom(threadKey(ref));
+}
 
 /** Everyone let into single threads of several environments whose sharing this person manages. */
 export function createThreadAccessListAtom(multiplayer: Pick<MultiplayerAtoms, "accessAtom">) {

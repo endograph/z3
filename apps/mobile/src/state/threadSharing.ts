@@ -3,6 +3,7 @@ import { connectionCatalogDisplayUrl } from "@t3tools/client-runtime/connection"
 import { threadPeople } from "@t3tools/client-runtime/state/thread-access";
 import {
   createCanShareThreadAtom,
+  createMarkedSharedAtom,
   inviteAddress,
   type InviteAddress,
 } from "@t3tools/client-runtime/state/thread-sharing";
@@ -25,6 +26,13 @@ export const canShareThreadAtom = createCanShareThreadAtom({
   configAtom: serverEnvironment.configValueAtom,
   guestSharePermissionAtom: serverEnvironment.createGuestShare.permissionAtom,
 });
+
+const NOT_MARKED = Atom.make(false);
+const markedSharedAtom = createMarkedSharedAtom({ multiplayer: multiplayerEnvironment });
+
+/** Whether a thread list marks the thread as shared. Cheap enough for every row. */
+export const useIsMarkedShared = (threadRef: ScopedThreadRef | null): boolean =>
+  useAtomValue(threadRef === null ? NOT_MARKED : markedSharedAtom(threadRef));
 
 /** Who can open a thread besides the viewer. */
 export function useThreadPeople(threadRef: ScopedThreadRef | null) {

@@ -83,6 +83,8 @@ const PROVIDER_ROW_LAYOUT = {
 };
 // Match Expo's stack. Show the first 5 pt of each 12 pt icon and leave 1 pt before the next.
 export const HISTORY_ICON_LAYOUT = { width: 5, marginRight: 1, overflow: "hidden" } as const;
+// Lines without a spacer still end at the right edge.
+const LINE_END_LAYOUT = { marginLeft: "auto" } as const;
 const PROVIDER_NAME_LAYOUT = { marginLeft: 6, maxWidth: 140 } as const;
 const FLEX_GROW_LAYOUT = { flex: 1 } as const;
 const FLEX_SHRINK_LAYOUT = { flexShrink: 1 } as const;
@@ -170,7 +172,8 @@ export interface ThreadRowItemContent {
   readonly tone?: { readonly foreground: string; readonly tertiary: string; readonly time: string };
   readonly environmentId: EnvironmentId;
   readonly title: string;
-  readonly ownerPill?: ReactNode;
+  /** Whose thread it is. */
+  readonly beforeTitle?: ReactNode;
   readonly titleColor?: string;
   readonly titleDimmed?: boolean;
   /** The list's search; the title shows its matches bold. */
@@ -194,6 +197,8 @@ export interface ThreadRowItemContent {
   readonly pr: ThreadRowPrDisplay | null;
   readonly environmentLabel: string | null;
   readonly environmentMachine: EnvironmentMachineKind | undefined;
+  /** Marks a thread other people can see, at the end of its last line. */
+  readonly sharedMark?: ReactNode;
   readonly watching?: boolean | undefined;
   readonly agents: {
     readonly instance: ThreadRowProviderInstance;
@@ -237,11 +242,16 @@ function WorktreeIcon(props: {
   );
 }
 
-export function withOwnerPill(pill: ReactNode, title: ReactNode) {
-  if (!pill) return title;
+/** Marks a thread other people can see. */
+export function SharedThreadMark(props: { readonly color: string; readonly opacity?: number }) {
+  return <Icon name="person.2" size={14} color={props.color} opacity={props.opacity ?? 1} />;
+}
+
+export function withBeforeTitle(before: ReactNode, title: ReactNode) {
+  if (!before) return title;
   return (
     <View layout={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
-      {pill}
+      {before}
       <View layout={{ flexShrink: 1 }}>{title}</View>
     </View>
   );
@@ -264,8 +274,8 @@ export function renderThreadRowToken(
     case "title": {
       const parts = searchTitleParts(content.title, content.searchQuery);
       if (parts !== null) {
-        return withOwnerPill(
-          content.ownerPill,
+        return withBeforeTitle(
+          content.beforeTitle,
           <HighlightedTitle
             parts={parts}
             color={foreground}
@@ -273,8 +283,8 @@ export function renderThreadRowToken(
           />,
         );
       }
-      return withOwnerPill(
-        content.ownerPill,
+      return withBeforeTitle(
+        content.beforeTitle,
         <Text
           fontSize={16}
           lineHeight={TITLE_LINE_HEIGHT}
@@ -419,12 +429,12 @@ export function renderThreadRowToken(
           {historyDrivers.map((driver, index) => (
             // oxlint-disable-next-line react/no-array-index-key -- positional history slots
             <View key={index} layout={HISTORY_ICON_LAYOUT}>
-              <ProviderIcon driver={driver} size={12} opacity={0.3 * opacity} />
+              <ProviderIcon driver={driver} size={10} opacity={0.3 * opacity} />
             </View>
           ))}
           <ProviderInstanceIcon
             driver={instance.driverKind}
-            size={14}
+            size={12}
             iconUrl={iconUrl}
             displayName={instance.displayName}
             accentColor={instance.accentColor}
@@ -544,7 +554,10 @@ export function ThreadRowLines(props: {
     layout[line].some((token) => token.id === "time"),
   );
   const trailing = slotTime ? itemNode(slotTime) : timeShown ? null : withWatch(status);
-  const showsTopTrailing = trailing !== null || Boolean(props.topTrailing);
+  const lastLine = VISIBLE_ROW_LINES.findLast((line) => lines[line] !== null);
+  const topSharedMark = lastLine === "top" ? content.sharedMark : null;
+  const showsTopTrailing =
+    trailing !== null || Boolean(props.topTrailing) || Boolean(topSharedMark);
   // Lines under the title start where the title text does.
   const hasLeadingProjectIcon = layout[titleLine]
     .slice(
@@ -627,8 +640,12 @@ export function ThreadRowLines(props: {
               {line === "top" && showsTopTrailing ? (
                 <View layout={isTitleLine ? TITLE_TRAILING_LAYOUT : METADATA_TRAILING_LAYOUT}>
                   {props.topTrailing}
+                  {topSharedMark}
                   {trailing}
                 </View>
+              ) : null}
+              {line === lastLine && line !== "top" && content.sharedMark ? (
+                <View layout={LINE_END_LAYOUT}>{content.sharedMark}</View>
               ) : null}
             </View>
             {isTitleLine && props.belowTitle ? props.belowTitle : null}
