@@ -35,8 +35,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as Config from "effect/Config";
 import { emailOrigins } from "./emailOrigins.ts";
+import { emailAttesters } from "./signInService.ts";
 import {
   addGrant,
   authorizeDeviceLink,
@@ -127,9 +127,11 @@ export const layer = Layer.effect(
     const providerAuth = yield* ProviderAuthService.ProviderAuthService;
     const environment = yield* ServerEnvironment.ServerEnvironment;
     const guestShares = yield* GuestShareService.GuestShareService;
-    const emailConfigured =
-      (yield* Config.String("T3CODE_EMAIL_ATTESTER_URL").pipe(Config.withDefault(""))) !== "";
-    const canInvite = emailConfigured && (yield* emailOrigins).size > 0;
+    // Wrong settings stop the server in `Enrollment`.
+    const attesters = yield* emailAttesters.pipe(Effect.orElseSucceed(() => []));
+    const { origins, isMissing } = yield* emailOrigins;
+    const canInvite = attesters.length > 0 && origins.size > 0;
+    const isAddressMissing = attesters.length > 0 && isMissing;
 
     const isManager = (caller: Caller) =>
       caller.memberId === OWNER_MEMBER_ID && caller.scopes.includes(AuthAccessWriteScope);
@@ -248,7 +250,7 @@ export const layer = Layer.effect(
           contacts: isOwner ? yield* inviteContacts(sql) : [],
           canShare: isManager(caller),
           canInvite,
-          ...(isOwner && emailConfigured && !canInvite ? { emailOriginMissing: true } : {}),
+          ...(isOwner && isAddressMissing ? { emailOriginMissing: true } : {}),
         } satisfies MultiplayerEvent;
       },
       Effect.mapError(() => fail("Could not list who can open threads.")),
