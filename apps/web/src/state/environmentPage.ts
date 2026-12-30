@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { AVAILABLE_CONNECTION_STATE } from "@t3tools/client-runtime/connection";
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import {
+  createEnvironmentPageAtoms,
   type EnvironmentAvailability,
   environmentAvailability,
 } from "@t3tools/client-runtime/state/environment-page";
@@ -14,6 +15,16 @@ import { environmentCatalog } from "../connection/catalog";
 import { accessEndedAtom } from "./multiplayer";
 import { environmentPresentations } from "./presentation";
 import { environmentShell } from "./shell";
+import { environmentThreadShells, multiplayerEnvironment, threadFollows } from "./threads";
+
+const rowsAtom = createEnvironmentPageAtoms({
+  multiplayerAtom: multiplayerEnvironment.stateAtom,
+  graphAtom: threadFollows.graphAtom,
+  shells: environmentThreadShells,
+});
+
+export const useEnvironmentPageRows = (environmentId: EnvironmentId) =>
+  useAtomValue(rowsAtom(environmentId));
 
 const availabilitiesAtom = Atom.make((get) => {
   const availabilities = new Map<EnvironmentId, EnvironmentAvailability>();
