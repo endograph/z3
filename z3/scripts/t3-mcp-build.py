@@ -98,7 +98,8 @@ def upstream_release(version, commit):
     if git_ok('rev-parse', '--verify', '-q', 'refs/remotes/upstream/main'):
         shared = git('merge-base', commit, 'refs/remotes/upstream/main')
         newer = int(git('rev-list', '--count', f'{release}..{shared}'))
-        if newer:
+        # Someone compared the dependencies up to exactly this upstream commit.
+        if newer and shared != os.environ.get('Z3_CHECKED_UPSTREAM'):
             raise RuntimeError(f'{commit[:11]} contains {newer} upstream commits after {version}, so no release '
                                'has its dependencies. Merge a release instead of upstream\'s main')
     return release

@@ -66,6 +66,10 @@ class DevelopmentTests(unittest.TestCase):
     def test_upstream_between_two_releases_is_refused(self):
         self.git('merge', '-q', '--no-edit', 'upstream')
         self.refused(NEW, 'main', '1 upstream commits after')
+        with patch.dict(os.environ, Z3_CHECKED_UPSTREAM=self.git('rev-parse', 'upstream~1')):
+            self.refused(NEW, 'main', '1 upstream commits after')
+        with patch.dict(os.environ, Z3_CHECKED_UPSTREAM=self.git('rev-parse', 'upstream')):
+            self.assertEqual(self.builder.upstream_release(NEW, 'main'), self.git('rev-parse', f'v{NEW}'))
 
     def test_a_release_branch_wins_over_main_and_the_override_over_both(self):
         with patch.dict(os.environ):

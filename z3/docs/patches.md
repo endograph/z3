@@ -33,8 +33,11 @@ changes and what was edited in merges. `z3-features.py <feature>` has the detail
 merge, and when upstream builds its own version of something.
 
 For a merge between releases, fetch `upstream main` before running the feature check. It uses the
-common ancestor with `upstream/main` to recognize upstream commits past the last tag. The release
-builder still requires a tagged release.
+common ancestor with `upstream/main` to recognize upstream commits past the last tag. A build takes
+its dependencies from the last tagged release, so the builder refuses such a merge. If `git diff
+<release tag> <upstream commit> -- pnpm-lock.yaml pnpm-workspace.yaml patches '*package.json'` changes
+nothing outside the mobile apps, build with `Z3_CHECKED_UPSTREAM=<full upstream commit>`. Otherwise
+wait for the next release and merge that.
 
 Every commit of ours ends with the features it belongs to, usually one:
 
