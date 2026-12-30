@@ -280,6 +280,12 @@ import {
   ThreadFollowsEvent,
   ThreadFollowsSubscribeInput,
 } from "./threadFollows.ts";
+import {
+  PersonalToolsError,
+  PersonalToolsMatches,
+  PersonalToolsMatchesInput,
+  PersonalToolsMatchInput,
+} from "./personalTools.ts";
 import { PullRequestReviewGuideResult } from "./pullRequestReviewGuide.ts";
 import {
   PullRequestActionInput,
@@ -772,6 +778,8 @@ export const WS_METHODS = {
   threadFollowsSubscribe: "threadFollows.subscribe",
   threadFollowsSet: "threadFollows.set",
   threadFollowsSetLimits: "threadFollows.setLimits",
+  personalToolsMatches: "personalTools.matches",
+  personalToolsSetMatch: "personalTools.setMatch",
   scheduledTasksListWebhookDeliveries: "scheduledTasks.listWebhookDeliveries",
   scheduledTasksGetWebhookDelivery: "scheduledTasks.getWebhookDelivery",
 
@@ -2845,6 +2853,17 @@ const WsThreadFollowsSetLimitsRpc = Rpc.make(WS_METHODS.threadFollowsSetLimits, 
   error: EnvironmentAuthorizationError,
 });
 
+const WsPersonalToolsMatchesRpc = Rpc.make(WS_METHODS.personalToolsMatches, {
+  payload: PersonalToolsMatchesInput,
+  success: PersonalToolsMatches,
+  error: Schema.Union([PersonalToolsError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalToolsSetMatchRpc = Rpc.make(WS_METHODS.personalToolsSetMatch, {
+  payload: PersonalToolsMatchInput,
+  error: Schema.Union([PersonalToolsError, EnvironmentAuthorizationError]),
+});
+
 const WsSecretsAnswerRequestRpc = Rpc.make(WS_METHODS.secretsAnswerRequest, {
   payload: SecretRequestAnswerInput,
   error: Schema.Union([SecretRequestError, EnvironmentAuthorizationError]),
@@ -2921,6 +2940,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsThreadFollowsSubscribeRpc,
   WsThreadFollowsSetRpc,
   WsThreadFollowsSetLimitsRpc,
+  WsPersonalToolsMatchesRpc,
+  WsPersonalToolsSetMatchRpc,
   WsServerProbeRpc,
   WsServerGetConfigRpc,
   WsServerRefreshProvidersRpc,

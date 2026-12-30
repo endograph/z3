@@ -37,3 +37,57 @@ Require `git diff --exit-code "$old" HEAD` to show identical files. Publish the 
 `origin`, then replace main with
 `git push --force-with-lease=refs/heads/main:"$old" origin HEAD:refs/heads/main`.
 If the lease fails, account for the new work before trying again.
+
+## Merging with multiplayer
+
+Z3 keeps people apart by wrapping what upstream already has, so new upstream
+code can get around it without a conflict or a type error. On every merge, read
+upstream's diff (`git diff <old release> vV`) for:
+
+- **New RPCs and HTTP routes.** One that names a thread or lists several needs the
+  owner's rules: `RpcAuthorization.onlyOwnThreads`, or `MultiplayerStore.managedBy`
+  for a list. Give it a row in `RpcInstrumentation.ts` too.
+- **New MCP tools.** One that changes the environment is for its owner
+  (`McpToolAccess.writesEnvironment`).
+- **New orchestration commands.** `SharedThreads.dispatch` lists what anyone may send
+  to someone else's thread; everything else is refused.
+- **New ways to start an agent or terminal.** `process/agentLaunch.ts` only sees starts
+  that go through `AgentScope.wrap`, and tells a thread's agent from a probe by its
+  `threadId` or `T3CODE_THREAD_ID`. Add a provider that serves many threads from one
+  process to its `NAMES_NO_THREAD`, and to the list in the user guide.
+- **New ways to reach a coding agent account.** `multiplayer/PersonalAccounts.ts` builds
+  the services that hold accounts once for each person: the provider registry and its
+  instances, provider sign-in, usage, delegate launches and the session scanner. A new
+  service that spawns a provider's program, reads its folder or keeps its key belongs
+  there too, unless it goes through one of these. Add each new member to its typed
+  adapter. Use `effect` for effects and `stream` for streams so the person is chosen
+  when the work runs. Decide separately which state everyone must see alike.
+- **New provider drivers and options.** A driver stays unavailable in a
+  commons until `SEPARATE_ACCOUNTS` lists it; `docs/internals/04_environment-auth.md`
+  says when it may. A new option of a listed driver has no effect there until it is
+  listed. List it unless it names or holds an account. Add variables a CLI signs in
+  with to `SIGN_IN_VARIABLES`.
+
+`agentContextBudget.json` conflicts whenever upstream edits a tool. Take either side,
+run `src/provider/AgentContextBudget.test.ts`, and put in the number it measured.
+
+`.6885` was a fit, plus one place where new upstream code needed the same rules:
+the guest-link list shows a person only their own threads.
+
+### Environments shared by the first builds
+
+Builds up to `b6f3ce7aeac` ran each person as a Linux account of their own. Nothing carries
+over: set the machine up again as in `docs/user/share-with-people.md`, with empty data.
+
+Later builds, up to `bd094dc109a`, gave each person a home in `people/<id>` in the data
+folder and kept the account's own home read-only and without logins. Their data opens as it
+is. Make the home writable (`sudo chown -R t3code: /home/t3code`) and sign in to Git and
+GitHub there, for everyone. Going back to such a build needs the home emptied and read-only
+again.
+
+Builds after that, up to `2ad7c3f741b`, had one coding agent sign-in for everyone, in the
+account's own home. Those, and the ones in `people/<id>`, are no longer used: each person
+signs in once under **Settings → Providers**. Threads continue from what was said in them,
+because the provider's own session stays in the old folder. Sign the old accounts out and
+delete the folders once nobody needs them. Sign-ins are in `accounts/<id>` in the data
+folder. Older builds ignore it, so going back needs nothing but signing in as before.

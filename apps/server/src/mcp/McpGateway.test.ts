@@ -415,9 +415,10 @@ const setup = Effect.gen(function* () {
   yield* signIn(logs).pipe(Effect.provide(services));
   const gateway = Context.get(services, McpGateway.McpGateway);
   const servers = [unsigned, local, logs];
-  const route = (enabled = true) =>
+  const route = (enabled = true, personal: ReadonlyMap<string, string> = new Map()) =>
     gateway.route({
       enabled,
+      personal,
       providerInstanceId: claude,
       threadId: threadA,
       credentialId: "credential-a",
@@ -547,6 +548,35 @@ it.live("points every agent at the gateway while it is on", () =>
     assert.include(JSON.stringify(unrouted), '"clientId":"mine"');
     assert.include(JSON.stringify(yield* route(false)), upstream.base);
   }).pipe(Effect.scoped),
+);
+
+it.live(
+  "what a thread's owner brings comes and goes without ending the other servers' sessions",
+  () =>
+    Effect.gen(function* () {
+      const { route, services, gateway, upstream, servers } = yield* setup;
+      yield* route();
+      const { handler } = yield* handlerFor(services, { servers });
+      yield* call(handler, "/mcp/up/logs", { bearer: "session-a" });
+      const held = yield* openHeldStream(handler);
+
+      const scope = sessions.get("session-a")!;
+      const brought = yield* route(true, new Map([["mine", "link"]]));
+      assert.include(JSON.stringify(brought.servers), "http://127.0.0.1:3773/mcp/own/mine");
+      assert.strictEqual(yield* gateway.personal(scope, "mine"), "link");
+      assert.isUndefined(yield* gateway.personal(sessions.get("session-b")!, "mine"));
+      yield* route();
+      assert.isUndefined(yield* gateway.personal(scope, "mine"));
+
+      upstream.releaseHeld();
+      assert.isTrue((yield* Effect.promise(() => held.reader.read())).done);
+      const again = yield* call(handler, "/mcp/up/logs", {
+        bearer: "session-a",
+        body: rpc("tools/list", 4),
+        headers: { "mcp-session-id": "upstream-session" },
+      });
+      assert.strictEqual(again.status, 200);
+    }).pipe(Effect.scoped),
 );
 
 it.live("relays a routed session to its upstream with T3's token added only there", () =>
