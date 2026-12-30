@@ -95,6 +95,7 @@ import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { useProjectsInSidebarOrder } from "../home/projects-in-sidebar-order";
 import { threadOpens } from "../../state/threadOpens";
+import { useOwn } from "../../state/invitations";
 
 const PALETTE_COMMANDS: ReadonlyArray<HardwareKeyboardCommand> = [
   "commandPalette",
@@ -270,7 +271,7 @@ export function CommandPalette(props: {
   const boringSidebarEnabled = useAtomValue(mobilePreferencesAtom, (prefs) =>
     AsyncResult.isSuccess(prefs) ? prefs.value.boringSidebarEnabled === true : null,
   );
-  const environments = useWorkspaceEnvironments();
+  const environments = useOwn(useWorkspaceEnvironments());
   const { savedConnectionsById } = useSavedRemoteConnections();
   const [query, setQuery] = useState("");
   // Ranking is relative to when the palette opened, so rows do not reorder as time passes.
