@@ -1,7 +1,8 @@
 # Z3
 
 This public repository tracks T3 Code. Develop on `main` or feature branches
-off it. Use ordinary commits. Merge upstream releases, never rebase onto them, in
+off it. Land each feature or fix as one commit, squashing its branch first, and
+never rewrite `main`. Merge upstream releases, never rebase onto them, in
 an isolated worktree following [the release guide](z3/docs/patches.md). Keep the unrelated
 `archive/tools-main` history separate. Never push to upstream.
 

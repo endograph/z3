@@ -2,7 +2,10 @@
 
 ## Branches and builds
 
-Develop on `main` with ordinary commits. T3 Code's releases are merged into it
+Develop on `main`. Each feature or fix lands as one commit that says what must stay true, and `main` is never
+rewritten. The history before 2026-12-29 was folded into one commit per feature; the detailed one is at the tag
+`history/2026-12-29-before-cleanup`. To replay Z3 onto a refactored upstream, start from
+`git diff <upstream release> main` and those commits, not from the old history. T3 Code's releases are merged into it
 ([Merging an upstream release](#merging-an-upstream-release)). `current` and the immutable
 `deployed/*` tags name what is deployed. The old tools history is on `archive/tools-main`.
 
