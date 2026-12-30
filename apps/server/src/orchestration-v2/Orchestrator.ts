@@ -1,3 +1,4 @@
+import { UpdateGate } from "../cloud/updateGate.ts";
 import { graphemeSegmenter } from "@t3tools/shared/graphemes";
 
 import {
@@ -21350,7 +21351,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
    * subagents for a delete or a move to another project, side chats for an archive or unarchive. `launcher` is the thread whose
    * group a new thread shares; an ungrouped one is read under its lock.
    */
-  const dispatchCommandWithReceipt = Effect.fn("orchestrationV2.dispatch.withReceipt")(function* (
+  const updateGate = yield* UpdateGate;
+  const dispatchAdmitted = Effect.fn("orchestrationV2.dispatch.withReceipt")(function* (
     command: DispatchCommand,
     cascadeIds: ReadonlyArray<ThreadId> = [],
     cancelledTask?: OrchestrationV2Subagent,
@@ -21780,6 +21782,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ...(committed.committed ? {} : { replayed: true as const }),
     } satisfies OrchestratorV2DispatchResult;
   }, withCommandMetrics);
+  const dispatchCommandWithReceipt: typeof dispatchAdmitted = (...args) => {
+    const effect = dispatchAdmitted(...args);
+    return updateGate ? updateGate.admit(effect) : effect;
+  };
 
   // Before releasing the thread lock, an accepted Stop must invalidate waiting retries, and a
   // committed move must drop the launch failure of the workspace it left.

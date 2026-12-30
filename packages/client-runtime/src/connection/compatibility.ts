@@ -48,11 +48,14 @@ export function allowsServerUpdate(
 export function canSelfUpdate({
   serverSelfUpdate,
   desktopAppUpdate,
+  z3Version,
   triage,
   multiplayer,
 }: ExecutionEnvironmentDescriptor["capabilities"]): boolean {
   return (
-    (hasFeature("serverUpdates") || (triage === true && multiplayer !== true)) &&
+    (hasFeature("serverUpdates") ||
+      z3Version !== undefined ||
+      (triage === true && multiplayer !== true)) &&
     serverSelfUpdate !== undefined &&
     (serverSelfUpdate !== "desktop-managed" || desktopAppUpdate === true)
   );

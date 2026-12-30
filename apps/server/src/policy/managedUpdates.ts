@@ -4,12 +4,18 @@ import {
   type ManagedPolicyDocument,
 } from "@t3tools/contracts/managedPolicy";
 import type { CliReleaseChannel } from "@t3tools/shared/cliRelease";
-import { hasFeature, SERVER_UPDATE_DISABLED_REASON } from "@t3tools/shared/distribution";
+import {
+  distribution,
+  hasFeature,
+  SERVER_UPDATE_DISABLED_REASON,
+} from "@t3tools/shared/distribution";
 import * as Effect from "effect/Effect";
 import * as CliError from "effect/cli/CliError";
 
 export const serverUpdateRefusal = () =>
-  hasFeature("serverUpdates") ? undefined : SERVER_UPDATE_DISABLED_REASON;
+  hasFeature("serverUpdates") || distribution?.serverPublicKey
+    ? undefined
+    : SERVER_UPDATE_DISABLED_REASON;
 
 export const requireServerUpdates = Effect.gen(function* () {
   const reason = serverUpdateRefusal();

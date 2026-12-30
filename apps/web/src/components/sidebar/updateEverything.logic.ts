@@ -13,6 +13,7 @@ import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
 import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import type { ServerConfig } from "@t3tools/contracts/server";
 import { cliReleaseChannelOf, desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
+import { distribution } from "@t3tools/shared/distribution";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import { formatConjunctionList } from "@t3tools/client-runtime/list-format";
 import { getLocale, type M, mSource, msg, plural, part } from "gt-react";
@@ -32,6 +33,7 @@ import type { ServerUpdateOutcome, ServerUpdateTarget } from "../ServerUpdateAct
 export interface UpdateEverythingMachine extends UpdatableMachine {
   readonly serverConfig: {
     readonly environment: ServerConfig["environment"];
+    readonly z3Update?: ServerConfig["z3Update"];
     readonly settings: Pick<ServerConfig["settings"], "continueThreadsAfterServerUpdate">;
     readonly managedPolicy?: ServerConfig["managedPolicy"];
     readonly refusedUpdates?: NonNullable<ServerConfig["refusedUpdates"]>;
@@ -92,7 +94,7 @@ export function resolveFleetTargetVersion(
  * release before it restarts, so no registry precheck runs here. */
 export function collectServerUpdateTargets(
   machines: ReadonlyArray<UpdateEverythingMachine>,
-  targetVersion: string,
+  appTargetVersion: string,
   resolve: MessageResolver = mSource,
 ): {
   readonly targets: ServerUpdateTarget[];
@@ -106,9 +108,13 @@ export function collectServerUpdateTargets(
   for (const machine of machines) {
     const config = machine.serverConfig;
     if (machine.hostedByThisApp) continue;
+    const z3 = config?.environment.capabilities.z3Version;
+    if (distribution && !z3) continue;
+    const targetVersion = z3 ? config?.z3Update?.latest : appTargetVersion;
+    if (!targetVersion) continue;
     if (
       config !== null &&
-      resolveVersionMismatch(config.environment.serverVersion, targetVersion) === null
+      resolveVersionMismatch(z3 ?? config.environment.serverVersion, targetVersion) === null
     ) {
       continue;
     }
@@ -120,7 +126,7 @@ export function collectServerUpdateTargets(
       skip(reason ?? resolve(msg("not connected")));
       continue;
     }
-    const serverChannel = cliReleaseChannelOf(config.environment.serverVersion);
+    const serverChannel = cliReleaseChannelOf(z3 ?? config.environment.serverVersion);
     // A desktop app installs its own track's newest release. Nightly builds run ahead of Stable, so a
     // Nightly host behind a Stable target has something newer; a Stable host may not.
     if (

@@ -138,6 +138,32 @@ describe("ssh tunnel scripts", () => {
     );
   });
 
+  it("installs the embedded server once and borrows it over SSH on subsequent launches", () => {
+    const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "z3-ssh-"));
+    try {
+      using _brand = vi.spyOn(Distribution, "distribution", "get").mockReturnValue({
+        serverInstaller: `set -eu
+mkdir -p "$HOME/.z3/userdata"
+touch "$HOME/.z3/userdata/z3-server"
+echo installed >>"$HOME/installs"
+echo '{"pid":${process.pid},"port":4888,"origin":"http://127.0.0.1:4888"}' >"$HOME/.z3/userdata/server-runtime.json"`,
+      } as Distribution.Distribution);
+      const launch = SshTunnel.buildRemoteLaunchScript(ARCHIVE);
+      for (let i = 0; i < 2; i++) {
+        const result = NodeChildProcess.spawnSync("sh", ["-s", "--", "test"], {
+          input: launch,
+          encoding: "utf8",
+          env: { HOME: home, PATH: "/usr/bin:/bin" },
+        });
+        assert.include(result.stdout, '"serverKind":"external"', result.stderr);
+      }
+      assert.equal(NodeFS.readFileSync(NodePath.join(home, "installs"), "utf8"), "installed\n");
+      assert.isFalse(NodeFS.existsSync(NodePath.join(home, ".t3")));
+    } finally {
+      NodeFS.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   it("borrows a running Z3 server and never runs a stock helper or archive on its data", () => {
     using _features = vi.spyOn(Distribution, "hasFeature").mockReturnValue(false);
     const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "z3-ssh-"));

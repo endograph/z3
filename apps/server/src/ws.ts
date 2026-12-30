@@ -1,3 +1,6 @@
+import { OWNER_MEMBER_ID } from "@t3tools/contracts/multiplayer";
+import { ServerSelfUpdateError, type Z3UpdateStatus } from "@t3tools/contracts/server";
+import { distribution } from "@t3tools/shared/distribution";
 import {
   AcpRegistryOperationError,
   type AcpRegistryDisableProviderInput,
@@ -458,7 +461,10 @@ const withLateConfigDiscovery = <E, R>(
   environmentLabel: Effect.Effect<string>,
   scratchRoot: Effect.Effect<Option.Option<string>>,
   refusedUpdatesChanges: Stream.Stream<ReadonlyArray<ServerUpdateRefusal>>,
-  options?: { readonly discoveryDeltas?: boolean },
+  options?: {
+    readonly discoveryDeltas?: boolean;
+    readonly z3Updates?: Stream.Stream<Z3UpdateStatus>;
+  },
 ) => {
   const discoveryDeltas = options?.discoveryDeltas === true;
   // A settings change can rename the environment; its label rides along to the accumulator.
@@ -529,7 +535,12 @@ const withLateConfigDiscovery = <E, R>(
   );
 
   return Stream.merge(
-    Stream.merge(labelledUpdates, refusedUpdates),
+    Stream.merge(
+      Stream.merge(labelledUpdates, refusedUpdates),
+      (options?.z3Updates ?? Stream.empty).pipe(
+        Stream.map((z3Update) => ({ type: "z3UpdateChanged" as const, z3Update })),
+      ),
+    ),
     Stream.merge(
       lateEditorConfig,
       Stream.merge(lateRemoteOpenTargets, Stream.merge(lateDirectEndpoints, lateScratchRoot)),
@@ -592,6 +603,18 @@ const withLateConfigDiscovery = <E, R>(
           case "scratchRootResolved": {
             const next = { ...current, scratchWorkspaceRoot: event.root };
             return [next, [{ version: 1, type: "snapshot", config: next }]];
+          }
+          case "z3UpdateChanged": {
+            if (current.z3Update === event.z3Update) return [current, []];
+            const next = { ...current, z3Update: event.z3Update };
+            return [
+              next,
+              [
+                discoveryDeltas
+                  ? { version: 1, type: "discoveryUpdated", payload: { z3Update: event.z3Update } }
+                  : { version: 1, type: "snapshot", config: next },
+              ],
+            ];
           }
           case "refusedUpdatesChanged": {
             const refusedUpdates = event.refusals;
@@ -2358,6 +2381,9 @@ export const layerServerConfigWsRpc = (options: {
       const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
       const isShared = yield* MultiplayerStore.sharedNow;
       const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+      const z3Status = Option.getOrUndefined(
+        yield* Effect.serviceOption(ServerSelfUpdate.ServerSelfUpdate),
+      )?.z3Status;
       const refusedUpdatesRef = yield* ServerSelfUpdate.RefusedUpdates;
       const eventLoopMonitor = yield* EventLoopMonitor.EventLoopMonitor;
       const hostResources = yield* HostResources.HostResources;
@@ -2515,6 +2541,7 @@ export const layerServerConfigWsRpc = (options: {
           ...(serverSettings.managedPolicy === undefined
             ? {}
             : { managedPolicy: serverSettings.managedPolicy }),
+          ...(z3Status ? { z3Update: yield* SubscriptionRef.get(z3Status) } : {}),
           ...(refusedUpdates.length === 0 ? {} : { refusedUpdates }),
           shellResumeCompletionMarker: true,
           shellThreadFamilies: true,
@@ -2934,7 +2961,10 @@ export const layerServerConfigWsRpc = (options: {
                 serverConfig.environment.capabilities.serverUpdateStaging === true
                   ? SubscriptionRef.changes(refusedUpdatesRef)
                   : Stream.empty,
-                { discoveryDeltas: input.discoveryDeltas === true },
+                {
+                  discoveryDeltas: input.discoveryDeltas === true,
+                  ...(z3Status ? { z3Updates: SubscriptionRef.changes(z3Status) } : {}),
+                },
               );
               const knownConfigMatched =
                 input.knownConfigDigest !== undefined &&
@@ -3571,7 +3601,18 @@ const layerWsRpc = (
           yield* ProviderMaintenanceRunner.ProviderMaintenanceRunner;
         const providerAuth = yield* ProviderAuthService.ProviderAuthService;
         const providerInstallation = yield* ProviderInstallation.ProviderInstallation;
-        const serverSelfUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
+        const updater = yield* ServerSelfUpdate.ServerSelfUpdate;
+        const ownerOnly = () =>
+          Effect.fail(
+            new ServerSelfUpdateError({ reason: "Only the owner can update this server." }),
+          );
+        const serverSelfUpdate =
+          distribution && caller.memberId !== OWNER_MEMBER_ID
+            ? ServerSelfUpdate.ServerSelfUpdate.of({
+                update: ownerOnly,
+                commitDesktopUpdate: ownerOnly,
+              })
+            : updater;
         const npmRelease = yield* NpmRelease.NpmRelease;
         const config = yield* ServerConfig.ServerConfig;
         const storageCleanup = yield* StorageCleanup.StorageCleanup;
