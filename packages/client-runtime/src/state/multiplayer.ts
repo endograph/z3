@@ -107,7 +107,7 @@ export function rememberMultiplayer(state: MultiplayerState): string {
       shared: true,
       me: state.people.me,
       canManage: false,
-      members: state.people.members,
+      members: state.people.members.map(({ email: _email, ...member }) => member),
       instructions: "",
       links: [],
       apps: [],
