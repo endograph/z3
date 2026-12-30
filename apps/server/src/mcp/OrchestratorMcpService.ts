@@ -1998,6 +1998,10 @@ const make = Effect.gen(function* () {
       "The calling provider no longer owns an active thread run.",
     );
     const activeRun = ThreadManagementService.latestActiveRun(parent);
+    // foxnet external-mcp: an external caller owns no run (see threadAccess.ts).
+    if (scope.thread?.providerInstanceId === "external") {
+      return parent.thread.archivedAt !== null ? Effect.fail(notActive) : Effect.void;
+    }
     if (parent.thread.archivedAt === null && activeRun === undefined) {
       // Decide from this one fresh snapshot: a run may have started since `parent` was read.
       return threadManagement.getThreadShell(parent.thread.id).pipe(
