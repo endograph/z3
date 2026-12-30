@@ -1,4 +1,4 @@
-import { distributionReleasesUrl } from "@t3tools/shared/distribution";
+import { distribution, distributionReleasesUrl } from "@t3tools/shared/distribution";
 import type { DesktopAppBranding } from "@t3tools/contracts/ipc";
 import { releaseChannelOf } from "@t3tools/shared/releaseResource";
 import {
@@ -16,7 +16,9 @@ function readInjectedDesktopAppBranding(): DesktopAppBranding | null {
 }
 
 const injectedDesktopAppBranding = readInjectedDesktopAppBranding();
-const hostedAppChannel = import.meta.env.VITE_HOSTED_APP_CHANNEL?.trim().toLowerCase();
+const hostedAppChannel = distribution
+  ? null
+  : import.meta.env.VITE_HOSTED_APP_CHANNEL?.trim().toLowerCase();
 
 export const HOSTED_APP_CHANNEL =
   hostedAppChannel === "latest" || hostedAppChannel === "nightly" ? hostedAppChannel : null;

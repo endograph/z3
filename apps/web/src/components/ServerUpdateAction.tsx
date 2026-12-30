@@ -534,6 +534,7 @@ export function OutdatedServerUpdateAction({
         : {}),
     });
   };
+  if (!hasFeature("serverUpdates")) return null;
   if (fromVersion !== undefined && crossesReleaseTrack(fromVersion, targetVersion)) {
     return <CrossTrackNote />;
   }
