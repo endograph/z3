@@ -20,6 +20,11 @@ export const COMMONS_TRUST = msg(
   "Whoever runs this commons’s machine can see what you do there and use the logins you save on it. Join only if you trust them.",
 );
 
+/** Said where someone links their own server to a commons, and where they add a project's servers. */
+export const PERSONAL_TOOLS_NOTE = msg(
+  "Hosted MCP servers you add to a project on your own server also work in all your threads for the same project in a commons you linked. Your sign-ins stay on your server, but everyone in the commons can read what the tools return. Someone who controls the commons's machine could also use the tools until you unlink your computer.",
+);
+
 export const JOIN_LINK_SPENT = msg("This link was already used or has expired. Ask for a new one.");
 export const JOIN_UNREACHABLE = msg(
   "Could not reach the commons. Check your connection, or open the link in a browser.",

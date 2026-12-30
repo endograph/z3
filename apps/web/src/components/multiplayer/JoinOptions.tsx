@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useGT, useMessages } from "gt-react";
+import { PERSONAL_TOOLS_NOTE } from "@t3tools/client-runtime/member-join";
 import type { MemberLinkSource } from "@t3tools/client-runtime/state/member-links";
 import { Checkbox } from "../ui/checkbox";
 import { Label } from "../ui/label";
@@ -19,6 +20,7 @@ export function JoinOptions({
   selected?: Source | null;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const [choice, setChoice] = useState<Source | null>(() => sources.find((s) => s.local) ?? null);
   const active = selected === undefined ? choice : selected;
   return (
@@ -38,6 +40,7 @@ export function JoinOptions({
         </Label>
       ))}
       <p className="text-xs text-muted-foreground">{gt`Devices that can manage this computer can join as you. Agents need approval.`}</p>
+      <p className="text-xs text-muted-foreground">{m(PERSONAL_TOOLS_NOTE)}</p>
     </div>
   );
 }

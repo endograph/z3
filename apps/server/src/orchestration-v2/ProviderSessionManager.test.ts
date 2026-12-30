@@ -54,7 +54,12 @@ import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolv
 import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
+import { McpServerName } from "@t3tools/contracts/agentTools";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import { MemberId } from "@t3tools/contracts/multiplayer";
+import * as McpGateway from "../mcp/McpGateway.ts";
+import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
+import * as PersonalToolsRelay from "../personalTools/PersonalToolsRelay.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -1010,7 +1015,52 @@ function runBrowserAccessScenario(input: {
   readonly mcpServers?: ServerSettingsType["mcpServers"];
   readonly projectMcpServers?: McpServerProjectOverrides;
   readonly disabledAgentMcpServers?: ReadonlyArray<string>;
+  /** In a commons, whose thread it is. Alice's own computer offers a server named "logs" there. */
+  readonly threadOf?: string;
 }) {
+  const alice = MemberId.make("alice");
+  const layerCommons =
+    input.threadOf === undefined
+      ? Layer.empty
+      : Layer.mergeAll(
+          Layer.succeed(McpGateway.McpGateway, {
+            route: ({ tools, personal = new Map(), endpoint }) =>
+              Effect.succeed({
+                ...tools,
+                servers: [
+                  ...tools.servers,
+                  ...[...personal].map(([name, link]) => ({
+                    name: McpServerName.make(name),
+                    transport: {
+                      type: "http" as const,
+                      url: `${endpoint}/${link}/${name}`,
+                      headers: [],
+                    },
+                  })),
+                ],
+              }),
+            forgetThread: () => Effect.void,
+          } as Partial<McpGateway.McpGateway["Service"]> as McpGateway.McpGateway["Service"]),
+          Layer.succeed(PersonalToolsRelay.PersonalToolsRelay, {
+            offered: () => [{ sessionId: "alices-link", names: ["logs"] }],
+          } as Partial<
+            PersonalToolsRelay.PersonalToolsRelay["Service"]
+          > as PersonalToolsRelay.PersonalToolsRelay["Service"]),
+          Layer.succeed(MultiplayerStore.MultiplayerStore, {
+            isShared: () => true,
+            memberThread: (threadId) =>
+              Effect.succeed({ threadId, memberId: MemberId.make(input.threadOf!) }),
+            linkSession: () => ({
+              memberId: alice,
+              environmentId: EnvironmentId.make("alices-computer"),
+              label: "Alice's computer",
+              access: "auto" as const,
+            }),
+            isLinkActive: () => Effect.succeed(true),
+          } as Partial<
+            MultiplayerStore.MultiplayerStore["Service"]
+          > as MultiplayerStore.MultiplayerStore["Service"]),
+        );
   return Effect.gen(function* () {
     const state = yield* Ref.make(emptyState);
     const mcpConfigs = yield* Ref.make<
@@ -1083,13 +1133,48 @@ function runBrowserAccessScenario(input: {
               },
             }),
           ),
-        }),
+        }).pipe(Layer.provide(layerCommons)),
       ),
     );
 
     return (yield* Ref.get(mcpConfigs))[0];
   });
 }
+
+it.effect.each([
+  { name: "its owner's own servers", threadOf: "alice", urls: ["/alices-link/logs"] },
+  { name: "nobody else's", threadOf: "bob", urls: [] },
+  {
+    name: "none by a name the commons itself has, even switched off",
+    threadOf: "alice",
+    projectMcpServers: {
+      logs: {
+        enabled: false,
+        transport: { type: "http", url: "https://shared.example.test/mcp", headers: [] },
+      },
+    },
+    urls: [],
+  },
+] satisfies ReadonlyArray<{
+  name: string;
+  threadOf: string;
+  projectMcpServers?: McpServerProjectOverrides;
+  urls: ReadonlyArray<string>;
+}>)("a session in a commons gets $name", ({ name: _name, urls, ...input }) =>
+  Effect.gen(function* () {
+    const config = yield* runBrowserAccessScenario({
+      enableAgentBrowserAccess: true,
+      projectOverride: true,
+      ...input,
+    });
+    assert.deepEqual(
+      config?.tools?.servers.map(({ transport }) =>
+        transport.type === "http" ? transport.url.replace(config.endpoint, "") : "",
+      ),
+      urls,
+    );
+  }),
+);
 
 it.effect("ProviderSessionManagerV2 opens independent sessions concurrently", () =>
   Effect.gen(function* () {
