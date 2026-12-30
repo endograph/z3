@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import { createImageStore } from "./imageStore.ts";
+import { createProjectIconStorage } from "./projectIconStorage.ts";
 import { createEnvironmentQueryStore, hashQueryKey } from "./queryCache.ts";
 
 describe("createEnvironmentQueryStore", () => {
@@ -150,5 +151,38 @@ describe("createImageStore", () => {
     // Both folders are full now, and only the older one may be emptied.
     await open().load("m");
     expect(stored().sort().join("")).toBe("ghijklm");
+  });
+});
+
+describe("createProjectIconStorage", () => {
+  it("lists the icons after an app start, without those whose environment was deleted", async () => {
+    const files = new Map<string, string>();
+    const start = () =>
+      createProjectIconStorage({
+        readFile: async (path) => files.get(path),
+        writeFile: async (path, contents) => {
+          files.set(path, contents);
+        },
+        removeFiles: async (path) => {
+          files.delete(path);
+        },
+      });
+    const icon = (environment: string, cwd: string) => ({
+      environmentId: EnvironmentId.make(environment),
+      cwd,
+      faviconPath: null,
+      revision: "1",
+      dataUrl: "data:image/png;base64,aWNvbg==",
+    });
+    const [kept, removed, deleted] = [icon("a", "/1"), icon("a", "/2"), icon("b", "/1")];
+    const storage = start();
+    await Promise.all([
+      storage.put("a1", kept),
+      storage.put("a2", removed),
+      storage.put("b1", deleted),
+    ]);
+    await storage.remove("a2", removed);
+    for (const path of files.keys()) if (path.startsWith("b/")) files.delete(path);
+    expect(await start().list()).toEqual([kept]);
   });
 });

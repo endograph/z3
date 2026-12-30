@@ -19,6 +19,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { useState } from "react";
 
+import { projectIconCache } from "../connection/projectIcons.ts";
 import { connectionAtomRuntime } from "../connection/runtime.ts";
 import { environmentCatalog, environmentPresentations } from "./environments.ts";
 import { appAtomRegistry } from "./registry.ts";
@@ -33,9 +34,10 @@ const NONE_CONNECTION_ATOM = Atom.make(Option.none<{ readonly httpBaseUrl: strin
 /** Signed URLs for a host's files and message attachments, as apps/mobile mints them. */
 export const assetEnvironment = createAssetEnvironmentAtoms(connectionAtomRuntime);
 
-/** A project's favicon URL, shared by every row that shows the project. */
+/** A project's icon as an image source, shared by every row that shows the project. */
 export const projectFaviconUrlAtom = createProjectFaviconUrlAtomFamily({
   runtime: connectionAtomRuntime,
+  imageCache: projectIconCache,
 });
 
 function useAssetUrlQuery(environmentId: EnvironmentId | null, resource: AssetResource | null) {

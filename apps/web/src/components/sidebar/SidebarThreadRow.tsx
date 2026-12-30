@@ -1708,6 +1708,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     <ThreadAvatar
       avatar={resolvedAvatar.avatar}
       environmentId={thread.environmentId}
+      threadId={thread.id}
       project={props.project}
       showProjectBadge
       badgeClassName="group-hover/sidebar-row:bg-sidebar-row-hover group-hover/sidebar-row:ring-sidebar-row-hover"
@@ -2180,6 +2181,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   <ThreadAvatar
                     avatar={resolvedAvatar.avatar}
                     environmentId={thread.environmentId}
+                    threadId={thread.id}
                     project={null}
                     showProjectBadge={false}
                   />
@@ -2202,6 +2204,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   <ThreadAvatar
                     avatar={resolvedAvatar.avatar}
                     environmentId={thread.environmentId}
+                    threadId={thread.id}
                     project={props.project}
                     showProjectBadge
                     badgeClassName="group-hover/sidebar-row:bg-sidebar-row-hover group-hover/sidebar-row:ring-sidebar-row-hover"
@@ -2783,6 +2786,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
           <ThreadAvatar
             avatar={resolvedAvatar.avatar}
             environmentId={thread.environmentId}
+            threadId={thread.id}
             project={props.project}
             showProjectBadge
             className={cn(

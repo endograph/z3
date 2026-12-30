@@ -1,29 +1,26 @@
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   ThreadAvatar as ThreadAvatarValue,
   ThreadAvatarAssetId,
 } from "@t3tools/contracts/threadAvatarTag";
+import { useAtomValue } from "@effect/atom-react";
 import { FolderCodeIcon } from "lucide-react";
 import { memo, useState } from "react";
 
-import { useAssetUrlState } from "~/assets/assetUrls";
 import { cn } from "~/lib/utils";
+import { threadAvatarImageAtom } from "~/state/assets";
 import { ProjectFavicon, type ProjectFaviconProject } from "./ProjectFavicon";
-
-const SYNTHETIC_ENV_ID = "" as EnvironmentId;
 
 function ThreadAvatarAssetImage(props: {
   readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
   readonly assetId: ThreadAvatarAssetId;
   readonly className?: string | undefined;
   readonly project: ProjectFaviconProject | null;
 }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const state = useAssetUrlState(
-    props.environmentId,
-    props.environmentId ? { _tag: "thread-avatar", assetId: props.assetId } : null,
-  );
-  const url = state._tag === "Success" ? state.url : null;
+  const { environmentId, threadId, assetId } = props;
+  const url = useAtomValue(threadAvatarImageAtom({ environmentId, threadId, assetId }));
   if (url !== null && failedUrl !== url) {
     return (
       <img
@@ -51,21 +48,22 @@ function ThreadAvatarAssetImage(props: {
  */
 export const ThreadAvatar = memo(function ThreadAvatar(props: {
   readonly avatar: ThreadAvatarValue;
-  readonly environmentId?: EnvironmentId | undefined;
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
   readonly project: ProjectFaviconProject | null;
   readonly showProjectBadge?: boolean;
   readonly className?: string;
   readonly iconClassName?: string;
   readonly badgeClassName?: string;
 }) {
-  const { avatar, project, showProjectBadge = true } = props;
-  const environmentId = props.environmentId ?? project?.environmentId ?? SYNTHETIC_ENV_ID;
+  const { avatar, environmentId, project, showProjectBadge = true } = props;
 
   let mainIcon: React.ReactNode;
   if (avatar.kind === "asset") {
     mainIcon = (
       <ThreadAvatarAssetImage
         environmentId={environmentId}
+        threadId={props.threadId}
         assetId={avatar.assetId}
         project={project}
         className={props.iconClassName}
