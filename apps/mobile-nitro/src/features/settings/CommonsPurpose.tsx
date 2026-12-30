@@ -30,10 +30,19 @@ import { FieldRow, Note, SettingsPage, TextBlock } from "./controls.tsx";
 export function CommonsLinksSection({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const m = useMessages();
   const people = useCommonsPeople(environmentId);
+  const navigation = useNavigation<StackNavigationProp<SettingsRoutes>>();
   const access = useAtomValue(multiplayerEnvironment.accessAtom(environmentId));
   if (!people?.shared) return null;
   return (
     <>
+      <GroupedSection>
+        <GroupedRow
+          icon="person.2"
+          title={m(msg("People"))}
+          chevron
+          onPress={() => navigation.push("CommonsPeople", { environmentId })}
+        />
+      </GroupedSection>
       <Note>{m(COMMONS_LINK_NOTE)}</Note>
       {access?.emailOriginMissing ? (
         <Note>{m(msg`Set T3CODE_EMAIL_ORIGINS on the server to enable email sign-in.`)}</Note>

@@ -8,29 +8,15 @@ import {
   unlinkWarning,
 } from "@t3tools/client-runtime/member-people";
 import { useAtomValue } from "@effect/atom-react";
-import { memberInvitation } from "@t3tools/client-runtime/member-enrollment";
 import { memberDevice } from "../../cloud/memberDevice";
-import { Checkbox } from "../ui/checkbox";
-import { memberPairingUrl } from "@t3tools/client-runtime/member-link";
-import {
-  invitationNeedsLink,
-  isMemberLinkUsed,
-  isSignInLink,
-  listedMembers,
-  memberActions,
-  newMemberLink,
-  type NewMemberLink,
-} from "@t3tools/client-runtime/member-people";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   ENVIRONMENT_INSTRUCTIONS_MAX_LENGTH,
   ENVIRONMENT_PURPOSE_MAX_LENGTH,
-  type Member,
-  type MultiplayerAction,
-  type MultiplayerPeople,
 } from "@t3tools/contracts/multiplayer";
-import { part, plural, T, useMessages, useGT } from "gt-react";
-import { type ReactNode, useId, useState } from "react";
+import { T, useMessages, useGT } from "gt-react";
+import { UserPlusIcon } from "lucide-react";
+import { type ReactNode, useState } from "react";
 
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useMemberLinkSource, useMemberLinkStanding } from "~/state/memberLinks";
@@ -39,17 +25,13 @@ import { multiplayerEnvironment } from "~/state/threads";
 import { ITEM_ROW_CLASSNAME } from "../settings/itemRows";
 import { SettingsSection } from "../settings/settingsLayout";
 import { Button } from "../ui/button";
-import { Input } from "../ui/input";
-import { Label } from "../ui/label";
 import { Textarea } from "../ui/textarea";
 import { OwnerJoinRow } from "./BetaGate";
-import { MemberAvatar } from "./MemberAvatar";
-import { MemberLinkDialog } from "./MemberLinkCode";
+import { CommonsPeople } from "./CommonsPeople";
+import { shareCommonsDialog } from "./shareCommonsDialogState";
 import { MemberLinkSettings } from "./MemberLinkControls";
 import { MultiplayerItemRow } from "./MultiplayerItemRow";
-import { sharedPairingUrl } from "./pairingLinks";
 import { SetUpSharedMachine } from "./SetUpSharedMachine";
-import { SharedEnvironmentNote } from "./SharedEnvironmentNote";
 import { useMultiplayerAction } from "./useMultiplayerAction";
 
 type Run = ReturnType<typeof useMultiplayerAction>;
@@ -70,13 +52,10 @@ function useBusy() {
 /** Who works in this environment. */
 export function PeopleSettings({
   environmentId,
-  baseUrl,
   id,
   title,
 }: {
   readonly environmentId: EnvironmentId;
-  /** Where other browsers open this environment. */
-  readonly baseUrl: string;
   readonly id: string;
   readonly title: ReactNode;
 }) {
@@ -86,32 +65,12 @@ export function PeopleSettings({
   const access = useAtomValue(multiplayerEnvironment.accessAtom(environmentId));
   const localSource = useMemberLinkSource(environmentId);
   const localLink = useMemberLinkStanding(environmentId, people?.shared ? localSource : null);
-  const canInviteByEmail = access?.canInvite === true;
   const run = useMultiplayerAction(environmentId);
-  const [link, setLink] = useState<NewMemberLink | null>(null);
-  const [inviteMode, setInviteMode] = useState<"email" | "link" | null>(null);
-  const [showAdvanced, setShowAdvanced] = useState(false);
-  const [email, setEmail] = useState("");
-  const [keys, setKeys] = useState("");
-  const [secret, setSecret] = useState(false);
   const [error, setError] = useState(false);
   const { copyToClipboard, isCopied } = useCopyToClipboard();
-  const [editsName, setEditsName] = useState(false);
   if (people === null || (!people.shared && !people.canManage)) return null;
 
-  const activeMode = inviteMode ?? (canInviteByEmail ? "email" : "link");
-  const createLink = async (name: string, action: MultiplayerAction) => {
-    const result = await run(action);
-    const created = result && newMemberLink(people, name, action, result);
-    if (!created) return false;
-    setLink(created);
-    return true;
-  };
-
   const me = people.members.find((member) => member.id === people.me);
-  const effectiveEmail = activeMode === "email" ? email : "";
-  const needsOneTimeLink = invitationNeedsLink(effectiveEmail, keys);
-
   return (
     <SettingsSection
       id={id}
@@ -120,6 +79,14 @@ export function PeopleSettings({
         people.shared
           ? gt`Everyone here sees every thread. Each person signs in to their own coding agents. GitHub, Git and all other logins are shared.`
           : undefined
+      }
+      headerAction={
+        people.shared ? (
+          <Button size="xs" onClick={() => shareCommonsDialog.open(environmentId)}>
+            <UserPlusIcon aria-hidden />
+            {gt({ context: "verb, lets people into a commons" })`Share`}
+          </Button>
+        ) : null
       }
     >
       {access?.emailOriginMissing && (
@@ -130,38 +97,15 @@ export function PeopleSettings({
       )}
       {error && (
         <p role="alert" className="text-xs text-destructive">
-          <T>Check your email address and public keys.</T>
+          <T>Could not load your public key.</T>
         </p>
       )}
       {people.shared ? (
         <>
           <p className="text-xs text-muted-foreground">{m(COMMONS_LINK_NOTE)}</p>
-          {listedMembers(people).map((member) => (
-            <MemberRow
-              key={member.id}
-              member={member}
-              people={people}
-              onEditName={() => setEditsName(!editsName)}
-              onLink={() => createLink(member.name, { type: "device.link", memberId: member.id })}
-              onRemoveKey={async (keyId) => {
-                if (
-                  await requestConfirmDialog(gt`Remove this key and sign out its devices?`, {
-                    variant: "destructive",
-                  })
-                )
-                  await run({ type: "member.key.remove", memberId: member.id, keyId });
-              }}
-              onRemove={async () => {
-                const confirmed = await requestConfirmDialog(
-                  gt`Remove ${{ name: member.name }}?\nTheir devices are signed out, their agents stop, and their coding agent accounts are signed out here. Their messages stay, and so do other logins they added.`,
-                  { variant: "destructive" },
-                );
-                if (!confirmed) return;
-                setLink(null);
-                await run({ type: "member.remove", memberId: member.id });
-              }}
-            />
-          ))}
+          <div className={ITEM_ROW_CLASSNAME}>
+            <CommonsPeople environmentId={environmentId} people={people} />
+          </div>
           {people.apps.map((app) => (
             <MultiplayerItemRow
               key={app.sessionId}
@@ -185,106 +129,6 @@ export function PeopleSettings({
               ) : null}
             </MultiplayerItemRow>
           ))}
-          {link === null || isMemberLinkUsed(people, link) ? null : (
-            <LinkRow
-              key={link.token}
-              link={link}
-              url={sharedPairingUrl(memberPairingUrl(baseUrl, link.token))}
-              mine={link.name === me?.name}
-            />
-          )}
-          {editsName && people.canManage && me !== undefined ? (
-            <NameForm
-              label={gt`Your name`}
-              initial={me.name}
-              submit={gt({ context: "verb, save a form" })`Save`}
-              onSubmit={async (name) => {
-                const saved = (await run({ type: "name.set", name })) !== null;
-                if (saved) setEditsName(false);
-                return saved;
-              }}
-            />
-          ) : null}
-          {people.canManage ? (
-            <NameForm
-              label={gt`Name`}
-              submit={gt`Add person`}
-              onSubmit={async (name) => {
-                const action =
-                  activeMode === "email" && !effectiveEmail.trim()
-                    ? null
-                    : memberInvitation(name, effectiveEmail, keys, secret || needsOneTimeLink);
-                setError(!action);
-                if (!action || !(await createLink(name, action))) return false;
-                setEmail("");
-                setKeys("");
-                setSecret(false);
-                setShowAdvanced(false);
-                return true;
-              }}
-            >
-              <div className="flex flex-wrap items-center gap-1.5">
-                <Button
-                  type="button"
-                  size="xs"
-                  variant={activeMode === "link" ? "secondary" : "ghost-muted"}
-                  onClick={() => setInviteMode("link")}
-                >
-                  <T>Invite link</T>
-                </Button>
-                {canInviteByEmail ? (
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant={activeMode === "email" ? "secondary" : "ghost-muted"}
-                    onClick={() => setInviteMode("email")}
-                  >
-                    <T>Email</T>
-                  </Button>
-                ) : null}
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="ghost-muted"
-                  aria-expanded={showAdvanced}
-                  onClick={() => setShowAdvanced((open) => !open)}
-                >
-                  {showAdvanced ? <T>Less options</T> : <T>More options</T>}
-                </Button>
-              </div>
-              {activeMode === "email" ? (
-                <Label>
-                  <T>Email</T>
-                  <Input
-                    size="sm"
-                    type="email"
-                    placeholder={gt`name@example.com`}
-                    value={email}
-                    onChange={(event) => setEmail(event.currentTarget.value)}
-                  />
-                </Label>
-              ) : null}
-              {showAdvanced ? (
-                <div className="flex flex-col gap-3 border-t border-border/60 pt-3">
-                  <Label>
-                    <T>Allowed public keys, separated by commas</T>
-                    <Input
-                      size="sm"
-                      value={keys}
-                      onChange={(event) => setKeys(event.currentTarget.value)}
-                    />
-                  </Label>
-                  {!needsOneTimeLink ? (
-                    <Label>
-                      <Checkbox checked={secret} onCheckedChange={setSecret} />
-                      <T>Also require a one-time invite link</T>
-                    </Label>
-                  ) : null}
-                </div>
-              ) : null}
-              <SharedEnvironmentNote />
-            </NameForm>
-          ) : null}
           {people.purpose === undefined ? null : (
             <PurposeRow
               key={`purpose:${people.purpose}`}
@@ -373,49 +217,6 @@ export function PeopleSettings({
         <SetUpSharedMachine />
       )}
     </SettingsSection>
-  );
-}
-
-function LinkRow({
-  link,
-  url,
-  mine,
-}: {
-  readonly link: NewMemberLink;
-  readonly url: string;
-  readonly mine: boolean;
-}) {
-  const gt = useGT();
-  const [open, setOpen] = useState(true);
-  const label = gt`Link for ${{ name: link.name }}`;
-  const { copyToClipboard, isCopied } = useCopyToClipboard();
-  return (
-    <MultiplayerItemRow
-      title={label}
-      description={
-        isSignInLink(link.token) ? (
-          <T>Sign in with the invited email or public key.</T>
-        ) : (
-          <T>It pairs one device, once. Send it to that person only.</T>
-        )
-      }
-    >
-      <Input
-        readOnly
-        size="sm"
-        font="mono"
-        aria-label={label}
-        value={url}
-        onFocus={(event) => event.currentTarget.select()}
-      />
-      <Button size="xs" variant="outline" onClick={() => copyToClipboard(url)}>
-        {isCopied ? gt`Copied` : gt({ context: "verb, copy a link" })`Copy`}
-      </Button>
-      <Button size="xs" variant="outline" onClick={() => setOpen(true)}>
-        <T>Show QR code</T>
-      </Button>
-      <MemberLinkDialog link={link} url={url} mine={mine} open={open} onOpenChange={setOpen} />
-    </MultiplayerItemRow>
   );
 }
 
@@ -528,140 +329,5 @@ function CommonsTextRow({
         <p className="text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">{saved}</p>
       )}
     </div>
-  );
-}
-
-function MemberRow({
-  member,
-  people,
-  onEditName,
-  onLink,
-  onRemoveKey,
-  onRemove,
-}: {
-  readonly member: Member;
-  readonly people: MultiplayerPeople;
-  readonly onEditName: () => void;
-  readonly onLink: () => Promise<unknown>;
-  readonly onRemoveKey: (keyId: string) => Promise<unknown>;
-  readonly onRemove: () => Promise<unknown>;
-}) {
-  const gt = useGT();
-  const [busy, during] = useBusy();
-  const { isMe, canRename, canLinkDevice, canRemove, removableKeys } = memberActions(
-    people,
-    member,
-  );
-  const isNew = member.devices === 0;
-  const devices = gt`${plural(
-    { count: member.devices },
-    {
-      one: part`${{ count: member.devices }} device`,
-      other: part`${{ count: member.devices }} devices`,
-    },
-  )}`;
-  return (
-    <>
-      <MultiplayerItemRow
-        title={
-          <>
-            <MemberAvatar member={member} />
-            <span className="truncate">{member.name}</span>
-            {isMe ? (
-              <span className="font-normal text-muted-foreground">
-                {gt({ context: "marks yourself in a list of people" })`You`}
-              </span>
-            ) : null}
-          </>
-        }
-        description={isNew ? <T>Not connected yet</T> : devices}
-      >
-        {canRename ? (
-          <Button size="xs" variant="ghost-muted" onClick={onEditName}>
-            <T>Change name</T>
-          </Button>
-        ) : null}
-        {canLinkDevice ? (
-          <Button size="xs" variant="outline" disabled={busy} onClick={() => void during(onLink)}>
-            {isNew ? <T>New link</T> : <T>Add a device</T>}
-          </Button>
-        ) : null}
-        {canRemove ? (
-          <Button
-            size="xs"
-            variant="destructive-outline"
-            disabled={busy}
-            onClick={() => void during(onRemove)}
-          >
-            {gt({ context: "verb, remove a person" })`Remove`}
-          </Button>
-        ) : null}
-      </MultiplayerItemRow>
-      {removableKeys.map((key) => (
-        <MultiplayerItemRow
-          key={key}
-          description={null}
-          title={<code className="select-all break-all text-xs">{key}</code>}
-        >
-          <Button
-            size="xs"
-            variant="destructive-outline"
-            disabled={busy}
-            onClick={() => void during(() => onRemoveKey(key))}
-          >
-            <T>Remove key</T>
-          </Button>
-        </MultiplayerItemRow>
-      ))}
-    </>
-  );
-}
-
-function NameForm({
-  label,
-  initial = "",
-  submit,
-  onSubmit,
-  children,
-}: {
-  readonly label: string;
-  readonly initial?: string;
-  readonly submit: string;
-  readonly onSubmit: (name: string) => Promise<boolean>;
-  readonly children?: ReactNode;
-}) {
-  const id = useId();
-  const [busy, during] = useBusy();
-  const [name, setName] = useState(initial);
-  return (
-    <form
-      className={`${ITEM_ROW_CLASSNAME} flex flex-col gap-3`}
-      onSubmit={(event) => {
-        event.preventDefault();
-        void during(async () => {
-          if (await onSubmit(name.trim())) setName("");
-        });
-      }}
-    >
-      <Label htmlFor={id}>{label}</Label>
-      <div className="flex items-center gap-2">
-        <Input
-          id={id}
-          size="sm"
-          autoComplete="off"
-          maxLength={40}
-          value={name}
-          onChange={(event) => setName(event.currentTarget.value)}
-        />
-        <Button
-          type="submit"
-          size="sm"
-          disabled={busy || name.trim() === "" || name.trim() === initial}
-        >
-          {submit}
-        </Button>
-      </div>
-      {children}
-    </form>
   );
 }
