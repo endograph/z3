@@ -55,7 +55,8 @@ import {
   releaseNotesOfOfferedVersion,
 } from "./releaseNotes.ts";
 import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
-import { compareSemverVersions } from "@t3tools/shared/semver";
+import { distribution } from "@t3tools/shared/distribution";
+import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
 import {
   createInitialDesktopUpdateState,
   reduceDesktopUpdateStateOnCheckFailure,
@@ -476,6 +477,7 @@ export const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const desktopSettings = yield* DesktopAppSettings.DesktopAppSettings;
   const policy = yield* DesktopUpdatePolicy.DesktopUpdatePolicy;
+  const singleTrack = distribution !== null;
   // Any user can set the mock flag, so it never replaces an administrator's update source.
   const mockUpdates = config.mockUpdates && policy.message === null;
 
@@ -592,20 +594,23 @@ export const make = Effect.gen(function* () {
 
   // Without nightly, an install on that channel stays put until its user picks stable: moving it
   // silently would be a downgrade nobody asked for, and checking nightly would break the policy.
+  const nightlyDenial = policy.message ?? "Nightly updates are turned off on this machine.";
   const channelBlockedReason = (channel: DesktopUpdateChannel): Option.Option<string> =>
-    channel === "nightly" && !policy.allowNightly
-      ? Option.some(
-          `${policy.message ?? "Nightly updates are turned off on this machine."} Switch to the stable channel to keep getting updates.`,
-        )
+    channel === "nightly" && (singleTrack || !policy.allowNightly)
+      ? Option.some(`${nightlyDenial} Switch to the stable channel to keep getting updates.`)
       : Option.none();
 
   const offerable = (version: string, state: DesktopUpdateState) =>
     Ref.get(releaseFloorRef).pipe(
       Effect.map((floor) => {
+        // Preview and other prerelease versions also map to "latest" in T3 Code.
+        if (singleTrack && parseSemver(version)?.prerelease.length !== 0) return false;
         if (desktopUpdateChannelOf(version) !== state.channel) return false;
         if (Option.isSome(floor) && compareSemverVersions(version, floor.value) < 0) return false;
         // Manual checks follow the saved track without a reinstall or a downgrade.
-        if (manualInstall) return compareSemverVersions(version, environment.appVersion) > 0;
+        if (singleTrack || manualInstall) {
+          return compareSemverVersions(version, environment.appVersion) > 0;
+        }
         return (
           Option.isSome(floor) || desktopUpdateChannelOf(environment.appVersion) === state.channel
         );
@@ -616,6 +621,10 @@ export const make = Effect.gen(function* () {
   // A track the policy blocks is never named as the one to switch to.
   const noOfferState = (state: DesktopUpdateState, checkedAt: string) =>
     Effect.map(Ref.get(releaseFloorRef), (floor) => {
+      // A withdrawn release must disappear even if it already finished downloading.
+      if (singleTrack) {
+        return reduceDesktopUpdateStateOnNoUpdate({ ...state, downloadedVersion: null }, checkedAt);
+      }
       const buildChannel = desktopUpdateChannelOf(environment.appVersion);
       if (manualInstall || Option.isSome(floor) || buildChannel === state.channel) {
         return reduceDesktopUpdateStateOnNoUpdate(state, checkedAt);
@@ -698,7 +707,9 @@ export const make = Effect.gen(function* () {
     allowDowngrade: boolean,
   ) {
     const restoreDowngrade = yield* electronUpdater.allowDowngrade;
-    if (allowDowngrade && !manualInstall) yield* electronUpdater.setAllowDowngrade(true);
+    if (allowDowngrade && !manualInstall && !singleTrack) {
+      yield* electronUpdater.setAllowDowngrade(true);
+    }
     return yield* electronUpdater
       .checkForUpdates(manualInstall)
       .pipe(
@@ -1443,6 +1454,7 @@ export const make = Effect.gen(function* () {
           if (isOffered(state) && state.availableVersion === info.version) return;
           // A lagging mirror can offer a build newer than the app but older than its download.
           if (
+            !singleTrack &&
             state.downloadedVersion !== null &&
             compareSemverVersions(info.version, state.downloadedVersion) < 0
           ) {
@@ -1713,7 +1725,7 @@ export const make = Effect.gen(function* () {
         } as ElectronUpdater.ElectronUpdaterFeedUrl);
       }
 
-      const settings = yield* desktopSettings.get;
+      const channel = singleTrack ? "latest" : (yield* desktopSettings.get).updateChannel;
       const disabledReason = yield* resolveDisabledReason;
       // A blocked nightly channel still lets the user switch back to stable, so it stays updatable.
       yield* Ref.set(
@@ -1722,8 +1734,8 @@ export const make = Effect.gen(function* () {
       );
       yield* setState(
         yield* baseUpdateState(
-          settings.updateChannel,
-          Option.orElse(disabledReason, () => channelBlockedReason(settings.updateChannel)),
+          channel,
+          Option.orElse(disabledReason, () => channelBlockedReason(channel)),
         ),
       );
       if (Option.isSome(disabledReason)) {
@@ -1743,7 +1755,7 @@ export const make = Effect.gen(function* () {
 
       yield* electronUpdater.setAutoDownload(false);
       yield* electronUpdater.setAutoInstallOnAppQuit(false);
-      yield* applyAutoUpdaterChannel(settings.updateChannel);
+      yield* applyAutoUpdaterChannel(channel);
       yield* electronUpdater.setDisableDifferentialDownload(
         isArm64HostRunningIntelBuild(environment.runtimeInfo),
       );
@@ -1790,7 +1802,7 @@ export const make = Effect.gen(function* () {
       if (Option.isSome(channelBlockedReason(nextChannel))) {
         return yield* new DesktopUpdateChannelManagedError({
           channel: nextChannel,
-          policyMessage: policy.message ?? "Your administrator manages T3 Code updates.",
+          policyMessage: nightlyDenial,
         });
       }
       // A background check holds the updater only briefly, so wait it out instead of refusing.

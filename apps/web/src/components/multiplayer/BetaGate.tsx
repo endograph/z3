@@ -26,8 +26,16 @@ import { betaPageHref, betaPass, betaSignIn, holdLinks } from "../../cloud/betaP
 import { requestConfirmDialog } from "../../confirmDialog";
 import { connectPairing } from "../../connection/onboarding";
 import { isElectron } from "../../env";
+import { useDesktopUpdateState } from "../../state/desktopUpdate";
 import { usePreparedConnection } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { ConfirmDialogHost } from "../ConfirmDialogHost";
+import {
+  getDesktopUpdateButtonTooltip,
+  resolveDesktopUpdateButtonAction,
+} from "../desktopUpdate.logic";
+import { DesktopUpdateStatusIcon } from "../sidebar/DesktopUpdateStatusIcon";
+import { confirmAndInstallLocalUpdate, downloadLocalUpdate } from "../sidebar/SidebarUpdatePill";
 import { SettingsRow, SettingsSection } from "../settings/settingsLayout";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
@@ -57,6 +65,41 @@ export function DesktopBetaGate({ children }: { readonly children: ReactNode }) 
       <div className="drag-region fixed inset-x-0 top-0 h-[var(--workspace-topbar-height)]" />
       {screen === "wait" ? null : <SignInPage canUseCode />}
     </>
+  );
+}
+
+function DesktopBetaUpdate() {
+  const state = useDesktopUpdateState();
+  const m = useMessages();
+  const [pending, setPending] = useState(false);
+  const bridge = window.desktopBridge;
+  if (!bridge || !state) return null;
+  const action = resolveDesktopUpdateButtonAction(state);
+  if (action === "none" && state.status !== "downloading") return null;
+
+  const update = async () => {
+    if (pending || action === "none") return;
+    setPending(true);
+    if (action === "download") await downloadLocalUpdate(bridge, { notifyDownloaded: false });
+    else await confirmAndInstallLocalUpdate(bridge, state);
+    setPending(false);
+  };
+
+  return (
+    <div className="mt-4 flex items-center justify-between gap-3">
+      <span className="text-sm text-muted-foreground" role="status">
+        {getDesktopUpdateButtonTooltip(state, m)}
+      </span>
+      {action === "none" ? (
+        <DesktopUpdateStatusIcon status="downloading" downloadPercent={state.downloadPercent} />
+      ) : (
+        <Button size="sm" variant="outline" disabled={pending} onClick={() => void update()}>
+          <DesktopUpdateStatusIcon status={action === "download" ? "available" : "downloaded"} />
+          {action === "download" ? <T>Download</T> : <T>Restart to update</T>}
+        </Button>
+      )}
+      <ConfirmDialogHost />
+    </div>
   );
 }
 
@@ -150,6 +193,7 @@ function SignInPage({
           </Button>
         </div>
       ) : null}
+      {canUseCode ? <DesktopBetaUpdate /> : null}
     </StandalonePage>
   );
 }
