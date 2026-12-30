@@ -1,0 +1,5 @@
+{
+  "features": {
+    "feature-history": "Trace each patch and each hand edit in a merge to its feature. Check the stack before pushing or building main."
+  }
+}
