@@ -14,9 +14,12 @@ import {
 } from "@t3tools/shared/composerContextReferences";
 
 import { restorePastedMarkdownLinks } from "@t3tools/shared/markdownClipboard";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { environmentOriginsAtom } from "~/state/copyLinks";
 import { readThreadShell } from "~/state/entities";
 
 const threadTitle = (ref: ScopedThreadRef) => readThreadShell(ref)?.title;
+const readAppOrigins = () => appAtomRegistry.get(environmentOriginsAtom);
 
 // Matches ProseMirror's default clipboard parser, which a custom handlePaste bypasses. A leading
 // BOM is not content, and kept it would stop a first-line fence from opening a code block.
@@ -38,7 +41,13 @@ export function readPastedComposerClipboard(
   const copied =
     decodeComposerContextFragment(clipboardData.getData(COMPOSER_CONTEXT_CLIPBOARD_MIME)) ??
     decodeComposerContextClipboardHtml(html);
-  const threads = threadLinkContextReferences(text, copied?.records ?? [], threadTitle);
+  const threads = threadLinkContextReferences(
+    text,
+    copied?.records ?? [],
+    threadTitle,
+    undefined,
+    readAppOrigins(),
+  );
   const source =
     copied?.source ??
     (threads.records[0] ? { environmentId: threads.records[0].environmentId } : null);
@@ -94,7 +103,11 @@ export function importPastedComposerText(
       : occurrence.source;
   });
   // A thread the import refused, on a machine this agent cannot read, stays the link it was.
-  return threadLinkContextReferences(text, fragment?.records ?? [], threadTitle, (record) =>
-    nextId(record.contextId),
+  return threadLinkContextReferences(
+    text,
+    fragment?.records ?? [],
+    threadTitle,
+    (record) => nextId(record.contextId),
+    readAppOrigins(),
   ).text;
 }

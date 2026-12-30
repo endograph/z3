@@ -9,9 +9,10 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ClientOs, EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { MultiplayerPeople } from "@t3tools/contracts/multiplayer";
 import { memberPairingUrl } from "@t3tools/client-runtime/member-link";
+import { parseDestinationPath } from "@t3tools/shared/destinationLinks";
 import {
   buildThreadInviteUrl,
   COMMONS_LINK_PATH,
@@ -45,7 +46,13 @@ import { stackedThreadToast, toastManager } from "../ui/toast";
 import { MultiplayerItemRow } from "./MultiplayerItemRow";
 import { GetTheApp } from "./SharedPairing";
 import { useMultiplayerAction } from "./useMultiplayerAction";
-import { COMMONS_APP_NAME, commonsAppLink, readClientOs, whenAppStaysClosed } from "./z3App";
+import {
+  COMMONS_APP_NAME,
+  commonsAppLink,
+  destinationAppLink,
+  readClientOs,
+  whenAppStaysClosed,
+} from "./z3App";
 
 export const useBetaSignIn = () => useSyncExternalStore(betaSignIn.subscribe, betaSignIn.view);
 
@@ -198,21 +205,29 @@ function SignInPage({
   );
 }
 
-/** The link that opens this page's address in the app. */
-function pageLink() {
+/** The link that opens this page's address in the app, where there is one. */
+function pageAppLink(os: ClientOs) {
   const url = new URL(betaPageHref() || window.location.href);
   const token = getPairingTokenFromUrl(url);
-  if (token === null) return url.origin + COMMONS_LINK_PATH;
-  return isThreadInviteToken(token)
-    ? buildThreadInviteUrl(url.origin, token)
-    : memberPairingUrl(url.origin, token);
+  if (token === null) {
+    const destination = parseDestinationPath(url.pathname);
+    return destination === null
+      ? commonsAppLink(url.origin + COMMONS_LINK_PATH, os)
+      : destinationAppLink(destination, os);
+  }
+  return commonsAppLink(
+    isThreadInviteToken(token)
+      ? buildThreadInviteUrl(url.origin, token)
+      : memberPairingUrl(url.origin, token),
+    os,
+  );
 }
 
 /** Shown in place of a page whose commons wants a beta pass this browser does not have. */
 export function PageBetaSignIn() {
   const [os] = useState(readClientOs);
   const [help, setHelp] = useState<"get" | "stuck" | null>(null);
-  const appLink = commonsAppLink(pageLink(), os);
+  const appLink = pageAppLink(os);
   // A pass is bound to an https address, so nobody can sign in on another one.
   const canSignIn = window.location.protocol === "https:";
   const app =

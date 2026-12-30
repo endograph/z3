@@ -1,8 +1,9 @@
+import { invitation, forServer } from "../../connection/memberLinks.ts";
 import { peerNoticeMessage } from "@t3tools/client-runtime/member-people";
 import { environmentCatalog } from "../../state/environmentCatalog.ts";
 import { useAtomValue } from "@effect/atom-react";
 import { hasRelayRoute } from "@t3tools/client-runtime/connection";
-import { isThreadInviteUrl, memberLinkHosts } from "@t3tools/client-runtime/member-link";
+import { isThreadInviteUrl } from "@t3tools/client-runtime/member-link";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import * as Cause from "effect/Cause";
 import { msg } from "gt-i18n";
@@ -47,8 +48,6 @@ function firstError(cause: Cause.Cause<unknown>): string {
   const error = Cause.squash(cause);
   return error instanceof Error ? error.message : String(error);
 }
-
-const { invitation } = memberLinkHosts();
 
 /** The form, or for an invitation a plain question. Behind one into a commons is the form. */
 export function AddEnvironmentScreen() {
@@ -150,7 +149,7 @@ function AddEnvironmentForm({
       onInvitation(invitationUrl);
       return true;
     }
-    const pairing = parsePairingUrl(value);
+    const pairing = parsePairingUrl(forServer(value));
     if (!pairing.code) return false;
     fill(pairing);
     return true;
@@ -189,7 +188,7 @@ function AddEnvironmentForm({
       return;
     }
     try {
-      fill(parsePairingUrl(extractPairingUrlFromQrPayload(data)));
+      fill(parsePairingUrl(forServer(extractPairingUrlFromQrPayload(data))));
       setScannerPaused(true);
       setError(null);
     } catch (scanError) {

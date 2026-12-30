@@ -8,7 +8,6 @@ import {
   createFollowedThreadLines,
   sourcesOf,
 } from "@t3tools/client-runtime/state/follows";
-import { reachableMachine } from "@t3tools/client-runtime/state/member-links";
 import { threadPeople } from "@t3tools/client-runtime/state/thread-access";
 import {
   createCanShareThreadAtom,
@@ -24,7 +23,7 @@ import { useSyncExternalStore } from "react";
 
 import { connectionAtomRuntime } from "../connection/runtime.ts";
 import { useThreadGuestShare } from "../features/thread/ThreadGuestShare.tsx";
-import { relayEnvironmentDiscovery } from "./cloud.ts";
+import { shareAddressesAtom } from "./copyLinks.ts";
 import { environmentCatalog, environmentPresentations } from "./environments.ts";
 import { invitations, multiplayerEnvironment } from "./multiplayer.ts";
 import { appAtomRegistry } from "./registry.ts";
@@ -108,13 +107,8 @@ export function readInviteAddress(environmentId: EnvironmentId): InviteAddress {
   const presentation = appAtomRegistry.get(
     environmentPresentations.presentationAtom(environmentId),
   );
-  const machine = reachableMachine(
-    environmentId,
-    presentation,
-    appAtomRegistry.get(relayEnvironmentDiscovery.stateValueAtom).environments,
-  );
   return inviteAddress(
-    machine?.urls ?? [],
+    appAtomRegistry.get(shareAddressesAtom(environmentId)),
     (presentation && connectionCatalogDisplayUrl(presentation.entry)) ?? "https://localhost",
   );
 }

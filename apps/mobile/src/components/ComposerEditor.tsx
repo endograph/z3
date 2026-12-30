@@ -117,8 +117,16 @@ export function ComposerEditor({
   const pasteContext = async (
     clipboard: Parameters<NonNullable<NativeComposerEditorProps["onPasteContext"]>>[0],
   ) => {
+    if (!draftKey) {
+      // Without a draft nothing can hold a chip, so the text goes in as it is.
+      if (props.readOnly || props.editable === false) return;
+      const { text, value, selection } = clipboard;
+      const caret = selection.start + text.length;
+      props.onChangeText(value.slice(0, selection.start) + text + value.slice(selection.end));
+      props.onSelectionChange?.({ start: caret, end: caret });
+      return;
+    }
     if (
-      !draftKey ||
       appAtomRegistry.get(composerContextImportsAtom)[draftKey] ||
       (props.readOnly && !acceptPendingContextPaste) ||
       props.editable === false
