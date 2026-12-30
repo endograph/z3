@@ -3,6 +3,7 @@
     "feature-history": "Trace each patch and each hand edit in a merge to its feature. Check the stack before pushing or building main.",
     "translations": "Keep Z3 texts in separate catalogs and merge them with upstream translations when loading or bundling each client.",
     "markdown-math": "Load the Markdown math node declarations for packages that import the link parser.",
-    "outside-agents": "An outside client can act as a thread, with the MCP tools and modes a provider gets there, through an X-T3-Thread-Id header, and post assistant messages into it with thread_post_message."
+    "outside-agents": "An outside client can act as a thread, with the MCP tools and modes a provider gets there, through an X-T3-Thread-Id header, and post assistant messages into it with thread_post_message.",
+    "random-snooze": "Random in every snooze menu and a thread.snoozeRandom shortcut (⌘G). Wakes the thread at a random minute between the soonest and latest timed options, preferring 08:00-20:00. Stored as its own setting, snoozeRandomOption, so stock clients still decode the settings."
   }
 }

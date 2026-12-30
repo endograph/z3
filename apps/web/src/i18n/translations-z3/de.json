@@ -1,1 +1,12 @@
-{ "added": {}, "changed": { "924e0352121dc0b3": { "upstream": "Verknüpfung lösen", "z3": "Verknüpfung aufheben" } }, "removed": [] }
+{
+  "added": {
+    "14b17ca721181383": "Diese Optionen erscheinen in jedem Menü zum Zurückstellen, die früheste zuerst. Wochentage beziehen sich auf den nächsten solchen Tag nach heute. „Zufällig“ wählt eine Zeit zwischen der frühesten und der spätesten Option, möglichst tagsüber.",
+    "626fb172e89e6fbe": "Thread zufällig zurückstellen",
+    "9dd7e2ff978102d6": "Zwei weitere Optionen erforderlich",
+    "c5e52435710be245": "Für zufälliges Zurückstellen sind zwei Zeitoptionen nötig.",
+    "f2c8881fc8c8661d": "zurückstellen voreinstellungen zeiten später heute abend morgen nächste woche erinnern zufällig",
+    "f866ba54c717850a": "Zufällig"
+  },
+  "changed": { "924e0352121dc0b3": { "upstream": "Verknüpfung lösen", "z3": "Verknüpfung aufheben" } },
+  "removed": ["e5ff1b8fe8ba62ee", "f1057208d1899124"]
+}
