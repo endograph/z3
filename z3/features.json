@@ -30,6 +30,7 @@
     "mobile-releases": "Prepare, build and distribute iOS releases.",
     "desktop-releases": "Install Z3 beside T3 Code, keep existing profiles and update from one release track even before sign-in.",
     "server-homes": "Keep stock installations and updates off Z3 server data, including over SSH and in WSL.",
-    "server-updates": "Publish and verify signed server updates, check for active work and roll back failed starts through the service launcher."
+    "server-updates": "Publish and verify signed server updates, check for active work and roll back failed starts through the service launcher.",
+    "commons-lab": "Exercise shared environments and linked servers with test doubles on disposable Linux machines."
   }
 }
