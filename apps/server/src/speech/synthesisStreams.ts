@@ -25,6 +25,7 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
+import { BetaGate, CurrentPrincipal } from "../multiplayer/BetaGate.ts";
 import * as CloudSpeech from "./CloudSpeech.ts";
 import * as LocalSpeechSynthesis from "./LocalSpeechSynthesis.ts";
 import * as SpeechAligner from "./SpeechAligner.ts";
@@ -57,6 +58,8 @@ function joined(chunks: ReadonlyArray<Uint8Array>) {
 }
 
 type Job = {
+  /** Who asked, since a player shows the token alone. */
+  readonly principal: string | undefined;
   readonly chunks: Uint8Array[];
   readonly words: SpeechSynthesisWord[];
   readonly levels: SpeechSynthesisLevel[];
@@ -111,6 +114,7 @@ const make = Effect.gen(function* () {
   const aligner = yield* SpeechAligner.SpeechAligner;
   const random = yield* SecureRandom.SecureRandom;
   const scope = yield* Effect.scope;
+  const gate = yield* BetaGate;
   const jobs = new Map<string, Job>();
 
   // A later reader or idle period supersedes this one through `job.idle`.
@@ -134,6 +138,7 @@ const make = Effect.gen(function* () {
     > = provider === "local" ? local.stream(request) : cloud.stream(provider, request);
     const first = yield* Deferred.make<void, SpeechSynthesisError | ServerSettingsError>();
     const job: Job = {
+      principal: yield* CurrentPrincipal,
       chunks: [],
       words: [],
       levels: [],
@@ -340,12 +345,13 @@ const make = Effect.gen(function* () {
     return token;
   });
 
-  const read = (token: string, at?: number) =>
-    Effect.sync(() => {
-      const job = jobs.get(token);
+  const read = Effect.fnUntraced(function* (token: string, at?: number) {
+    const job = jobs.get(token);
+    if (!job || !(yield* gate.admits(job.principal))) return undefined;
+    return yield* Effect.sync(() => {
       // Media players reconnect after a truncated response. Replaying the same failed prefix
       // would make them retry forever instead of reporting a playback error.
-      if (!job || job.failed) return undefined;
+      if (job.failed) return undefined;
       // Players that cannot seek a stream of unknown length open it again where they want to be.
       const served = at === undefined ? 0 : job.chunks.length;
       let head: Stream.Stream<Uint8Array> = Stream.empty;
@@ -372,6 +378,11 @@ const make = Effect.gen(function* () {
         tracked.pipe(
           Effect.as(
             SubscriptionRef.changes(job.progress).pipe(
+              Stream.tap(() =>
+                Effect.flatMap(gate.admits(job.principal), (isAdmitted) =>
+                  isAdmitted ? Effect.void : Effect.die(new Error("The beta pass ended.")),
+                ),
+              ),
               Stream.takeUntil((progress) => progress.done),
               Stream.mapAccum(
                 () => served,
@@ -389,6 +400,7 @@ const make = Effect.gen(function* () {
         ),
       );
     });
+  });
 
   const timings = Effect.fn("SpeechSynthesisStreams.timings")(function* (
     token: string,

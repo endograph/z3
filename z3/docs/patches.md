@@ -38,6 +38,15 @@ Require `git diff --exit-code "$old" HEAD` to show identical files. Publish the 
 `git push --force-with-lease=refs/heads/main:"$old" origin HEAD:refs/heads/main`.
 If the lease fails, account for the new work before trying again.
 
+## The private beta
+
+`T3CODE_BETA_PASS_ISSUER` and `T3CODE_BETA_PASS_PUBLIC_KEYS` in `z3/.env` turn on the sign-in of the
+private beta. The server, web and desktop builds and both iOS scripts take them, and they are in the
+cache keys of all of these, so changing one rebuilds everything. Set both or neither. Without them a
+build has no gate. An app with them still works with servers that have none.
+
+The sign-in service and its keys are described in `infra/relay/email-attester.md`.
+
 ## Merging with multiplayer
 
 Z3 keeps people apart by wrapping what upstream already has, so new upstream
