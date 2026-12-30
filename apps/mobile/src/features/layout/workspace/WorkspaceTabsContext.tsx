@@ -1,10 +1,19 @@
 import { RegistryContext, useAtomMount, useAtomValue } from "@effect/atom-react";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import { createContext, use, useMemo, useState, type Dispatch, type ReactNode } from "react";
+import {
+  createContext,
+  use,
+  useEffect,
+  useMemo,
+  useState,
+  type Dispatch,
+  type ReactNode,
+} from "react";
 
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../../state/preferences";
 import { useAtomCommand } from "../../../state/use-atom-command";
+import { registerThreadTabSelector } from "./show-thread-list";
 import {
   isSharedSlotTab,
   effectiveHiddenNavigationTabs,
@@ -126,6 +135,17 @@ export function WorkspaceTabsProvider(props: {
     if (action.type === "select" && isSharedSlotTab(action.tab))
       void savePreferences({ sharedSlotTab: action.tab });
   };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- lets the Tide card, which sits outside the navigator, select Chats
+  useEffect(
+    () =>
+      registerThreadTabSelector(() =>
+        registry.set(
+          model.stored,
+          workspaceTabsReducer(registry.get(model.resolved), { type: "select", tab: "threads" }),
+        ),
+      ),
+    [model, registry],
+  );
   const context = {
     stateAtom: model.resolved,
     dispatch,
