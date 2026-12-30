@@ -40,6 +40,7 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Textarea } from "../ui/textarea";
+import { OwnerJoinRow } from "./BetaGate";
 import { MemberAvatar } from "./MemberAvatar";
 import { MemberLinkDialog } from "./MemberLinkCode";
 import { MemberLinkSettings } from "./MemberLinkControls";
@@ -327,6 +328,7 @@ export function PeopleSettings({
               </MultiplayerItemRow>
             ),
           )}
+          <OwnerJoinRow environmentId={environmentId} people={people} />
           <div className="pt-1">
             <Button
               size="xs"
