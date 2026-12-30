@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./serverRelease": "./src/serverRelease.ts",
     "./distribution": "./src/distribution.ts",
     "./memberIdentity": "./src/memberIdentity.ts",
     "./memberPqc": "./src/memberPqc.ts",

@@ -122,14 +122,19 @@ export function UpdateAllServersSection() {
               )}`,
             ),
             message: messages(
-              msg`This restarts ${{ product: "T3 Code" }} on ${{ names }}. Running threads may be interrupted.`,
+              servers.every((server) => server.skipWhenBusy)
+                ? msg`Update ${{ names }}? Busy servers will be skipped.`
+                : msg`This restarts ${{ product: "T3 Code" }} on ${{ names }}. Running threads may be interrupted.`,
             ),
             confirmTitle: messages(msg({ context: "verb, install an update" })`Update`),
           });
         },
-        runningVersion: (environmentId) =>
-          appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId))?.environment
-            .serverVersion,
+        runningVersion: (environmentId) => {
+          const environment = appAtomRegistry.get(
+            serverEnvironment.configValueAtom(environmentId),
+          )?.environment;
+          return environment?.capabilities.z3Version ?? environment?.serverVersion;
+        },
         update: async ({ environmentId, targetVersion }) => {
           const updated = await runAtomCommand(
             appAtomRegistry,

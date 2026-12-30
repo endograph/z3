@@ -1,4 +1,6 @@
-import { hasFeature } from "@t3tools/shared/distribution";
+import { UpdateGate } from "../cloud/updateGate.ts";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import { distribution, hasFeature } from "@t3tools/shared/distribution";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@t3tools/contracts/chatAttachment";
 import {
@@ -209,6 +211,7 @@ export const make = Effect.gen(function* () {
   ).pipe(Effect.forkScoped);
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const launcher = yield* resolveServiceLauncherMode();
+  const gate = yield* UpdateGate;
   const serverSelfUpdate = resolveServerSelfUpdateCapability({
     desktopManaged: serverConfig.mode === "desktop",
     launcherManaged: launcher.managed,
@@ -316,11 +319,12 @@ export const make = Effect.gen(function* () {
       scheduledTaskThreadModes: true,
       scheduledTaskSendMode: true,
       scheduledTaskGateScripts: true,
-      npmReleaseLookup: true,
+      ...(!distribution ? { npmReleaseLookup: true } : {}),
       voiceTranscription: isSpeechPlatformSupported(hostPlatform, hostArchitecture, hostLibc),
       cloudVoiceTranscription: true,
       voicePcm16: true,
       voiceM4a: (yield* findVoiceDecoder) ? "decode" : "passthrough",
+      ...(distribution?.serverPublicKey ? { z3Version: distribution.version } : {}),
       ...(serverSelfUpdate === null ? {} : { serverSelfUpdate }),
       ...(serverInstallation === null ? {} : { serverInstallation }),
       ...(serverSelfUpdate === "boot-service" || desktopAppUpdate
@@ -414,6 +418,7 @@ export const make = Effect.gen(function* () {
         yield* Effect.all([Fiber.join(hostMetadataFiber), runtimeFields, environmentName], {
           concurrency: "unbounded",
         });
+      const latest = gate ? (yield* SubscriptionRef.get(gate.status)).latest : undefined;
       return {
         ...baseDescriptor,
         label: name || machineLabel,
@@ -423,7 +428,11 @@ export const make = Effect.gen(function* () {
           ...(machine === null ? {} : { machine }),
         },
         ...(alwaysOn === undefined ? {} : { alwaysOn }),
-        capabilities: { ...baseDescriptor.capabilities, agentActivityPublishing },
+        capabilities: {
+          ...baseDescriptor.capabilities,
+          agentActivityPublishing,
+          ...(latest ? { z3Latest: latest } : {}),
+        },
       };
     }),
   });

@@ -1,3 +1,5 @@
+import { UpdateGate, makeGate } from "./cloud/updateGate.ts";
+import { distribution } from "@t3tools/shared/distribution";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as DatabaseMigrationProgress from "./persistence/DatabaseMigrationProgress.ts";
 import * as Random from "effect/Random";
@@ -1226,6 +1228,7 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(PreviewAutomationBroker.layer),
   Layer.provide(
     ServerSelfUpdate.layer.pipe(
+      Layer.provide(layerPersistence),
       Layer.provide(layerDesktopAppUpdate),
       Layer.provide(ServerSecretStore.layer),
       Layer.provideMerge(ServerSelfUpdate.layerRefusedUpdates),
@@ -1608,6 +1611,9 @@ export const layerApplication = Layer.unwrap(
       Layer.provideMerge(McpServerIcons.layer),
       Layer.provideMerge(McpSessionRegistry.layer.pipe(Layer.provide(layerServerEnvironment))),
       Layer.provide(layerActivation),
+      Layer.provide(
+        Layer.succeed(UpdateGate, distribution?.serverPublicKey ? yield* makeGate() : undefined),
+      ),
       Layer.provideMerge(
         RelayTracing.layerServerRelayBroker.pipe(
           Layer.provide(ManagedPolicy.layer),
