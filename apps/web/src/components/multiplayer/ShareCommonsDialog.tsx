@@ -16,6 +16,7 @@ import {
   KEYS_FOR_ONE,
   knownEmails,
   MEMBER_NAME_MAX_LENGTH,
+  EMAIL_NEEDS_ADDRESS,
   NO_EMAIL_INVITES,
   NO_INVITES,
   notAnEmail,
@@ -217,10 +218,9 @@ function ShareCommons({
               }}
             >
               {access?.emailOriginMissing ? (
-                <p
-                  role="alert"
-                  className="text-xs text-destructive"
-                >{gt`Set T3CODE_EMAIL_ORIGINS on the server to enable email sign-in.`}</p>
+                <p role="alert" className="text-xs text-destructive">
+                  {m(EMAIL_NEEDS_ADDRESS)}
+                </p>
               ) : access !== null && !byEmail ? (
                 <p className="text-xs text-muted-foreground">{m(NO_EMAIL_INVITES)}</p>
               ) : null}

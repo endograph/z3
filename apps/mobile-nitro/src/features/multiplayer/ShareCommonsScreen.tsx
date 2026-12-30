@@ -16,6 +16,7 @@ import {
   knownEmails,
   MEMBER_NAME_MAX_LENGTH,
   memberStatus,
+  EMAIL_NEEDS_ADDRESS,
   NO_EMAIL_INVITES,
   NO_INVITES,
   notAnEmail,
@@ -105,11 +106,7 @@ export function ShareCommonsScreen() {
           {people.canManage ? (
             <GroupedSection
               separated
-              problem={
-                access?.emailOriginMissing
-                  ? m(msg("Set T3CODE_EMAIL_ORIGINS on the server to enable email sign-in."))
-                  : undefined
-              }
+              problem={access?.emailOriginMissing ? m(EMAIL_NEEDS_ADDRESS) : undefined}
               {...(access === null || byEmail || access.emailOriginMissing
                 ? {}
                 : { footer: m(NO_EMAIL_INVITES) })}

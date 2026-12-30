@@ -288,6 +288,11 @@ export function addedPeople({ names, links }: AddedPeople, m: M) {
 
 export const NO_EMAIL_INVITES = msg("Inviting by email is not set up on this machine.");
 
+/** For the owner, when the server was never told its own address. */
+export const EMAIL_NEEDS_ADDRESS = msg(
+  "Email invitations need the address people open. Start the server with --public-url https://commons.example.com, or set T3CODE_PUBLIC_URL, using your own address. If it has none, use none as the address.",
+);
+
 /** For the owner while the private beta lasts. Temporary, like `betaSignIn.ts`. */
 export const BETA_LIST_NOTE = msg(
   "During the private beta, sign-in codes only reach emails on the beta list.",

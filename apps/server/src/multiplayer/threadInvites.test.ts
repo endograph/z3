@@ -23,6 +23,7 @@ import {
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { RpcScopeAuthorization, WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
+import { BETA_PASS_TYP } from "@t3tools/shared/betaPass";
 import { EMAIL_ATTESTATION_TYP, importAttester } from "@t3tools/shared/emailAttestation";
 import { memberPqcSigner } from "@t3tools/shared/memberPqc";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -34,9 +35,11 @@ import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as McpServer from "effect/ai/McpServer";
 import * as Redacted from "effect/Redacted";
+import * as Result from "effect/Result";
 import * as RpcTest from "effect/rpc/RpcTest";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -71,7 +74,7 @@ import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import { runAs } from "./CurrentPerson.ts";
 import * as BetaGate from "./BetaGate.ts";
-import { betaBuildValues, issuePass, showing } from "./BetaGate.testkit.ts";
+import { betaBuildValues, issuePass, showing, spare, stranger } from "./BetaGate.testkit.ts";
 import * as Enrollment from "./Enrollment.ts";
 import * as InvitedRpc from "./invitedRpc.ts";
 import * as MemberLinks from "./MemberLinks.ts";
@@ -81,9 +84,11 @@ import * as PersonalAccounts from "./PersonalAccounts.ts";
 
 const attesterUrl = "https://auth.example.com";
 const attester = memberPqcSigner(Buffer.alloc(32, 3).toString("base64url"));
-const attesterPem = `-----BEGIN PUBLIC KEY-----\n${Buffer.from(attester.spki)
-  .toString("base64")
-  .replace(/.{64}/gu, "$&\n")}\n-----END PUBLIC KEY-----`;
+const pemOf = (signer: typeof attester) =>
+  `-----BEGIN PUBLIC KEY-----\n${Buffer.from(signer.spki)
+    .toString("base64")
+    .replace(/.{64}/gu, "$&\n")}\n-----END PUBLIC KEY-----`;
+const attesterPem = pemOf(attester);
 
 const layerConnect = Layer.succeed(
   CloudManagedEndpointRuntime,
@@ -241,11 +246,13 @@ const attest = Effect.fnUntraced(function* (
   challenge: { readonly environmentId: string; readonly nonce: string },
   address: string,
   jkt: string,
+  signer = attester,
+  typ: string = EMAIL_ATTESTATION_TYP,
 ) {
-  const { kid } = yield* importAttester(attesterUrl, attesterPem);
+  const { kid } = yield* importAttester(attesterUrl, pemOf(signer));
   const iat = Math.floor((yield* DateTime.now).epochMilliseconds / 1000);
   const body = [
-    { alg: attester.jwk.alg, kid, typ: EMAIL_ATTESTATION_TYP },
+    { alg: signer.jwk.alg, kid, typ },
     {
       iss: attesterUrl,
       sub: `subject of ${address}`,
@@ -260,7 +267,7 @@ const attest = Effect.fnUntraced(function* (
   ]
     .map((part) => base64(JSON.stringify(part)))
     .join(".");
-  return `${body}.${attester.sign(new TextEncoder().encode(body))}`;
+  return `${body}.${signer.sign(new TextEncoder().encode(body))}`;
 });
 
 const proof = { thumbprint: "device", consume: Effect.void };
@@ -359,6 +366,101 @@ it.live("someone invited signs in with their email, and only with that one", () 
     yield* Effect.flip(auth.authenticateHttpRequest(request("/api/auth/websocket-ticket/media")));
     yield* Effect.flip(auth.createBrowserSession(token, { deviceType: "desktop" }));
   }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+const withoutSettings = { T3CODE_EMAIL_ATTESTER_URL: "", T3CODE_EMAIL_ATTESTER_PUBLIC_KEY: "" };
+const builtIn = { ...withoutSettings, ...betaBuildValues };
+
+it.live("a build's sign-in service proves emails, and its beta passes prove none", () =>
+  Effect.gen(function* () {
+    const { token } = yield* setUp;
+    const enrollment = yield* Enrollment.Enrollment;
+    const enroll = Effect.fnUntraced(function* (signer: typeof attester, typ?: string) {
+      const challenge = yield* enrollment.challenge();
+      const emailJwt = yield* attest(challenge, email, proof.thumbprint, signer, typ);
+      return yield* enrollment.enroll(
+        { challengeToken: challenge.challengeToken, inviteToken: token, emailJwt },
+        proof,
+      );
+    });
+    expect((yield* enroll(attester)).threadId).toBe(shared);
+    expect((yield* enroll(spare)).threadId).toBe(shared);
+    yield* Effect.flip(enroll(stranger));
+    yield* Effect.flip(enroll(attester, BETA_PASS_TYP));
+  }).pipe(Effect.scoped, Effect.provide(layerWith(undefined, builtIn))),
+);
+
+it.live("settings for the sign-in service replace the build's, and half a pair fails", () =>
+  Effect.gen(function* () {
+    const own = { ...betaBuildValues, T3CODE_EMAIL_ATTESTER_PUBLIC_KEY: pemOf(stranger) };
+    yield* Effect.gen(function* () {
+      const { token } = yield* setUp;
+      const enrollment = yield* Enrollment.Enrollment;
+      const challenge = yield* enrollment.challenge();
+      for (const [signer, isAccepted] of [
+        [attester, false],
+        [spare, false],
+        [stranger, true],
+      ] as const) {
+        const emailJwt = yield* attest(challenge, email, proof.thumbprint, signer);
+        const body = { challengeToken: challenge.challengeToken, inviteToken: token, emailJwt };
+        expect(yield* Effect.isSuccess(enrollment.enroll(body, proof))).toBe(isAccepted);
+      }
+    }).pipe(Effect.scoped, Effect.provide(layerWith(undefined, own)));
+    for (const half of [
+      { T3CODE_EMAIL_ATTESTER_URL: "" },
+      { T3CODE_EMAIL_ATTESTER_PUBLIC_KEY: "" },
+      { T3CODE_EMAIL_ATTESTER_URL: "http://auth.example.com" },
+    ])
+      expect(
+        yield* Layer.build(layerWith(undefined, { ...betaBuildValues, ...half })).pipe(
+          Effect.scoped,
+          Effect.isFailure,
+        ),
+      ).toBe(true);
+  }),
+);
+
+it.live("only the owner of a commons is told that its address is missing", () =>
+  Effect.gen(function* () {
+    const access = Effect.fnUntraced(function* (
+      config: Record<string, string>,
+      databaseLayer?: DatabaseLayer,
+    ) {
+      return yield* Effect.gen(function* () {
+        const { events } = yield* Multiplayer.Multiplayer;
+        const event = yield* events(owner).pipe(
+          Stream.filterMap((event) =>
+            "canInvite" in event ? Result.succeed(event) : Result.fail(undefined),
+          ),
+          Stream.runHead,
+        );
+        const { canInvite, emailOriginMissing } = Option.getOrThrow(event);
+        return { canInvite, emailOriginMissing };
+      }).pipe(Effect.scoped, Effect.provide(layerWith(databaseLayer, config)));
+    });
+    const commonsAt = (origins: ReadonlyArray<string>): DatabaseLayer =>
+      Layer.effectDiscard(
+        Effect.flatMap(SqlClient.SqlClient, (sql) =>
+          MultiplayerStore.recordShared(sql, origins),
+        ).pipe(Effect.orDie),
+      ).pipe(
+        Layer.provideMerge(SqlitePersistence.layerMemory.pipe(Layer.provide(NodeServices.layer))),
+      );
+    const bare = { ...builtIn, T3CODE_EMAIL_ORIGINS: "" };
+    const quiet = { canInvite: false, emailOriginMissing: undefined };
+    const able = { canInvite: true, emailOriginMissing: undefined };
+    expect(yield* access(bare)).toEqual(quiet);
+    expect(yield* access(bare, layerCommonsDatabase)).toEqual({
+      canInvite: false,
+      emailOriginMissing: true,
+    });
+    expect(yield* access(bare, commonsAt([]))).toEqual(quiet);
+    expect(yield* access(bare, commonsAt(["https://commons.example.com"]))).toEqual(able);
+    expect(yield* access(builtIn, layerCommonsDatabase)).toEqual(able);
+    const unpinned = { ...withoutSettings, T3CODE_EMAIL_ORIGINS: "" };
+    expect(yield* access(unpinned, layerCommonsDatabase)).toEqual(quiet);
+  }),
 );
 
 it.live("an invited session is refused on every method but those it needs to watch", () =>
