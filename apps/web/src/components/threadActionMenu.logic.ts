@@ -1,3 +1,4 @@
+import { watchLabel } from "@t3tools/client-runtime/state/thread-watches";
 import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
@@ -31,6 +32,8 @@ export type ThreadActionMenuId =
   | "organize"
   | "hand-off"
   | "share-guest"
+  | "watch"
+  | "unwatch"
   | "move-workspace"
   | "continue-elsewhere"
   | "copy"
@@ -139,6 +142,7 @@ export interface ThreadActionMenuState {
     readonly titleRegeneration: boolean;
   };
   readonly snoozePresets: ReadonlyArray<SnoozePreset>;
+  readonly watching?: boolean | null;
   /** Someone else's thread: it can be read, copied and followed, and only its person changes it. */
   readonly isSomeoneElses?: boolean;
   /** Guest links need their own grant, so the caller checks it instead of `canOperate`. */
@@ -173,6 +177,8 @@ export type SidebarThreadMenuState = Omit<
  */
 export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean {
   return ![
+    "watch",
+    "unwatch",
     "find",
     "organize",
     "hand-off",
@@ -542,6 +548,7 @@ export function buildSidebarThreadMenuItems(
         },
         handOff,
       ),
+      ...watchAction(state.watching, resolve),
       { id: "copy-thread", label: resolve(msg("Copy link")) },
       {
         id: "copy",
@@ -568,10 +575,21 @@ export function buildSidebarThreadMenuItems(
   return state.canOperate ? items : lockForReadOnly(items, state.canTriage === true);
 }
 
+function watchAction(
+  watching: boolean | null | undefined,
+  resolve: MessageResolver,
+): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
+  return watching == null
+    ? []
+    : [{ id: watching ? "unwatch" : "watch", label: resolve(watchLabel(watching)) }];
+}
+
 const READER_ACTIONS: ReadonlySet<ThreadActionMenuId> = new Set([
   "find",
   "popout",
   "new-thread-on-branch",
+  "watch",
+  "unwatch",
   "copy-thread",
   "copy",
   "project-settings",
@@ -681,6 +699,7 @@ export function buildThreadActionMenuItems(
     ...(state.hasCompletedRun && !state.isRunning
       ? [{ id: "mark-unread" as const, label: resolve(msg("Mark unread")), icon: "mail-open" }]
       : []),
+    ...watchAction(state.watching, resolve),
     ...(state.canShareWithGuest
       ? [{ id: "share-guest" as const, label: resolve(msg("Share with guest")), icon: "user-plus" }]
       : []),

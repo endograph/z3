@@ -1,3 +1,5 @@
+import { useAtomValue } from "@effect/atom-react";
+import { threadWatches } from "../../state/threadWatches.ts";
 import { MACHINE_SYMBOLS } from "@t3tools/client-runtime/machine-symbols";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { issueChoiceLabels } from "@t3tools/client-runtime/issue-presentation";
@@ -750,6 +752,7 @@ interface ThreadCardLive {
 }
 
 interface ThreadCardProps {
+  readonly watching?: boolean;
   readonly thread: EnvironmentThreadShell;
   readonly wokeAt: string | null;
   readonly pinned: boolean;
@@ -1110,6 +1113,9 @@ function defaultThreadCard(
               {...(tone.status === null ? {} : { color: tone.status })}
             />
           )}
+          {props.watching ? (
+            <Icon name="eye" size={14} color={tone.time} opacity={fadeOpacity} />
+          ) : null}
           {renderStatusControl({
             card,
             environmentId: thread.environmentId,
@@ -1286,6 +1292,10 @@ function ThreadListRowView(props: ThreadRowData) {
   const splitRole = useSplitRole();
   const { item, context } = props;
   const { thread, variant } = item.item;
+  const watch = useAtomValue(
+    threadWatches.indicator({ environmentId: thread.environmentId, threadId: thread.id }),
+  );
+  const watching = watch !== null;
   const snoozedRow = item.item.snoozed;
   const project = context.project;
   const canOperate = context.canOperate;
@@ -1734,6 +1744,7 @@ function ThreadListRowView(props: ThreadRowData) {
         (usesCustomLayout ? threadCardLines : defaultThreadCard)(
           {
             thread,
+            watching,
             wokeAt: item.item.wokeAt,
             pinned: item.item.pinned,
             hasQueuedMessages: item.hasQueuedMessages,
@@ -1829,6 +1840,9 @@ function ThreadListRowView(props: ThreadRowData) {
           : null}
         {item.hasQueuedMessages ? (
           <Icon name="tray.and.arrow.up" size={12} color={tone.muted} />
+        ) : null}
+        {watching ? (
+          <Icon name="eye" size={14} color={folderCard ? tone.time : tone.tertiary} />
         ) : null}
         {folderCard !== null ? (
           renderStatusControl({
