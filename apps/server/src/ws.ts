@@ -148,6 +148,7 @@ import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import { CanRememberProjectApproval } from "./orchestration-v2/CommandPolicy.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
 import * as LinkedFollows from "./peer/LinkedFollows.ts";
+import * as PersonalTools from "./personalTools/PersonalTools.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
 import * as PeerThreadRelay from "./peer/PeerThreadRelay.ts";
@@ -3554,6 +3555,7 @@ const layerWsRpc = (
         const multiplayer = yield* Multiplayer.Multiplayer;
         const threadFollows = yield* ThreadFollows.ThreadFollows;
         const linkedFollows = yield* LinkedFollows.LinkedFollows;
+        const personalTools = yield* PersonalTools.PersonalTools;
         const caller = {
           memberId: MultiplayerStore.memberOfSession(currentSession),
           sessionId: currentSession.sessionId,
@@ -4198,6 +4200,8 @@ const layerWsRpc = (
             ),
           [WS_METHODS.threadFollowsSubscribe]: (input) => threadFollows.events(input),
           [WS_METHODS.threadFollowsSet]: (input) => linkedFollows.set(input),
+          [WS_METHODS.personalToolsMatches]: ({ projectId }) => personalTools.matches(projectId),
+          [WS_METHODS.personalToolsSetMatch]: (input) => personalTools.setMatch(input),
           [WS_METHODS.threadFollowsSetLimits]: ({ threadId, limits }) =>
             threadFollows.setLimits(threadId, limits),
           [WS_METHODS.multiplayerSubscribe]: () => multiplayer.events(caller),
@@ -5496,6 +5500,7 @@ export const layer = Layer.unwrap(
     const peerLinks = yield* PeerLinks.PeerLinks;
     const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
     const linkedFollows = yield* LinkedFollows.LinkedFollows;
+    const personalTools = yield* PersonalTools.PersonalTools;
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
@@ -5568,6 +5573,7 @@ export const layer = Layer.unwrap(
                 Layer.provide(
                   Layer.mergeAll(
                     Layer.succeed(LinkedFollows.LinkedFollows, linkedFollows),
+                    Layer.succeed(PersonalTools.PersonalTools, personalTools),
                     Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay),
                     Layer.succeed(CaptainClaims.CaptainClaims, captainClaims),
                   ),
