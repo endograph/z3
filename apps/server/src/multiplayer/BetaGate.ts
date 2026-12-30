@@ -214,13 +214,16 @@ const makeGate = Effect.gen(function* () {
         subject: string;
         member_id: string | null;
         person_id: string | null;
-      }>`SELECT s.subject, l.member_id, f.person_id FROM auth_sessions s
+        app: string | null;
+      }>`SELECT s.subject, l.member_id, f.person_id, a.name AS app FROM auth_sessions s
         LEFT JOIN shared_link_sessions l ON l.session_id = s.session_id
         LEFT JOIN shared_thread_follow_sessions f ON f.session_id = s.session_id
+        LEFT JOIN shared_app_sessions a ON a.session_id = s.session_id
         WHERE s.session_id = ${sessionId}`;
       if (row === undefined) return undefined;
       if (isPersonSubject(row.subject)) return row.subject;
       if (row.subject !== EnvironmentAuth.MCP_CLIENT_SUBJECT) return `session:${sessionId}`;
+      if (row.app !== null) return `session:${sessionId}`;
       if ((row.member_id === null) === (row.person_id === null)) return undefined;
       return row.member_id === null ? invitedId(row.person_id!) : `member:${row.member_id}`;
     },

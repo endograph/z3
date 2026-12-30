@@ -210,6 +210,18 @@ export const layer = Layer.effect(
             },
           ];
         }),
+        apps: sessions.flatMap((session) => {
+          const name = store.appSession(session.sessionId);
+          return name === undefined
+            ? []
+            : [
+                {
+                  sessionId: session.sessionId,
+                  name,
+                  connectedAt: DateTime.formatIso(session.issuedAt),
+                },
+              ];
+        }),
       } satisfies MultiplayerPeople;
     });
 
@@ -255,6 +267,7 @@ export const layer = Layer.effect(
               members: [],
               instructions: "",
               links: [],
+              apps: [],
             },
             threads: [],
             watches,
@@ -690,6 +703,17 @@ export const layer = Layer.effect(
             yield* auth
               .revokeSession(action.sessionId)
               .pipe(Effect.mapError(() => fail("Could not revoke this link.")));
+            yield* store.peopleChanged;
+            return {};
+          }
+          case "app.disconnect": {
+            if (!isManager(caller)) return yield* fail("Only the owner can do that.");
+            if (store.appSession(action.sessionId) === undefined)
+              return yield* fail("That app is not connected.");
+            yield* auth
+              .revokeSession(action.sessionId)
+              .pipe(Effect.mapError(() => fail("Could not disconnect this app.")));
+            yield* gate.clear(`session:${action.sessionId}`);
             yield* store.peopleChanged;
             return {};
           }

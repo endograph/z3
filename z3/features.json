@@ -13,6 +13,7 @@
     "git-bridge": "Connect GitHub in a commons and move committed branches to and from it for review.",
     "personal-mcp": "A hosted MCP server someone adds to a project on their own server also works in their threads for that project in a commons they linked. Their server keeps the sign-in and makes each call.",
     "private-beta": "The email sign-in that apps and a commons can require during the private beta. See infra/relay/email-attester.md.",
+    "outside-reader": "The owner of a commons can let Claude in Slack list, search and read its threads as itself, and disconnect it under People.",
     "explore": "The Explore page for environments, people and projects.",
     "branding": "Z3's name, artwork, own translation files, and the build step that applies them (z3/brand).",
     "releases": "Building, installing and updating Z3: builder, installers, update button, keeping stock T3 Code off Z3 data, the Linux lab, and the docs for all of it."

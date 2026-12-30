@@ -2,7 +2,9 @@ import { COMMONS_LINK_NOTE } from "@t3tools/client-runtime/member-join";
 import {
   memberLinkDescription,
   deviceSignOutWarning,
+  commonsAppDescription,
   deviceActivity,
+  disconnectAppWarning,
   unlinkWarning,
 } from "@t3tools/client-runtime/member-people";
 import { useAtomValue } from "@effect/atom-react";
@@ -36,6 +38,34 @@ export function CommonsLinksSection({ environmentId }: { readonly environmentId:
       {access?.emailOriginMissing ? (
         <Note>{m(msg`Set T3CODE_EMAIL_ORIGINS on the server to enable email sign-in.`)}</Note>
       ) : null}
+      {people.apps.map((app) => (
+        <GroupedSection key={app.sessionId}>
+          <GroupedRow
+            title={app.name}
+            subtitle={commonsAppDescription(app, m)}
+            {...(people.canManage
+              ? {
+                  detail: m(msg("Disconnect")),
+                  onPress: async () => {
+                    const choice = await showAlert(
+                      m(msg`Disconnect ${{ app: app.name }}?`),
+                      m(disconnectAppWarning),
+                      [
+                        { title: m(msg("Cancel")), style: "cancel" },
+                        { title: m(msg("Disconnect")), style: "destructive" },
+                      ],
+                    );
+                    if (choice === 1)
+                      await runMultiplayerAction(environmentId, {
+                        type: "app.disconnect",
+                        sessionId: app.sessionId,
+                      });
+                  },
+                }
+              : {})}
+          />
+        </GroupedSection>
+      ))}
       {people.devices?.length ? (
         <GroupedSection title={m(msg("Your devices"))}>
           {people.devices.map((device) => (
