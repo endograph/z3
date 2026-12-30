@@ -1,5 +1,7 @@
-"""brand/ and desktop/installer: what Z3 builds rename, their check, and version numbers."""
+"""brand/ and desktop/installer: what Z3 builds rename, their check, version numbers and publishing."""
+import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -55,14 +57,72 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(sorted(problem.split(':')[0] for problem in problems),
                          [f'bad-{index}.mjs' for index in range(len(bad))] + ['favicon.ico'])
 
-    def test_versions_always_increase(self):
-        script = (f'import {{ nextVersion, VERSION_PATTERN }} from {json.dumps(str(INSTALLER / "version.mjs"))};'
-                  'const at = (day, tags) => nextVersion(tags, new Date(day));'
-                  'const got = [at("2026-12-28", []), at("2026-12-28", ["v2026.1228.9", "v2026.1228.10"]),'
-                  ' at("2027-01-05", ["v2026.1228.10"])];'
-                  'console.log(JSON.stringify([got, got.every((version) => VERSION_PATTERN.test(version))]));')
-        result = subprocess.run(['node', '--input-type=module', '-e', script], capture_output=True, text=True)
-        self.assertEqual(json.loads(result.stdout), [['2026.1228.1', '2026.1228.11', '2027.105.1'], True])
+    def test_versions_follow_t3_code_and_always_increase(self):
+        with tempfile.TemporaryDirectory() as repo:
+            git = lambda *args: subprocess.run(['git', '-c', 'user.email=test@example.invalid', '-c', 'user.name=Test',
+                                                *args], cwd=repo, check=True)
+            git('init', '-q')
+            for tag in ('v0.1.19-nightly.20261230.7005', 'v0.1.19-z3.20261231.1405'):
+                git('commit', '-q', '--allow-empty', '-m', tag)
+                git('tag', tag)
+            script = (f'import {{ checkVersion, newVersion, upstreamVersionOf }} from {json.dumps(str(INSTALLER / "version.mjs"))};'
+                      f'const upstream = upstreamVersionOf({json.dumps(repo)}, "HEAD");'
+                      'const got = ["2026-12-31T00:00Z", "2026-12-31T09:05Z", "2026-12-31T14:05Z", "2027-01-01T00:07Z"]'
+                      '  .map((at) => newVersion(upstream, new Date(at)));'
+                      'got.forEach((version) => checkVersion(version, upstream));'
+                      'const refused = ["2026.1230.7", "0.1.18-z3.20261231.1", "0.1.19-z3.20261231.0905", upstream]'
+                      '  .filter((version) => { try { checkVersion(version, upstream); } catch { return true; } });'
+                      'console.log(JSON.stringify([upstream, got, refused.length]));')
+            result = subprocess.run(['node', '--input-type=module', '-e', script], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), ['0.1.19-nightly.20261230.7005', [
+            '0.1.19-z3.20261231.0', '0.1.19-z3.20261231.905', '0.1.19-z3.20261231.1405', '0.1.19-z3.20270101.7'], 4])
+
+    @unittest.skipUnless(shutil.which('ditto'), 'not a Mac')
+    def test_publish_takes_only_a_newer_build_that_updates_from_our_releases(self):
+        version = '0.1.19-z3.20261231.1405'
+        good = 'owner: rt2zz\nrepo: z3\nprovider: github\n'
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name, script in {'xcrun': 'exit 0', 'gh': 'case "$*" in *releases/latest*) echo "$LATEST";; *compare*) echo "$COMPARE";;'
+                                 ' "release create"*) echo "$*" > "$OUT";; esac'}.items():
+                (root / name).write_text(f'#!/bin/sh\n{script}\n')
+                (root / name).chmod(0o755)
+            (root / 'notes.md').write_text('What is new\n')
+
+            def publish(*options, feed=good, latest='v2026.1230.6', compare='behind'):
+                build, out = root / 'build', root / 'out'
+                shutil.rmtree(build, ignore_errors=True)
+                out.unlink(missing_ok=True)
+                resources = build / 'app/Z3.app/Contents/Resources'
+                resources.mkdir(parents=True)
+                (resources / 'app-update.yml').write_text(feed)
+                subprocess.run(['ditto', '-c', '-k', '--keepParent', build / 'app/Z3.app',
+                                build / f'Z3-{version}-arm64.zip'], check=True)
+                shutil.rmtree(build / 'app')
+                for name, text in {'Z3-arm64.dmg': '', 'a.blockmap': '', 'latest-mac.yml': f'version: {version}\n'}.items():
+                    (build / name).write_text(text)
+                (build / 'SHA256SUMS').write_text(''.join(
+                    f'{hashlib.sha256(file.read_bytes()).hexdigest()}  {file.name}\n' for file in sorted(build.iterdir())))
+                (build / 'commit').write_text('a' * 40)
+                env = {'PATH': f'{root}:{os.environ["PATH"]}', 'GH_TOKEN': 'x', 'OUT': str(out), 'LATEST': latest, 'COMPARE': compare}
+                result = subprocess.run(['bash', INSTALLER / 'publish.sh', build, root / 'notes.md', *options], capture_output=True,
+                                        text=True, env=env)
+                self.assertEqual(result.returncode == 0, out.exists(), result.stderr)
+                return out.read_text() if out.exists() else result.stderr
+
+            for latest in ('v2026.1230.6', 'v0.1.19-z3.20261231.905', 'v0.1.9-z3.20270101.1'):
+                created = publish(latest=latest)
+                self.assertIn(f'release create v{version}', created)
+                self.assertIn('--latest', created)
+            draft = publish('--draft')
+            self.assertIn('--draft', draft)
+            self.assertNotIn('--latest', draft)
+            for latest in (f'v{version}', 'v0.1.19-z3.20270101.7', 'v0.1.20-z3.20261231.1'):
+                self.assertIn('is not higher than', publish(latest=latest))
+            for feed in ('provider: generic\nurl: http://localhost:4141\n', good.replace('rt2zz', 'pingdotgg')):
+                self.assertIn('does not update from rt2zz/z3', publish(feed=feed))
+            self.assertIn("not on GitHub's main", publish(compare='diverged'))
 
 
 if __name__ == '__main__':
