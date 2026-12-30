@@ -36,6 +36,10 @@ export interface ThreadPerson {
   readonly endedBy: "thread.access.remove" | "thread.guest-share.close" | null;
 }
 
+/** Whether an entry with this `expiresAt` still lets someone in. */
+export const isAccessLive = (expiresAt: string | null, now: number): boolean =>
+  expiresAt === null || Date.parse(expiresAt) > now;
+
 export function threadPeople(input: {
   readonly threadId: ThreadId;
   /** Null outside a commons. */
@@ -45,7 +49,6 @@ export function threadPeople(input: {
   readonly now: number;
 }): ReadonlyArray<ThreadPerson> {
   const { commons, access, guestShare, now } = input;
-  const isLive = (expiresAt: string | null) => expiresAt === null || Date.parse(expiresAt) > now;
   const members = (commons?.people.members ?? []).flatMap((member): ThreadPerson[] =>
     member.removed || member.id === commons?.people.me
       ? []
@@ -61,7 +64,7 @@ export function threadPeople(input: {
         ],
   );
   const entries = (access?.entries ?? []).flatMap((entry): ThreadPerson[] =>
-    entry.threadId === input.threadId && isLive(entry.expiresAt)
+    entry.threadId === input.threadId && isAccessLive(entry.expiresAt, now)
       ? [
           {
             id: entry.id,
@@ -78,7 +81,7 @@ export function threadPeople(input: {
       : [],
   );
   const older: ThreadPerson[] =
-    guestShare && isLive(guestShare.expiresAt)
+    guestShare && isAccessLive(guestShare.expiresAt, now)
       ? [
           {
             id: guestShare.id,
@@ -107,6 +110,12 @@ export const openedCount = (people: ReadonlyArray<ThreadPerson>, me?: MemberId |
 /** While true, opened or not, the thread's agent hears nothing from the threads it follows. */
 export const hasLiveLink = (people: ReadonlyArray<ThreadPerson>): boolean =>
   people.some((person) => person.kind === "link");
+
+/** Read out before the title of a thread that others can read. */
+export const SHARED_THREAD = msg({ context: "a thread other people can read" })`Shared`;
+
+export const OTHERS_CAN_READ = msg("Others can read this thread");
+export const OTHERS_WILL_READ = msg("Others can read this thread once you send");
 
 /** What an invited person can do, said to the person who invites them. */
 export const INVITED_CAN = msg(

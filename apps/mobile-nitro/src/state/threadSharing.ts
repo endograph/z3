@@ -12,6 +12,7 @@ import { reachableMachine } from "@t3tools/client-runtime/state/member-links";
 import { threadPeople } from "@t3tools/client-runtime/state/thread-access";
 import {
   createCanShareThreadAtom,
+  createMarkedSharedAtom,
   createSharedWithYouAtom,
   inviteAddress,
   type InviteAddress,
@@ -74,6 +75,12 @@ export const useIsFollowing = ({ environmentId, threadId }: ScopedThreadRef) =>
     follows.graphAtom(environmentId),
     (graph) => (sourcesOf(graph, threadId)?.length ?? 0) > 0,
   );
+
+const markedSharedAtom = createMarkedSharedAtom({ multiplayer: multiplayerEnvironment });
+
+/** Whether a thread list marks the thread as shared. Cheap enough for every row. */
+export const useIsMarkedShared = (threadRef: ScopedThreadRef): boolean =>
+  useAtomValue(markedSharedAtom(threadRef));
 
 const NEVER = () => () => undefined;
 
