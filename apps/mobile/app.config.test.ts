@@ -12,6 +12,8 @@ vi.mock("../../scripts/lib/public-config.ts", () => ({
     T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID: "example.app",
     Z3_JOIN_HOST: process.env.Z3_JOIN_HOST,
     Z3_SHARED_HOST: process.env.Z3_SHARED_HOST,
+    T3CODE_BETA_PASS_ISSUER: process.env.T3CODE_BETA_PASS_ISSUER,
+    T3CODE_BETA_PASS_PUBLIC_KEYS: process.env.T3CODE_BETA_PASS_PUBLIC_KEYS,
   }),
 }));
 
@@ -60,4 +62,17 @@ it("signs only the configured invitation domains for the standalone iOS build", 
   const app = await loadConfig("production");
   expect(app.ios?.associatedDomains).toEqual(["applinks:links.example", "applinks:work.example"]);
   expect(app.extra).toMatchObject({ joinHost: "links.example", sharedHost: "work.example" });
+});
+
+it("never builds without the beta gate because one of its values is missing", async () => {
+  for (const [issuer, keys] of [
+    ["https://auth.example.com", " "],
+    ["", "pem"],
+  ]) {
+    vi.stubEnv("T3CODE_BETA_PASS_ISSUER", issuer);
+    vi.stubEnv("T3CODE_BETA_PASS_PUBLIC_KEYS", keys);
+    await expect(loadConfig("production")).rejects.toThrow("T3CODE_BETA_PASS_PUBLIC_KEYS");
+  }
+  vi.stubEnv("T3CODE_BETA_PASS_PUBLIC_KEYS", "");
+  expect((await loadConfig("production")).extra?.betaPass).toBeUndefined();
 });
