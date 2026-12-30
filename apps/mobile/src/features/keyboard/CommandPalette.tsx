@@ -98,6 +98,7 @@ import { useProjectsInSidebarOrder } from "../home/projects-in-sidebar-order";
 import { threadOpens } from "../../state/threadOpens";
 import { useOwn } from "../../state/invitations";
 import { canShareThreadAtom } from "../../state/threadSharing";
+import { sharedEnvironmentsAtom } from "../multiplayer/useMultiplayer";
 
 const PALETTE_COMMANDS: ReadonlyArray<HardwareKeyboardCommand> = [
   "commandPalette",
@@ -337,6 +338,7 @@ export function CommandPalette(props: {
     useAtomValue(serverEnvironment.prepareTriage.permissionAtom(triageEnvironmentId)) &&
     triageEnvironmentId !== null &&
     serverConfigs.get(triageEnvironmentId)?.environment.capabilities.triage === true;
+  const commons = useAtomValue(sharedEnvironmentsAtom);
   const canShare = useAtomValue(canShareThreadAtom(activeThreadRef?.environmentId ?? null));
   const canMoveThreads = useCanMoveThreads(activeThreadRef?.environmentId ?? null);
   const canFollow = useCanFollow(activeThreadRef);
@@ -521,6 +523,16 @@ export function CommandPalette(props: {
         },
       });
     }
+    for (const environmentId of commons.keys()) {
+      const environment = savedConnectionsById[environmentId]?.environmentLabel ?? environmentId;
+      actions.push({
+        key: `shareCommons:${environmentId}`,
+        kind: "action",
+        title: gt`Share ${{ environment }}…`,
+        searchTerms: ["share", "commons", "people", "invite", "add", "email", "link"],
+        run: () => navigation.navigate("ShareCommons", { environmentId }),
+      });
+    }
     if (activeThreadRef) {
       if (canFollow)
         actions.push({
@@ -673,6 +685,7 @@ export function CommandPalette(props: {
     environments.length,
     canTriage,
     canShare,
+    commons,
     canMoveThreads,
     canMoveWorkspace,
     navigation,
