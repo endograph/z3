@@ -16,6 +16,7 @@ import * as SessionStore from "../auth/SessionStore.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import { FOLLOWER_TOOLS } from "../mcp/McpInvocationContext.ts";
 import {
+  type AppBinding,
   hashLinkCode,
   type LinkBinding,
   memberOfSession,
@@ -159,7 +160,7 @@ export const layerOAuth = Layer.effect(
     const approved = new Map<string, { readonly link: LinkBinding; readonly expiresAt: number }>();
     /** The same for people invited to single threads, who link nothing but a follow. */
     const followers = new Map<string, { readonly id: string; readonly expiresAt: number }>();
-    const apps = new Map<string, { readonly name: string; readonly expiresAt: number }>();
+    const apps = new Map<string, { readonly app: AppBinding; readonly expiresAt: number }>();
     const ownerApproval = Effect.fnUntraced(function* (
       request: HttpServerRequest.HttpServerRequest,
       authorization: McpOAuth.AuthorizationRequest,
@@ -214,7 +215,8 @@ export const layerOAuth = Layer.effect(
           if (code === null) return yield* refused;
           const now = yield* Clock.currentTimeMillis;
           for (const [known, entry] of apps) if (entry.expiresAt <= now) apps.delete(known);
-          apps.set(code, { name, expiresAt: now + APPROVAL_TTL_MS });
+          const app = { name, canComment: decision.canComment === true };
+          apps.set(code, { app, expiresAt: now + APPROVAL_TTL_MS });
           return redirect;
         }
         const follower =
@@ -289,7 +291,7 @@ export const layerOAuth = Layer.effect(
             .verify(issued.access_token)
             .pipe(Effect.mapError(() => invalid));
           // Last: until then `layerAuth` refuses it, and nobody can disconnect it and be outrun.
-          yield* store.bindAppSession(session.sessionId, app.name);
+          yield* store.bindAppSession(session.sessionId, app.app);
           return issued;
         }
         const entry = approved.get(code);

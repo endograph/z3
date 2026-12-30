@@ -76,12 +76,19 @@ export function memberLinkDescription(link: Pick<MemberLink, "access" | "enrollD
 }
 
 /** An outside app the owner let in, which reads along as itself. */
-export const commonsAppDescription = (app: Pick<CommonsApp, "connectedAt">, m: M) =>
-  m(
-    msg`Can read every thread · connected ${{ date: DateTime.toDateUtc(DateTime.makeUnsafe(app.connectedAt)).toLocaleString() }}`,
+export const commonsAppDescription = (
+  app: Pick<CommonsApp, "canComment" | "connectedAt">,
+  m: M,
+) => {
+  const date = DateTime.toDateUtc(DateTime.makeUnsafe(app.connectedAt)).toLocaleString();
+  return m(
+    app.canComment
+      ? msg`Can read every thread and comment · connected ${{ date }}`
+      : msg`Can read every thread · connected ${{ date }}`,
   );
+};
 export const disconnectAppWarning = msg(
-  "It can no longer read this commons. What it already read or repeated elsewhere stays there.",
+  "It can no longer read or comment here. What it already read or repeated elsewhere stays there. Its comments stay too, but agents are not told any they have not read yet.",
 );
 export const deviceSignOutWarning = msg(
   "If this device is lost, sign it out of your linked computers first or it may join again.",

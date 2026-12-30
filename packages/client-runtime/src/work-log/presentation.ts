@@ -527,6 +527,15 @@ export function isCommandCompletion(item: OrchestrationV2TurnItem | undefined): 
   );
 }
 
+/** What an outside app wrote in the thread. It starts no response and is never folded away. */
+export function itemComment(
+  item: OrchestrationV2TurnItem | undefined,
+): { readonly author: string; readonly text: string } | undefined {
+  return item?.type === "notification" && item.source.kind === "comment"
+    ? { author: item.source.author, text: item.detail ?? "" }
+    : undefined;
+}
+
 export function workEntryIsFoldableTrailingActivity(entry: WorkLogPresentationEntry): boolean {
   return entry.toolLifecycleStatus !== "inProgress" && !workEntryDisplayIndicatesToolFailure(entry);
 }

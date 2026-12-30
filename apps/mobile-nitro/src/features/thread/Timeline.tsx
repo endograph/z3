@@ -45,6 +45,7 @@ import {
   userInputRequestQuestions,
 } from "@t3tools/client-runtime/work-log/user-input";
 import {
+  itemComment,
   resolveWorkEntryToolPresentation,
   type ToolGroupSummaryKind,
   toolGroupAction,
@@ -1588,6 +1589,37 @@ export function CommandOutputNotice({ path }: { path: string | null }) {
   );
 }
 
+/** What an outside app wrote here, open from the start and as plain text. */
+function CommentRow({ row }: { readonly row: ThreadFeedActivity }) {
+  const theme = useTheme();
+  const m = useMessages();
+  const { copyWorkRow } = useActions();
+  const comment = itemComment(row.projectedItem.item);
+  if (!comment) return null;
+  return (
+    <Pressable
+      onPress={() => {}}
+      onLongPress={() => copyWorkRow({ row, fetchedItem: null, isRead: false })}
+      layout={{ paddingTop: 4, paddingBottom: 4, gap: 2 }}
+    >
+      <View layout={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        <View layout={{ width: 20 }}>
+          <Icon name={ACTIVITY_SYMBOL.message} size={14} color={theme.iconSubtle} />
+        </View>
+        <Text fontSize={14} fontWeight="medium" color={theme.foreground} layout={{ flex: 1 }}>
+          {m(msg`${{ author: comment.author }} commented`)}
+        </Text>
+        <Text fontSize={12} color={theme.muted}>
+          {shortDateTimeFormat().format(new Date(row.createdAt))}
+        </Text>
+      </View>
+      <Text fontSize={14} color={theme.foreground} layout={{ marginLeft: 26 }}>
+        {comment.text}
+      </Text>
+    </Pressable>
+  );
+}
+
 function ErrorRow(props: { readonly row: ThreadFeedActivity }) {
   const theme = useTheme();
   const m = useMessages();
@@ -1729,6 +1761,7 @@ const WorkRow = memo(function WorkRow(props: {
   const toolImage = sourceIcon ?? serverIcon;
   const openAgentThread = useOpenAgentThread();
   if (item.type === "error" && item.status === "failed") return <ErrorRow row={row} />;
+  if (itemComment(item)) return <CommentRow row={row} />;
   const workEntry =
     liveReasoningText !== null && liveReasoningText !== row.workEntry.detail
       ? { ...row.workEntry, detail: liveReasoningText }

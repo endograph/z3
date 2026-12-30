@@ -32,6 +32,8 @@ export function resolveApprovalDecision(input: {
   readonly code: string;
   readonly access: AuthMcpClientAccess;
   readonly details: AuthMcpApprovalDetails;
+  /** What the owner picked for an app in a commons. */
+  readonly canComment?: boolean;
 }): Exclude<AuthMcpApprovalDecision, { readonly _tag: "deny" }> | null {
   const code = input.code.trim();
   if (code.length > 0) {
@@ -41,9 +43,14 @@ export function resolveApprovalDecision(input: {
       code,
     };
   }
-  const { csrfToken, oneClickAccess } = input.details;
+  const { commons, csrfToken, oneClickAccess } = input.details;
   return csrfToken !== undefined && (oneClickAccess ?? []).includes(input.access)
-    ? { _tag: "browser-session", access: input.access, csrfToken }
+    ? {
+        _tag: "browser-session",
+        access: input.access,
+        csrfToken,
+        ...(commons === true ? { canComment: input.canComment === true } : {}),
+      }
     : null;
 }
 

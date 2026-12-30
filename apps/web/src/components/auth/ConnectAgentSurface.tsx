@@ -10,7 +10,7 @@ import { isRuntimeModeAbove } from "@t3tools/contracts/providerPolicy";
 import { managedRuntimeModeCeilingMessage } from "@t3tools/client-runtime/contract-labels";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { isLoopbackHost } from "@t3tools/shared/preview";
-import { EyeIcon, type LucideIcon } from "lucide-react";
+import { EyeIcon, MessageCircleIcon, type LucideIcon } from "lucide-react";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -46,6 +46,23 @@ export const accessConfig: Record<
   },
   ...runtimeModeConfig,
 };
+
+/** What an outside app may do in a commons, where nothing else can be granted. */
+const appLevels = {
+  comment: {
+    label: msg("Can comment"),
+    description: msg(
+      "Also leave comments in threads, under its own name. They start no work. A thread's agent reads them with its person's next message.",
+    ),
+    icon: MessageCircleIcon,
+  },
+  read: {
+    label: msg("Can read"),
+    description: msg("List, search and read threads. Nothing else."),
+    icon: EyeIcon,
+  },
+} as const;
+type AppLevel = keyof typeof appLevels;
 
 const ARM_DELAY_MS = 700;
 const UNSAFE_REDIRECT = msg("The environment returned an address this page will not open.");
@@ -163,6 +180,7 @@ export function McpConsent({
   const readMessages = useEffectEvent(() => messages);
   const [loaded, setLoaded] = useState<Loaded>({ status: "loading" });
   const [requestedAccess, setAccess] = useState<AuthMcpClientAccess | null>(null);
+  const [appLevel, setAppLevel] = useState<AppLevel>("comment");
   const [pairingCode, setPairingCode] = useState("");
   const [armed, setArmed] = useState(false);
   const access =
@@ -222,7 +240,12 @@ export function McpConsent({
         ? { _tag: "deny" }
         : access === null
           ? null
-          : resolveApprovalDecision({ code: pairingCode, access, details });
+          : resolveApprovalDecision({
+              code: pairingCode,
+              access,
+              details,
+              canComment: appLevel === "comment",
+            });
     if (decision === null) return;
     setPending(choice);
     setErrorMessage("");
@@ -377,8 +400,7 @@ export function McpConsent({
             <p>
               <T>
                 It can list, search and read what people and agents wrote here, including anything
-                private they quoted. It cannot send messages, start work, or open files, terminals
-                or settings.
+                private they quoted. It cannot start work, or open files, terminals or settings.
               </T>
             </p>
             <p>
@@ -426,7 +448,31 @@ export function McpConsent({
           </div>
         ) : null}
 
-        {isCommons ? null : codeAccess ? (
+        {isCommons ? (
+          details.csrfToken === undefined ? null : (
+            <div className="space-y-2">
+              <span id="connect-app-level-label" className="text-sm font-medium">
+                <T>What it may do</T>
+              </span>
+              <RadioGroup
+                aria-labelledby="connect-app-level-label"
+                value={appLevel}
+                onValueChange={(value) => setAppLevel(value as AppLevel)}
+              >
+                {(["comment", "read"] as const).map((level) => (
+                  <OptionCard
+                    key={level}
+                    value={level}
+                    selected={level === appLevel}
+                    icon={appLevels[level].icon}
+                    label={messages(appLevels[level].label)}
+                    detail={messages(appLevels[level].description)}
+                  />
+                ))}
+              </RadioGroup>
+            </div>
+          )
+        ) : codeAccess ? (
           <p className="text-sm">
             <span className="text-muted-foreground">
               <T context="access level">Access</T>
@@ -473,7 +519,9 @@ export function McpConsent({
               ? gt`Approving…`
               : approveLevel === null
                 ? gt`Choose what it may do`
-                : gt`Approve ${{ level: messages(accessConfig[approveLevel].label) }}`}
+                : isCommons
+                  ? gt`Approve`
+                  : gt`Approve ${{ level: messages(accessConfig[approveLevel].label) }}`}
           </Button>
           <Button
             disabled={pending !== null}
@@ -530,14 +578,41 @@ export function AccessOption({
   readonly description?: string | null;
 }) {
   const messages = useMessages();
-  const { label, icon: Icon } = accessConfig[access];
-  const detail =
-    disabledReason ??
-    (description === undefined ? messages(accessConfig[access].description) : description);
+  const { label, icon } = accessConfig[access];
+  return (
+    <OptionCard
+      value={access}
+      selected={selected}
+      disabled={disabledReason !== undefined}
+      icon={icon}
+      label={messages(label)}
+      detail={
+        disabledReason ??
+        (description === undefined ? messages(accessConfig[access].description) : description)
+      }
+    />
+  );
+}
+
+function OptionCard({
+  value,
+  selected,
+  disabled = false,
+  icon: Icon,
+  label,
+  detail,
+}: {
+  readonly value: string;
+  readonly selected: boolean;
+  readonly disabled?: boolean;
+  readonly icon: LucideIcon;
+  readonly label: string;
+  readonly detail: string | null;
+}) {
   return (
     <RadioPrimitive.Root
-      value={access}
-      disabled={disabledReason !== undefined}
+      value={value}
+      disabled={disabled}
       className={cn(
         "flex cursor-pointer items-start gap-3 rounded-lg border px-3 py-2.5 text-left outline-none transition-[background-color,border-color,box-shadow]",
         "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
@@ -554,7 +629,7 @@ export function AccessOption({
         )}
       />
       <span className="min-w-0">
-        <span className="block text-sm font-medium text-foreground">{messages(label)}</span>
+        <span className="block text-sm font-medium text-foreground">{label}</span>
         {detail === null ? null : (
           <span className="block text-xs text-muted-foreground">{detail}</span>
         )}
