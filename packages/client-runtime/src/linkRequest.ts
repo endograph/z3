@@ -19,6 +19,7 @@ import {
 } from "./connection/presentation.ts";
 import { connectionRoutes, routeHttpBaseUrl } from "./connection/routes.ts";
 import type { RelayDiscoveredEnvironment } from "./relay/discovery.ts";
+import { COMMONS_LINK_NOTE } from "./memberJoin.ts";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
@@ -30,6 +31,28 @@ export const offersLinkedEnvironments = (
 ): boolean =>
   config?.environment.capabilities.peerLinks === true &&
   config.managedPolicy?.limits?.linkedEnvironments !== false;
+
+/** Why an environment's links can't be shown, or null when they can. */
+export function linkedEnvironmentsUnavailable(
+  input: {
+    /** False once the environment was removed from this device. */
+    readonly saved: boolean;
+    readonly connected: boolean;
+    readonly canRead: boolean;
+    readonly config: Parameters<typeof offersLinkedEnvironments>[0];
+  },
+  resolve: M = mSource,
+): string | null {
+  if (!input.saved) return resolve(msg("This environment is no longer saved on this device."));
+  if (!input.connected) return resolve(msg("Connect this environment to manage it."));
+  if (!input.canRead) {
+    return resolve(msg("This connection does not have permission to manage the environment."));
+  }
+  if (input.config?.environment.commons) return resolve(COMMONS_LINK_NOTE);
+  return offersLinkedEnvironments(input.config)
+    ? null
+    : resolve(msg("Linked environments are not available on this environment."));
+}
 
 /**
  * The machines an environment's agents can work on, by name: its unexpired links (the server

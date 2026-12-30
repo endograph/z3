@@ -440,18 +440,24 @@ export function AddEnvironmentDialog({
     }
   };
 
-  const handleSavedBackendHostChange = (value: string) => {
+  // A pasted pairing URL fills both fields, whichever one it lands in.
+  const fillFromPairingUrl = (value: string): boolean => {
     const url = serverPairingUrl(value);
     const parsedPairingUrl = parsePairingUrlFields(url);
+    const invited = parsedPairingUrl !== null && isMemberPairingUrl(url);
     setPastedLink(parsedPairingUrl === null ? null : url);
-    setCommonsInvite(parsedPairingUrl !== null && isMemberPairingUrl(url));
-    if (!parsedPairingUrl || !isMemberPairingUrl(url)) setSelectedSource(undefined);
-    if (parsedPairingUrl) {
-      setSavedBackendHost(parsedPairingUrl.host);
-      setSavedBackendPairingCode(parsedPairingUrl.pairingCode);
-      return;
-    }
-    setSavedBackendHost(value);
+    setCommonsInvite(invited);
+    if (!invited) setSelectedSource(undefined);
+    if (!parsedPairingUrl) return false;
+    setSavedBackendHost(parsedPairingUrl.host);
+    setSavedBackendPairingCode(parsedPairingUrl.pairingCode);
+    return true;
+  };
+  const handleSavedBackendHostChange = (value: string) => {
+    if (!fillFromPairingUrl(value)) setSavedBackendHost(value);
+  };
+  const handleSavedBackendPairingCodeChange = (value: string) => {
+    if (!fillFromPairingUrl(value)) setSavedBackendPairingCode(value);
   };
   const renderConnectionModeCard = (input: {
     readonly mode: "remote" | "ssh";
@@ -536,12 +542,7 @@ export function AddEnvironmentDialog({
           <Input
             data-broadcast-field
             value={savedBackendPairingCode === COMMONS_SIGN_IN_CODE ? "" : savedBackendPairingCode}
-            onChange={(event) => {
-              setCommonsInvite(false);
-              setPastedLink(null);
-              setSelectedSource(undefined);
-              setSavedBackendPairingCode(event.target.value);
-            }}
+            onChange={(event) => handleSavedBackendPairingCodeChange(event.target.value)}
             placeholder={savedBackendPairingCode === COMMONS_SIGN_IN_CODE ? "" : gt`PAIRCODE`}
             disabled={isAddingSavedBackend}
             spellCheck={false}

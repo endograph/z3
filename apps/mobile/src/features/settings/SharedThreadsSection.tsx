@@ -1,112 +1,192 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { AccessEnvironment } from "@t3tools/client-runtime/access-matrix";
 import { threadPersonStatus } from "@t3tools/client-runtime/state/thread-access";
+import { createThreadAccessListAtom } from "@t3tools/client-runtime/state/thread-sharing";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import {
+  createSharedThreadsAtom,
+  type SharedThread,
+  sharedThreadDetails,
+  sharedThreadLine,
+  type UnreadSharedThreads,
+} from "@t3tools/client-runtime/shared-threads";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ThreadAccessEntry } from "@t3tools/contracts/multiplayer";
 import { useGT, useMessages } from "gt-react-native";
-import { View } from "react-native";
 
-import { AppText as Text } from "../../components/ui/AppText";
-import { Button } from "../../components/ui/Button";
+import { type AppSymbolName, SymbolView } from "../../components/ui/AppSymbol";
+import * as Dialog from "../../components/ui/Dialog";
 import { useNowMinuteMs } from "../../lib/clock";
-import { useEnvironmentServerConfig } from "../../state/entities";
-import { useEnvironmentQuery } from "../../state/query";
+import { appAtomRegistry } from "../../state/atom-registry";
+import { environmentPresentations } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
-import { useEnvironmentScope } from "../../state/session";
+import { environmentSession } from "../../state/session";
 import { multiplayerEnvironment } from "../../state/threads";
 import { useRemoveAccess } from "../multiplayer/useRemoveAccess";
 import { useStopGuestSharing } from "../threads/ThreadGuestShare";
+import { MatrixListRow } from "./components/EnvironmentMatrix";
 import { SettingsSection } from "./components/SettingsSection";
+import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 
-/** Who was let into single threads of the environment, each with the way to end it. */
-export function SharedThreadsSection(props: { readonly environmentId: EnvironmentId }) {
-  const { environmentId } = props;
+const sharedThreadsAtom = createSharedThreadsAtom({
+  presentationsAtom: environmentPresentations.presentationsAtom,
+  sessionStateAtom: environmentSession.sessionStateAtom,
+  guestShares: serverEnvironment.guestShares,
+});
+
+const threadAccessListAtom = createThreadAccessListAtom(multiplayerEnvironment);
+
+const readAgain = (environmentId: EnvironmentId) =>
+  appAtomRegistry.refresh(serverEnvironment.guestShares({ environmentId, input: {} }));
+
+const RowIcon = (props: { readonly name: AppSymbolName }) => (
+  <SymbolView
+    name={props.name}
+    size={22}
+    tintColorClassName="accent-icon-muted"
+    type="monochrome"
+  />
+);
+
+/** Who was let into single threads, and the older guest links that still work, on every environment in view. */
+export function SharedThreadsSection(props: {
+  readonly environments: ReadonlyArray<AccessEnvironment>;
+}) {
   const gt = useGT();
-  const now = useNowMinuteMs();
-  const access = useAtomValue(multiplayerEnvironment.accessAtom(environmentId));
-  const supported =
-    useEnvironmentServerConfig(environmentId)?.environment.capabilities.guestShareList === true;
-  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
-  const { data, error, refresh } = useEnvironmentQuery(
-    supported ? serverEnvironment.guestShares({ environmentId, input: {} }) : null,
+  const m = useMessages();
+  const selectDetail = useSelectWorkspaceDetail();
+  const nowMs = useNowMinuteMs();
+  const { environments } = props;
+  const { threads, unread } = useAtomValue(
+    sharedThreadsAtom(environments.map(({ environmentId }) => environmentId)),
   );
-  const { stopSharing, busy } = useStopGuestSharing(refresh);
-  const entries = access?.canShare
-    ? access.entries.filter(({ expiresAt }) => expiresAt === null || Date.parse(expiresAt) > now)
-    : [];
-  if (error === null && !data?.shares.length && entries.length === 0) return null;
+  const people = useAtomValue(
+    threadAccessListAtom(environments.map(({ environmentId }) => environmentId)),
+  ).filter(({ entry }) => entry.expiresAt === null || Date.parse(entry.expiresAt) > nowMs);
+  const { stopSharing, busy } = useStopGuestSharing(({ environmentId }) =>
+    readAgain(environmentId),
+  );
+  if (people.length === 0 && threads.length === 0 && unread.length === 0) return null;
+
+  const open = (thread: SharedThread) => {
+    const { environmentId, threadId, shareId } = thread;
+    Dialog.alert(thread.title, sharedThreadDetails(thread, Date.now(), m), [
+      { text: gt`Close`, style: "cancel" },
+      {
+        text: gt`Open thread`,
+        onPress: () =>
+          selectDetail({
+            name: "Thread",
+            params: { environmentId: String(environmentId), threadId: String(threadId) },
+          }),
+      },
+      ...(thread.canStop
+        ? [
+            {
+              text: gt`Stop sharing`,
+              style: "destructive" as const,
+              onPress: () => stopSharing({ environmentId, threadId }, shareId),
+            },
+          ]
+        : []),
+    ]);
+  };
+  const failed = gt`Couldn't load shared threads`;
+  const explain = ({ environmentId, error }: UnreadSharedThreads) =>
+    Dialog.alert(failed, errorDisplayMessage(error, m) ?? gt`The environment request failed.`, [
+      { text: gt`Close`, style: "cancel" },
+      { text: gt`Try again`, onPress: () => readAgain(environmentId) },
+    ]);
+
   return (
-    <SettingsSection title={gt`Shared threads`}>
-      {error === null ? null : <Text className="p-4 text-sm text-danger-foreground">{error}</Text>}
-      {entries.map((entry) => (
-        <AccessRow key={entry.id} environmentId={environmentId} entry={entry} now={now} />
+    <SettingsSection separated title={gt`Shared threads`}>
+      {people.map(({ key, environmentId, entry }) => (
+        <AccessRow
+          key={key}
+          environmentId={environmentId}
+          entry={entry}
+          environmentLabel={
+            environments.length > 1
+              ? (environments.find((shown) => shown.environmentId === environmentId)?.label ?? null)
+              : null
+          }
+          nowMs={nowMs}
+        />
       ))}
-      {(error === null ? data?.shares : null)?.map(({ threadId, shareId, title, guestName }) => (
-        <SharedThreadRow
-          key={threadId}
-          title={title}
-          description={guestName === null ? gt`Guest link active` : gt`${{ guestName }} is a guest`}
-          action={gt`Stop sharing`}
-          disabled={busy || !canOperate}
-          onPress={() => stopSharing(scopeThreadRef(environmentId, threadId), shareId)}
+      {threads.map((thread) => (
+        <MatrixListRow
+          key={thread.key}
+          leading={<RowIcon name="person.2" />}
+          title={thread.title}
+          note={{
+            tone: "muted",
+            text: sharedThreadLine(thread, environments.length > 1, nowMs, m),
+          }}
+          oneLine
+          chevron
+          disabled={busy}
+          onPress={() => open(thread)}
+        />
+      ))}
+      {unread.map((environment) => (
+        <MatrixListRow
+          key={environment.environmentId}
+          leading={<RowIcon name="exclamationmark.triangle" />}
+          title={environment.label}
+          note={{ tone: "muted", text: environment.retrying ? gt`Checking…` : failed }}
+          oneLine
+          chevron
+          disabled={environment.retrying}
+          onPress={() => explain(environment)}
         />
       ))}
     </SettingsSection>
   );
 }
 
-function AccessRow({
-  environmentId,
-  entry,
-  now,
-}: {
+/** Someone let into one thread. A tap opens the thread or ends their access. */
+function AccessRow(props: {
   readonly environmentId: EnvironmentId;
+  readonly environmentLabel: string | null;
   readonly entry: ThreadAccessEntry;
-  readonly now: number;
+  readonly nowMs: number;
 }) {
   const gt = useGT();
   const m = useMessages();
-  const { remove, busy } = useRemoveAccess(scopeThreadRef(environmentId, entry.threadId));
+  const selectDetail = useSelectWorkspaceDetail();
+  const { environmentId, entry } = props;
+  const { threadId, threadTitle, name } = entry;
+  const { remove, busy } = useRemoveAccess(scopeThreadRef(environmentId, threadId));
+  const line = [props.environmentLabel, name, threadPersonStatus(entry, props.nowMs, m)]
+    .filter((part) => part !== null)
+    .join(" · ");
   return (
-    <SharedThreadRow
-      title={entry.threadTitle}
-      description={[entry.name, threadPersonStatus(entry, now, m)].join(" · ")}
-      action={gt({ context: "verb, remove a person" })`Remove`}
-      accessibilityLabel={gt`Remove ${{ name: entry.name }}`}
+    <MatrixListRow
+      leading={<RowIcon name="person.2" />}
+      title={threadTitle}
+      note={{ tone: "muted", text: line }}
+      oneLine
+      chevron
       disabled={busy}
-      onPress={() => void remove({ id: entry.id, endedBy: "thread.access.remove" })}
+      onPress={() =>
+        Dialog.alert(threadTitle, line, [
+          { text: gt`Close`, style: "cancel" },
+          {
+            text: gt`Open thread`,
+            onPress: () =>
+              selectDetail({
+                name: "Thread",
+                params: { environmentId: String(environmentId), threadId: String(threadId) },
+              }),
+          },
+          {
+            text: gt`Remove ${{ name }}`,
+            style: "destructive",
+            onPress: () => void remove({ id: entry.id, endedBy: "thread.access.remove" }),
+          },
+        ])
+      }
     />
-  );
-}
-
-function SharedThreadRow(props: {
-  readonly title: string;
-  readonly description: string;
-  readonly action: string;
-  readonly accessibilityLabel?: string;
-  readonly disabled: boolean;
-  readonly onPress: () => void;
-}) {
-  return (
-    <View className="flex-row items-center gap-3 p-4">
-      <View className="min-w-0 flex-1 gap-0.5">
-        <Text numberOfLines={1} className="text-base text-foreground">
-          {props.title}
-        </Text>
-        <Text numberOfLines={1} className="text-sm text-foreground-muted">
-          {props.description}
-        </Text>
-      </View>
-      <Button
-        label={props.action}
-        {...(props.accessibilityLabel === undefined
-          ? {}
-          : { accessibilityLabel: props.accessibilityLabel })}
-        tone="text"
-        disabled={props.disabled}
-        onPress={props.onPress}
-      />
-    </View>
   );
 }

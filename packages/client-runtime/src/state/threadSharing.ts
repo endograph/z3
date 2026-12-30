@@ -135,3 +135,22 @@ export const createCanShareThreadAtom = (input: {
       );
     }).pipe(Atom.withLabel(`thread-sharing:available:${environmentId}`)),
   );
+
+/** Everyone let into single threads of several environments whose sharing this person manages. */
+export function createThreadAccessListAtom(multiplayer: Pick<MultiplayerAtoms, "accessAtom">) {
+  const family = Atom.family((ids: string) =>
+    Atom.make((get) =>
+      (JSON.parse(ids) as ReadonlyArray<EnvironmentId>).flatMap((environmentId) => {
+        const access = get(multiplayer.accessAtom(environmentId));
+        return access?.canShare
+          ? access.entries.map((entry) => ({
+              key: `${environmentId}:${entry.id}`,
+              environmentId,
+              entry,
+            }))
+          : [];
+      }),
+    ).pipe(Atom.withLabel(`thread-sharing:access-list:${ids}`)),
+  );
+  return (environmentIds: ReadonlyArray<EnvironmentId>) => family(JSON.stringify(environmentIds));
+}

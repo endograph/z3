@@ -35,6 +35,7 @@ import { SettingsScreen } from "../components/SettingsScreen";
 import { SettingsSection } from "../components/SettingsSection";
 import { useSettingsEnvironmentFilter } from "../settings-environment-filter";
 import { pushSettingsPage } from "../settings-navigation";
+import { SharedThreadsSection } from "../SharedThreadsSection";
 import {
   ENVIRONMENT_MACHINE_SYMBOLS,
   EnvironmentMachineSymbol,
@@ -101,6 +102,7 @@ export function SettingsAccessRouteScreen({
           <UnreadAccess environments={environments} />
           <PeopleRow environments={online} />
           <Clients {...access} />
+          <SharedThreadsSection environments={environments} />
           <AccessSettingsSection environments={online}>
             <ListRow
               icon="person.crop.circle"

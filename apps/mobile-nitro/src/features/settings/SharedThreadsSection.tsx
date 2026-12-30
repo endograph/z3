@@ -1,96 +1,163 @@
-import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { useAtomValue } from "@effect/atom-react";
+import type { AccessEnvironment } from "@t3tools/client-runtime/access-matrix";
 import { threadPersonStatus } from "@t3tools/client-runtime/state/thread-access";
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import { createThreadAccessListAtom } from "@t3tools/client-runtime/state/thread-sharing";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import {
+  createSharedThreadsAtom,
+  type SharedThread,
+  sharedThreadDetails,
+  sharedThreadLine,
+  type UnreadSharedThreads,
+} from "@t3tools/client-runtime/shared-threads";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ThreadAccessEntry } from "@t3tools/contracts/multiplayer";
-import * as AsyncResult from "effect/reactivity/AsyncResult";
-import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-i18n";
 
 import { useMessages } from "../../i18n/messages.ts";
-import { formatQueryError } from "../../state/forge.ts";
+import { openAppLink } from "../../navigation/rootNavigation.ts";
+import { environmentPresentations } from "../../state/environments.ts";
 import { multiplayerEnvironment } from "../../state/multiplayer.ts";
-import { serverEnvironment, useEnvironmentScope } from "../../state/server.ts";
-import { Button } from "../../ui/Button.tsx";
-import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
+import { appAtomRegistry } from "../../state/registry.ts";
+import { environmentSession, serverEnvironment } from "../../state/server.ts";
+import { GroupedSection } from "../../ui/Grouped.tsx";
+import { Icon } from "../../ui/Icon.tsx";
+import { useTheme } from "../../ui/theme.ts";
+import { showAlert } from "../../ui/uikit.ts";
 import { useRemoveAccess } from "../multiplayer/useMultiplayerAction.ts";
 import { useStopGuestSharing } from "../thread/ThreadGuestShare.tsx";
 import { useNowMinuteMs } from "../usage/UsageLimits.tsx";
+import { MatrixListRow } from "./EnvironmentMatrix.tsx";
 
-const NO_SHARES = Atom.make(AsyncResult.initial<never>());
+const sharedThreadsAtom = createSharedThreadsAtom({
+  presentationsAtom: environmentPresentations.presentationsAtom,
+  sessionStateAtom: environmentSession.sessionStateAtom,
+  guestShares: serverEnvironment.guestShares,
+});
 
-/** Who was let into single threads of the environment, each with the way to end it. */
-export function SharedThreadsSection({ environmentId }: { readonly environmentId: EnvironmentId }) {
+const threadAccessListAtom = createThreadAccessListAtom(multiplayerEnvironment);
+
+const readAgain = (environmentId: EnvironmentId) =>
+  appAtomRegistry.refresh(serverEnvironment.guestShares({ environmentId, input: {} }));
+
+/** Who was let into single threads, and the older guest links that still work, on every environment in view. */
+export function SharedThreadsSection(props: {
+  readonly environments: ReadonlyArray<AccessEnvironment>;
+}) {
   const m = useMessages();
-  const now = useNowMinuteMs();
-  const access = useAtomValue(multiplayerEnvironment.accessAtom(environmentId));
-  const supported = useAtomValue(
-    serverEnvironment.configValueAtom(environmentId),
-    (config) => config?.environment.capabilities.guestShareList === true,
+  const theme = useTheme();
+  const nowMs = useNowMinuteMs();
+  const { environments } = props;
+  const { threads, unread } = useAtomValue(
+    sharedThreadsAtom(environments.map(({ environmentId }) => environmentId)),
   );
-  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
-  const sharesAtom = supported
-    ? serverEnvironment.guestShares({ environmentId, input: {} })
-    : NO_SHARES;
-  const result = useAtomValue(sharesAtom);
-  const error = result._tag === "Failure" ? formatQueryError(result.cause, m) : null;
-  const shares = result._tag === "Success" ? result.value.shares : [];
-  const { stopSharing, busy } = useStopGuestSharing(useAtomRefresh(sharesAtom));
-  const entries = access?.canShare
-    ? access.entries.filter(({ expiresAt }) => expiresAt === null || Date.parse(expiresAt) > now)
-    : [];
-  if (error === null && shares.length === 0 && entries.length === 0) return null;
+  const people = useAtomValue(
+    threadAccessListAtom(environments.map(({ environmentId }) => environmentId)),
+  ).filter(({ entry }) => entry.expiresAt === null || Date.parse(entry.expiresAt) > nowMs);
+  const { stopSharing, busy } = useStopGuestSharing(({ environmentId }) =>
+    readAgain(environmentId),
+  );
+  if (people.length === 0 && threads.length === 0 && unread.length === 0) return null;
+
+  const open = async (thread: SharedThread) => {
+    const { environmentId, threadId, shareId } = thread;
+    const pressed = await showAlert(thread.title, sharedThreadDetails(thread, Date.now(), m), [
+      { title: m(msg("Close")), style: "cancel" },
+      { title: m(msg("Open thread")) },
+      ...(thread.canStop ? [{ title: m(msg("Stop sharing")), style: "destructive" as const }] : []),
+    ]);
+    if (pressed === 1) openAppLink({ kind: "thread", environmentId, threadId });
+    else if (pressed === 2) await stopSharing({ environmentId, threadId }, shareId);
+  };
+  const failed = m(msg("Couldn't load shared threads"));
+  const explain = async ({ environmentId, error }: UnreadSharedThreads) => {
+    const pressed = await showAlert(
+      failed,
+      errorDisplayMessage(error, m) ?? m(msg("The environment request failed.")),
+      [{ title: m(msg("Close")), style: "cancel" }, { title: m(msg("Try again")) }],
+    );
+    if (pressed === 1) readAgain(environmentId);
+  };
+
   return (
-    <GroupedSection title={m(msg("Shared threads"))} problem={error ?? undefined}>
-      {entries.map((entry) => (
-        <AccessRow key={entry.id} environmentId={environmentId} entry={entry} now={now} />
+    <GroupedSection separated title={m(msg("Shared threads"))}>
+      {people.map(({ key, environmentId, entry }) => (
+        <AccessRow
+          key={key}
+          environmentId={environmentId}
+          entry={entry}
+          environmentLabel={
+            environments.length > 1
+              ? (environments.find((shown) => shown.environmentId === environmentId)?.label ?? null)
+              : null
+          }
+          nowMs={nowMs}
+        />
       ))}
-      {shares.map(({ threadId, shareId, title, guestName }) => (
-        <GroupedRow
-          key={threadId}
-          title={title}
-          subtitle={
-            guestName === null ? m(msg("Guest link active")) : m(msg`${{ guestName }} is a guest`)
-          }
-          accessory={
-            <Button
-              label={m(msg("Stop sharing"))}
-              tone="text"
-              compact
-              disabled={busy || !canOperate}
-              onPress={() => void stopSharing({ environmentId, threadId }, shareId)}
-            />
-          }
+      {threads.map((thread) => (
+        <MatrixListRow
+          key={thread.key}
+          leading={<Icon name="person.2" size={22} color={theme.iconMuted} />}
+          title={thread.title}
+          note={{
+            tone: "muted",
+            text: sharedThreadLine(thread, environments.length > 1, nowMs, m),
+          }}
+          oneLine
+          chevron
+          disabled={busy}
+          onPress={() => void open(thread)}
+        />
+      ))}
+      {unread.map((environment) => (
+        <MatrixListRow
+          key={environment.environmentId}
+          leading={<Icon name="exclamationmark.triangle" size={22} color={theme.iconMuted} />}
+          title={environment.label}
+          note={{ tone: "muted", text: environment.retrying ? m(msg("Checking…")) : failed }}
+          oneLine
+          chevron
+          disabled={environment.retrying}
+          onPress={() => void explain(environment)}
         />
       ))}
     </GroupedSection>
   );
 }
 
-function AccessRow({
-  environmentId,
-  entry,
-  now,
-}: {
+/** Someone let into one thread. A tap opens the thread or ends their access. */
+function AccessRow(props: {
   readonly environmentId: EnvironmentId;
+  readonly environmentLabel: string | null;
   readonly entry: ThreadAccessEntry;
-  readonly now: number;
+  readonly nowMs: number;
 }) {
   const m = useMessages();
-  const { remove, busy } = useRemoveAccess({ environmentId, threadId: entry.threadId });
+  const theme = useTheme();
+  const { environmentId, entry } = props;
+  const { threadId, threadTitle, name } = entry;
+  const { remove, busy } = useRemoveAccess({ environmentId, threadId });
+  const line = [props.environmentLabel, name, threadPersonStatus(entry, props.nowMs, m)]
+    .filter((part) => part !== null)
+    .join(" · ");
+  const open = async () => {
+    const pressed = await showAlert(threadTitle, line, [
+      { title: m(msg("Close")), style: "cancel" },
+      { title: m(msg("Open thread")) },
+      { title: m(msg`Remove ${{ name }}`), style: "destructive" },
+    ]);
+    if (pressed === 1) openAppLink({ kind: "thread", environmentId, threadId });
+    else if (pressed === 2) await remove({ id: entry.id, endedBy: "thread.access.remove" });
+  };
   return (
-    <GroupedRow
-      title={entry.threadTitle}
-      subtitle={[entry.name, threadPersonStatus(entry, now, m)].join(" · ")}
-      accessory={
-        <Button
-          label={m(msg({ context: "verb, remove a person" })`Remove`)}
-          tone="text"
-          compact
-          disabled={busy}
-          onPress={() => void remove({ id: entry.id, endedBy: "thread.access.remove" })}
-        />
-      }
+    <MatrixListRow
+      leading={<Icon name="person.2" size={22} color={theme.iconMuted} />}
+      title={threadTitle}
+      note={{ tone: "muted", text: line }}
+      oneLine
+      chevron
+      disabled={busy}
+      onPress={() => void open()}
     />
   );
 }

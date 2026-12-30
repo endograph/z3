@@ -54,7 +54,7 @@ function alertOnFailure(failureTitle: string, result: AtomCommandResult<unknown,
 }
 
 /** apps/mobile's useStopGuestSharing: asks, then ends the thread's guest link. */
-export function useStopGuestSharing(onStopped?: () => void) {
+export function useStopGuestSharing(onStopped?: (threadRef: ScopedThreadRef) => void) {
   const m = useMessages();
   const [busy, setBusy] = useState(false);
   const stopSharing = async (
@@ -77,7 +77,7 @@ export function useStopGuestSharing(onStopped?: () => void) {
       { reportFailure: false },
     );
     setBusy(false);
-    if (result._tag === "Success") onStopped?.();
+    if (result._tag === "Success") onStopped?.({ environmentId, threadId });
     alertOnFailure(mNow(msg("Could not stop sharing")), result);
   };
   return { stopSharing, busy };
