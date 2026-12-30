@@ -298,6 +298,7 @@ import {
   type ComposerStopHandle,
 } from "./ComposerPrimaryActions";
 import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
+import { ComposerThreadPlace } from "./ComposerThreadPlace";
 import { FileLinkOpenerContext } from "../files/fileLinkOpener";
 import { openFileLinkFromChat } from "../files/FilePreviewDialog";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
@@ -538,6 +539,8 @@ export interface ChatComposerProps {
   routeKind: "server" | "draft";
   routeThreadRef: ScopedThreadRef;
   draftId: DraftId | null;
+  /** Auto balance has not picked the draft's machine yet, so `environmentId` is only a stand-in. */
+  environmentUndecided: boolean;
   multipleModelSelections: ReadonlyArray<ModelSelection> | null;
   supportsMultipleModels: boolean;
   onMultipleModelSelectionsChange: React.Dispatch<
@@ -774,6 +777,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     routeKind,
     routeThreadRef,
     draftId,
+    environmentUndecided,
     multipleModelSelections,
     supportsMultipleModels,
     onMultipleModelSelectionsChange: setMultipleModelSelections,
@@ -5110,6 +5114,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     : shortcutLabelForCommand(keybindings, "thread.stop", {
         context: { composerEmpty: true, turnRunning: true },
       });
+  const threadPlace = environmentUndecided ? null : (
+    <ComposerThreadPlace threadRef={routeThreadRef} isDraft={routeKind === "draft"} />
+  );
   const composerForm = (
     <form
       ref={composerFormRef}
@@ -5276,6 +5283,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   )}
                 </button>
                 {collapsedComposerImagePreviews}
+                {threadPlace}
                 <CollapsedComposerStopAction
                   key={`${environmentId}:${activeThreadId ?? "new"}`}
                   canOperateThread={canOperateThread}
@@ -5655,6 +5663,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       onCancelDownload={cancelSpeechModelDownload}
                       onStartRecording={startSetupRecording}
                     />
+                    {threadPlace}
                   </ComposerFooterPrimaryActions>
                 </div>
               </div>

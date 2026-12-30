@@ -4,6 +4,7 @@ import {
 } from "@t3tools/client-runtime/state/follows";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
+import { SHARED_THREAD } from "@t3tools/client-runtime/state/thread-access";
 import { watchingLabel, threadByline } from "@t3tools/client-runtime/state/thread-watches";
 import {
   readCanOperateThread,
@@ -12,9 +13,11 @@ import {
   useCanOperateThread,
 } from "~/state/multiplayer";
 import { threadWatches } from "~/state/threadWatches";
+import { useIsMarkedShared } from "~/state/threadSharing";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
 import { MemberPill } from "../multiplayer/MemberProfile";
+import { SharedThreadMark } from "../multiplayer/SharedThreadMark";
 import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
 import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
 import { discardComposerDraft } from "../../lib/discardComposerDraft";
@@ -981,6 +984,8 @@ type SidebarThreadRowProps = {
   onUnsnooze: (threadRef: ScopedThreadRef) => void;
   onUnpin: (threadRef: ScopedThreadRef) => void;
   onAcknowledgeWoke: (threadRef: ScopedThreadRef, visitedAt: string) => void;
+  /** Makes the environment a button. Left out, it is only shown. */
+  onOpenEnvironment?: ((environmentId: EnvironmentId) => void) | undefined;
   onFileDropThreads?: ((threadRef: ScopedThreadRef, files: File[]) => void) | undefined;
   /** A sample row in the layout editor: no live git, pull request or issue lookups, no hover card. */
   preview?: boolean | undefined;
@@ -1071,6 +1076,11 @@ export function FollowedThreadLines({
             onClick={() => target && open(scopeThreadRef(target.environmentId, target.id))}
           >
             <Link2Icon className="size-3.5 shrink-0" aria-hidden />
+            {target ? (
+              <FollowedThreadSharedMark
+                threadRef={scopeThreadRef(target.environmentId, target.id)}
+              />
+            ) : null}
             <span dir="auto" className="truncate">
               {followedThreadLabel(line, gt`Untitled thread`)}
             </span>
@@ -1078,6 +1088,50 @@ export function FollowedThreadLines({
         );
       })}
     </div>
+  );
+}
+
+function FollowedThreadSharedMark({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+  return useIsMarkedShared(threadRef) ? <SharedThreadMark /> : null;
+}
+
+/** The environment of a row, which opens its page. The row's other gestures stay off it. */
+function RowEnvironmentButton(props: {
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+  /** The name is on the row, so it needs no tooltip. */
+  readonly named: boolean;
+  readonly className?: string;
+  readonly onOpen: (environmentId: EnvironmentId) => void;
+  readonly children: ReactNode;
+}) {
+  const gt = useGT();
+  return (
+    <SharedTooltipTrigger
+      render={
+        <button
+          type="button"
+          aria-label={gt`View environment ${{ environment: props.label }}`}
+          className={cn(
+            // The hit area reaches the neighboring items without moving them.
+            "relative cursor-pointer items-center rounded-sm outline-none after:absolute after:-inset-x-1.5 after:-inset-y-1 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring hover:[&_svg]:text-foreground",
+            props.className,
+          )}
+          onPointerDown={(event) => event.stopPropagation()}
+          onKeyDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            props.onOpen(props.environmentId);
+          }}
+        />
+      }
+      side="top"
+      label={props.label}
+      disabled={props.named}
+    >
+      {props.children}
+    </SharedTooltipTrigger>
   );
 }
 
@@ -1101,6 +1155,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     onUnsnooze,
     onUnpin,
     onAcknowledgeWoke,
+    onOpenEnvironment,
     readOpensPullRequestsInRightPanel,
     renamingTitle,
     thread,
@@ -1109,6 +1164,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   } = props;
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
   const { readOnly, watching, prefix, pill } = useThreadByline(threadRef);
+  const isShared = useIsMarkedShared(props.preview ? null : threadRef);
   const links = useAtomValue(followedThreadLines(props.preview ? null : threadRef));
   const linkedRows = links.length ? (
     <FollowedThreadLines lines={links} open={onThreadActivate} />
@@ -1424,7 +1480,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     ) : null;
 
   const accessibility = resolveSidebarRowAccessibility({
-    title: (watching ? messages(watchingLabel) + ", " : "") + prefix + thread.title,
+    title:
+      (watching ? messages(watchingLabel) + ", " : "") +
+      (isShared ? messages(SHARED_THREAD) + ", " : "") +
+      prefix +
+      thread.title,
     statusLabel: pendingSync ? gt`Pending` : (topStatus?.label ?? null),
     projectDisplayName: props.projectDisplayName,
     isActive: props.isActive,
@@ -1448,7 +1508,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const displayTitle =
     (pill ? "" : prefix) + (resolvedAvatar ? resolvedAvatar.displayTitle : thread.title);
   const effectiveRecede = props.statusDimmed !== undefined ? props.statusDimmed : shouldRecede;
-  const title = isRenaming ? (
+  const titleText = isRenaming ? (
     <ThreadRenameInput
       title={renamingTitle}
       onTitleChange={onRenameTitleChange}
@@ -1507,6 +1567,17 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           <ActivityShimmerOverlay className="truncate">{displayTitle}</ActivityShimmerOverlay>
         ) : null}
       </span>
+    </>
+  );
+
+  const sharedMark = isShared ? (
+    // Slim and folder rows space their items wider than the mark sits from its title.
+    <SharedThreadMark {...(variant === "card" ? {} : { className: "-me-1" })} />
+  ) : null;
+  const title = (
+    <>
+      {sharedMark}
+      {titleText}
     </>
   );
 
@@ -1654,7 +1725,17 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     />
   ) : null;
   const compactEnvironment =
-    props.environmentLabel === null ? null : (
+    props.environmentLabel === null ? null : onOpenEnvironment ? (
+      <RowEnvironmentButton
+        environmentId={thread.environmentId}
+        label={props.environmentLabel}
+        named={false}
+        className="inline-flex shrink-0"
+        onOpen={onOpenEnvironment}
+      >
+        {environmentIcon}
+      </RowEnvironmentButton>
+    ) : (
       <SharedTooltipTrigger
         render={
           <span
@@ -1668,6 +1749,15 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       >
         {environmentIcon}
       </SharedTooltipTrigger>
+    );
+  const namedEnvironment =
+    props.environmentLabel === null ? null : (
+      <>
+        {environmentIcon}
+        <span className="min-w-0 truncate" dir={textDirection(props.environmentLabel)}>
+          {props.environmentLabel}
+        </span>
+      </>
     );
   const worktreePath = props.project?.isScratch
     ? null
@@ -1757,8 +1847,20 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         ) : null;
       case "environment":
         if (props.environmentLabel === null) return null;
-        return token.form === "compact" ? (
-          compactEnvironment
+        if (token.form === "compact") return compactEnvironment;
+        return onOpenEnvironment ? (
+          <RowEnvironmentButton
+            environmentId={thread.environmentId}
+            label={props.environmentLabel}
+            named
+            className={cn(
+              "flex gap-1.5 text-secondary-label text-xs",
+              sidebarRowItemFlexClassName(token, titleStretches),
+            )}
+            onOpen={onOpenEnvironment}
+          >
+            {namedEnvironment}
+          </RowEnvironmentButton>
         ) : (
           <span
             className={cn(
@@ -1766,10 +1868,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               sidebarRowItemFlexClassName(token, titleStretches),
             )}
           >
-            {environmentIcon}
-            <span className="min-w-0 truncate" dir={textDirection(props.environmentLabel)}>
-              {props.environmentLabel}
-            </span>
+            {namedEnvironment}
           </span>
         );
       case "branch":
@@ -2521,8 +2620,13 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
     props.thread;
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
   const { watching, prefix, pill } = useThreadByline(threadRef);
+  const isShared = useIsMarkedShared(threadRef);
   const accessibility = resolveSidebarRowAccessibility({
-    title: (watching ? messages(watchingLabel) + ", " : "") + prefix + thread.title,
+    title:
+      (watching ? messages(watchingLabel) + ", " : "") +
+      (isShared ? messages(SHARED_THREAD) + ", " : "") +
+      prefix +
+      thread.title,
     statusLabel: null,
     projectDisplayName: props.projectDisplayName,
     isActive: props.isRouteActive,
@@ -2706,6 +2810,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="flex min-w-0 items-center gap-2.5">
             {pill}
+            {isShared ? <SharedThreadMark className="-me-1" /> : null}
             <span
               ref={isRegeneratingTitle ? observeVisibleAnimation : undefined}
               className={cn(

@@ -110,6 +110,11 @@ const BADGE_PRESSABLE_LAYOUT = {
   marginRight: -10,
   padding: 10,
 };
+const SHARED_MARK_LAYOUT = {
+  height: TITLE_LINE_HEIGHT,
+  flexShrink: 0,
+  justifyContent: "center",
+} as const;
 const FADE_OPACITY = 0.55;
 const FADE_STYLE = { opacity: FADE_OPACITY } as const;
 const HIGHLIGHTED_TITLE_LAYOUT = {
@@ -169,7 +174,8 @@ export interface ThreadRowItemContent {
   readonly tone?: { readonly foreground: string; readonly tertiary: string; readonly time: string };
   readonly environmentId: EnvironmentId;
   readonly title: string;
-  readonly ownerPill?: ReactNode;
+  /** Whose thread it is, or the mark of a shared one. */
+  readonly beforeTitle?: ReactNode;
   readonly titleColor?: string;
   readonly titleDimmed?: boolean;
   /** The list's search; the title shows its matches bold. */
@@ -238,11 +244,20 @@ function WorktreeIcon(props: {
   );
 }
 
-export function withOwnerPill(pill: ReactNode, title: ReactNode) {
-  if (!pill) return title;
+/** Directly left of the title of a thread other people can see. */
+export function SharedThreadMark(props: { readonly color: string; readonly opacity?: number }) {
+  return (
+    <View layout={SHARED_MARK_LAYOUT}>
+      <Icon name="person.2" size={14} color={props.color} opacity={props.opacity ?? 1} />
+    </View>
+  );
+}
+
+export function withBeforeTitle(before: ReactNode, title: ReactNode) {
+  if (!before) return title;
   return (
     <View layout={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
-      {pill}
+      {before}
       <View layout={{ flexShrink: 1 }}>{title}</View>
     </View>
   );
@@ -265,8 +280,8 @@ export function renderThreadRowToken(
     case "title": {
       const parts = searchTitleParts(content.title, content.searchQuery);
       if (parts !== null) {
-        return withOwnerPill(
-          content.ownerPill,
+        return withBeforeTitle(
+          content.beforeTitle,
           <HighlightedTitle
             parts={parts}
             color={foreground}
@@ -274,8 +289,8 @@ export function renderThreadRowToken(
           />,
         );
       }
-      return withOwnerPill(
-        content.ownerPill,
+      return withBeforeTitle(
+        content.beforeTitle,
         <Text
           fontSize={16}
           lineHeight={TITLE_LINE_HEIGHT}
