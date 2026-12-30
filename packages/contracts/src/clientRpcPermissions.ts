@@ -14,6 +14,7 @@ import {
   mcpClientScopes,
 } from "./auth.ts";
 import { PeerLinkLinkPairingInput } from "./peerLink.ts";
+import { THREAD_ACCESS_ACTIONS } from "./multiplayer.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { WS_METHODS } from "./rpc.ts";
 
@@ -126,6 +127,14 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 
+const actionType = (input: unknown) =>
+  typeof input === "object" && input !== null && "type" in input ? input.type : undefined;
+
+/** What someone invited to single threads may still do; the server checks the thread. */
+export const isInvitedAction = (method: string, input: unknown): boolean =>
+  method === WS_METHODS.multiplayerRun &&
+  (actionType(input) === "thread.watch" || actionType(input) === "link.begin");
+
 const decodePrepareThread = Schema.decodeUnknownSync(GitPreparePullRequestThreadInput);
 const decodeStackedAction = Schema.decodeUnknownSync(GitRunStackedActionInput);
 const decodeLinkPairing = Schema.decodeUnknownSync(PeerLinkLinkPairingInput);
@@ -151,6 +160,13 @@ export function clientRpcRequiredScopes(
   if (method === WS_METHODS.peerLinksPairLink && input !== undefined) {
     const held = mcpClientScopes(decodeLinkPairing(input).access);
     return [AuthAccessWriteScope, ...held];
+  }
+  // Letting someone into a thread is the same bar, whichever way they come.
+  if (
+    method === WS_METHODS.multiplayerRun &&
+    THREAD_ACCESS_ACTIONS.some((type) => type === actionType(input))
+  ) {
+    return [AuthAccessWriteScope, AuthOrchestrationReadScope];
   }
   if (method === WS_METHODS.guestShareCreate) {
     return [AuthAccessWriteScope, AuthOrchestrationReadScope];

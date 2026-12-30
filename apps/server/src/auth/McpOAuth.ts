@@ -664,6 +664,7 @@ export const layerMcpClientAuthenticator = Layer.effect(
                   access: client.access,
                   linked: client.peerLink,
                   linkExpiresAt: client.linkExpiresAt,
+                  ...(client.onlyThreads === undefined ? {} : { onlyThreads: client.onlyThreads }),
                   ...(client.peerLink ? {} : { hostedAppUrl: threadLinkOrigin(request) }),
                 },
                 capabilities: new Set<McpInvocationContext.McpCapability>([

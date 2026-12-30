@@ -15,17 +15,21 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as HttpClientError from "effect/http/HttpClientError";
 
+import { recallInvited } from "@t3tools/client-runtime/state/multiplayer";
 import {
+  buildThreadInviteUrl,
   COMMONS_LINK_PATH,
   COMMONS_SIGN_IN_CODE,
   getPairingTokenFromUrl,
   isMarkedCommonsLink,
+  isThreadInviteToken,
   stripPairingTokenFromUrl as stripPairingTokenUrl,
 } from "@t3tools/shared/remote";
 
 import { PrimaryEnvironmentHttpClient } from "./httpClient";
 import { readDesktopPrimaryBearerToken } from "./desktopAuth";
 import { runPrimaryHttp } from "../../lib/runtime";
+import { multiplayerMemory } from "../../multiplayerMemory";
 import { getMessages, msg } from "gt-react";
 
 const PrimaryEnvironmentRequestOperation = Schema.Literals([
@@ -148,6 +152,10 @@ type ServerAuthGateState =
       errorMessage?: string;
       /** This page's link leads into a commons, and waits until its person says where to use it. */
       commons?: CommonsLink;
+      /** This page's link invites someone to one thread, and waits in the same way. */
+      threadInvite?: CommonsLink;
+      /** All this browser had here was such an invitation, and it no longer works. */
+      accessEnded?: boolean;
     };
 
 let bootstrapPromise: Promise<ServerAuthGateState> | null = null;
@@ -372,6 +380,7 @@ type WaitingLink = Omit<CommonsLink, "joined">;
 /** A link that only its person may use up, by saying where. */
 async function readWaitingLink(): Promise<{
   readonly commons?: WaitingLink;
+  readonly threadInvite?: WaitingLink;
 } | null> {
   const url = new URL(window.location.href);
   const token = getPairingTokenFromUrl(url);
@@ -393,11 +402,20 @@ async function readWaitingLink(): Promise<{
       : null;
   }
   const { commons, label: name } = await fetchEnvironmentDescriptor();
+  if (isThreadInviteToken(token)) {
+    return { threadInvite: { name, token, url: buildThreadInviteUrl(url.origin, token) } };
+  }
   // The link says so itself where the server is from before `commons`.
   return commons === true || isMarkedCommonsLink(url)
     ? { commons: { name, token, url: memberPairingUrl(url.origin, token) } }
     : null;
 }
+
+const hadOnlyInvitations = () =>
+  fetchEnvironmentDescriptor().then(
+    ({ environmentId }) => recallInvited(multiplayerMemory.read(environmentId)) !== null,
+    () => false,
+  );
 
 async function bootstrapServerAuth(urlCredential: string | null): Promise<ServerAuthGateState> {
   const currentSession = await fetchSessionState();
@@ -410,6 +428,7 @@ async function bootstrapServerAuth(urlCredential: string | null): Promise<Server
     return {
       status: "requires-auth",
       auth: currentSession.auth,
+      ...((await hadOnlyInvitations()) ? { accessEnded: true } : {}),
     };
   }
 
@@ -449,11 +468,12 @@ export async function resolveInitialServerAuthGateState(): Promise<ServerAuthGat
   const waiting = await readWaitingLink();
   if (waiting !== null) {
     const { auth, authenticated: joined } = await fetchSessionState();
-    const { commons } = waiting;
+    const { commons, threadInvite } = waiting;
     return {
       status: "requires-auth",
       auth,
       ...(commons === undefined ? {} : { commons: { ...commons, joined } }),
+      ...(threadInvite === undefined ? {} : { threadInvite: { ...threadInvite, joined } }),
     };
   }
 

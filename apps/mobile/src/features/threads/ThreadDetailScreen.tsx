@@ -27,6 +27,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as Dialog from "../../components/ui/Dialog";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
+import { useIsInvited } from "../../state/invitations";
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
 import { createThreadVisitTracker } from "@t3tools/client-runtime/state/thread-visits";
@@ -193,6 +194,7 @@ import { environmentCatalog } from "../../connection/catalog";
 import { useThreadDevicePreviewCount } from "../../state/device";
 import { ThreadBrowserFloat } from "../browser/ThreadBrowserFloat";
 import { JoinBar } from "../multiplayer/JoinBar";
+import { InvitedBar } from "../multiplayer/InvitedBar";
 import { useOtherPersonsThread } from "../multiplayer/useMultiplayer";
 import { previewEnvironment, useThreadServerBrowserTabCount } from "../../state/preview";
 import { useHtmlRenderTheme } from "./HtmlRenderWebView";
@@ -285,7 +287,6 @@ import { WorkspaceMutationIdProvider } from "./WorkspaceMutationIdProvider";
 import { useThreadHasSubagents } from "./ThreadAgentsSheet";
 import { ComposerQueuedEditBanner } from "./ComposerQueuedEdit";
 import { useThreadQueuedCount } from "./ThreadQueueControl";
-import { ThreadGuestShareBar } from "./ThreadGuestShareBar";
 import { ThreadSideChatsRow } from "./ThreadSideChatsRow";
 import { ReadAloudBar } from "../read-aloud/ReadAloudBar";
 import type { ThreadContentPresentation } from "./threadContentPresentation";
@@ -781,18 +782,21 @@ function ThreadDetailBody(
   const openAtLastUserMessage = AsyncResult.isSuccess(preferences)
     ? preferences.value.openThreadsAtLastUserMessage === true
     : false;
-  const queuedCount = useThreadQueuedCount(props.selectedThreadDetailRef);
-  const hasSubagents = useThreadHasSubagents(props.selectedThreadDetailRef);
-  const activeAgentCount = useAtomValue(threadActiveAgentCountAtom(props.selectedThreadDetailRef));
+  const isInvited = useIsInvited(props.environmentId);
+  // Other threads and the queue are outside a single-thread invitation.
+  const agentThreadRef = isInvited ? null : props.selectedThreadDetailRef;
+  const queuedCount = useThreadQueuedCount(agentThreadRef);
+  const hasSubagents = useThreadHasSubagents(agentThreadRef);
+  const activeAgentCount = useAtomValue(threadActiveAgentCountAtom(agentThreadRef));
   const workflowAgents = useAtomValue(
-    props.selectedThreadDetailRef === null
+    agentThreadRef === null
       ? NO_WORKFLOW_AGENTS_ATOM
-      : environmentThreadDetails.workflowAgentCountsAtom(props.selectedThreadDetailRef),
+      : environmentThreadDetails.workflowAgentCountsAtom(agentThreadRef),
   );
   const defaultComposerEditorRef = useRef<ComposerEditorHandle>(null);
   const composerEditorRef = props.draftMode?.editorRef ?? defaultComposerEditorRef;
   const isProviderSubagent = isProviderNativeSubagentThread(props.selectedThread.source);
-  const readOnly = otherPerson !== null;
+  const readOnly = isInvited || otherPerson !== null;
   const hasNoComposer = isProviderSubagent || readOnly;
   const runningCaptain = useAtomValue(
     props.selectedThreadDetailRef === null
@@ -2239,30 +2243,30 @@ function ThreadDetailBody(
                     >
                       <ThreadHandoffCard thread={props.selectedThread} />
                     </View>
-                    <UsageLimitRecoveryCard
-                      key={props.selectedThread.latestRun?.runId}
-                      thread={props.selectedThread}
-                      environmentId={props.environmentId}
-                    />
-                    {!isCaptain ? (
-                      <ChildThreadApprovals
-                        threadRef={props.selectedThreadDetailRef}
-                        maxHeight={pendingUserInputMaxHeight}
-                      />
-                    ) : props.selectedThreadDetailRef !== null &&
-                      props.activePendingUserInput === null ? (
-                      // The captain's own question takes the composer's place, so its threads' wait.
-                      <CaptainRequests
-                        threadRef={props.selectedThreadDetailRef}
-                        maxHeight={pendingUserInputMaxHeight}
-                        iconColor={themeVariables["--color-icon-subtle"]}
-                        onInputFocusChange={handleOwnedInputFocusChange}
-                      />
-                    ) : null}
-                    <ThreadGuestShareBar
-                      threadRef={props.selectedThreadDetailRef}
-                      canOperateThread={props.canOperateThread}
-                    />
+                    {readOnly ? null : (
+                      <>
+                        <UsageLimitRecoveryCard
+                          key={props.selectedThread.latestRun?.runId}
+                          thread={props.selectedThread}
+                          environmentId={props.environmentId}
+                        />
+                        {!isCaptain ? (
+                          <ChildThreadApprovals
+                            threadRef={props.selectedThreadDetailRef}
+                            maxHeight={pendingUserInputMaxHeight}
+                          />
+                        ) : props.selectedThreadDetailRef !== null &&
+                          props.activePendingUserInput === null ? (
+                          // The captain's own question takes the composer's place, so its threads' wait.
+                          <CaptainRequests
+                            threadRef={props.selectedThreadDetailRef}
+                            maxHeight={pendingUserInputMaxHeight}
+                            iconColor={themeVariables["--color-icon-subtle"]}
+                            onInputFocusChange={handleOwnedInputFocusChange}
+                          />
+                        ) : null}
+                      </>
+                    )}
                     {props.sideChats?.length ? (
                       <ThreadSideChatsRow
                         sideChats={props.sideChats}
@@ -2423,6 +2427,7 @@ function ThreadDetailBody(
                         paddingBottom: composerBottomInset + 6,
                       }}
                     >
+                      {otherPerson !== null && !isInvited ? (
                         <JoinBar
                           name={otherPerson.name}
                           threadRef={{
@@ -2430,6 +2435,15 @@ function ThreadDetailBody(
                             threadId: props.selectedThread.id,
                           }}
                         />
+                      ) : (
+                        <InvitedBar
+                          threadRef={{
+                            environmentId: props.environmentId,
+                            threadId: props.selectedThread.id,
+                          }}
+                          connected={props.connectionStateLabel === "connected"}
+                        />
+                      )}
                     </View>
                   ) : isProviderSubagent ? (
                     <View

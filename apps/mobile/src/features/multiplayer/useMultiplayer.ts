@@ -1,4 +1,3 @@
-import { useOwn } from "../../state/invitations";
 import { threadWatches } from "../../state/threadWatches";
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -34,6 +33,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import { environmentCatalog } from "../../connection/catalog";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { environmentThreadShells, multiplayerEnvironment } from "../../state/threads";
+import { invitations, useIsInvited, useOwn } from "../../state/invitations";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { idleThreadShell, myThreads, type SharedEnvironments } from "./otherPeople";
 
@@ -56,6 +56,10 @@ export const useHasSharedEnvironment = () => useAtomValue(sharedEnvironmentsAtom
 export const useMultiplayer = (environmentId: EnvironmentId | null) =>
   useAtomValue(environmentId === null ? NOTHING : multiplayerEnvironment.stateAtom(environmentId));
 
+/** Only this person's own agents wait on them. */
+export const useMyThreads = (threads: ReadonlyArray<EnvironmentThreadShell>) =>
+  myThreads(useAtomValue(sharedEnvironmentsAtom), useOwn(threads));
+
 export const useSharedTimeline = (ref: ScopedThreadRef | null) =>
   useAtomValue(ref === null ? NO_ENTRIES : multiplayerEnvironment.timelineAtom(ref));
 
@@ -66,10 +70,16 @@ export function useOtherPersonsThread(ref: ScopedThreadRef | null): Member | nul
   return state === null || id === null ? null : (memberOf(state, id) ?? null);
 }
 
+export function useIsSomeoneElses(ref: ScopedThreadRef | null): boolean {
+  const isInvited = useIsInvited(ref?.environmentId ?? null);
+  return useOtherPersonsThread(ref) !== null || isInvited;
+}
+
 /** The same for a notification's link, `/threads/<environment>/<thread>`. */
 export function isOthersThreadLink(link: string): boolean {
   const [, , environmentId = "", threadId = ""] = link.split("/").map(decodeURIComponent);
   const id = EnvironmentId.make(environmentId);
+  if (appAtomRegistry.get(invitations.environmentsAtom).has(id)) return true;
   const state = appAtomRegistry.get(sharedEnvironmentsAtom).get(id);
   return (
     state !== undefined &&
@@ -120,11 +130,4 @@ export function useMultiplayerAction(environmentId: EnvironmentId) {
     }
     return null;
   };
-}
-
-export const useMyThreads = (threads: ReadonlyArray<EnvironmentThreadShell>) =>
-  myThreads(useAtomValue(sharedEnvironmentsAtom), useOwn(threads));
-
-export function useIsSomeoneElses(ref: ScopedThreadRef | null): boolean {
-  return useOtherPersonsThread(ref) !== null;
 }

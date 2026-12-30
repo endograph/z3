@@ -211,10 +211,11 @@ import {
   useEnvironmentsWithScope,
 } from "../state/session";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
-import { openGuestShareDialog } from "./chat/guestShareDialogState";
+import { canShareThreadAtom } from "../state/threadSharing";
+import { shareThreadDialog } from "./multiplayer/shareThreadDialogState";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { canMoveThreadWorkspace, openThreadWorkspaceDialog } from "../state/threadWorkspace";
+import { SharedWithYou } from "./multiplayer/Watching";
 import { changeWatch, readWatching, threadWatches } from "../state/threadWatches";
 import { followThreadDialog, readCanFollow } from "../state/threadFollows";
 import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHandoff";
@@ -316,6 +317,7 @@ import {
   holdsOlderSettled,
   readCanOperateThread,
   readIsSomeoneElses,
+  useHasOnlyInvitations,
   useSharedEnvironmentIds,
 } from "../state/multiplayer";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
@@ -2781,10 +2783,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         event.activatorEvent instanceof PointerEvent ? event.activatorEvent.clientY : null,
     });
   };
+  const hasOnlyInvitations = useHasOnlyInvitations();
   const hasProjectFolders = projectFolders !== null && projectFolders.length > 0;
   // Subscribe to draft content only when an otherwise empty sidebar could toggle its empty state.
   const canShowEmptyState =
     showThreadList &&
+    !hasOnlyInvitations &&
     draftIds.length === 0 &&
     !hasProjectFolders &&
     pinnedThreads.length +
@@ -3895,6 +3899,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 isRunning: !threadRuntimeCanArchive(thread.runtime),
                 hasCompletedRun: canMarkLatestRunUnread(thread.latestRun, thread.source),
                 canToggleUnread,
+                canShare: appAtomRegistry.get(canShareThreadAtom(threadRef.environmentId)),
                 watching: readWatching(threadRef),
                 canFollow: readCanFollow(threadRef),
                 canMoveWorkspace: canMoveThreadWorkspace(thread),
@@ -4060,9 +4065,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           case "follow":
             followThreadDialog.open(threadRef);
             return;
+          case "share":
+            shareThreadDialog.open(threadRef);
             return;
-          case "share-guest":
-            openGuestShareDialog(threadRef);
             return;
           case "move-workspace":
             openThreadWorkspaceDialog(threadRef, "project");

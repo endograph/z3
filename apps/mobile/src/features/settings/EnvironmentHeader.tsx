@@ -183,7 +183,7 @@ function StatusLine({ presentation, access, retryAt }: HeaderProps) {
   const waiting = entry.enabled && !access.connected && retryAt !== null;
   const nowMs = useNowSecondMs(waiting);
   const line = environmentPageLine(
-    presentation,
+    { ...presentation, accessEnded: access.accessEnded },
     access.route,
     waiting ? Math.ceil((retryAt - nowMs) / 1000) : null,
     m,

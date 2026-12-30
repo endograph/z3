@@ -41,6 +41,7 @@ import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { serverEnvironment } from "../../state/server";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { useIsInvited } from "../../state/invitations";
 import { useMultiplayer } from "../multiplayer/useMultiplayer";
 import { peerLinkEnvironment } from "../../state/peerLinks";
 import { environmentPresentations } from "../../state/presentation";
@@ -177,9 +178,11 @@ function Environment({ presentation }: { readonly presentation: EnvironmentPrese
 
   const canReadLinks = useEnvironmentScope(environmentId, AuthAccessReadScope);
   const offersLinks = canReadLinks && offersLinkedEnvironments(serverConfig);
+  // For someone invited to a thread here, only the connection is theirs to manage.
+  const isInvited = useIsInvited(environmentId);
   const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
   const isCommons = useMultiplayer(environmentId) !== null;
-  const offer = update.offer;
+  const offer = isInvited ? null : update.offer;
   const pressOffer = () => {
     if (offer === null) return;
     const { targetVersion, problem } = offer;
@@ -219,7 +222,7 @@ function Environment({ presentation }: { readonly presentation: EnvironmentPrese
         onPress={() => navigation.navigate("SettingsEnvironmentDiagnosis", { environmentId })}
       />,
     );
-  } else if (error !== null && entry.enabled && !connected && !outdated) {
+  } else if (error !== null && entry.enabled && !connected && !outdated && !access.accessEnded) {
     const title = unsupported
       ? gt`Client not supported`
       : awaitingApproval
@@ -324,7 +327,7 @@ function Environment({ presentation }: { readonly presentation: EnvironmentPrese
             }
           />
         </SettingsSection>
-        {isCommons ? (
+        {isCommons && !isInvited ? (
           <SettingsSection separated>
             <ListRow
               icon="person.badge.plus"
@@ -348,17 +351,19 @@ function Environment({ presentation }: { readonly presentation: EnvironmentPrese
             ))}
           </SettingsSection>
         ) : null}
-        <EnvironmentRoutesSection
-          presentation={presentation}
-          active={access.route}
-          failure={state.lastFailure}
-          onDragging={setDraggedRoute}
-          onOpen={(routeId) =>
-            navigation.navigate("SettingsEnvironmentRoute", { environmentId, routeId })
-          }
-          onAdd={() => navigation.navigate("SettingsEnvironmentNew", { routeFor: environmentId })}
-        />
-        {connected && (offersLinks || update.version !== null) ? (
+        {isInvited ? null : (
+          <EnvironmentRoutesSection
+            presentation={presentation}
+            active={access.route}
+            failure={state.lastFailure}
+            onDragging={setDraggedRoute}
+            onOpen={(routeId) =>
+              navigation.navigate("SettingsEnvironmentRoute", { environmentId, routeId })
+            }
+            onAdd={() => navigation.navigate("SettingsEnvironmentNew", { routeFor: environmentId })}
+          />
+        )}
+        {!isInvited && connected && (offersLinks || update.version !== null) ? (
           <SettingsSection separated>
             {offersLinks ? (
               <LinkedEnvironmentsRow

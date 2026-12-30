@@ -4,10 +4,11 @@ import * as Atom from "effect/reactivity/Atom";
 
 import { environmentCatalog } from "../connection/catalog";
 import { launchFreshAtom } from "./launch-fresh";
-import { environmentServerConfigsAtom, serverEnvironment } from "./server";
+import { environmentServerConfigsAtom } from "./server";
 import { environmentSession } from "./session";
 import { createThreadRowPermissionsAtom } from "./thread-row-permissions";
 import { threadHandoffEnvironment } from "./threadHandoff";
+import { canShareThreadAtom } from "./threadSharing";
 
 const enabledEnvironmentIdsAtom = Atom.make((get) =>
   Array.from(enabledEnvironmentIds(get(environmentCatalog.catalogValueAtom))),
@@ -20,7 +21,7 @@ export const threadRowPermissionsAtom = groupUpdates(
     environmentIdsAtom: enabledEnvironmentIdsAtom,
     configsAtom: environmentServerConfigsAtom,
     sessionStateAtom: environmentSession.sessionStateAtom,
-    guestSharePermissionAtom: serverEnvironment.createGuestShare.permissionAtom,
+    canShareThreadAtom,
     moveThreadPermissionAtom: threadHandoffEnvironment.start.permissionAtom,
   }),
 );
