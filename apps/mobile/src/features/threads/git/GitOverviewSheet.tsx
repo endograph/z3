@@ -4,6 +4,7 @@ import {
   type GitActionRequestInput,
   buildMenuItems,
   getGitActionDisabledReason,
+  hubPushNote,
   requiresDefaultBranchConfirmation,
 } from "@t3tools/client-runtime/state/vcs";
 import type { ThreadRepositorySection } from "@t3tools/client-runtime/state/thread-repositories";
@@ -374,6 +375,7 @@ function GitOverviewSheetContent(props: GitOverviewSheetProps) {
   };
 
   const behindCount = gitStatus.data?.behindCount ?? 0;
+  const pushNote = canWriteSourceControl ? hubPushNote(gitStatus.data, m) : null;
 
   const openReview = () => {
     const repositoryPath = repository?.key;
@@ -454,7 +456,7 @@ function GitOverviewSheetContent(props: GitOverviewSheetProps) {
       ) : null}
 
       {sheetMenuItems.length > 0 || behindCount > 0 ? (
-        <ListSection>
+        <ListSection {...(pushNote === null ? {} : { footer: pushNote })}>
           {sheetMenuItems.map(({ item, disabledReason }) => (
             <ListRow
               key={`${item.id}-${item.label}`}

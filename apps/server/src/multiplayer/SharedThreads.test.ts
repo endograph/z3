@@ -1,21 +1,33 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import { CommandId, EnvironmentId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import {
+  CommandId,
+  EnvironmentId,
+  MessageId,
+  ProjectId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import { MemberId, OWNER_MEMBER_ID } from "@t3tools/contracts/multiplayer";
 import type { OrchestrationV2ServerCommand } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { expect, it } from "@effect/vitest";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
+import * as ServerConfig from "../config.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadFollows from "../orchestration-v2/ThreadFollows.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as ProviderSessionManager from "../orchestration-v2/ProviderSessionManager.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { runAs } from "./CurrentPerson.ts";
 import * as MultiplayerStore from "./MultiplayerStore.ts";
@@ -307,4 +319,67 @@ it.effect(
       expect(yield* store.watches(bob)).toEqual([]);
       yield* Effect.flip(change("watch", 0));
     }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("tells agents of a project from Z3's git bridge that its origin is not a forge", () =>
+  Effect.gen(function* () {
+    const { store } = yield* setUp;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const { stateDir } = yield* ServerConfig.ServerConfig;
+    const prompts: string[] = [];
+    // What a new agent in the thread is sent for two prompts.
+    const promptsOfNewAgent = Effect.gen(function* () {
+      const runtime = {
+        startTurn: ({ message }: ProviderAdapter.ProviderAdapterTurnInput) =>
+          Effect.sync(() => void prompts.push(message.text)),
+      } as unknown as ProviderAdapter.ProviderAdapterSessionRuntime;
+      const sessions = yield* Layer.build(
+        // The orchestrator above has its own already, which building would return.
+        Layer.fresh(SharedThreads.layerSessions).pipe(
+          Layer.provide(
+            Layer.succeed(ProviderSessionManager.ProviderSessionManagerV2, {
+              open: () => Effect.succeed(runtime),
+            } as unknown as ProviderSessionManager.ProviderSessionManagerV2["Service"]),
+          ),
+        ),
+      );
+      const session = yield* Context.get(
+        sessions,
+        ProviderSessionManager.ProviderSessionManagerV2,
+      ).open({ threadId: plan, modelSelection } as Parameters<
+        ProviderSessionManager.ProviderSessionManagerV2["Service"]["open"]
+      >[0]);
+      for (const text of ["First", "Second"])
+        yield* session.startTurn({
+          threadId: plan,
+          appThread: { projectId: ProjectId.make("project") },
+          message: { text },
+        } as ProviderAdapter.ProviderAdapterTurnInput);
+      return prompts.splice(0);
+    });
+
+    expect(yield* promptsOfNewAgent).toEqual(["First", "Second"]);
+    yield* fs.makeDirectory(path.join(stateDir, "peer-git-hubs", "project.git"), {
+      recursive: true,
+    });
+    expect(yield* promptsOfNewAgent).toEqual([
+      `${SharedThreads.HUB_INSTRUCTIONS}\n\nFirst`,
+      "Second",
+    ]);
+    yield* store.setInstructions("Be kind.");
+    const [first, second] = yield* promptsOfNewAgent;
+    expect(first).toMatch(/Be kind\.[^]*<git_bridge>[^]*First$/);
+    expect(second).toBe("Second");
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      Layer.mergeAll(
+        layerTest,
+        ServerConfig.layerTest(process.cwd(), { prefix: "t3-shared-threads-" }).pipe(
+          Layer.provideMerge(NodeServices.layer),
+        ),
+      ),
+    ),
+  ),
 );

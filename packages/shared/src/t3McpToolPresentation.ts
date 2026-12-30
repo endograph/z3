@@ -49,6 +49,8 @@ export type T3McpToolSummaryAction =
   | "project-create"
   | "project-update"
   | "project-delete"
+  | "git-bridge-send"
+  | "git-bridge-receive"
   | "project-clone"
   | "environment-read"
   | "environment-links"
@@ -502,6 +504,11 @@ const T3_MCP_TOOL_DEFINITIONS = {
   t3_project_create: tool(["Register", "Registering", "Registered", "a project"], "project-create"),
   t3_project_update: tool(["Update", "Updating", "Updated", "a project"], "project-update"),
   t3_project_delete: tool(["Delete", "Deleting", "Deleted", "a project"], "project-delete"),
+  t3_git_bridge_send: tool(["Send", "Sending", "Sent", "a branch to a commons"], "git-bridge-send"),
+  t3_git_bridge_receive: tool(
+    ["Receive", "Receiving", "Received", "a branch for review"],
+    "git-bridge-receive",
+  ),
   t3_project_clone: tool(["Clone", "Cloning", "Cloned", "a repository"], "project-clone"),
   t3_attachment_prepare_upload: tool(
     ["Prepare", "Preparing", "Prepared", "an attachment upload"],

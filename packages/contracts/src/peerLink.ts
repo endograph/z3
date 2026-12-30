@@ -4,6 +4,9 @@ import { AuthEnvironmentScope, AuthMcpClientAccess } from "./auth.ts";
 import {
   AuthSessionId,
   EnvironmentId,
+  ProjectId,
+  GitRefName,
+  NonNegativeInt,
   ThreadId,
   TrimmedNonEmptyString,
   TurnItemId,
@@ -374,3 +377,97 @@ export class ThreadHandoffError extends Schema.TaggedError<ThreadHandoffError>()
     cause: Schema.optionalKey(Schema.Defect()),
   },
 ) {}
+
+export const PEER_LINK_GIT_HUBS_ROUTE = "/api/link/git/hubs";
+export const PEER_LINK_GIT_HUB_MATERIALIZE_ROUTE = `${PEER_LINK_GIT_HUBS_ROUTE}/:projectId/materialize`;
+export const PEER_LINK_GIT_HUB_STREAM_ROUTE = `${PEER_LINK_GIT_HUBS_ROUTE}/:projectId/stream`;
+/** Absent from older commons. */
+export const PEER_LINK_GIT_HUB_CHECKOUT_ROUTE = `${PEER_LINK_GIT_HUBS_ROUTE}/:projectId/checkout`;
+
+// ProjectId alone accepts arbitrary text. Hub IDs also name a directory and a Git ref component.
+export const PeerGitProjectId = ProjectId.check(Schema.isPattern(/^[a-zA-Z0-9_-]{1,128}$/));
+export const isPeerGitProjectId = Schema.is(PeerGitProjectId);
+export const PeerGitHubInput = Schema.Struct({
+  projectId: Schema.optionalKey(PeerGitProjectId),
+  canonicalRemoteUrl: Schema.optionalKey(TrimmedNonEmptyString),
+  repoKey: Schema.optionalKey(TrimmedNonEmptyString),
+  objectFormat: Schema.Literals(["sha1", "sha256"]),
+  destinationPath: Schema.optionalKey(TrimmedNonEmptyString),
+  title: Schema.optionalKey(TrimmedNonEmptyString),
+});
+export type PeerGitHubInput = typeof PeerGitHubInput.Type;
+export const PeerGitHubResult = Schema.Struct({
+  projectId: PeerGitProjectId,
+  materialized: Schema.Boolean,
+});
+export type PeerGitHubResult = typeof PeerGitHubResult.Type;
+export const PeerGitMaterializeInput = Schema.Struct({ branch: GitRefName });
+export const PeerGitCheckoutStatus = Schema.Struct({
+  /** Commits on the checkout's branch that this branch on its hub lacks. Null when it has no such branch. */
+  unpushedCommits: Schema.NullOr(NonNegativeInt),
+});
+export type PeerGitCheckoutStatus = typeof PeerGitCheckoutStatus.Type;
+export const PeerGitService = Schema.Literals(["git-upload-pack", "git-receive-pack"]);
+export type PeerGitService = typeof PeerGitService.Type;
+
+const gitBridgeTarget = {
+  projectId: Schema.optionalKey(ProjectId),
+  linkedEnvironmentId: EnvironmentId.check(Schema.isPattern(/^[a-zA-Z0-9_-]{1,128}$/)),
+  linkedProjectId: Schema.optionalKey(PeerGitProjectId),
+};
+export const GitBridgeSendInput = Schema.Struct({
+  ...gitBridgeTarget,
+  branch: Schema.optionalKey(GitRefName),
+  targetBranch: Schema.optionalKey(GitRefName),
+  destinationPath: Schema.optionalKey(TrimmedNonEmptyString),
+  title: Schema.optionalKey(TrimmedNonEmptyString),
+});
+export type GitBridgeSendInput = typeof GitBridgeSendInput.Type;
+export const GitBridgeReceiveInput = Schema.Struct({
+  ...gitBridgeTarget,
+  branch: GitRefName,
+  baseRef: Schema.optionalKey(GitRefName),
+});
+export type GitBridgeReceiveInput = typeof GitBridgeReceiveInput.Type;
+const gitBridgeResult = {
+  linkedProjectId: PeerGitProjectId,
+  branch: GitRefName,
+  tipCommit: Schema.String,
+  /** The first few of `unreceivedBranchCount`: the commons chooses how many there are. */
+  unreceivedBranches: Schema.Array(Schema.String),
+  unreceivedBranchCount: NonNegativeInt,
+  warnings: Schema.Array(Schema.String),
+};
+export const GitBridgeSendResult = Schema.Struct({
+  ...gitBridgeResult,
+  seeded: Schema.Boolean,
+});
+export type GitBridgeSendResult = typeof GitBridgeSendResult.Type;
+export const GitBridgeReceiveResult = Schema.Struct({
+  ...gitBridgeResult,
+  localRef: Schema.String,
+  /** What the review leaves out because it is already here: refs, or the requested `baseRef`. */
+  comparedWith: Schema.Array(Schema.String),
+  mergeBase: Schema.String,
+  commitCount: Schema.Number,
+  commits: Schema.Array(Schema.String),
+  diffstat: Schema.String,
+  /** The first few of `flaggedFileCount`, with every kind of flagged file represented. */
+  flaggedFiles: Schema.Array(Schema.String),
+  flaggedFileCount: NonNegativeInt,
+  truncated: Schema.Boolean,
+  /** Beside the full review above, never instead of it. Absent on the first receive. */
+  sinceLastReceive: Schema.optionalKey(
+    Schema.Struct({
+      previousTip: Schema.String,
+      historyRewritten: Schema.Boolean,
+      newCommitCount: NonNegativeInt,
+      newCommits: Schema.Array(Schema.String),
+      /** Commits of the previous tip that the branch no longer has. */
+      droppedCommitCount: NonNegativeInt,
+      diffstat: Schema.String,
+    }),
+  ),
+  next: Schema.String,
+});
+export type GitBridgeReceiveResult = typeof GitBridgeReceiveResult.Type;

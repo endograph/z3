@@ -100,8 +100,9 @@ function isInsteadOfShorthand(url: string): boolean {
 const isRecognizedRemote = (url: string) =>
   (sourceControlDefinitions.recognizeRemote(url)?.kind ?? "unknown") !== "unknown";
 
-// `git remote -v` applies url.*.insteadOf, which can point a GitHub remote at a proxy or mirror.
-// A recognized configured URL wins unless it is a shorthand like `github:` rewritten to a forge.
+// `git remote -v` applies url.*.insteadOf, which can point a remote at a proxy, mirror, or local
+// bridge hub. A non-local configured URL wins over a local redirect, and a recognized configured
+// URL wins unless it is a shorthand like `github:` rewritten to a forge.
 function parseConfiguredRemoteUrls(config: string, emptyClears: boolean): Map<string, string> {
   const urls = new Map<string, string>();
   for (const line of config.split("\n")) {
@@ -132,7 +133,10 @@ function parseRemoteFetchUrls(
     const configuredUrl = configuredUrls.get(remoteName);
     const remoteUrl =
       configuredUrl !== undefined &&
-      isRecognizedRemote(configuredUrl) &&
+      (isRecognizedRemote(configuredUrl) ||
+        (!isLocalRemoteUrl(configuredUrl) &&
+          !isInsteadOfShorthand(configuredUrl) &&
+          isLocalRemoteUrl(fetchUrl))) &&
       !(isInsteadOfShorthand(configuredUrl) && isRecognizedRemote(fetchUrl))
         ? configuredUrl
         : fetchUrl;

@@ -13,6 +13,8 @@ import { changeRequestTermKind } from "./pullRequest/changeRequestTerm";
 import type { ChangeRequestTerminology } from "@t3tools/client-runtime/source-control-clients";
 import {
   changeRequestTerminologyFor,
+  commitAndPushToHubLabel,
+  pushToHubLabel,
   type DefaultBranchActionDialogCopy,
   type DefaultBranchConfirmableAction,
   type GitActionIconName,
@@ -155,14 +157,16 @@ export function buildMenuItems(
 
   const pushItem: GitActionMenuItem = {
     id: "push",
-    label: resolve(msg({ context: "verb, git action" })`Push`),
+    label: gitStatus.pushesToHub
+      ? pushToHubLabel(resolve)
+      : resolve(msg({ context: "verb, git action" })`Push`),
     disabled: !canPush,
     icon: "push",
     kind: "open_dialog",
     dialogAction: "push",
   };
 
-  if (hasOpenPr) {
+  if (hasOpenPr || gitStatus.pushesToHub) {
     return [commitItem, pushItem];
   }
 
@@ -342,6 +346,7 @@ export function resolveQuickAction(
   const isBehind = gitStatus.behindCount > 0;
   const isDiverged = isAhead && isBehind;
   const terminology = changeRequestTerminologyFor(gitStatus);
+  const pushesToHub = gitStatus.pushesToHub === true;
 
   if (!hasBranch) {
     return {
@@ -370,9 +375,9 @@ export function resolveQuickAction(
         action: "commit",
       };
     }
-    if (hasOpenPr || isDefaultRef) {
+    if (hasOpenPr || isDefaultRef || pushesToHub) {
       return {
-        label: resolve(msg("Commit & push")),
+        label: pushesToHub ? commitAndPushToHubLabel(resolve) : resolve(msg("Commit & push")),
         disabled: false,
         kind: "run_action",
         action: "commit_push",
@@ -421,9 +426,11 @@ export function resolveQuickAction(
         hint: resolve(msg("No local commits to push.")),
       };
     }
-    if (hasOpenPr || isDefaultRef) {
+    if (hasOpenPr || isDefaultRef || pushesToHub) {
       return {
-        label: resolve(msg({ context: "verb, git action" })`Push`),
+        label: pushesToHub
+          ? pushToHubLabel(resolve)
+          : resolve(msg({ context: "verb, git action" })`Push`),
         disabled: false,
         kind: "run_action",
         action: "push",
@@ -467,9 +474,11 @@ export function resolveQuickAction(
     if (!hasPrimaryRemote) {
       return openPublishAction();
     }
-    if (hasOpenPr || isDefaultRef) {
+    if (hasOpenPr || isDefaultRef || pushesToHub) {
       return {
-        label: resolve(msg({ context: "verb, git action" })`Push`),
+        label: pushesToHub
+          ? pushToHubLabel(resolve)
+          : resolve(msg({ context: "verb, git action" })`Push`),
         disabled: false,
         kind: "run_action",
         action: "push",
@@ -501,7 +510,7 @@ export function resolveQuickAction(
     };
   }
 
-  if (hasDefaultBranchDelta && !isDefaultRef) {
+  if (hasDefaultBranchDelta && !isDefaultRef && !pushesToHub) {
     if (!hasPrimaryRemote) {
       return openPublishAction();
     }
