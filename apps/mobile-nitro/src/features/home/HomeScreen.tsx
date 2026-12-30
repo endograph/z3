@@ -1,3 +1,7 @@
+import { Pressable } from "../../ui/Pressable.tsx";
+import { Tide } from "./Tide.tsx";
+import { ThreadFace } from "../../ui/ThreadFace.tsx";
+import { ChipRow } from "../../ui/MenuChips.tsx";
 import {
   activeFilter,
   applyFilter,
@@ -241,6 +245,10 @@ const NO_HARDWARE_COMMANDS: ReadonlyArray<HardwareKeyboardCommand> = [];
 // Card and slim rows are different view trees; separate cell types let UIKit reuse a cell that
 // already holds the right one, so React updates it instead of rebuilding it mid-scroll.
 type Rows = {
+  bots: {
+    readonly bots: readonly EnvironmentThreadShell[];
+    readonly projects: ReadonlyMap<string, EnvironmentProject>;
+  };
   shelfGap: null;
   chips: { readonly groups: ReadonlyArray<FilterGroup | ChipButton> };
   shared: { readonly rows: SharedWithYouRows };
@@ -297,6 +305,30 @@ const SHELF_PREFERENCE = {
 } as const;
 
 const chatRenderers: ListRenderers<Rows> = {
+  bots: ({ item }) => (
+    <ChipRow inset={20}>
+      {item.data.bots.map((thread) => (
+        <Pressable
+          key={JSON.stringify([thread.environmentId, thread.id])}
+          accessibilityTitle={thread.title}
+          onPress={() =>
+            openAppLink({
+              kind: "thread",
+              environmentId: thread.environmentId,
+              threadId: thread.id,
+            })
+          }
+          layout={{ padding: 3 }}
+        >
+          <ThreadFace
+            thread={thread}
+            project={item.data.projects.get(`${thread.environmentId}:${thread.projectId}`)}
+            size={26}
+          />
+        </Pressable>
+      ))}
+    </ChipRow>
+  ),
   shelfGap: ({ item }) => <View layout={{ height: item.height }} />,
   chips: ({ item }) => <MenuChips groups={item.data.groups} inset={20} />,
   shared: ({ item }) => <SharedWithYou rows={item.data.rows} />,
@@ -389,6 +421,7 @@ function measureChatRows(
   }
   const renderers: ListRenderers<Rows> = {
     ...chatRenderers,
+    bots: measured("bots"),
     chips: measured("chips"),
     group: measured("group"),
     thread: measured("thread"),
@@ -424,6 +457,8 @@ function threadRowCellType(
 
 const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]> = {
   shelfGap: () => true,
+  bots: (left, right) =>
+    left.data.bots === right.data.bots && left.data.projects === right.data.projects,
   chips: (left, right) => left.key === right.key,
   shared: (left, right) => sharedRowsEqual(left.data.rows, right.data.rows),
   group: (left, right) =>
@@ -733,17 +768,7 @@ function ChatsContent() {
         : partitionBotThreads({ ...workspaceData, now, environmentId: null }),
     [workspaceData, now, searching],
   );
-  const botChips = useMemo(
-    () =>
-      sortBotThreads(bots, Date.parse(now)).map((thread) => ({
-        id: JSON.stringify([thread.environmentId, thread.id]),
-        label: thread.title,
-        icon: "bolt.fill",
-        onPress: () =>
-          openAppLink({ kind: "thread", environmentId: thread.environmentId, threadId: thread.id }),
-      })),
-    [bots, now],
-  );
+  const sortedBots = useMemo(() => sortBotThreads(bots, Date.parse(now)), [bots, now]);
   const activeDraftKey = useAtomValue(newChatDraftAtom, (draft) =>
     inSidebar && selectedSplitDetail?.name === "NewChat" && draft !== null
       ? `${draft.environmentId}:${draft.threadId}`
@@ -1695,6 +1720,12 @@ function ChatsContent() {
       ? [{ type: "shared" as const, key: "shared", data: { rows: sharedRows } }]
       : [];
     const next: ListItem<Rows>[] = [...chips, ...shared, ...listRows];
+    if (sortedBots.length)
+      next.unshift({
+        type: "bots",
+        key: "bots",
+        data: { bots: sortedBots, projects: projectByKey },
+      });
     if (gap > 0) {
       const firstShelf = next.findIndex((row) => row.type === "shelf");
       if (firstShelf >= 0) {
@@ -1727,6 +1758,8 @@ function ChatsContent() {
     focused,
     hasAnyThreads,
     sharedRows,
+    sortedBots,
+    projectByKey,
     showsShared,
     environmentCount,
     rowChipsKey,
@@ -2007,8 +2040,6 @@ function ChatsContent() {
           : {})}
         railCompose
       />
-      {botChips.length ? <MenuChips groups={botChips} inset={20} /> : null}
-
       {hasAnyThreads ? (
         chatsList
       ) : (
@@ -2036,6 +2067,7 @@ function ChatsContent() {
           />
         </View>
       ) : null}
+      {focused && !selectionMode && !searchOpen && !inSidebar ? <Tide /> : null}
       {selectionMode ? (
         <ThreadListSelectionBar
           plan={bulkPlan}

@@ -1,3 +1,4 @@
+import { Tide } from "../home/Tide.tsx";
 import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
 import { cutOffRun } from "@t3tools/client-runtime/state/thread-history-merge";
 import { hasPendingMergeBack } from "@t3tools/client-runtime/state/thread-workflows";
@@ -1612,6 +1613,7 @@ function ThreadContent(props: { readonly inspectorPreview?: ThreadInspectorPrevi
           />
         )}
       </KeyboardInset>
+      {focused && hasInspector ? <Tide /> : null}
     </ThreadInspectorPreviewContext.Provider>
   );
 }
