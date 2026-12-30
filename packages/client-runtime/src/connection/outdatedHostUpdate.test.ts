@@ -130,13 +130,22 @@ class OutdatedHostSocket {
 }
 
 describe("updateOutdatedHost", () => {
-  it.effect("updates a protocol-1 host over a bearer-authenticated socket", () =>
+  it.effect.each([false, true])("updates a protocol-1 host with bearer auth (Z3 %s)", (z3) =>
     Effect.gen(function* () {
       const blocked = orchestrationProtocolCompatibilityError(descriptor(undefined, "0.0.45"));
       expect(blocked).toMatchObject({ serverUpdateRequired: true });
 
       const sockets: Array<OutdatedHostSocket> = [];
       let served: ExecutionEnvironmentDescriptor = descriptor(undefined, "0.0.45");
+      if (z3)
+        served = {
+          ...served,
+          capabilities: {
+            ...served.capabilities,
+            z3Version: "2026.1229.1",
+            z3Latest: "2026.1229.2",
+          },
+        };
       const socketConnection = yield* resolveDirectBearerWebSocketConnection({
         wsBaseUrl: TARGET.wsBaseUrl,
         bearerToken: "paired-token",
@@ -234,6 +243,9 @@ describe("updateOutdatedHost", () => {
       expect(sockets[0]?.requests.map((request) => request.tag)).toEqual([
         WS_METHODS.serverUpdateServer,
       ]);
+      expect(sockets[0]?.requests[0]?.payload).toEqual(
+        z3 ? { targetVersion: "2026.1229.2", z3Action: "when-idle" } : { targetVersion: "0.0.46" },
+      );
       expect(result.success.targetVersion).toBe("0.0.46");
     }),
   );

@@ -1,3 +1,5 @@
+import { distribution } from "@t3tools/shared/distribution";
+import { repairZ3Service, runZ3Update } from "./z3Update.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   CLI_RELEASE_BASE_URL_ENV,
@@ -29,7 +31,7 @@ import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
-import packageJson from "../../package.json" with { type: "json" };
+import { releaseVersion } from "../cliVersion.ts";
 import * as BootService from "../cloud/bootService.ts";
 import {
   ensurePinnedRuntimeInstalled,
@@ -394,7 +396,63 @@ const versionArgument = Argument.String("version").pipe(
   Argument.optional,
 );
 
-export const updateCommand = Command.make("update", {
+const z3UpdateCommand = Command.make("update", {
+  ...projectLocationFlags,
+  yes: Flag.Boolean("yes").pipe(
+    Flag.withAlias("y"),
+    Flag.withDescription("Accept the update. Active work still prevents a restart."),
+    Flag.withDefault(false),
+  ),
+  repair: Flag.Boolean("repair").pipe(
+    Flag.withDescription(
+      "Back up a stopped personal Z3 service and install the latest signed release without starting it.",
+    ),
+    Flag.withDefault(false),
+  ),
+  whenIdle: Flag.Boolean("when-idle").pipe(
+    Flag.withDescription("Wait for Z3 work and terminals to finish."),
+    Flag.withDefault(false),
+  ),
+  interrupt: Flag.Boolean("interrupt").pipe(
+    Flag.withDescription("Allow Z3 to interrupt active work."),
+    Flag.withDefault(false),
+  ),
+  cancel: Flag.Boolean("cancel").pipe(
+    Flag.withDescription("Cancel a waiting Z3 update."),
+    Flag.withDefault(false),
+  ),
+}).pipe(
+  Command.withDescription("Update the running Z3 service to the latest signed release."),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      yield* requireServerUpdates;
+      const config = yield* resolveCliAuthConfig(flags, yield* GlobalFlag.LogLevel);
+      if (
+        [flags.whenIdle, flags.interrupt, flags.cancel, flags.repair].filter(Boolean).length > 1
+      ) {
+        return yield* new CliError.UserError({
+          cause: "Choose one of --when-idle, --interrupt, --cancel or --repair.",
+        });
+      }
+      if (flags.repair)
+        return yield* repairZ3Service(config).pipe(
+          Effect.provide([ProcessRunner.layer, ManagedPolicy.layer]),
+        );
+      return yield* runZ3Update(
+        config,
+        flags.interrupt
+          ? "interrupt"
+          : flags.cancel
+            ? "cancel"
+            : flags.whenIdle
+              ? "when-idle"
+              : undefined,
+      );
+    }),
+  ),
+);
+
+const upstreamUpdateCommand = Command.make("update", {
   ...updateFlags,
   version: versionArgument,
 }).pipe(
@@ -430,6 +488,8 @@ export const updateCommand = Command.make("update", {
     }),
   ),
 );
+
+export const updateCommand = distribution ? z3UpdateCommand : upstreamUpdateCommand;
 
 const findForegroundServer = Effect.fn("cli.update.find_foreground_server")(function* (input: {
   readonly serverRuntimeStatePath: string;
@@ -486,6 +546,8 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
   readonly githubToken?: string | undefined;
 }) {
   yield* requireServerUpdates;
+  if (distribution)
+    return yield* new CliUpdateError({ reason: "Use the Z3 server update command." });
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const runner = yield* ProcessRunner.ProcessRunner;
@@ -498,7 +560,7 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
   const mirror = managedUpdateMirror(policy.document);
   const githubToken = resolveGithubToken(input.githubToken, environment);
 
-  const currentVersion = packageJson.version;
+  const currentVersion = releaseVersion;
   const channel = input.channel ?? cliReleaseChannelOf(currentVersion);
   const refusal = managedUpdateRefusal(
     policy.document,

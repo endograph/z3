@@ -7,7 +7,7 @@ import * as Path from "effect/Path";
 import * as Command from "effect/cli/Command";
 import * as Flag from "effect/cli/Flag";
 
-import packageJson from "../../package.json" with { type: "json" };
+import { releaseVersion } from "../cliVersion.ts";
 import {
   installedLauncherVersion,
   runningLauncherVersion,
@@ -47,7 +47,7 @@ export const trialUnderLauncher = Effect.fn("cli.service_preflight.trial")(funct
   const baseDir = path.dirname(path.dirname(databasePath));
   const home = `--base-dir ${hostShellWord(platform, baseDir)}`;
   return {
-    updateCommand: `t3 update ${packageJson.version} --yes ${home}`,
+    updateCommand: `t3 update ${releaseVersion} --yes ${home}`,
     restartCommand: `t3 service restart ${home}`,
     runningLauncherVersion: running,
     // A server whose launcher cannot be told may not run under the service at all.
@@ -80,7 +80,7 @@ export const servicePreflightCommand = Command.make("__service-preflight", {
 );
 
 export function runServicePreflightCli(args: ReadonlyArray<string>) {
-  Command.runWith(servicePreflightCommand, { version: packageJson.version })(args).pipe(
+  Command.runWith(servicePreflightCommand, { version: releaseVersion })(args).pipe(
     Effect.provide(NodeServices.layer),
     NodeRuntime.runMain({ disableErrorReporting: true }),
   );

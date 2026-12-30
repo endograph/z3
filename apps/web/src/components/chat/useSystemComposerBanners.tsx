@@ -31,6 +31,7 @@ import { Button } from "../ui/button";
 import { refusedUpdateReason, serverUpdateFailureText } from "@t3tools/client-runtime/state/server";
 import {
   ServerUpdateAction,
+  Z3Waiting,
   ServerUpdateErrorText,
   serverUpdateStageLabel,
 } from "../ServerUpdateAction";
@@ -276,7 +277,12 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
               ? gt`Could not update server`
               : gt`Updating server`,
         description:
-          serverUpdateState.status === "failed" ? (
+          serverConfig?.z3Update?.phase === "waiting" && serverConfig.z3Update.latest ? (
+            <Z3Waiting
+              environmentId={serverUpdateEnvironmentId}
+              targetVersion={serverConfig.z3Update.latest}
+            />
+          ) : serverUpdateState.status === "failed" ? (
             <ServerUpdateErrorText message={serverUpdateFailureText(serverUpdateState, messages)} />
           ) : (
             serverUpdateStageLabel(serverUpdateState.stage, messages)
