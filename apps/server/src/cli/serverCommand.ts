@@ -45,7 +45,13 @@ const readPublicUrl = Effect.fnUntraced(function* (flags: ReadonlyArray<string>)
   if (values.length === 0) return undefined;
   const parsed = parsePublicUrl(values);
   if ("problem" in parsed) return yield* new CliError.UserError({ cause: parsed.problem });
-  return { origins: parsed.origins, replacesRecorded: flags.length > 0 };
+  // A service sets the variable on every start, where nobody could approve the address.
+  if (parsed.isAutomatic && flags.length === 0)
+    return yield* new CliError.UserError({
+      cause:
+        "T3CODE_PUBLIC_URL cannot be auto. Run t3 commons-address --get, and set the address it prints.",
+    });
+  return { ...parsed, replacesRecorded: flags.length > 0 };
 });
 
 // Untraced: a span that lasts the whole process would parent everything the server does.
@@ -98,6 +104,22 @@ const runServerCommand = Effect.fnUntraced(
         cause:
           "Project paths cannot end in whitespace. Rename the folder or start T3 Code from another directory.",
       });
+    }
+    if (config.publicUrl?.isAutomatic) {
+      const [{ checkCanShare }, { ensureAddress }] = yield* Effect.promise(() =>
+        Promise.all([
+          import("../multiplayer/startShared.ts"),
+          import("../multiplayer/commonsAddress.ts"),
+        ]),
+      );
+      // Before asking anyone to approve an address for an environment that cannot have one.
+      if ((yield* checkCanShare(config)) === "unused" && !options?.shared)
+        return yield* new CliError.UserError({ cause: "--public-url auto requires --commons." });
+      const origin = yield* ensureAddress(config);
+      config.publicUrl = {
+        ...config.publicUrl,
+        origins: [...new Set([origin, ...config.publicUrl.origins])],
+      };
     }
     if (options?.shared === true) {
       const { startShared } = yield* Effect.promise(() => import("../multiplayer/startShared.ts"));
@@ -180,7 +202,7 @@ export const serveCommand = Command.make("serve", {
   ),
   publicUrl: Flag.String("public-url").pipe(
     Flag.withDescription(
-      "The address people open, such as https://commons.example.com. Repeat it or separate several with commas. A new commons needs it, or `none` if it is reached only through T3 Connect or from this machine, and remembers it. T3CODE_PUBLIC_URL does the same, but never replaces an address a commons remembers.",
+      "The address people open, such as https://commons.example.com. Repeat it or separate several with commas. `auto` gets one below onz3.app that you approve in a browser. A new commons needs it, or `none` if it is reached only through T3 Connect or from this machine, and remembers it. T3CODE_PUBLIC_URL does the same, but never replaces an address a commons remembers.",
     ),
     Flag.atLeast(0),
   ),

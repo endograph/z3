@@ -1,10 +1,13 @@
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   deriveAuthClientMetadata,
   isDirectRouteRequest,
+  isFromNeighbor,
   isTailscalePeerRequest,
   resolveSessionCookieName,
+  sessionCookieNames,
 } from "./utils.ts";
 
 describe("deriveAuthClientMetadata", () => {
@@ -29,6 +32,48 @@ describe("deriveAuthClientMetadata", () => {
       } as never,
     });
     expect(direct.ipAddress).toBe("192.168.1.20");
+  });
+});
+
+describe("sessionCookieNames", () => {
+  it("takes no cookie that another commons below onz3.app could have set", () => {
+    const names = { cookieName: "t3_session_1", legacyCookieName: "t3_session" };
+    const at = (host: string, proto: string) =>
+      sessionCookieNames(
+        HttpServerRequest.fromWeb(
+          new Request("http://127.0.0.1", { headers: { host, "x-forwarded-proto": proto } }),
+        ),
+        names,
+      );
+    expect(at("calm-otter-100.onz3.app", "https")).toEqual({
+      cookieName: "__Host-t3_session_1",
+      legacyCookieName: undefined,
+    });
+    // Browsers drop a cookie of that name without HTTPS.
+    expect(at("calm-otter-100.onz3.app", "http")).toEqual(names);
+    expect(at("commons.example.com", "https")).toEqual(names);
+  });
+});
+
+describe("isFromNeighbor", () => {
+  it("tells a read that another commons caused from a link that someone followed", () => {
+    const from = (host: string, site: string, dest: string) =>
+      isFromNeighbor(
+        HttpServerRequest.fromWeb(
+          new Request("http://127.0.0.1", {
+            headers: {
+              host,
+              "x-forwarded-proto": "https",
+              "sec-fetch-site": site,
+              "sec-fetch-dest": dest,
+            },
+          }),
+        ),
+      );
+    expect(from("calm-otter-100.onz3.app", "same-site", "image")).toBe(true);
+    expect(from("calm-otter-100.onz3.app", "same-site", "document")).toBe(false);
+    expect(from("calm-otter-100.onz3.app", "same-origin", "image")).toBe(false);
+    expect(from("work.example.com", "same-site", "image")).toBe(false);
   });
 });
 
