@@ -119,6 +119,7 @@ import {
   type WorktreeRepositoryChoice,
   type WorktreeRepositorySelection,
 } from "@t3tools/client-runtime/state/thread-repositories";
+import { useOwn } from "../../state/invitations";
 
 type WorkspaceMode = "local" | "worktree";
 
@@ -374,7 +375,7 @@ export function NewTaskFlowProvider(
   }, [openFlowProject]);
   const isScratchDraft = projectDefaults.isScratch;
   const serverConfigs = useServerConfigs();
-  const { connectedEnvironments } = useRemoteConnectionStatus();
+  const connectedEnvironments = useOwn(useRemoteConnectionStatus().connectedEnvironments);
   // A bound draft keeps its content while it waits for its project to be picked again.
   const selectedProjectDraftKey =
     selectedProject || routeDraftAwaitsProject ? activeDraftKey : null;
