@@ -237,6 +237,7 @@ import * as MemberLinks from "./multiplayer/MemberLinks.ts";
 import * as Multiplayer from "./multiplayer/Multiplayer.ts";
 import * as Enrollment from "./multiplayer/Enrollment.ts";
 import * as MultiplayerHttp from "./multiplayer/http.ts";
+import * as CommonsAddress from "./multiplayer/commonsAddress.ts";
 import * as MultiplayerStore from "./multiplayer/MultiplayerStore.ts";
 import * as PersonalAccounts from "./multiplayer/PersonalAccounts.ts";
 import * as GuestHttp from "./guest/http.ts";
@@ -702,20 +703,24 @@ const layerAuth = MemberLinks.layerAuth.pipe(
   Layer.provide(ServerSecretStore.layer),
 );
 
+// One for both connectors, as each new one looks for clients that a crashed server left behind.
+const layerRelayClientLedger = Layer.unwrap(
+  Effect.map(ServerConfig.ServerConfig, ({ stateDir }) => RelayClientLedger.layer({ stateDir })),
+);
+
 const layerCloudManagedEndpointRuntime = Layer.mergeAll(
   layerRelayClient,
   CloudManagedEndpointRuntime.layer.pipe(
     Layer.provide(ServerSecretStore.layer),
     Layer.provide(layerRelayClient),
-    Layer.provide(
-      Layer.unwrap(
-        Effect.gen(function* () {
-          const config = yield* ServerConfig.ServerConfig;
-          return RelayClientLedger.layer({ stateDir: config.stateDir });
-        }),
-      ),
-    ),
+    Layer.provide(layerRelayClientLedger),
   ),
+);
+
+const layerCommonsConnector = CommonsAddress.layerConnector.pipe(
+  Layer.provide(ServerSecretStore.layer),
+  Layer.provide(layerRelayClient),
+  Layer.provide(layerRelayClientLedger),
 );
 
 const layerScheduledTaskWebhookOrigin = Layer.effect(
@@ -1593,6 +1598,7 @@ export const layerApplication = Layer.unwrap(
       layerDesktopReadySignal,
       layerRuntimeState.pipe(Layer.provide(layerLauncher)),
       layerCloudDesiredLinkReconcile,
+      layerCommonsConnector,
       HeapSnapshot.layer,
     );
 

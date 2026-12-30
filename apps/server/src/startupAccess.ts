@@ -23,7 +23,7 @@ import * as ServerConfig from "./config.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import { hostShellWord } from "./cli/invocation.ts";
 import * as DirectEndpoints from "./environment/DirectEndpoints.ts";
-import { isCommons } from "./multiplayer/isCommons.ts";
+import { isCommons, readPublicOrigin } from "./multiplayer/isCommons.ts";
 import { resolveBaseDir } from "./os-jank.ts";
 
 export interface HeadlessServeAccessInfo {
@@ -289,6 +289,8 @@ const formatHeadlessServeOutput = (accessInfo: HeadlessServeAccessInfo): string 
 const resolveServeConnectionString = Effect.gen(function* () {
   const serverConfig = yield* ServerConfig.ServerConfig;
   const httpServer = yield* HttpServer.HttpServer;
+  const publicOrigin = readPublicOrigin(serverConfig.dbPath);
+  if (publicOrigin !== undefined) return publicOrigin;
   const platform = yield* HostProcess.Platform;
   return resolveHeadlessConnectionString(
     serverConfig.host,

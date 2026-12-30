@@ -56,7 +56,7 @@ export interface MemberChallengeInput {
   readonly dpopJkt?: string | undefined;
 }
 
-const pemToBase64UrlSpki = (pem: string): string | undefined => {
+export const pemToBase64UrlSpki = (pem: string): string | undefined => {
   const body = pem
     .replace(/\\n/gu, "\n")
     .replace(/-----(BEGIN|END) PUBLIC KEY-----/gu, "")
