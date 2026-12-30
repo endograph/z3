@@ -1,3 +1,5 @@
+import * as CliError from "effect/cli/CliError";
+import { distribution } from "@t3tools/shared/distribution";
 import * as NodeUtil from "node:util";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -12,7 +14,7 @@ import * as Flag from "effect/cli/Flag";
 import * as GlobalFlag from "effect/cli/GlobalFlag";
 import * as Prompt from "effect/cli/Prompt";
 
-import packageJson from "../../package.json" with { type: "json" };
+import { releaseVersion } from "../cliVersion.ts";
 import { requireServerUpdates } from "../policy/managedUpdates.ts";
 import * as BootService from "../cloud/bootService.ts";
 import type { PinnedRuntimeProgress } from "../cloud/pinnedRuntime.ts";
@@ -33,7 +35,7 @@ export const layer = (config: ServerConfig.ServerConfig["Service"]) =>
           BootService.layer({
             baseDir: config.baseDir,
             logsDir: config.logsDir,
-            cliVersion: packageJson.version,
+            cliVersion: releaseVersion,
           }).pipe(Layer.provide(ProcessRunner.layer)),
       }),
     ),
@@ -130,7 +132,7 @@ export const reconcileService = Effect.fn("cli.service.reconcile")(function* (op
   readonly onProgress?: (progress: PinnedRuntimeProgress) => void;
 }) {
   yield* requireServerUpdates;
-  const { baseDir } = yield* ServerConfig.ServerConfig;
+  const { baseDir, port } = yield* ServerConfig.ServerConfig;
   const service = yield* BootService.BootService;
   const status = yield* service.status;
   // Before the downgrade check, which reads this home's state, not the service's.
@@ -140,24 +142,35 @@ export const reconcileService = Effect.fn("cli.service.reconcile")(function* (op
       baseDir,
     });
   }
+  if (distribution && status.installed && status.installedVersion !== releaseVersion) {
+    return yield* new CliError.UserError({
+      cause: "Run t3 update to change the installed Z3 service version safely.",
+    });
+  }
   if (status.installed && status.current) {
     return { changed: false, status } satisfies ServiceReconcileResult;
   }
   if (status.supported && !status.installed) {
     // A new service listens on this machine only, until `t3 up` opens the local network.
     const { entries } = yield* readServiceEnv(baseDir);
-    if (entries.T3CODE_LAN === undefined && entries.T3CODE_HOST === undefined) {
-      yield* writeServiceEnv(baseDir, { T3CODE_LAN: "false" });
+    const local = entries.T3CODE_LAN === undefined && entries.T3CODE_HOST === undefined;
+    // Direct pairings remember the port. If the default was busy, keep the chosen fallback on restart.
+    const pinPort = distribution?.serverPublicKey && entries.T3CODE_PORT === undefined && port > 0;
+    if (local || pinPort) {
+      yield* writeServiceEnv(baseDir, {
+        ...(local ? { T3CODE_LAN: "false" } : {}),
+        ...(pinPort ? { T3CODE_PORT: String(port) } : {}),
+      });
     }
   }
   if (
     status.installedVersion !== undefined &&
     options?.allowDowngrade !== true &&
-    compareExactServiceVersions(packageJson.version, status.installedVersion) < 0
+    compareExactServiceVersions(releaseVersion, status.installedVersion) < 0
   ) {
     return yield* new BootService.BootServiceDowngradeRefusedError({
       installedVersion: status.installedVersion,
-      targetVersion: packageJson.version,
+      targetVersion: releaseVersion,
     });
   }
   const plan = yield* service.install(options);
@@ -172,9 +185,9 @@ export function formatServiceChange(
   result: Extract<ServiceReconcileResult, { readonly changed: true }>,
 ): string {
   if (result.plan.handedOff === true) {
-    return `Service update to t3@${packageJson.version} queued. This session will disconnect.\nLog: ${result.plan.logPath}`;
+    return `Service update to t3@${releaseVersion} queued. This session will disconnect.\nLog: ${result.plan.logPath}`;
   }
-  return `Service ${result.previouslyInstalled ? "updated" : "installed"} · t3@${packageJson.version}\nLog: ${result.plan.logPath}`;
+  return `Service ${result.previouslyInstalled ? "updated" : "installed"} · t3@${releaseVersion}\nLog: ${result.plan.logPath}`;
 }
 
 const MEMORY_CONTROLLER_DISABLED =
@@ -219,6 +232,7 @@ function formatServiceStatus(
     (problem) => `  [${problem}] ${BootService.formatBootServiceProblem(problem, commands)}`,
   );
   if (
+    !distribution &&
     !status.current &&
     status.installedVersion !== undefined &&
     compareExactServiceVersions(status.installedVersion, cliVersion) > 0
@@ -276,7 +290,7 @@ const serviceInstallCommand = Command.make("install", serviceReconcileFlags).pip
         }).pipe(Effect.ensuring(Effect.sync(progress.finish)));
         if (!result.changed) {
           yield* Console.log(
-            `T3 Code service is already installed with t3@${packageJson.version} (${yield* resolveEntryPath}).`,
+            `T3 Code service is already installed with t3@${releaseVersion} (${yield* resolveEntryPath}).`,
           );
           return;
         }
@@ -304,7 +318,7 @@ const serviceUpdateCommand = Command.make("update", serviceReconcileFlags).pipe(
         const result = yield* reconcileService({ allowDowngrade: flags.allowDowngrade });
         if (!result.changed) {
           yield* Console.log(
-            `T3 Code service is already using t3@${packageJson.version} (${yield* resolveEntryPath}).`,
+            `T3 Code service is already using t3@${releaseVersion} (${yield* resolveEntryPath}).`,
           );
           return;
         }
@@ -387,13 +401,20 @@ const serviceStatusCommand = Command.make("status", projectLocationFlags).pipe(
               )
             : undefined;
         const commands = {
-          install: yield* resolveHostCliHint("service install", flags.baseDir),
+          install:
+            distribution && status.installed && status.installedVersion !== releaseVersion
+              ? yield* resolveHostCliHint(
+                  "update",
+                  flags.baseDir,
+                  status.problems?.includes("service-stopped") ? ["--repair"] : [],
+                )
+              : yield* resolveHostCliHint("service install", flags.baseDir),
           restart: yield* resolveHostCliHint("service restart", flags.baseDir),
           update: yield* resolveHostCliHint("update", flags.baseDir, [
-            status.installedVersion ?? packageJson.version,
+            status.installedVersion ?? releaseVersion,
           ]),
         };
-        yield* Console.log(formatServiceStatus(status, packageJson.version, commands, protection));
+        yield* Console.log(formatServiceStatus(status, releaseVersion, commands, protection));
       }),
     ),
   ),

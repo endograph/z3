@@ -1,3 +1,4 @@
+import { UpdateGate } from "../cloud/updateGate.ts";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect's Crypto digest is effectful; a sync hash keeps historyPath a plain function.
 import * as NodeCrypto from "node:crypto";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- an aborted executable probe must not wait for the child to exit a stalled mount.
@@ -4263,6 +4264,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     }).pipe(Effect.ignoreCause({ log: true })),
   );
 
+  const updateGate = yield* UpdateGate;
   const openWithWorkspaceLease = Effect.fn("terminal.openLocked")(function* (
     requestedInput: TerminalOpenInput & LaunchEnvironmentUnset,
   ) {
@@ -4436,6 +4438,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     withTerminalLease(
       path.resolve(input.worktreePath ?? input.cwd),
       openWithWorkspaceLease(input).pipe(
+        (effect) => (updateGate ? updateGate.admit(effect) : effect),
         Effect.scoped,
         Effect.map((session) => snapshot(session, supportsSnapshotSequenceState, maxHistoryBytes)),
       ),
@@ -5161,19 +5164,18 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     );
   });
 
-  const performWrite = Effect.fn("terminal.write")(function* (
-    input: TerminalWriteInput,
-    viewerId?: string,
-    canWrite?: Effect.Effect<boolean>,
-  ) {
-    const hold: { release?: (written: boolean) => void } = {};
-    // A held line lets later input through only once it is written or has failed.
-    return yield* writeInput(input, viewerId, hold, canWrite).pipe(
-      Effect.onExit((exit) =>
-        Effect.sync(() => hold.release?.(Exit.isSuccess(exit) && exit.value !== false)),
-      ),
-    );
-  });
+  const performWrite = Effect.fn("terminal.write")(
+    function* (input: TerminalWriteInput, viewerId?: string, canWrite?: Effect.Effect<boolean>) {
+      const hold: { release?: (written: boolean) => void } = {};
+      // A held line lets later input through only once it is written or has failed.
+      return yield* writeInput(input, viewerId, hold, canWrite).pipe(
+        Effect.onExit((exit) =>
+          Effect.sync(() => hold.release?.(Exit.isSuccess(exit) && exit.value !== false)),
+        ),
+      );
+    },
+    (effect) => (updateGate ? updateGate.admit(effect) : effect),
+  );
   const write: TerminalManager["Service"]["write"] = (input, viewerId) =>
     performWrite(input, viewerId).pipe(Effect.asVoid);
   const writeAuthorized: TerminalManager["Service"]["writeAuthorized"] = (input, canWrite) =>
@@ -5387,6 +5389,16 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     return Option.isSome(yield* Effect.findFirst(running, isActive));
   });
 
+  updateGate?.registerTerminals(
+    readManagerState.pipe(
+      Effect.map(
+        (state) =>
+          [...state.sessions.values()].filter(
+            (session) => session.status === "starting" || session.status === "running",
+          ).length,
+      ),
+    ),
+  );
   return TerminalManager.of({
     open,
     getShell,

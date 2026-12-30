@@ -14,10 +14,8 @@ import { type M, msg } from "gt-react-native";
 
 import { findEnvironmentUpdate } from "./environment-maintenance";
 
-export interface EnvironmentReleaseCheck {
-  readonly fromVersion: string;
-  readonly targetVersion: string | null;
-}
+export type EnvironmentReleaseCheck =
+  import("@t3tools/client-runtime/environment-page").EnvironmentUpdateCheck;
 
 export class EnvironmentUpdateCheckError extends Schema.TaggedError<EnvironmentUpdateCheckError>()(
   "EnvironmentUpdateCheckError",
@@ -43,10 +41,10 @@ const asError = (cause: unknown) =>
  * reports through a separate description request.
  */
 export const environmentReleaseCheckAtom = Atom.family((environmentId: EnvironmentId) =>
-  Atom.fn((readServerVersion: () => Promise<string | null>) =>
+  Atom.fn((readServerVersion: () => Promise<string | EnvironmentReleaseCheck | null>) =>
     Effect.gen(function* () {
       const fromVersion = yield* Effect.tryPromise({ try: readServerVersion, catch: asError });
-      if (fromVersion === null) return null;
+      if (typeof fromVersion !== "string") return fromVersion;
       const targetVersion = yield* Effect.tryPromise({
         try: (signal) => findEnvironmentUpdate(fromVersion, signal),
         catch: asError,
