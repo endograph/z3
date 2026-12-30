@@ -1610,10 +1610,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     useRightPanelStore.getState().open(threadRef, "pull-requests");
     if (!props.isRouteThread) onThreadActivate(threadRef);
   };
-  // A card's top line without text to shorten has only its badges to give way when crowded: the
-  // issue first, then the pull request, then the subagents. The last two drop their whole number,
-  // then their icon, by wrapping, and the issue shortens its key before it does. The shrink factors
-  // are far apart because losing even a fraction of a pixel wraps a badge that still fits.
+  // On a card's top line without text to shorten, badges give way when crowded, dropping whole
+  // parts by wrapping: the issue (its key shortens first), a pull request with its number, then the
+  // subagents. The shrink factors are far apart because losing even a fraction of a pixel wraps a
+  // badge that still fits.
   const topLineShortens = props.layout.top.some(
     (token) =>
       token.id === "title" ||
@@ -1636,15 +1636,18 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     "h-4 min-w-0 flex-wrap content-start overflow-hidden before:h-4",
     badgesTrailTopLine && "justify-end",
   );
-  const prBadge =
+  const prBadge = (iconOnly: boolean) =>
     prBadgeShape?.kind === "stack" || pr || currentLinkedPr ? (
       <ThreadPullRequestBadgeControl
         render={
           <InlineButton
             className={
-              givesWay("pullRequest")
-                ? cn(wrapAwayClassName, "shrink-[10000] before:-me-0.5")
-                : undefined
+              iconOnly
+                ? // The hit area fills the gaps beside the icon.
+                  "relative after:absolute after:-inset-1.5"
+                : givesWay("pullRequest")
+                  ? cn(wrapAwayClassName, "shrink-[10000] before:-me-0.5")
+                  : undefined
             }
           />
         }
@@ -1655,6 +1658,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         number={pr?.number ?? currentLinkedPr?.number}
         url={pr?.url ?? currentLinkedPr?.url}
         status={prStatus}
+        iconOnly={iconOnly}
         onOpenList={openLinkedItems}
         onOpenPullRequest={handlePrClick}
         side="right"
@@ -1673,6 +1677,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               givesWay("issues") &&
                 cn(
                   wrapAwayClassName,
+                  // Holds the gap before it inside its box, so a dropped issue leaves none behind.
+                  "-ms-1.5 basis-[5.25rem] before:w-1.5 before:shrink-0",
                   "shrink-[1000000000] before:-me-0.5 [&>span>span]:max-w-max [&>span>span]:basis-6 [&>span>span]:grow",
                 ),
             )}
@@ -1978,7 +1984,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       case "subagents":
         return subagentsBadge;
       case "pullRequest":
-        return prBadge;
+        return prBadge(token.form === "compact");
       case "issues":
         return issueBadge;
       case "agents":

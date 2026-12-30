@@ -619,11 +619,13 @@ function DraggableChip(props: {
 /** What each form is called, for the chip and its menu. */
 function useFormLabel() {
   const gt = useGT();
-  return (form: SidebarRowItemForm) =>
+  return (id: SidebarRowItemId, form: SidebarRowItemForm) =>
     form === "compact"
       ? gt`Icon only`
       : form === "wide"
-        ? gt`Icon and name`
+        ? id === "pullRequest"
+          ? gt`Icon and number`
+          : gt`Icon and name`
         : form === "truncate"
           ? gt({ context: "thread title stays on one line" })`One line`
           : gt({ context: "thread title may wrap" })`Wrap to two lines`;
@@ -659,7 +661,7 @@ function ItemFormMenu(props: { layout: SidebarRowLayout; token: SidebarRowToken;
             {sidebarRowItemForms(props.token.id).map((form) => (
               <MenuRadioItem key={form} value={form} closeOnClick>
                 <span className="flex items-center gap-3">
-                  <span className="flex-1">{formLabel(form)}</span>
+                  <span className="flex-1">{formLabel(props.token.id, form)}</span>
                   <span className="flex size-3.5 shrink-0">
                     <MenuRadioItemIndicator />
                   </span>
@@ -948,7 +950,9 @@ function ItemFace(props: { token: SidebarRowToken }) {
       <Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
       <span className="min-w-0 truncate">{label(props.token.id)}</span>
       {props.token.form ? (
-        <span className="shrink-0 text-muted-foreground/70">{formLabel(props.token.form)}</span>
+        <span className="shrink-0 text-muted-foreground/70">
+          {formLabel(props.token.id, props.token.form)}
+        </span>
       ) : null}
     </span>
   );

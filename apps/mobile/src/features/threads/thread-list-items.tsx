@@ -3422,12 +3422,14 @@ export function threadRowItemNode(
                     : "accent-adaptive-violet-600-400"
             }
           />
-          <Text
-            accessibilityLabel={pr.accessibilityLabel}
-            className={cn("font-mono text-xs", pr.textClassName)}
-          >
-            {pr.label}
-          </Text>
+          {token.form === "compact" ? null : (
+            <Text
+              accessibilityLabel={pr.accessibilityLabel}
+              className={cn("font-mono text-xs", pr.textClassName)}
+            >
+              {pr.label}
+            </Text>
+          )}
         </>
       );
       return content.pullRequestAction ? (
@@ -3445,7 +3447,15 @@ export function threadRowItemNode(
           {badge}
         </Pressable>
       ) : (
-        <View className="flex-row items-center gap-1">{badge}</View>
+        <View
+          className="flex-row items-center gap-1"
+          // The icon alone says nothing to a screen reader; the number carries its own label.
+          {...(token.form === "compact"
+            ? { accessible: true, accessibilityLabel: pr.accessibilityLabel }
+            : {})}
+        >
+          {badge}
+        </View>
       );
     }
     case "agents": {

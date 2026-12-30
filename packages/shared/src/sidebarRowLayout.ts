@@ -22,14 +22,15 @@ export type SidebarRowItemForm = "wide" | "compact" | "truncate" | "wrap";
 
 /**
  * Items with more than one look; the first form is the default. Environment and branch show as
- * icon and name ("wide") or icon only ("compact"); the title stays on one line ("truncate") or
- * wraps onto a second ("wrap").
+ * icon and name ("wide") or icon only ("compact"), and pull requests as icon and number or icon
+ * only; the title stays on one line ("truncate") or wraps onto a second ("wrap").
  */
 export const SIDEBAR_ROW_ITEM_FORMS: Partial<
   Record<SidebarRowItemId, ReadonlyArray<SidebarRowItemForm>>
 > = {
   environment: ["wide", "compact"],
   branch: ["wide", "compact"],
+  pullRequest: ["wide", "compact"],
   title: ["truncate", "wrap"],
 };
 
@@ -57,7 +58,7 @@ export const DEFAULT_STORED_SIDEBAR_ROW_LAYOUT: DefaultStoredSidebarRowLayout = 
     "environment:compact",
     "terminals",
     "subagents",
-    "pullRequest",
+    "pullRequest:compact",
     "issues",
     "spacer",
     "time",
@@ -81,7 +82,7 @@ export const CLASSIC_STORED_SIDEBAR_ROW_LAYOUT: DefaultStoredSidebarRowLayout = 
     "spacer",
     "terminals",
     "subagents",
-    "pullRequest",
+    "pullRequest:wide",
     "issues",
   ],
   hidden: ["branch:wide"],
@@ -143,7 +144,7 @@ export const SIDEBAR_ROW_LAYOUT_GUIDE = [
   "Sidebar rows: `sidebarRowLayout` arranges each thread row in the sidebar and the mobile thread list. `t3_theme_read` returns the layout last set here, or Compact; a device's own edits may differ.",
   `Lines: top, middle, bottom, and hidden. List each line's items left to right. Items: ${SIDEBAR_ROW_ITEM_IDS.join(", ")}.`,
   "Place every item once, except spacer, which may repeat and fills free space. The title cannot be hidden.",
-  'Forms: write "id:form". environment and branch take wide (icon and name) or compact (icon only). title takes truncate (one line) or wrap.',
+  'Forms: write "id:form". environment and branch take wide (icon and name) or compact (icon only). pullRequest takes wide (icon and number) or compact (icon only). title takes truncate (one line) or wrap.',
   '`keep: ["middle", "bottom"]` gives every row the same height. Without it, a line with nothing to show for a thread folds away.',
   "`agents` is the provider's logo. `time` shows how long ago a thread was active, or its status such as Working.",
   "Styles: web and desktop come with two. Compact, the default, has two lines: icons for project, provider and environment, then the title. Classic, the default before it and T3 Code's own, has three and writes out the project and environment names.",

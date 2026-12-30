@@ -45,6 +45,11 @@ describe("stored thread row layouts", () => {
   });
 });
 
+it("keeps the pull request's number on phones, whose default names no form", () => {
+  const layout = resolveSidebarRowLayout({}, MOBILE_DEFAULT_STORED_LAYOUT);
+  expect(layout.bottom.find((token) => token.id === "pullRequest")?.form).toBe("wide");
+});
+
 describe("web row styles", () => {
   const sameHeight = (layout: SidebarRowLayout) =>
     setSidebarRowLineKept(setSidebarRowLineKept(layout, "middle", true), "bottom", true);
@@ -65,6 +70,19 @@ describe("web row styles", () => {
       expect(sidebarRowStyle(resolveSidebarRowLayout(saved))).toBe("classic");
     }
     expect(withSidebarRowStyle(sameHeight(classic), "compact").keepLines).toHaveLength(2);
+  });
+
+  it("reads Classic saved before pull requests had forms, or with its form, as Classic", () => {
+    for (const pullRequest of ["pullRequest", "pullRequest:wide"]) {
+      const layout = resolveSidebarRowLayout({
+        ...CLASSIC_STORED_SIDEBAR_ROW_LAYOUT,
+        bottom: CLASSIC_STORED_SIDEBAR_ROW_LAYOUT.bottom.map((item) =>
+          item === "pullRequest:wide" ? pullRequest : item,
+        ),
+      });
+      expect(sidebarRowStyle(layout), pullRequest).toBe("classic");
+      expect(layout.bottom.find((token) => token.id === "pullRequest")?.form).toBe("wide");
+    }
   });
 
   it("fills the gaps of a partly saved layout from Classic, which it was arranged from", () => {

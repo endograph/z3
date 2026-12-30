@@ -21,7 +21,10 @@ import { IssueTrackerKind } from "@t3tools/contracts/issue";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
-import { CLASSIC_STORED_SIDEBAR_ROW_LAYOUT } from "@t3tools/shared/sidebarRowLayout";
+import {
+  CLASSIC_STORED_SIDEBAR_ROW_LAYOUT,
+  DEFAULT_STORED_SIDEBAR_ROW_LAYOUT,
+} from "@t3tools/shared/sidebarRowLayout";
 import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -1605,7 +1608,19 @@ describe("sidebar thread card layout", () => {
 
   // Row controls replace the time on hover. They must not take room from the badges, which would
   // move or disappear under the pointer.
-  it("keeps every badge of a Compact row in place on hover, and drops badges whole", async () => {
+  it.each([
+    { name: "Compact", layout: {}, showsNumber: false },
+    {
+      name: "Compact with the pull request number",
+      layout: {
+        ...DEFAULT_STORED_SIDEBAR_ROW_LAYOUT,
+        top: DEFAULT_STORED_SIDEBAR_ROW_LAYOUT.top.map((item) =>
+          item === "pullRequest:compact" ? "pullRequest" : item,
+        ),
+      },
+      showsNumber: true,
+    },
+  ])("keeps every badge in place on hover, and drops badges whole: $name", async (row) => {
     await using _viewport = await useDesktopViewport();
     using stack = new DisposableStack();
     const style = document.createElement("style");
@@ -1614,7 +1629,7 @@ describe("sidebar thread card layout", () => {
     stack.defer(() => style.remove());
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
-    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarRowLayout: row.layout });
     const proj = project("t3code");
     vi.mocked(useEnvironmentIdentities).mockReturnValue([
       { environmentId: proj.environmentId, label: "This Mac" },
@@ -1708,10 +1723,12 @@ describe("sidebar thread card layout", () => {
       await userEvent.hover(card());
       expect(getComputedStyle(controls).opacity, id).toBe("1");
       expect(badges(card()), id).toEqual(atRest);
-      if (id === "pr") {
-        const number = screen.container.querySelector<HTMLElement>(
-          `[data-thread-item$="pr"] [aria-label^="PR #"] span > span`,
-        )!;
+      const badge = card().querySelector<HTMLElement>('[aria-label^="PR #4242"]')!;
+      if (!row.showsNumber) {
+        expect(badge.textContent, id).toBe("");
+        expect(atRest.find(({ label }) => label?.startsWith("PR #"))?.iconShows, id).toBe(true);
+      } else if (id === "pr") {
+        const number = badge.querySelector<HTMLElement>("span > span")!;
         expect(number.scrollWidth).toBeLessThanOrEqual(number.clientWidth);
         expect(number.getBoundingClientRect().top).toBeLessThan(
           number.closest("a")!.getBoundingClientRect().bottom - 2,
@@ -1719,13 +1736,24 @@ describe("sidebar thread card layout", () => {
       }
     }
     const frame = screen.getByTestId("frame").element() as HTMLElement;
+    let droppedIssues = 0;
     const cards = [
       ...screen.container.querySelectorAll<HTMLElement>("[data-testid=sidebar-row-card]"),
     ];
     for (let width = 208; width <= 320; width += 4) {
       frame.style.width = `${width}px`;
-      cards.forEach(badges);
+      cards.forEach((card) => {
+        const shown = badges(card);
+        const issue = shown.at(-1)!;
+        // A dropped issue leaves no gap, which would cost the badges before it their room.
+        if (issue.label?.startsWith("Issue ") && issue.width === 0) {
+          const before = shown.at(-2)!;
+          expect(issue.left, `gap at ${width}px`).toBeLessThan(before.left + before.width + 1);
+          droppedIssues++;
+        }
+      });
     }
+    expect(droppedIssues).toBeGreaterThan(0);
   });
 
   it("shows the running subagents badge on a Working thread with no pending background tasks", async () => {

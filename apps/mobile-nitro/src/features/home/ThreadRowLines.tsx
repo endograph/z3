@@ -384,15 +384,31 @@ export function renderThreadRowToken(
     case "pullRequest": {
       if (content.pr === null) return null;
       const pr = content.pr;
+      const iconOnly = token.form === "compact";
       const badge = (
         <View layout={INLINE_ROW_LAYOUT}>
           <Icon name={pr.icon} size={12} color={pr.color} opacity={opacity} />
-          <Text fontSize={13} lineHeight={METADATA_LINE_HEIGHT} color={pr.color} style={dimStyle}>
-            {pr.label}
-          </Text>
+          {iconOnly ? null : (
+            <Text fontSize={13} lineHeight={METADATA_LINE_HEIGHT} color={pr.color} style={dimStyle}>
+              {pr.label}
+            </Text>
+          )}
         </View>
       );
-      return pr.onPress ? <Pressable onPress={pr.onPress}>{badge}</Pressable> : badge;
+      return pr.onPress ? (
+        // The icon alone is too small to tap.
+        <Pressable
+          onPress={pr.onPress}
+          {...(iconOnly && {
+            accessibilityTitle: `${m(msg("Pull request"))}, ${pr.label}`,
+            layout: BADGE_PRESSABLE_LAYOUT,
+          })}
+        >
+          {badge}
+        </Pressable>
+      ) : (
+        badge
+      );
     }
     case "issues": {
       const issues = content.issues;
