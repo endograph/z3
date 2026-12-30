@@ -95,7 +95,7 @@ describe("resolveFleetTargetVersion", () => {
 });
 
 describe("collectServerUpdateTargets", () => {
-  it("never offers the Mac app's date version to stock servers or old Z3 homes", () => {
+  it("never offers the Mac app's own version to stock servers or old Z3 homes", () => {
     using _brand = vi.spyOn(Distribution, "distribution", "get").mockReturnValue({
       serverPublicKey: "test",
     } as Distribution.Distribution);
@@ -114,17 +114,17 @@ describe("collectServerUpdateTargets", () => {
               ...config.environment,
               capabilities: {
                 ...config.environment.capabilities,
-                z3Version: "2026.1229.1",
+                z3Version: "0.1.19-z3.20261229.1",
               },
             },
-            z3Update: { phase: "idle", latest: "2026.1229.2" },
+            z3Update: { phase: "idle", latest: "0.1.19-z3.20261229.2" },
           },
         },
       ],
-      "2026.1229.3",
+      "0.1.19-z3.20261229.3",
     );
     expect(targets.map(({ serverLabel, targetVersion }) => [serverLabel, targetVersion])).toEqual([
-      ["signed", "2026.1229.2"],
+      ["signed", "0.1.19-z3.20261229.2"],
     ]);
     expect(skipped).toEqual([]);
   });
