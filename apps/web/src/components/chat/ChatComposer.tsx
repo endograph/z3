@@ -305,6 +305,7 @@ import {
   type ComposerStopHandle,
 } from "./ComposerPrimaryActions";
 import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
+import { ComposerEnvironmentButton, ComposerSharedMark } from "./ComposerThreadPlace";
 import { FileLinkOpenerContext } from "../files/fileLinkOpener";
 import { openFileLinkFromChat } from "../files/FilePreviewDialog";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
@@ -554,6 +555,8 @@ export interface ChatComposerProps {
   routeKind: "server" | "draft";
   routeThreadRef: ScopedThreadRef;
   draftId: DraftId | null;
+  /** Auto balance has not picked the draft's machine yet, so `environmentId` is only a stand-in. */
+  environmentUndecided: boolean;
   multipleModelSelections: ReadonlyArray<ModelSelection> | null;
   supportsMultipleModels: boolean;
   onMultipleModelSelectionsChange: React.Dispatch<
@@ -821,6 +824,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     routeKind,
     routeThreadRef,
     draftId,
+    environmentUndecided,
     multipleModelSelections,
     supportsMultipleModels,
     onMultipleModelSelectionsChange: setMultipleModelSelections,
@@ -5215,6 +5219,19 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     : shortcutLabelForCommand(keybindings, "thread.stop", {
         context: { composerEmpty: true, turnRunning: true },
       });
+  const sharedMark = environmentUndecided ? null : (
+    <ComposerSharedMark
+      threadRef={routeThreadRef}
+      isDraft={routeKind === "draft"}
+      className={isComposerCollapsedMobile ? undefined : "absolute end-3.5 top-3.5 sm:top-4"}
+    />
+  );
+  const environmentButton = environmentUndecided ? null : (
+    <ComposerEnvironmentButton
+      environmentId={environmentId}
+      size={composerControlsCollapsed ? "xs" : "sm"}
+    />
+  );
   const composerForm = (
     <form
       ref={composerFormRef}
@@ -5380,6 +5397,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     gt`Ask anything...`
                   )}
                 </button>
+                {/* Send has the corner of the one-row composer, so it ends the text here. */}
+                {sharedMark}
                 {collapsedComposerImagePreviews}
                 <CollapsedComposerStopAction
                   key={`${environmentId}:${activeThreadId ?? "new"}`}
@@ -5445,7 +5464,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               }}
               data-chat-composer-body="true"
               className={cn(
-                "relative px-4 pb-2",
+                // Text and attachments keep clear of the shared mark in the corner.
+                "group/composer-body relative px-4 pb-2 has-data-shared-thread-mark:pe-10",
                 "pt-3.5 sm:pt-4",
                 isComposerCollapsedMobile && "hidden",
               )}
@@ -5639,7 +5659,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 {showMobilePendingAnswerActions ? (
                   <div
                     data-chat-composer-mobile-pending-actions="true"
-                    className="absolute bottom-0 right-0 flex items-center justify-end gap-1"
+                    className="absolute bottom-0 end-0 group-has-data-shared-thread-mark/composer-body:-end-6 flex items-center justify-end gap-1"
                   >
                     <ComposerPrimaryActions
                       compact
@@ -5659,6 +5679,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   </div>
                 ) : null}
               </div>
+              {isComposerCollapsedMobile ? null : sharedMark}
             </div>
 
             {keys.length > 0 ? (
@@ -5721,6 +5742,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     data-chat-composer-footer-controls="true"
                     className={cn("relative flex min-w-0 flex-1 items-center justify-end gap-0.5")}
                   >
+                    {environmentButton}
                     {composerControls}
                   </div>
                   <ComposerFooterPrimaryActions
@@ -5795,6 +5817,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       !restingControlsVisible && "invisible",
                     )}
                   >
+                    {environmentButton}
                     {composerControls}
                   </div>
                 </div>

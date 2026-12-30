@@ -1350,6 +1350,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     keys: ReadonlySet<string>;
   } | null>(null);
   const removeFromSelection = useThreadSelectionStore((s) => s.removeFromSelection);
+  const openEnvironment = useStableCallback((environmentId: EnvironmentId) => {
+    if (isMobile) setOpenMobile(false);
+    void router.navigate({ to: "/environments/$environmentId", params: { environmentId } });
+  });
   const openAddProjectCommandPalette = useStableCallback(() => {
     if (isMobile) setOpenMobile(false);
     openCommandPalette({ open: "add-project" });
@@ -4146,11 +4150,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             shareThreadDialog.open(threadRef);
             return;
           case "view-environment":
-            if (isMobile) setOpenMobile(false);
-            void router.navigate({
-              to: "/environments/$environmentId",
-              params: { environmentId: threadRef.environmentId },
-            });
+            openEnvironment(threadRef.environmentId);
             return;
           case "move-workspace":
             openThreadWorkspaceDialog(threadRef, "project");
@@ -4735,6 +4735,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     onUnsnooze={attemptUnsnooze}
                     onUnpin={attemptUnpin}
                     onAcknowledgeWoke={acknowledgeWoke}
+                    onOpenEnvironment={openEnvironment}
                     onFileDropThreads={handleFileDrop}
                   />
                 );
@@ -4919,6 +4920,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           onUnsnooze={attemptUnsnooze}
                           onUnpin={attemptUnpin}
                           onAcknowledgeWoke={acknowledgeWoke}
+                          onOpenEnvironment={openEnvironment}
                           onFileDropThreads={handleFileDrop}
                         />
                       );
