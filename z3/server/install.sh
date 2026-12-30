@@ -35,9 +35,9 @@ if [ -e "$base" ] || [ -L "$base" ]; then
       linux-*) unit="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/z3-server.service" ;;
     esac
     if [ -e "$unit" ] || [ -L "$unit" ] || ! awk -v nextVersion="$version" -v mode="${1:-personal}" '
-      NR != 1 || NF != 2 || $2 != mode || $1 !~ /^[0-9]+[.][0-9]+[.][0-9]+$/ { exit 1 }
-      { split($1, a, "[.]"); split(nextVersion, b, "[.]")
-        for (i=1; i<=3; i++) if (a[i]+0 != b[i]+0) exit (a[i]+0 > b[i]+0)
+      NR != 1 || NF != 2 || $2 != mode || $1 !~ /^[0-9]+[.][0-9]+[.][0-9]+-z3[.][0-9]+[.][0-9]+$/ { exit 1 }
+      { split($1, a, "[.-]"); split(nextVersion, b, "[.-]")
+        for (i=1; i<=6; i++) if (a[i]+0 != b[i]+0) exit (a[i]+0 > b[i]+0)
         exit 1 }
       END { if (NR != 1) exit 1 }
     ' "$pending"; then

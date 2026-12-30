@@ -45,9 +45,9 @@ describe("updateServers", () => {
       serverConfig: {
         environment: {
           ...environment,
-          capabilities: { ...environment.capabilities, z3Version: "2026.1229.1" },
+          capabilities: { ...environment.capabilities, z3Version: "0.1.19-z3.20261229.1" },
         },
-        z3Update: { phase: "idle" as const, latest: "2026.1229.2" },
+        z3Update: { phase: "idle" as const, latest: "0.1.19-z3.20261229.2" },
       },
     };
     const findUpdate = vi.fn(async (_version: string) => null);
@@ -60,7 +60,7 @@ describe("updateServers", () => {
       {
         environmentId: host.environmentId,
         label: host.label,
-        targetVersion: "2026.1229.2",
+        targetVersion: "0.1.19-z3.20261229.2",
         skipWhenBusy: true,
       },
     ]);

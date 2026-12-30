@@ -19,7 +19,9 @@ Z3's UI texts go in `src/i18n/translations-z3`; never edit upstream's `translati
 Z3 tooling lives in `z3/`. Preserve the script entry points used by existing
 automation. After tool changes run `python3 -m unittest discover -s z3/scripts/tests`.
 The smoke test is part of the server cache key. Typecheck merges before building.
-Keep deployment tags immutable. Changing `main` does not deploy a release.
+Builds for named devices, servers or TestFlight get no tag or GitHub release. Only publish a
+[tagged release](z3/docs/desktop-release.md) when the maintainer asks for one. Never move or delete
+a release tag. Changing `main` does not deploy a release.
 
 For small visual changes, one screenshot from one app in one appearance is
 enough unless the owner or coordinating thread asks for more. For web-only

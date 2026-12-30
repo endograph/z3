@@ -1,7 +1,7 @@
 import { distribution } from "@t3tools/shared/distribution";
 import {
+  releaseVersionPattern,
   serverManifestName,
-  serverVersionPattern,
   verifyServerRelease,
 } from "@t3tools/shared/serverRelease";
 import * as Effect from "effect/Effect";
@@ -19,7 +19,7 @@ export class ReleaseError extends Schema.TaggedError<ReleaseError>()("Z3ReleaseE
 
 export const readRelease = Effect.fn("Z3Release.read")(function* (version?: string) {
   const key = distribution?.serverPublicKey;
-  if (!distribution || !key || (version !== undefined && !serverVersionPattern.test(version))) {
+  if (!distribution || !key || (version !== undefined && !releaseVersionPattern.test(version))) {
     return yield* new ReleaseError({});
   }
   const path = version === undefined ? "latest/download" : `download/v${version}`;
