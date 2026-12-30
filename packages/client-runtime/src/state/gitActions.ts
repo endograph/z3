@@ -51,6 +51,24 @@ export function changeRequestTerminologyFor(
   return sourceControlClients.get(gitStatus?.sourceControlProvider?.kind).changeRequest;
 }
 
+/** Push and commit labels where origin is a commons hub: they must not read as reaching a forge. */
+export const pushToHubLabel = (resolve: M): string => resolve(msg("Push to commons hub"));
+export const commitAndPushToHubLabel = (resolve: M): string =>
+  resolve(msg("Commit & push to commons hub"));
+
+/** What a push does where origin is a commons hub. Null where it goes to the project's own remote. */
+export const hubPushNote = (
+  gitStatus: Pick<VcsStatusResult, "pushesToHub"> | null,
+  resolve: M = mSource,
+): string | null =>
+  gitStatus?.pushesToHub === true
+    ? resolve(
+        msg(
+          "Pushes go to Z3's hub on this commons, not to GitHub or another Git host. A thread on a personal machine can receive them from there.",
+        ),
+      )
+    : null;
+
 export function buildMenuItems(
   gitStatus: VcsStatusResult | null,
   isBusy: boolean,
@@ -75,8 +93,9 @@ export function buildMenuItems(
     !isBehind &&
     hasOriginRemote;
   const canOpenPr = !isBusy && hasOpenPr;
+  const pushesToHub = gitStatus.pushesToHub === true;
 
-  return [
+  const items: GitActionMenuItem[] = [
     {
       id: "commit",
       label: resolve(msg({ context: "verb, git action" })`Commit`),
@@ -87,7 +106,9 @@ export function buildMenuItems(
     },
     {
       id: "push",
-      label: resolve(msg({ context: "verb, git action" })`Push`),
+      label: pushesToHub
+        ? pushToHubLabel(resolve)
+        : resolve(msg({ context: "verb, git action" })`Push`),
       disabled: !canPush,
       icon: "push",
       kind: "open_dialog",
@@ -110,6 +131,7 @@ export function buildMenuItems(
           dialogAction: "create_pr",
         },
   ];
+  return items.filter((item) => !pushesToHub || item.dialogAction !== "create_pr");
 }
 
 export function resolveQuickAction(
@@ -145,6 +167,7 @@ export function resolveQuickAction(
   const isBehind = gitStatus.behindCount > 0;
   const isDiverged = isAhead && isBehind;
   const terminology = changeRequestTerminologyFor(gitStatus);
+  const pushesToHub = gitStatus.pushesToHub === true;
 
   if (!hasBranch) {
     return {
@@ -174,9 +197,9 @@ export function resolveQuickAction(
         action: "commit",
       };
     }
-    if (hasOpenPr || isDefaultBranch) {
+    if (hasOpenPr || isDefaultBranch || pushesToHub) {
       return {
-        label: resolve(msg("Commit & push")),
+        label: pushesToHub ? commitAndPushToHubLabel(resolve) : resolve(msg("Commit & push")),
         disabled: false,
         kind: "run_action",
         action: "commit_push",
@@ -233,9 +256,11 @@ export function resolveQuickAction(
         hint: resolve(msg("No local commits to push.")),
       };
     }
-    if (hasOpenPr || isDefaultBranch) {
+    if (hasOpenPr || isDefaultBranch || pushesToHub) {
       return {
-        label: resolve(msg({ context: "verb, git action" })`Push`),
+        label: pushesToHub
+          ? pushToHubLabel(resolve)
+          : resolve(msg({ context: "verb, git action" })`Push`),
         disabled: false,
         kind: "run_action",
         action: "push",
@@ -270,9 +295,11 @@ export function resolveQuickAction(
     if (!hasOriginRemote) {
       return noRemotePushAction();
     }
-    if (hasOpenPr || isDefaultBranch) {
+    if (hasOpenPr || isDefaultBranch || pushesToHub) {
       return {
-        label: resolve(msg({ context: "verb, git action" })`Push`),
+        label: pushesToHub
+          ? pushToHubLabel(resolve)
+          : resolve(msg({ context: "verb, git action" })`Push`),
         disabled: false,
         kind: "run_action",
         action: "push",
@@ -294,7 +321,7 @@ export function resolveQuickAction(
     };
   }
 
-  if (hasDefaultBranchDelta && !isDefaultBranch) {
+  if (hasDefaultBranchDelta && !isDefaultBranch && !pushesToHub) {
     if (!hasOriginRemote) {
       return noRemotePushAction();
     }

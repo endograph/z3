@@ -58,6 +58,7 @@ import * as ThreadViewers from "../orchestration-v2/ThreadViewers.ts";
 import * as LinkedFollows from "../peer/LinkedFollows.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../peer/PeerLinkRequests.ts";
+import * as PeerGitBridge from "../peer/gitBridge/PeerGitBridge.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
@@ -310,6 +311,7 @@ const layerPeersAndHandoff = Layer.mergeAll(
   RemoteDelegation.layer,
   LaunchNotices.layer,
   LinkedFollows.layer,
+  PeerGitBridge.layer,
   ThreadHandoff.layer,
   HandoffImport.layer,
   ThreadIssueService.layer,

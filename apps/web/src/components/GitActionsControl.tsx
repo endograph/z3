@@ -121,6 +121,7 @@ import { serverEnvironment } from "~/state/server";
 import { sourceControlEnvironment } from "~/state/sourceControl";
 import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { hubPushNote } from "@t3tools/client-runtime/state/vcs";
 import { vcsActionManager, vcsEnvironment, vcsStatusRevalidation } from "~/state/vcs";
 import { randomUUID } from "~/lib/utils";
 import { joinDiffFilePath } from "~/diffFileActions";
@@ -1568,6 +1569,7 @@ function CheckoutGitActionsControl({
 
   const canPublishRepository =
     canWriteSourceControl && isRepo && gitStatusForActions !== null && !hasPrimaryRemote;
+  const pushNote = canWriteSourceControl ? hubPushNote(gitStatusForActions, messages) : null;
   const isDetachedHead = gitStatusForActions?.refName === null;
   const isCleanAndBehind =
     gitStatusForActions !== null &&
@@ -1661,6 +1663,7 @@ function CheckoutGitActionsControl({
           </MenuItemLabel>
         </MenuItem>
       ) : null}
+      {pushNote && <p className="max-w-64 px-2 py-1.5 text-xs text-muted-foreground">{pushNote}</p>}
       {isDetachedHead && (
         <p className="px-2 py-1.5 text-xs text-warning">
           {gt`Detached HEAD: create and check out a branch to enable push and ${select(
