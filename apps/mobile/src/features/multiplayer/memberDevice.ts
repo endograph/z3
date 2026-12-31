@@ -1,8 +1,11 @@
+import { signInPrompt } from "@t3tools/client-runtime/email-rule";
 import { MemberDevice, secureMemberIdentity } from "@t3tools/client-runtime/member-enrollment";
 import * as Layer from "effect/Layer";
 import * as ExpoCrypto from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
+import { getMessages } from "gt-react-native";
 
+import * as Dialog from "../../components/ui/Dialog";
 import { betaPass } from "./betaPass";
 
 export const memberIdentity = secureMemberIdentity({
@@ -19,6 +22,19 @@ export const deviceLayer = Layer.succeed(MemberDevice, {
   label: "Z3-Mobile",
   callback: "z3://attest",
   fetch: betaPass.fetch,
+  ask: async (service) => {
+    const { title, detail, confirm, cancel } = signInPrompt(service, await getMessages());
+    return new Promise((resolve) => {
+      void Dialog.confirm({
+        title,
+        message: detail,
+        confirmText: confirm,
+        cancelText: cancel,
+        onConfirm: () => resolve(true),
+        onCancel: () => resolve(false),
+      });
+    });
+  },
   attest: async (url) => {
     const { openAuthSessionAsync } = await import("expo-web-browser");
     const result = await openAuthSessionAsync(url, "z3://attest");

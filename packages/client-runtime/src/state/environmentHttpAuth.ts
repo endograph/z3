@@ -15,7 +15,7 @@ import type * as HttpMethod from "effect/http/HttpMethod";
 
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import type { PreparedConnection, PreparedHttpAuthorization } from "../connection/model.ts";
-import { isBetaPassRequired } from "../connection/errors.ts";
+import { isPersonHeld } from "../connection/errors.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as ManagedRelay from "../relay/managedRelay.ts";
@@ -304,7 +304,7 @@ const executeEnvironmentRequest = Effect.fnUntraced(function* <
           rejectedAccessToken === undefined &&
           result.failure._tag === "EnvironmentAuthInvalidError" &&
           result.failure.reason === "invalid_credential" &&
-          !isBetaPassRequired(result.failure) &&
+          !isPersonHeld(result.failure) &&
           (authorization.directConnection === undefined ||
             (result.failure.credentialFailureReason !== "session_revoked" &&
               result.failure.dpopFailureReason === undefined))

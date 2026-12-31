@@ -6,9 +6,13 @@ import { useThreadPopoutStore } from "./threadPopoutStore";
 type ConfirmDialogRequestOptions = ConfirmDialogOptions & {
   /** Scrolls between the question and the buttons. */
   readonly details?: ReactNode;
+  /** Shown as it is. Without it, the question in the message is the title. */
+  readonly title?: string;
+  readonly confirmLabel?: string;
+  readonly cancelLabel?: string;
 };
 
-type Confirmation = {
+type Confirmation = Pick<ConfirmDialogRequestOptions, "title" | "confirmLabel" | "cancelLabel"> & {
   readonly message: string;
   readonly variant: ConfirmDialogVariant;
   readonly initialFocus: ConfirmDialogOptions["initialFocus"];
@@ -34,8 +38,8 @@ function createConfirmDialogQueue() {
   function showNext() {
     const next = pending[0];
     if (!next) return publish(idleState);
-    const { message, variant, initialFocus, details } = next;
-    publish({ status: "confirming", message, variant, initialFocus, details });
+    const { resolve: _, ...confirmation } = next;
+    publish({ status: "confirming", ...confirmation });
   }
 
   function reset() {
@@ -56,6 +60,7 @@ function createConfirmDialogQueue() {
       if (listeners.size === 0) return undefined;
       return new Promise<boolean>((resolve) => {
         pending.push({
+          ...options,
           message,
           variant: options?.variant ?? "default",
           initialFocus: options?.initialFocus,

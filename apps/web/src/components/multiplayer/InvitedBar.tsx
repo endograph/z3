@@ -1,3 +1,4 @@
+import { confirmByText } from "@t3tools/client-runtime/email-rule";
 import { ACCESS_ENDED } from "@t3tools/client-runtime/state/thread-access";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { T, useGT, useMessages } from "gt-react";
@@ -16,6 +17,7 @@ import {
 import { environmentAvailabilityLabel } from "../environments/EnvironmentStatus";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
+import { ConfirmEmailButton, HeldEmailButton, useConfirmEmailBy } from "./EmailRule";
 import { WatchButton } from "./Watching";
 
 /** Stands where the composer would in a thread this person was invited to. */
@@ -24,11 +26,18 @@ export function InvitedBar({ threadRef }: { readonly threadRef: ScopedThreadRef 
   const m = useMessages();
   const ended = useThreadAccessEnded(threadRef);
   const availability = useEnvironmentAvailability(threadRef.environmentId) ?? "offline";
+  const confirmBy = useConfirmEmailBy(threadRef.environmentId);
+  const isDue = availability === "online" && confirmBy !== undefined;
   return (
     <ReadOnlyComposerBar
       actions={
         ended ? null : (
           <>
+            {isDue ? (
+              <ConfirmEmailButton environmentId={threadRef.environmentId} />
+            ) : (
+              <HeldEmailButton environmentId={threadRef.environmentId} />
+            )}
             <WatchButton threadRef={threadRef} />
             {availability === "online" ? <FollowFromOwnButton threadRef={threadRef} /> : null}
           </>
@@ -41,7 +50,12 @@ export function InvitedBar({ threadRef }: { readonly threadRef: ScopedThreadRef 
           {ended ? m(ACCESS_ENDED) : <T>Shared with you</T>}
         </span>
       </ReadOnlyComposerLead>
-      {ended ? null : (
+      {ended ? null : isDue ? (
+        // Whole, as it ends with the time.
+        <span className="min-w-0 flex-1 text-xs text-muted-foreground">
+          {confirmByText(confirmBy, m)}
+        </span>
+      ) : (
         <ReadOnlyComposerStatus>
           {availability === "online" ? (
             <T>You can read this thread, not write in it.</T>

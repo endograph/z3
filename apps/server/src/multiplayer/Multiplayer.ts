@@ -19,6 +19,7 @@ import {
 } from "@t3tools/contracts/auth";
 import { CommandId, type AuthSessionId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
+  type EmailRule,
   MemberId,
   type MultiplayerAction,
   type MultiplayerActionResult,
@@ -36,6 +37,7 @@ import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as SqlClient from "effect/sql/SqlClient";
 import { emailOrigins } from "./emailOrigins.ts";
+import * as EmailChecks from "./EmailChecks.ts";
 import { emailAttesters } from "./signInService.ts";
 import {
   addGrant,
@@ -127,6 +129,7 @@ export const layer = Layer.effect(
     const providerAuth = yield* ProviderAuthService.ProviderAuthService;
     const environment = yield* ServerEnvironment.ServerEnvironment;
     const guestShares = yield* GuestShareService.GuestShareService;
+    const emailChecks = yield* EmailChecks.EmailChecks;
     // Wrong settings stop the server in `Enrollment`.
     const attesters = yield* emailAttesters.pipe(Effect.orElseSucceed(() => []));
     const { origins, isMissing } = yield* emailOrigins;
@@ -140,6 +143,24 @@ export const layer = Layer.effect(
       (caller.memberId === OWNER_MEMBER_ID ? AuthStandardClientScopes : MEMBER_SCOPES).every(
         (scope) => caller.scopes.includes(scope),
       );
+
+    const emailRuleFor = Effect.fnUntraced(function* (caller: Caller) {
+      const required = store.emailIssuer() !== undefined;
+      const own = yield* emailChecks.standing(caller.memberId);
+      const iso = (at: number) => DateTime.formatIso(DateTime.makeUnsafe(at));
+      return {
+        required,
+        ...(own?.state === "due" ? { confirmBy: iso(own.until) } : {}),
+        ...(isManager(caller)
+          ? {
+              unconfirmed: (yield* emailChecks.unconfirmed).map(({ until, ...person }) => ({
+                ...person,
+                ...(required && person.state === "due" ? { until: iso(until) } : {}),
+              })),
+            }
+          : {}),
+      } satisfies EmailRule;
+    });
 
     const peopleFor = Effect.fn("Multiplayer.peopleFor")(function* (caller: Caller) {
       const canManage = isManager(caller);
@@ -180,6 +201,7 @@ export const layer = Layer.effect(
         })),
         instructions: store.instructions(),
         purpose: store.purpose(),
+        ...(store.isShared() ? { emailRule: yield* emailRuleFor(caller) } : {}),
         ...(canEnrollDevices(caller) && store.isShared()
           ? {
               devices: sessions.flatMap((session) =>
@@ -265,9 +287,8 @@ export const layer = Layer.effect(
             Effect.map((threadIds): MultiplayerEvent => ({ type: "invited", threadIds })),
             Effect.mapError(() => fail("Could not list your threads.")),
           );
-          const snapshot = Effect.map(store.watches(id), (watches): MultiplayerEvent => ({
-            type: "snapshot",
-            people: {
+          const people = Effect.gen(function* () {
+            return {
               shared: false,
               me: id,
               canManage: false,
@@ -275,17 +296,36 @@ export const layer = Layer.effect(
               instructions: "",
               links: [],
               apps: [],
-            },
-            threads: [],
-            watches,
-          }));
+              ...(store.emailIssuer() === undefined
+                ? {}
+                : { emailRule: yield* emailRuleFor({ memberId: id, scopes: [] }) }),
+            } satisfies MultiplayerPeople;
+          });
+          const snapshot = Effect.gen(function* () {
+            const watches = yield* store.watches(id);
+            return {
+              type: "snapshot",
+              people: yield* people,
+              threads: [],
+              watches,
+            } satisfies MultiplayerEvent;
+          });
           const changes = Stream.fromSubscription(live).pipe(
             Stream.filter(
               (change) =>
-                change.type === "access" || (change.type === "watch" && change.memberId === id),
+                change.type === "access" ||
+                change.type === "people" ||
+                (change.type === "watch" && change.memberId === id),
             ),
             Stream.mapEffect((change) =>
-              change.type === "watch" ? watchEvent(id, change.threadId) : invited,
+              change.type === "watch"
+                ? watchEvent(id, change.threadId)
+                : change.type === "people"
+                  ? Effect.map(people, (value): MultiplayerEvent => ({
+                      type: "people",
+                      people: value,
+                    }))
+                  : invited,
             ),
           );
           // First, so that a client never takes the environment for one of its own in between.
@@ -363,9 +403,15 @@ export const layer = Layer.effect(
 
     /** An ordinary pairing link for one more device of this person, or for their first. */
     const pairingFor = Effect.fn("Multiplayer.pairingFor")(
-      function* (memberId: MemberId, keyId?: string) {
-        yield* authorizeDeviceLink(sql, memberId).pipe(
-          Effect.mapError(() => fail("Join with your invited email or key.")),
+      function* (memberId: MemberId, isOwnerAsking: boolean, keyId?: string) {
+        yield* authorizeDeviceLink(sql, memberId, isOwnerAsking).pipe(
+          Effect.mapError((error) =>
+            fail(
+              "required" in error && error.required === "email"
+                ? "Confirm the email first. Then you can add devices."
+                : "Join with your invited email or key.",
+            ),
+          ),
         );
         let issued;
         if (memberId === OWNER_MEMBER_ID) {
@@ -425,7 +471,10 @@ export const layer = Layer.effect(
     });
 
     /** Stops one person's threads and terminals, as they could themselves. */
-    const stopWork = Effect.fn("Multiplayer.stopWork")(function* (memberId: MemberId) {
+    const stopWork = Effect.fn("Multiplayer.stopWork")(function* (
+      memberId: MemberId,
+      cause = { id: "member-removed", reason: "This person was removed from the environment." },
+    ) {
       const own = new Set<string>(store.threadsOf(memberId).map((thread) => thread.threadId));
       const quietly = Effect.catchCause((cause) =>
         Effect.logWarning("Could not stop part of someone's work.", { memberId, cause }),
@@ -436,9 +485,9 @@ export const layer = Layer.effect(
           orchestrator
             .dispatch({
               type: "thread.stop",
-              commandId: CommandId.make(`member-removed:${memberId}:${threadId}`),
+              commandId: CommandId.make(`${cause.id}:${memberId}:${threadId}`),
               threadId,
-              reason: "This person was removed from the environment.",
+              reason: cause.reason,
             })
             .pipe(quietly),
         { discard: true },
@@ -460,6 +509,21 @@ export const layer = Layer.effect(
             .pipe(Effect.timeout("10 seconds"), Effect.ignoreCause),
         { concurrency: "unbounded", discard: true },
       );
+
+    // Refused by the sign-in service, unlike out of touch with it, is out. Nothing is deleted, as the
+    // list may only have had a mistake; the owner's Remove does that.
+    const watchEmails = emailChecks.watch((memberId, at) =>
+      stopWork(memberId, {
+        id: `email-refused:${at}`,
+        reason: "This person is no longer on the list of the sign-in service.",
+      }).pipe(
+        runAs(store.personOf(memberId)),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Could not stop someone's work.", { memberId, cause }),
+        ),
+      ),
+    );
+    if (store.isShared()) yield* Effect.forkScoped(watchEmails);
 
     const remove = Effect.fn("Multiplayer.remove")(function* (memberId: MemberId) {
       const member = store.member(memberId);
@@ -495,6 +559,7 @@ export const layer = Layer.effect(
             | "name.set"
             | "instructions.set"
             | "purpose.set"
+            | "email.require"
             | "member.add"
             | "member.invite"
             | "member.key.remove"
@@ -512,6 +577,19 @@ export const layer = Layer.effect(
         case "purpose.set":
           yield* store.setPurpose(action.text.trim());
           return {};
+        case "email.require": {
+          if (action.required && !canInvite)
+            return yield* fail("This environment is not set up to check email addresses.");
+          yield* emailChecks.setRequired(action.required);
+          if (!action.required) return {};
+          // They have not proved an email, so no link they made before may add a device either.
+          yield* Effect.forEach(
+            (yield* emailChecks.unconfirmed).filter(({ id }) => !isInvitedId(id)),
+            ({ id }) => Effect.andThen(store.dropLinkCodes(id), endPairingLinks(id)),
+            { discard: true },
+          ).pipe(Effect.mapError(() => fail("Could not end every open device link.")));
+          return {};
+        }
         case "member.invite": {
           if (action.email && !canInvite)
             return yield* fail("This environment is not set up to check email addresses.");
@@ -546,7 +624,7 @@ export const layer = Layer.effect(
         case "member.add": {
           const id = MemberId.make(`m${NodeCrypto.randomBytes(5).toString("hex")}`);
           yield* store.saveMember({ id, name: action.name, removed: false });
-          return yield* pairingFor(id);
+          return yield* pairingFor(id, true);
         }
         case "member.key.remove": {
           const removed = yield* sql
@@ -677,6 +755,7 @@ export const layer = Layer.effect(
           case "name.set":
           case "instructions.set":
           case "purpose.set":
+          case "email.require":
           case "member.add":
           case "member.invite":
           case "member.key.remove":
@@ -748,13 +827,20 @@ export const layer = Layer.effect(
               : undefined;
             return (
               enrollment ??
-              (yield* pairingFor(memberId, me === memberId ? yield* sourceKey : undefined))
+              (yield* pairingFor(
+                memberId,
+                me === OWNER_MEMBER_ID,
+                me === memberId ? yield* sourceKey : undefined,
+              ))
             );
           }
           case "link.begin": {
             if (!store.isShared()) return yield* fail("This environment is not a commons.");
             if (action.enrollDevices && !canEnrollDevices(caller))
               return yield* fail("This device cannot enroll other devices.");
+            const email = yield* emailChecks.standing(me);
+            if (email !== undefined && email.state !== "confirmed")
+              return yield* fail("Confirm the email first. Then you can link a computer.");
             // A link is one more way to use what this session may do. Non-owners never hold
             // settings:write, and environment-settings tools enforce owner-only separately.
             const requiredScopes =

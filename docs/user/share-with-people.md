@@ -79,7 +79,7 @@ t3 serve --commons --public-url https://commons.example.com \
 
 Replace the placeholders with the copied identifiers. Commas let any listed device sign in. A semicolon requires both factors. Startup grants are initial provisions. Repeating a name, email or key does not change an existing grant or restore a removed person. Keep a second owner key for recovery.
 
-Send the host's `/join` URL to the owner, key holders, and email invitees. That URL contains no secret and automatically runs key or email sign-in. Email requires the address from `--public-url`, and a build with a sign-in service or [one of your own](../../infra/relay/email-attester.md). Check the email, hostname and device on the confirmation page before continuing.
+Send the host's `/join` URL to the owner, key holders, and email invitees. That URL contains no secret and automatically runs key or email sign-in. Email requires the address from `--public-url`, and a build with a sign-in service or [one of your own](../../infra/relay/email-attester.md). Before the browser opens, the app says which sign-in service asks. Its name comes from the host, so go by the hostname beside it. Check the email, hostname and device on the confirmation page before continuing.
 
 `--commons` only takes an environment nobody has worked in, and it stays a commons from then on. `--shared`, its earlier name, still works. If something is in the way, the command ends and says what to do.
 
@@ -133,6 +133,23 @@ Before your first message, [sign in to your own coding agents](#coding-agent-acc
 
 - Programs their agents or terminals left running in the background. End them in a terminal, or restart the machine.
 - Logins they added for something other than a coding agent. Sign those out, and change what they could have copied.
+
+## Require a confirmed email
+
+By default, whoever you added stays until you remove them. If your organization runs [a sign-in service of its own](../../infra/relay/email-attester.md), you can let its list decide instead. As the owner, turn on **Require a confirmed email** in **Settings → Sharing & access → People** of the commons. The setting only appears where email sign-in is set up.
+
+While it is on:
+
+- Everyone but the owner needs an email address that the sign-in service lists. That goes for every way in, also for one-time links and people invited to single threads. Someone who confirmed once can add more devices as usual.
+- The commons asks the service about everyone again each hour. Someone who was taken off the list loses access, their agents stop, and their scheduled tasks and linked computers do nothing. Nothing of theirs is deleted, and if they are listed again, they get back in by themselves. To end it for good, choose **Remove**.
+- If the service cannot be reached, everyone stays in for up to three days. After that they have no access until it answers, but their agents and scheduled tasks go on.
+- [Guest links](./guest-links.md) stop working, because nobody confirms anything there.
+
+People who joined without an email are not cut off at once. Before you turn it on, you see who they are. They have three days to choose **Confirm your email**, which they find in the commons's threads and under **People**. After that they have no access, and their agents and scheduled tasks stop, until they do. If someone who never gave an email lost their only device, choose **Add a device** for them under **People**. Under **People** you also see who has not done it yet and who the service no longer lists.
+
+When a commons asks you to confirm your email and you already did, its sign-in service may no longer list you. Ask the owner.
+
+As the owner you always stay in and never need an email. Neither does an [app you let in](#let-claude-in-slack-read-and-comment). If you turn the setting off, everyone it kept out can come in again, so remove those who should not first.
 
 ## Start work there from your own computer
 

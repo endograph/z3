@@ -37,11 +37,16 @@ export const BETA_COPY = {
 /**
  * An owner's device that was paired with a plain code counts only for itself in the beta, so a
  * computer they link is refused, even the first one. A session does not say how it was paired, so
- * every signed-in owner is asked. Their own device link then replaces the session with one that is
+ * every signed-in owner is asked, in a commons old enough to want a pass. Their own device link then replaces the session with one that is
  * them.
  */
 export const mayNeedOwnerJoin = (status: BetaPassStatus, people: MultiplayerPeople) =>
-  status === "signed-in" && people.shared && people.me === OWNER_MEMBER_ID && people.canManage;
+  // Newer servers ask nobody for a pass, and always send this.
+  people.emailRule === undefined &&
+  status === "signed-in" &&
+  people.shared &&
+  people.me === OWNER_MEMBER_ID &&
+  people.canManage;
 
 /** Where that device link opens. Null over T3 Connect or SSH, whose addresses do not last. */
 export const ownerJoinAddress = (connection: PreparedConnection | undefined) =>

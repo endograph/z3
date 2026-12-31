@@ -9,6 +9,14 @@ import { readRelayJwtKeyId, relayKeyId } from "./relayJwt.ts";
 
 export const EMAIL_ATTESTATION_TYP = "t3-email-attestation-v2+jwt";
 export const EMAIL_ATTESTATION_REQUEST_TYP = "t3-email-attest-request+jwt";
+/** Where a commons asks its sign-in service whether an address it confirmed is still on the list. */
+export const EMAIL_CHECK_PATH = "/check";
+export const EmailCheckRequest = Schema.Struct({ token: Schema.String });
+/** Says it either way with status 200, so nothing between the two is taken for a refusal. */
+export const EmailCheckAnswer = Schema.Struct({ listed: Schema.Boolean });
+/** The answer to a token this service did not make. */
+export const EmailCheckInvalid = Schema.Struct({ error: Schema.Literal("invalid_token") });
+
 const claims = Schema.Struct({
   iss: Schema.String,
   sub: Schema.Trimmed.check(Schema.isNonEmpty()),
@@ -17,6 +25,8 @@ const claims = Schema.Struct({
   env_key: Schema.Trimmed.check(Schema.isNonEmpty()),
   nonce: Schema.String,
   cnf: Schema.Struct({ jkt: Schema.String }),
+  /** Asks about this address later. Missing from a service that cannot answer. */
+  check: Schema.optionalKey(Schema.String),
   iat: Schema.Int,
   exp: Schema.Int,
 });

@@ -45,6 +45,15 @@ export const updateBearerConnection = createRuntimeCommand(connectionAtomRuntime
     ),
 });
 
+export const confirmEnvironmentEmail = createRuntimeCommand(connectionAtomRuntime, {
+  label: "mobile:connection:confirm-email",
+  concurrency: { mode: "singleFlight", key: (environmentId: EnvironmentId) => environmentId },
+  execute: (environmentId: EnvironmentId) =>
+    ConnectionOnboarding.ConnectionOnboarding.pipe(
+      Effect.flatMap((onboarding) => onboarding.confirmEmail(environmentId)),
+    ),
+});
+
 export const reachesEnvironment = createRuntimeCommand(connectionAtomRuntime, {
   label: "mobile:connection:reaches-environment",
   execute: (input: { readonly host: string; readonly environmentId: EnvironmentId }) =>

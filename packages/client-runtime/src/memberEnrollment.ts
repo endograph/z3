@@ -1,5 +1,6 @@
 import {
   MEMBER_CHALLENGE_PATH,
+  MEMBER_CONFIRM_PATH,
   MEMBER_ENROLL_PATH,
   MemberChallenge,
   MemberEnrollResponse,
@@ -18,7 +19,10 @@ import { COMMONS_SIGN_IN_CODE, isThreadInviteToken } from "@t3tools/shared/remot
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
+import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import type { SignInService } from "./emailRule.ts";
 import type { ManagedRelayDpopSigner } from "./relay/managedRelay.ts";
 
 export const isEnrollmentCode = (code: string) =>
@@ -86,6 +90,8 @@ export class MemberDevice extends Context.Service<
     identity: () => Promise<MemberIdentity>;
     callback: string;
     label: string;
+    /** Says whose sign-in the browser is about to open. False when the person goes back. */
+    ask: (service: SignInService) => Promise<boolean>;
     attest: (url: string, challenge: MemberChallenge) => Promise<string>;
     fetch: typeof fetch;
   }
@@ -134,36 +140,42 @@ const needsFactor = Schema.is(MemberFactorRequired);
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const invalid = () => new MemberEnrollmentError();
 
-export const enrollMember = Effect.fn("MemberEnrollment.enroll")(function* (input: {
-  baseUrl: string;
-  code: string;
-  device: MemberDevice["Service"];
-  signer?: ManagedRelayDpopSigner["Service"] | undefined;
-  environmentId?: string;
-  resume?: { challenge: MemberChallenge; response: string };
-}) {
-  const { device, signer, code } = input;
-  const origin = new URL(input.baseUrl).origin;
-  const post = (path: string, body: unknown, proof?: string) =>
-    Effect.tryPromise({
-      try: async (signal) => {
-        const response = await device.fetch(origin + path, {
-          method: "POST",
-          credentials: "omit",
-          redirect: "error",
-          signal,
-          headers: { "content-type": "application/json", ...(proof ? { DPoP: proof } : {}) },
-          body: encodeJson(body),
-        });
-        return { status: response.status, data: (await response.json()) as unknown };
-      },
-      catch: invalid,
-    });
-  const dpopJkt = signer ? yield* signer.thumbprint : undefined;
+interface Conversation {
+  readonly baseUrl: string;
+  readonly device: MemberDevice["Service"];
+  readonly environmentId?: string;
+  /** What a browser came back with, whose page asked for the challenge before it left. */
+  readonly resume?: { readonly challenge: MemberChallenge; readonly response: string };
+}
+
+const post = (
+  { baseUrl, device }: Conversation,
+  path: string,
+  body: unknown,
+  headers: Readonly<Record<string, string>> = {},
+  credentials: RequestCredentials = "omit",
+) =>
+  Effect.tryPromise({
+    try: async (signal) => {
+      const response = await device.fetch(new URL(baseUrl).origin + path, {
+        method: "POST",
+        credentials,
+        redirect: "error",
+        signal,
+        headers: { "content-type": "application/json", ...headers },
+        body: encodeJson(body),
+      });
+      return { status: response.status, data: (await response.json()) as unknown };
+    },
+    catch: invalid,
+  });
+
+const askChallenge = Effect.fnUntraced(function* (input: Conversation, dpopJkt?: string) {
+  const { device } = input;
   const challenge =
     input.resume?.challenge ??
     (yield* decodeChallenge(
-      (yield* post(MEMBER_CHALLENGE_PATH, {
+      (yield* post(input, MEMBER_CHALLENGE_PATH, {
         callback: device.callback,
         device: device.label,
         ...(dpopJkt ? { dpopJkt } : {}),
@@ -171,6 +183,122 @@ export const enrollMember = Effect.fn("MemberEnrollment.enroll")(function* (inpu
     ));
   if (input.environmentId && challenge.environmentId !== input.environmentId)
     return yield* invalid();
+  return challenge;
+});
+
+/** Without what could hide or reorder the text around it. The environment may send anything. */
+const shownName = (name = "") =>
+  [...name.replace(/\s+/gu, " ").replace(/\p{C}/gu, "").trim()].slice(0, 60).join("");
+
+const RequestClaims = Schema.fromJsonString(
+  Schema.Struct({
+    envId: Schema.String,
+    nonce: Schema.String,
+    callback: Schema.String,
+    jkt: Schema.String,
+  }),
+);
+const decodeRequestClaims = Schema.decodeUnknownOption(RequestClaims);
+
+/**
+ * Whether this environment asked for this device. One could pass on the request that another gave
+ * it, and use what its person confirms to get into that one as them.
+ */
+const isOwnRequest = (
+  request: string,
+  { environmentId, nonce }: MemberChallenge,
+  callback: string,
+  jkt: string,
+) => {
+  const payload = Result.getOrUndefined(Base64Url.decodeString(request.split(".")[1] ?? ""));
+  const claims = Option.getOrUndefined(decodeRequestClaims(payload));
+  return (
+    claims?.jkt === jkt &&
+    claims.envId === environmentId &&
+    claims.nonce === nonce &&
+    claims.callback === callback
+  );
+};
+
+/**
+ * Has the person confirm their email with the environment's sign-in service. Interrupts when they
+ * go back instead, which is no failure to report.
+ */
+const confirmEmail = Effect.fnUntraced(function* (
+  input: Conversation,
+  challenge: MemberChallenge,
+  jkt: string,
+) {
+  const { device } = input;
+  const attesterUrl = challenge.attesterUrl ?? "";
+  if (
+    !/^https:\/\/[^/?#@\\\s]+\/attest$/u.test(attesterUrl) ||
+    !challenge.attesterRequest ||
+    !isOwnRequest(challenge.attesterRequest, challenge, device.callback, jkt)
+  )
+    return yield* invalid();
+  const url = yield* Effect.try({ try: () => new URL(attesterUrl), catch: invalid });
+  url.search = new URLSearchParams({ req: challenge.attesterRequest }).toString();
+  let response = input.resume?.response;
+  if (response === undefined) {
+    const service = { name: shownName(challenge.attesterName), host: url.host };
+    if (!(yield* Effect.tryPromise({ try: () => device.ask(service), catch: invalid })))
+      return yield* Effect.interrupt;
+    response = yield* Effect.tryPromise({
+      try: () => device.attest(url.href, challenge),
+      catch: invalid,
+    });
+  }
+  const params = new URLSearchParams(new URL(response).hash.slice(1));
+  const token = params.get("emailJwt");
+  if (
+    !response.startsWith(device.callback + "#") ||
+    !token ||
+    params.get("nonce") !== challenge.nonce
+  )
+    return yield* invalid();
+  return token;
+});
+
+/** Confirms the email of someone who is in already, for the session they have. */
+export const confirmMemberEmail = Effect.fn("MemberEnrollment.confirm")(function* <
+  E = never,
+  R = never,
+>(
+  input: Conversation & {
+    readonly signer: ManagedRelayDpopSigner["Service"];
+    /** Signs the request in at this URL. A page has its cookie instead. */
+    readonly authorize?: (url: string) => Effect.Effect<Readonly<Record<string, string>>, E, R>;
+  },
+) {
+  const { signer, authorize } = input;
+  const url = new URL(input.baseUrl).origin + MEMBER_CONFIRM_PATH;
+  const jkt = yield* signer.thumbprint;
+  const challenge = yield* askChallenge(input, jkt);
+  const emailJwt = yield* confirmEmail(input, challenge, jkt);
+  const headers = authorize
+    ? yield* authorize(url)
+    : { DPoP: yield* signer.createProof({ method: "POST", url }) };
+  const result = yield* post(
+    input,
+    MEMBER_CONFIRM_PATH,
+    { challengeToken: challenge.challengeToken, emailJwt },
+    headers,
+    authorize ? "omit" : "same-origin",
+  );
+  if (result.status !== 200) return yield* invalid();
+}, Effect.mapError(invalid));
+
+export const enrollMember = Effect.fn("MemberEnrollment.enroll")(function* (
+  input: Conversation & {
+    readonly code: string;
+    readonly signer?: ManagedRelayDpopSigner["Service"] | undefined;
+  },
+) {
+  const { device, signer, code } = input;
+  const origin = new URL(input.baseUrl).origin;
+  const dpopJkt = signer ? yield* signer.thumbprint : undefined;
+  const challenge = yield* askChallenge(input, dpopJkt);
   const inviteToken = code.startsWith("z3m_") ? undefined : code;
   if (!dpopJkt && (!inviteToken || !origin.startsWith("http:"))) return yield* invalid();
   // Someone invited to a thread is known by email alone, so no lasting key of theirs is sent.
@@ -192,9 +320,10 @@ export const enrollMember = Effect.fn("MemberEnrollment.enroll")(function* (inpu
       ? yield* signer.createProof({ method: "POST", url: origin + MEMBER_ENROLL_PATH })
       : undefined;
     return yield* post(
+      input,
       MEMBER_ENROLL_PATH,
       { challengeToken: challenge.challengeToken, inviteToken, keyProof, emailJwt },
-      proof,
+      proof ? { DPoP: proof } : {},
     );
   });
   if (!input.resume && !needsEmail) {
@@ -211,27 +340,8 @@ export const enrollMember = Effect.fn("MemberEnrollment.enroll")(function* (inpu
         return yield* invalid();
     }
   }
-  if (
-    !dpopJkt ||
-    !challenge.attesterUrl ||
-    !challenge.attesterUrl.startsWith("https://") ||
-    !challenge.attesterRequest
-  )
-    return yield* invalid();
-  const url = new URL(challenge.attesterUrl);
-  url.search = new URLSearchParams({ req: challenge.attesterRequest }).toString();
-  const response =
-    input.resume?.response ??
-    (yield* Effect.tryPromise({ try: () => device.attest(url.href, challenge), catch: invalid }));
-  const params = new URLSearchParams(new URL(response).hash.slice(1));
-  const token = params.get("emailJwt");
-  if (
-    !response.startsWith(device.callback + "#") ||
-    !token ||
-    params.get("nonce") !== challenge.nonce
-  )
-    return yield* invalid();
-  const result = yield* submit(token);
+  if (!dpopJkt) return yield* invalid();
+  const result = yield* submit(yield* confirmEmail(input, challenge, dpopJkt));
   if (result.status !== 200) return yield* invalid();
   return yield* decodeResult(result.data);
 }, Effect.mapError(invalid));
