@@ -24,8 +24,6 @@ import {
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { RpcScopeAuthorization, WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
 import { BETA_PASS_TYP } from "@t3tools/shared/betaPass";
-import { EMAIL_ATTESTATION_TYP, importAttester } from "@t3tools/shared/emailAttestation";
-import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -43,29 +41,14 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
-import { makeTestAnalytics } from "../../testkit/AnalyticsFixtures.ts";
-import { makeMcpTestBaseLayer } from "../../testkit/McpToolkitSupport.ts";
-import * as AssetSigner from "../assets/AssetSigner.ts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import * as McpOAuth from "../auth/McpOAuth.ts";
 import * as RpcAuthorization from "../auth/RpcAuthorization.ts";
-import { CloudManagedEndpointRuntime } from "../cloud/ManagedEndpointRuntime.ts";
-import { hostKeyThumbprint } from "@t3tools/shared/hostRequest";
-import * as EnvironmentKeys from "../cloud/environmentKeys.ts";
-import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-import * as GuestShareService from "../guest/GuestShareService.ts";
-import * as NativeAppIconResolver from "../assets/NativeAppIconResolver.ts";
-import * as CommandOutputHub from "../orchestration-v2/CommandOutputHub.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
-import * as ThreadViewers from "../orchestration-v2/ThreadViewers.ts";
-import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectService from "../project/ProjectService.ts";
-import * as DocumentText from "../provider/DocumentText.ts";
-import * as AnalyticsService from "../telemetry/AnalyticsService.ts";
-import * as WorkspacePreviewRevisions from "../assets/WorkspacePreviewRevisions.ts";
 import { subscribeOrchestrationV2Thread } from "../ws.ts";
 import { forFollower, isFollowerRead } from "../mcp/followerReads.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
@@ -73,92 +56,17 @@ import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import { runAs } from "./CurrentPerson.ts";
 import * as Enrollment from "./Enrollment.ts";
 import * as InvitedRpc from "./invitedRpc.ts";
-import * as MemberLinks from "./MemberLinks.ts";
 import * as Multiplayer from "./Multiplayer.ts";
 import * as MultiplayerStore from "./MultiplayerStore.ts";
-import * as PersonalAccounts from "./PersonalAccounts.ts";
+import { attest, type DatabaseLayer, layerCommonsDatabase, layerWith } from "./commons.testkit.ts";
 import {
   current as attester,
-  issuer as attesterUrl,
   pemOf,
   signInBuildValues,
   spare,
   stranger,
 } from "./signInService.testkit.ts";
 
-const attesterPem = pemOf(attester);
-
-const layerConnect = Layer.succeed(
-  CloudManagedEndpointRuntime,
-  CloudManagedEndpointRuntime.of({
-    applyConfig: () => Effect.succeed({ status: "disabled" }),
-    inspectConnector: Effect.succeed({
-      pid: 1,
-      readyConnections: 1,
-      hostname: "box.example.com",
-      origin: null,
-      protocol: "http2",
-      connectedOrConfiguredAt: Effect.succeed(0),
-    }),
-    readinessChanged: Stream.empty,
-    recoveryRequests: Stream.empty,
-    requestRecovery: () => Effect.void,
-    restartConnector: () => Effect.succeed(false),
-    tunnelConnected: Stream.empty,
-    tunnelWanted: Stream.empty,
-    withLinkStateLock: (effect) => effect,
-  }),
-);
-
-type DatabaseLayer = NonNullable<Parameters<typeof makeMcpTestBaseLayer>[0]>["databaseLayer"];
-const layerWith = (databaseLayer?: DatabaseLayer, config: Record<string, string> = {}) =>
-  Layer.mergeAll(
-    Multiplayer.layer,
-    Enrollment.layer,
-    MemberLinks.layerOAuth.pipe(Layer.provide(McpOAuth.layer)),
-  ).pipe(
-    Layer.provideMerge(
-      Layer.mergeAll(
-        GuestShareService.layer,
-        PersonalAccounts.layer,
-        ThreadViewers.layer,
-        NativeAppIconResolver.layer,
-        WorkspacePreviewRevisions.layer,
-      ),
-    ),
-    Layer.provideMerge(CommandOutputHub.layer),
-    Layer.provideMerge(AssetSigner.layer),
-    Layer.provideMerge(MemberLinks.layerAuth),
-    Layer.provideMerge(EnvironmentKeys.layer),
-    Layer.provideMerge(EnvironmentAuth.layer),
-    Layer.provideMerge(Layer.merge(MultiplayerStore.layer, OrchestrationEventStore.layer)),
-    Layer.provide(layerConnect),
-    Layer.provide(DocumentText.layer),
-    Layer.provide(
-      Layer.succeed(
-        AnalyticsService.AnalyticsService,
-        makeTestAnalytics(() => Effect.succeed(true)),
-      ),
-    ),
-    Layer.provide(ServerEnvironment.layerIdentity),
-    Layer.provide(
-      ConfigProvider.layer(
-        ConfigProvider.fromUnknown({
-          T3CODE_EMAIL_ORIGINS: "https://work.example.com",
-          T3CODE_EMAIL_ATTESTER_URL: attesterUrl,
-          T3CODE_EMAIL_ATTESTER_PUBLIC_KEY: attesterPem,
-          ...config,
-        }),
-      ),
-    ),
-    Layer.provideMerge(
-      makeMcpTestBaseLayer({
-        prefix: "t3-thread-invites-",
-        settings: { guestSharingEnabled: true },
-        ...(databaseLayer === undefined ? {} : { databaseLayer }),
-      }),
-    ),
-  );
 const layer = layerWith();
 it.live("only signs email challenges for configured origins, including hosted web callbacks", () =>
   Effect.gen(function* () {
@@ -181,9 +89,6 @@ it.live("only signs email challenges for configured origins, including hosted we
     ).toBeUndefined();
   }).pipe(Effect.scoped, Effect.provide(layerWith())),
 );
-const layerCommonsDatabase = Layer.effectDiscard(
-  Effect.flatMap(SqlClient.SqlClient, MultiplayerStore.recordShared).pipe(Effect.orDie),
-).pipe(Layer.provideMerge(SqlitePersistence.layerMemory.pipe(Layer.provide(NodeServices.layer))));
 const layerCommons = layerWith(layerCommonsDatabase);
 
 const email = Schema.decodeSync(NormalizedEmail)("sam@example.com");
@@ -195,8 +100,6 @@ const owner = {
   scopes: ["access:write", "orchestration:read"] as const,
 };
 const codex = ProviderInstanceId.make("codex");
-
-const base64 = (value: string | Uint8Array) => Buffer.from(value).toString("base64url");
 
 const createThread = Effect.fnUntraced(function* (threadId: ThreadId, title: string) {
   const threads = yield* ThreadManagementService.ThreadManagementService;
@@ -236,35 +139,6 @@ const setUp = Effect.gen(function* () {
     email,
   });
   return { multiplayer, token: invited.token! };
-});
-
-/** What the sign-in service answers for someone who proved `address` to it. */
-const attest = Effect.fnUntraced(function* (
-  challenge: { readonly environmentId: string; readonly nonce: string },
-  address: string,
-  jkt: string,
-  signer = attester,
-  typ: string = EMAIL_ATTESTATION_TYP,
-) {
-  const { kid } = yield* importAttester(attesterUrl, pemOf(signer));
-  const iat = Math.floor((yield* DateTime.now).epochMilliseconds / 1000);
-  const body = [
-    { alg: signer.jwk.alg, kid, typ },
-    {
-      iss: attesterUrl,
-      sub: `subject of ${address}`,
-      email: address,
-      aud: `env:${challenge.environmentId}`,
-      env_key: hostKeyThumbprint((yield* EnvironmentKeys.EnvironmentSigningKey).publicKey),
-      nonce: challenge.nonce,
-      cnf: { jkt },
-      iat,
-      exp: iat + 60,
-    },
-  ]
-    .map((part) => base64(JSON.stringify(part)))
-    .join(".");
-  return `${body}.${signer.sign(new TextEncoder().encode(body))}`;
 });
 
 const proof = { thumbprint: "device", consume: Effect.void };

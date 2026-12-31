@@ -4,7 +4,7 @@ Run the Worker separately from the relay. Key-only enrollment and open invitatio
 
 A server built with the [private beta values](#private-beta-gate) already trusts their Worker for email invitations. It asks for no pass, as only apps have the gate. It accepts proofs signed with either pinned key. There, only step 3 below concerns a server. To let a commons trust another service, set `T3CODE_EMAIL_ATTESTER_URL` and `T3CODE_EMAIL_ATTESTER_PUBLIC_KEY`. They replace both built-in values, and people join with any build of the app. With only one of them, or a wrong one, the server does not start.
 
-1. Copy [the Wrangler configuration](wrangler.email-attester.jsonc) into a private deployment configuration alongside the original. Give the Worker a dedicated HTTPS hostname. Protect the paths `/attest` and `/pass` with a single Cloudflare Access self-hosted application using One-Time PIN. Its only policy includes one Access group, which lists each address that may sign in. Access sends no mail to anybody else and shows them the same page. Leave `/keys`, `/renew` and `/reviewer` outside Access. Each host still enforces its own invitations. Enable seat expiration, HttpOnly and the Binding Cookie. Use a short Access session. Keep the hostname separate from the environments. Do not forward Access assertions to them.
+1. Copy [the Wrangler configuration](wrangler.email-attester.jsonc) into a private deployment configuration alongside the original. Give the Worker a dedicated HTTPS hostname. Protect the paths `/attest` and `/pass` with a single Cloudflare Access self-hosted application using One-Time PIN. Its only policy includes one Access group, which lists each address that may sign in. Access sends no mail to anybody else and shows them the same page. Leave `/keys`, `/check`, `/renew` and `/reviewer` outside Access. Each host still enforces its own invitations. Enable seat expiration, HttpOnly and the Binding Cookie. Use a short Access session. Keep the hostname separate from the environments. Do not forward Access assertions to them.
 2. Set `ACCESS_ISSUER` to the team origin without a trailing slash, `ACCESS_AUD` to this application's audience tag, and `ATTESTER_ORIGIN` to the Worker's HTTPS origin. Keep alternate routes disabled. The Worker checks the Access assertion header against the team JWKS on both requests.
 
    The Worker also reads the group itself, as an address can leave the list while its Access session lasts. Set `ACCESS_ACCOUNT_ID` and `ACCESS_GROUP_ID`, and store an API token as the secret `ACCESS_GROUP_TOKEN`. Give that token only the permission Access: Organizations, Identity Providers, and Groups Read. The group must hold nothing but literal addresses: with any other rule, any exclusion or requirement, or no address at all, the Worker cannot read the list and signs nobody in.
@@ -23,26 +23,39 @@ The Worker signs for 60 seconds after an explicit confirmation POST. Each proof 
 
 Member keys default to ML-DSA-65. Node 26.15.0 WebCrypto generated, signed, exported, imported and verified both ML-DSA-65 and ML-DSA-87 in the protocol tests. Web clients use nonextractable origin keys and fall back to P-384 when ML-DSA is unavailable. Mobile clients keep an independent ML-DSA seed in secure storage. Source-built Electron protects its private key with safeStorage. The repackaged macOS client retains the stock preload and uses the protected origin key in its dedicated profile. Transport DPoP keys have a separate lifecycle.
 
+## Require a confirmed email
+
+The owner of a commons can [ask everyone for an email](../../docs/user/share-with-people.md#require-a-confirmed-email) that this service lists. The commons then asks `POST /check` about each person every hour. Each email proof carries a sealed token for this, which only the Worker can read and which tells its holder nothing but whether that address is still listed. The Worker stores nothing and needs no Access session for it.
+
+1. Generate 32 random bytes as in step 4 above and store them as the secret `RENEWAL_KEY`. Do not reuse the signing seed. Without it the setting cannot be turned on.
+2. Deploy the Worker before anyone turns the setting on. `POST /check` with `{"token":"none"}` answers `401` and `{"error":"invalid_token"}` when it is ready.
+
+Taking an address out of the group ends that person's access within about an hour. Files they had open stay readable for up to another hour, as with **Remove**, because the links to them are signed for that long. The Worker reads only that group, and keeps what it read for 30 seconds, so that nobody can use up the account's limit of Cloudflare API requests. If people sign in to Access with a company login, someone whose account is closed there can no longer confirm an email, but keeps their access until their address leaves the group too. If the Worker does not answer, or cannot read the group, everyone stays in for up to 72 hours after the last good answer. If you change `RENEWAL_KEY`, or move the servers to another service, everyone has to confirm their email again within 72 hours. They keep their place in the commons if the new service lists the same address.
+
 ## Private beta gate
 
 While the beta is private, an installed app with these build values opens only after a sign-in. `/pass` signs the app in the way `/attest` does and returns a pass, valid for 72 hours, with a renewal token. `/renew` reads the list again and returns a new pair. The Worker stores neither.
 
-1. Generate 32 random bytes as in step 4 above and store them as the secret `RENEWAL_KEY`. Do not reuse the signing seed. Changing this key signs everybody out.
+1. Set `RENEWAL_KEY` as [above](#require-a-confirmed-email). Changing this key also signs everybody out of the apps.
 2. Generate a second signing seed as a spare and keep it offline. Derive its public PEM as in step 5.
 3. Build the server and the apps with `T3CODE_BETA_PASS_ISSUER` set to the Worker's origin and `T3CODE_BETA_PASS_PUBLIC_KEYS` set to both public PEMs in one string, with literal `\n` for line breaks. Without these values a build has no gate.
 4. For a store reviewer, generate a code of at least 24 random characters. Set `REVIEWER_CODE_HASH` to its SHA-256 as unpadded base64url and `REVIEWER_CODE_EXPIRES` to an ISO date. The code opens the app and no commons.
 
 Servers have no gate, so a commons decides alone who may join, and pages in a browser never ask for a pass. `t3 serve --beta-gate` and `T3CODE_BETA_GATE` from earlier builds are accepted and do nothing. Apps still show their pass to a commons on such a build, and `/pass` still signs its pages in.
 
-To remove somebody from the beta, take their address out of the group. Their app closes within 72 hours. To end their access to a commons, remove them there.
+To remove somebody from the beta, take their address out of the group. Their app closes within 72 hours. To end their access to a commons, remove them there, unless the commons [requires a confirmed email](#require-a-confirmed-email) from this service.
 
-To roll back, deploy the previous Worker version. Restore its `TARGETS` setting if that version needs it. If the signing seed leaks, set `ATTESTER_SEED` to the spare: builds already pin its key. On a server that sets `T3CODE_EMAIL_ATTESTER_PUBLIC_KEY`, set it to the spare's public PEM too, or email invitations stop there. A new build must then drop the leaked key.
+To roll back, deploy the previous Worker version. Restore its `TARGETS` setting if that version needs it. A version without `/check` counts as one that does not answer, so a commons that requires a confirmed email closes to everyone but its owner after 72 hours. If the signing seed leaks, set `ATTESTER_SEED` to the spare: builds already pin its key. On a server that sets `T3CODE_EMAIL_ATTESTER_PUBLIC_KEY`, set it to the spare's public PEM too, or email invitations stop there. A new build must then drop the leaked key.
 
 Do not enable request logging for this Worker. Its URLs, headers and bodies carry addresses and tokens.
 
 ## Upgrading
 
-Set the trusted origins before upgrading. Deploy the Worker, hosts and clients together. Version 2 email proofs bind the sign-in to the environment key. Hosts reject older proofs and cannot accept email sign-ins without that key. Older clients cannot open bare `/join` invitations or complete the signed email flow. Keep a working owner session or recovery key available during rollout. Automatic enrollment requires current versions on both machines and the client.
+To add [the confirmed email setting](#require-a-confirmed-email) to a running setup, deploy the Worker first, then the servers, then the apps. Each step works with the older parts. Older apps connect as before, but they neither warn about the setting nor let anyone confirm an email, so turn it on only after people have updated. A hosted web client of the new version no longer shows a beta pass, so first update every commons that still requires one.
+
+To undo it, turn the setting off before you go back to an older server. Such a server does not know the setting, so it lets in everyone again whom the service had refused. Remove them in the commons first.
+
+For an upgrade from version 1 email proofs, set the trusted origins first and deploy the Worker, hosts and clients together. Version 2 email proofs bind the sign-in to the environment key. Hosts reject older proofs and cannot accept email sign-ins without that key. Older clients cannot open bare `/join` invitations or complete the signed email flow. Keep a working owner session or recovery key available during rollout. Automatic enrollment requires current versions on both machines and the client.
 
 ## Before a wider release
 

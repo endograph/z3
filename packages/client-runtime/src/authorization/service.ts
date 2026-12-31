@@ -16,7 +16,7 @@ import {
 import {
   credentialMissingError,
   environmentMismatchError,
-  isBetaPassRequired,
+  isPersonHeld,
   mapManagedRelayError,
   mapRemoteDpopEnvironmentError,
   mapRemoteEnvironmentError,
@@ -912,7 +912,7 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
         Result.isFailure(socket) &&
         socket.failure._tag === "EnvironmentAuthInvalidError" &&
         socket.failure.reason === "invalid_credential" &&
-        !isBetaPassRequired(socket.failure) &&
+        !isPersonHeld(socket.failure) &&
         socket.failure.credentialFailureReason !== "session_revoked" &&
         socket.failure.dpopFailureReason === undefined
       ) {
@@ -1018,7 +1018,7 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
         return cachedSocket.success;
       }
       if (
-        isBetaPassRequired(cachedSocket.failure) ||
+        isPersonHeld(cachedSocket.failure) ||
         (cachedSocket.failure._tag === "ConnectionBlockedError" && !staleRelayDescriptor)
       ) {
         return yield* mapDpopSocketError(cachedSocket.failure, connectionMethod);

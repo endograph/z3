@@ -3,7 +3,12 @@ import { MemberEnrollRequest } from "@t3tools/contracts/multiplayer";
 import { verifyMemberChallenge } from "@t3tools/shared/memberIdentity";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { enrollMember, secureMemberIdentity, type MemberDevice } from "./memberEnrollment.ts";
+import {
+  confirmMemberEmail,
+  enrollMember,
+  secureMemberIdentity,
+  type MemberDevice,
+} from "./memberEnrollment.ts";
 
 const decodeRequest = Schema.decodeUnknownSync(MemberEnrollRequest);
 
@@ -112,5 +117,38 @@ it.effect(
       expect(sent).toEqual([
         { challengeToken: "signed", inviteToken: code, emailJwt: "attestation" },
       ]);
+
+      const confirmed: Request[] = [];
+      const confirm = {
+        ...input,
+        device: {
+          ...device,
+          fetch: async (url: RequestInfo | URL, init?: RequestInit) => {
+            if (String(url).endsWith("/challenge")) return device.fetch(url, init);
+            confirmed.push(new Request(url, init));
+            return Response.json({});
+          },
+        },
+      };
+      yield* confirmMemberEmail(confirm);
+      yield* confirmMemberEmail({
+        ...confirm,
+        authorize: () => Effect.succeed({ authorization: "DPoP token" }),
+      });
+      // A page has its cookie and proves its key. An app has its token, and sends no cookie.
+      expect(
+        confirmed.map(({ url, credentials, headers }) => [
+          url,
+          credentials,
+          headers.get("DPoP") ?? headers.get("authorization"),
+        ]),
+      ).toEqual([
+        [origin + "/api/auth/member/confirm", "same-origin", "proof"],
+        [origin + "/api/auth/member/confirm", "omit", "DPoP token"],
+      ]);
+      expect(yield* Effect.promise(() => confirmed[0]!.json())).toEqual({
+        challengeToken: "signed",
+        emailJwt: "attestation",
+      });
     }),
 );

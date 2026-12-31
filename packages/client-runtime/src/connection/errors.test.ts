@@ -89,6 +89,22 @@ describe("mapRemoteEnvironmentError / mapRemoteDpopEnvironmentError", () => {
       detail: "The environment session was revoked.",
     });
     expect(isHostCredentialRefusal(revoked)).toBe(true);
+
+    const held = mapRemoteDpopEnvironmentError(
+      new EnvironmentAuthInvalidError({
+        code: "auth_invalid",
+        reason: "invalid_credential",
+        credentialFailureReason: "email_confirmation_required",
+        traceId: "trace-held",
+      }),
+      "direct",
+    );
+    expect(held).toMatchObject({
+      _tag: "ConnectionBlockedError",
+      failureCause: "email_required",
+    });
+    // Pairing again would not help, so this must not offer it.
+    expect(isHostCredentialRefusal(held)).toBe(false);
   });
 
   it("maps missing credentials and non-clock DPoP proof failures to distinct causes", () => {

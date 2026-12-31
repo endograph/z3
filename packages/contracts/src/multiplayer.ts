@@ -66,6 +66,8 @@ export type SharedGrantKey = typeof SharedGrantKey.Type;
 
 export const MEMBER_CHALLENGE_PATH = "/api/auth/member/challenge";
 export const MEMBER_ENROLL_PATH = "/api/auth/member/enroll";
+/** Where someone who is already in confirms their email. Their session signs the request in. */
+export const MEMBER_CONFIRM_PATH = "/api/auth/member/confirm";
 export const MemberChallengeRequest = Schema.Struct({
   callback: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(256))),
   device: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(64))),
@@ -96,6 +98,11 @@ export const MemberEnrollRequest = Schema.Struct({
   emailJwt: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(10000))),
 });
 export type MemberEnrollRequest = typeof MemberEnrollRequest.Type;
+export const MemberConfirmRequest = Schema.Struct({
+  challengeToken: MemberEnrollRequest.fields.challengeToken,
+  emailJwt: TrimmedNonEmptyString.check(Schema.isMaxLength(10000)),
+});
+export type MemberConfirmRequest = typeof MemberConfirmRequest.Type;
 export const MemberEnrollResponse = Schema.Struct({
   pairingCredential: TrimmedNonEmptyString,
   memberId: MemberId,
@@ -158,6 +165,30 @@ const EnvironmentInstructions = Schema.String.check(
 
 export const ENVIRONMENT_PURPOSE_MAX_LENGTH = 1_000;
 
+/** Someone who joined, and whose email this commons's sign-in service is not vouching for. */
+export const UnconfirmedPerson = Schema.Struct({
+  /** A member, or someone invited to single threads. */
+  id: MemberId,
+  name: Schema.String,
+  /**
+   * `due` has to confirm by `until`. `held` missed that, and `refused` left the service's list:
+   * both have no access.
+   */
+  state: Schema.Literals(["due", "held", "refused"]),
+  until: Schema.optionalKey(IsoDateTime),
+});
+export type UnconfirmedPerson = typeof UnconfirmedPerson.Type;
+
+/** Whether everyone but the owner needs an email that the commons's sign-in service lists. */
+export const EmailRule = Schema.Struct({
+  required: Schema.Boolean,
+  /** When the caller loses access unless they confirm their email. */
+  confirmBy: Schema.optionalKey(IsoDateTime),
+  /** Only for the owner. While the rule is off, everyone it would ask to confirm. */
+  unconfirmed: Schema.optionalKey(ForwardCompatibleArray(UnconfirmedPerson)),
+});
+export type EmailRule = typeof EmailRule.Type;
+
 /**
  * Apps and servers of different releases talk to each other. What this list already has must keep
  * its name and form; anything added needs a default here, for servers that do not send it.
@@ -176,6 +207,8 @@ const People = Schema.Struct({
    * that cannot keep one, so that apps offer no field there.
    */
   purpose: Schema.optionalKey(Schema.String),
+  /** Absent on servers without the setting, and in a personal environment. */
+  emailRule: Schema.optionalKey(EmailRule),
   /** Only the caller's own. */
   devices: Schema.optionalKey(
     Schema.Array(
@@ -286,6 +319,8 @@ export const MultiplayerAction = Schema.Union([
     type: Schema.Literal("purpose.set"),
     text: Schema.String.check(Schema.isMaxLength(ENVIRONMENT_PURPOSE_MAX_LENGTH)),
   }),
+  /** Whether everyone but the owner needs an email that the sign-in service lists. */
+  Schema.Struct({ type: Schema.Literal("email.require"), required: Schema.Boolean }),
   /** Adds a person and answers with the link that pairs their first device. */
   Schema.Struct({ type: Schema.Literal("member.add"), name: MemberName }),
   Schema.Struct({

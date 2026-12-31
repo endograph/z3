@@ -5,6 +5,7 @@ import {
   PairingPendingSurface,
   PairingRouteSurface,
 } from "../components/auth/PairingRouteSurface";
+import { ConfirmEmailPage } from "../components/multiplayer/EmailRule";
 import { SharedPairing } from "../components/multiplayer/SharedPairing";
 import { AccessEndedPage, ThreadInvitePage } from "../components/multiplayer/ThreadInvitePage";
 
@@ -79,6 +80,8 @@ function PairRouteView() {
   if (authGateState.threadInvite !== undefined) {
     return <ThreadInvitePage invite={authGateState.threadInvite} onOpen={onAuthenticated} />;
   }
+
+  if (authGateState.confirmsEmail === true) return <ConfirmEmailPage />;
 
   if (authGateState.accessEnded === true) return <AccessEndedPage />;
 

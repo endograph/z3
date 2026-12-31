@@ -13,6 +13,9 @@ import { verifyDpopProof } from "@t3tools/shared/dpop";
 import {
   EMAIL_ATTESTATION_REQUEST_TYP,
   EMAIL_ATTESTATION_TYP,
+  EMAIL_CHECK_PATH,
+  type EmailCheckAnswer,
+  type EmailCheckInvalid,
 } from "@t3tools/shared/emailAttestation";
 import { memberPqcSigner } from "@t3tools/shared/memberPqc";
 import * as Base64Url from "effect/encoding/Base64Url";
@@ -33,7 +36,7 @@ interface Bindings {
   ACCESS_ACCOUNT_ID: string;
   ACCESS_GROUP_ID: string;
   ACCESS_GROUP_TOKEN: string;
-  /** 32 bytes as unpadded base64url. Encrypts renewal tokens; not the signing seed. */
+  /** 32 bytes as unpadded base64url. Encrypts renewal and check tokens; not the signing seed. */
   RENEWAL_KEY?: string;
   /** SHA-256 of the store reviewer's code as base64url, and the ISO date it stops working. */
   REVIEWER_CODE_HASH?: string;
@@ -115,7 +118,8 @@ const Renewal = Schema.Struct({
   renewed: Schema.Int,
 });
 type Renewal = typeof Renewal.Type;
-const decodeRenewal = Schema.decodeUnknownSync(Schema.fromJsonString(Renewal));
+/** What a commons keeps to ask about an address again. It lets nobody in and never runs out. */
+const Check = Schema.Struct({ email: NormalizedEmail });
 const RenewBody = Schema.fromJsonString(Schema.Struct({ token: text }));
 const decodeRenewBody = Schema.decodeUnknownOption(RenewBody);
 const decodeCallbacks = Schema.decodeSync(Schema.fromJsonString(Schema.Array(text)));
@@ -148,8 +152,14 @@ const apiHeaders = {
   "access-control-allow-headers": "content-type, dpop",
   "access-control-max-age": "600",
 };
-const reply = (status: number, body: Record<string, string>) =>
-  Response.json(body, { status, headers: apiHeaders });
+const reply = (
+  status: number,
+  body:
+    | { readonly pass: string; readonly renewal?: string }
+    | { readonly error: string }
+    | typeof EmailCheckAnswer.Type,
+  sent = apiHeaders as Readonly<Record<string, string>>,
+) => Response.json(body, { status, headers: sent });
 /** For good. A client signs in again, whichever of the possible reasons it was. */
 const refused = () => reply(403, { error: "refused" });
 /** The body as text. Undefined when it is longer, whatever length the request names. */
@@ -235,32 +245,86 @@ async function verifyAccess(request: Request, env: Bindings, now: number) {
   return { sub: claims.sub, email: NormalizedEmail.make(claims.email.trim().toLowerCase()) };
 }
 
-/** The one list. Undefined when it cannot be read exactly, which is never an answer. */
-async function isListed(email: string, env: Bindings) {
+/** The addresses of the group. Undefined when it cannot be read exactly, which is never an answer. */
+async function fetchList(group: string, env: Bindings) {
   try {
     // oxlint-disable-next-line effecttsgo/global-fetch -- Standalone Worker uses the Cloudflare Fetch API.
-    const response = await fetch(
-      `https://api.cloudflare.com/client/v4/accounts/${env.ACCESS_ACCOUNT_ID}/access/groups/${env.ACCESS_GROUP_ID}`,
-      {
-        headers: { authorization: `Bearer ${env.ACCESS_GROUP_TOKEN}` },
-        redirect: "manual",
-        signal: AbortSignal.timeout(5000),
-      },
-    );
+    const response = await fetch(group, {
+      headers: { authorization: `Bearer ${env.ACCESS_GROUP_TOKEN}` },
+      redirect: "manual",
+      signal: AbortSignal.timeout(5000),
+    });
     if (!response.ok) return undefined;
     const { result, result_info: info } = decodeAccessGroup(await response.json());
     // One of several pages is not the list.
     if ((info?.total_pages ?? 1) > 1 || info?.cursor) return undefined;
     if (info?.count !== undefined && info.count < (info.total_count ?? 0)) return undefined;
-    return decodeEmailRules(result.include).some(
-      (rule) => rule.email.email.trim().toLowerCase() === email,
+    return new Set(
+      decodeEmailRules(result.include).map((rule) => rule.email.email.trim().toLowerCase()),
     );
   } catch {
     return undefined;
   }
 }
 
-async function renewalCipher(env: Bindings) {
+const LIST_SECONDS = 30;
+/** How long an attempt to read the list counts, whether or not it worked. */
+const ATTEMPT_SECONDS = 5;
+/** Longer than `fetchList` takes. A read whose request was cancelled never says that it ended. */
+const READING_SECONDS = 6;
+let list:
+  | {
+      readonly group: string;
+      emails: ReadonlySet<string> | undefined;
+      readAt: number;
+      readingSince: number | undefined;
+    }
+  | undefined;
+
+/**
+ * Whether the one list has this address. Undefined when that is not known. The list is kept for a
+ * moment and read by one request at a time, as anyone with a token may ask without end and
+ * Cloudflare limits how often it is read.
+ */
+async function isListed(email: string, env: Bindings, now: number, isSigningIn = false) {
+  const group = `https://api.cloudflare.com/client/v4/accounts/${env.ACCESS_ACCOUNT_ID}/access/groups/${env.ACCESS_GROUP_ID}`;
+  if (list?.group !== group)
+    list = { group, emails: undefined, readAt: -Infinity, readingSince: undefined };
+  const kept = list;
+  for (let waits = 0; ; waits++) {
+    const age = now - kept.readAt;
+    const isReading = kept.readingSince !== undefined && now - kept.readingSince < READING_SECONDS;
+    const listed = kept.emails?.has(email);
+    const lasts =
+      // Someone who was just added signs in without waiting for the list to run out.
+      kept.emails === undefined || (isSigningIn && !listed)
+        ? ATTEMPT_SECONDS
+        : isReading
+          ? 2 * LIST_SECONDS
+          : LIST_SECONDS;
+    if (age <= lasts) return listed;
+    if (!isReading) break;
+    if (waits === 60) return undefined;
+    // Looks again instead of awaiting that read: a Worker's request cannot await another's.
+    // oxlint-disable-next-line effecttsgo/global-timers -- Standalone Worker without an Effect runtime.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  kept.readingSince = now;
+  const emails = await fetchList(group, env);
+  if (kept.readingSince === now) {
+    kept.emails = emails;
+    kept.readAt = now;
+    kept.readingSince = undefined;
+  }
+  return emails?.has(email);
+}
+
+async function cipher<S extends Schema.Codec<unknown, unknown>>(
+  env: Bindings,
+  purpose: "z3-beta-renewal" | "z3-email-check",
+  schema: S,
+) {
+  const decode = Schema.decodeUnknownSync(Schema.fromJsonString(schema));
   const raw = Result.getOrThrow(Base64Url.decode(env.RENEWAL_KEY ?? ""));
   if (raw.length !== 32) throw new Error("Invalid renewal key");
   const seed = Result.getOrThrow(Base64Url.decode(env.ATTESTER_SEED));
@@ -273,15 +337,16 @@ async function renewalCipher(env: Bindings) {
   const algorithm = (iv: Uint8Array<ArrayBuffer>) => ({
     name: "AES-GCM",
     iv,
-    additionalData: bytes("z3-beta-renewal." + kid),
+    // So a token of one kind never opens as the other.
+    additionalData: bytes(`${purpose}.${kid}`),
   });
   return {
-    seal: async (renewal: Renewal) => {
+    seal: async (content: S["Type"]) => {
       const iv = crypto.getRandomValues(new Uint8Array(12));
       const sealed = await crypto.subtle.encrypt(
         algorithm(iv),
         key,
-        bytes(JSON.stringify(renewal)),
+        bytes(JSON.stringify(content)),
       );
       return [kid, Base64Url.encode(iv), Base64Url.encode(new Uint8Array(sealed))].join(".");
     },
@@ -293,11 +358,14 @@ async function renewalCipher(env: Bindings) {
       if (Result.isFailure(parts) || parts.success[0].length !== 12) return undefined;
       return crypto.subtle
         .decrypt(algorithm(new Uint8Array(parts.success[0])), key, new Uint8Array(parts.success[1]))
-        .then((plain) => decodeRenewal(new TextDecoder().decode(plain)))
+        .then((plain) => decode(new TextDecoder().decode(plain)))
         .catch(() => undefined);
     },
   };
 }
+
+const renewalCipher = (env: Bindings) => cipher(env, "z3-beta-renewal", Renewal);
+const checkCipher = (env: Bindings) => cipher(env, "z3-email-check", Check);
 
 async function verifySignedRequest(raw: string, typ: string, env: Bindings, now: number) {
   const parts = raw.split(".");
@@ -423,6 +491,22 @@ async function handle(request: Request, env: Bindings) {
     renewal: await (await renewalCipher(env)).seal(renewal),
   });
 
+  if (url.pathname === EMAIL_CHECK_PATH) {
+    const invalid: typeof EmailCheckInvalid.Type = { error: "invalid_token" };
+    const body =
+      request.method === "POST"
+        ? decodeRenewBody(await readBody(request, 4096))
+        : Option.none<typeof RenewBody.Type>();
+    if (Option.isNone(body)) return reply(401, invalid, headers);
+    // Never a refusal: another key here must not end anyone's access at once.
+    const check = await (await checkCipher(env)).open(body.value.token);
+    if (check === undefined) return reply(401, invalid, headers);
+    const listed = await isListed(check.email, env, now);
+    return listed === undefined
+      ? reply(503, { error: "unavailable" }, headers)
+      : reply(200, { listed }, headers);
+  }
+
   if (url.pathname === "/renew" || url.pathname === "/reviewer") {
     if (request.method === "OPTIONS")
       return new Response(null, { status: 204, headers: apiHeaders });
@@ -463,17 +547,25 @@ async function handle(request: Request, env: Bindings) {
       renewal.issued + BETA_RENEWAL_ABSOLUTE_SECONDS <= now
     )
       return refused();
-    const listed = await isListed(renewal.email, env);
+    const listed = await isListed(renewal.email, env, now);
     if (listed === undefined) return reply(503, { error: "unavailable" });
     if (!listed) return refused();
     return reply(200, await issuePass({ ...renewal, renewed: now }));
   }
 
   if (url.pathname !== "/attest" && url.pathname !== "/pass") return deny();
+  // Without a usable key, the commons asks the person to sign in again instead.
+  const sealCheck = async (email: Renewal["email"]) => {
+    try {
+      return { check: await (await checkCipher(env)).seal({ email }) };
+    } catch {
+      return {};
+    }
+  };
   const identity = await verifyAccess(request, env, now);
   if (identity === "unavailable") return unavailable();
   if (!identity) return deny();
-  const listed = await isListed(identity.email, env);
+  const listed = await isListed(identity.email, env, now, true);
   if (listed === undefined) return unavailable();
   if (!listed) return deny();
   const signIn = await readSignIn(url, env, now);
@@ -533,6 +625,7 @@ async function handle(request: Request, env: Bindings) {
               env_key: environment?.keyThumbprint,
               nonce,
               cnf: { jkt },
+              ...(await sealCheck(identity.email)),
               iat: now,
               exp: now + 60,
             })
@@ -554,7 +647,7 @@ export default {
   fetch: (request: Request, env: Bindings) =>
     handle(request, env).catch(() =>
       // A misconfigured Worker must not read as a refusal, which signs a device out for good.
-      ["/renew", "/reviewer"].includes(new URL(request.url).pathname)
+      ["/renew", "/reviewer", EMAIL_CHECK_PATH].includes(new URL(request.url).pathname)
         ? reply(503, { error: "unavailable" })
         : deny(),
     ),

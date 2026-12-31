@@ -83,7 +83,8 @@ function sameConnection(
     left.phase === right.phase &&
     left.error === right.error &&
     left.traceId === right.traceId &&
-    left.signInMissing === right.signInMissing
+    left.signInMissing === right.signInMissing &&
+    left.emailRequired === right.emailRequired
   );
 }
 

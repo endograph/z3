@@ -1,4 +1,5 @@
 import {
+  confirmMemberEmail,
   enrollMember,
   MemberDevice,
   openMemberCallback,
@@ -127,27 +128,46 @@ export const memberDevice = (): MemberDevice["Service"] => ({
 });
 
 export const deviceLayer = Layer.sync(MemberDevice, memberDevice);
+
+const readSigner = () =>
+  Effect.runPromise(
+    Effect.service(ManagedRelay.ManagedRelayDpopSigner).pipe(Effect.provide(signerLayer)),
+  );
+
+/** Leaves this page for the sign-in service. The page it sends the browser back to goes on. */
+const leavingDevice = (code: string): MemberDevice["Service"] => ({
+  ...memberDevice(),
+  attest: (url, challenge) => {
+    sessionStorage.setItem(RETURN_KEY, JSON.stringify({ code, challenge }));
+    window.location.assign(url);
+    return new Promise<string>(() => {});
+  },
+});
+
+/** In place of a code, for someone who is in and only confirms their email. */
+const CONFIRM_ONLY = "z3:confirm-email";
+export const isConfirmingEmail = () => pendingReturn?.code === CONFIRM_ONLY;
+
+export async function browserConfirmEmail(resume?: ReturnType<typeof browserReturn>) {
+  await Effect.runPromise(
+    confirmMemberEmail({
+      baseUrl: window.location.origin,
+      signer: await readSigner(),
+      device: leavingDevice(CONFIRM_ONLY),
+      ...(resume ? { resume } : {}),
+    }),
+  );
+  window.location.replace(takeSignInPath());
+}
 export async function browserEnroll(code: string, resume: ReturnType<typeof browserReturn>) {
-  const device = memberDevice();
-  const signer = window.isSecureContext
-    ? await Effect.runPromise(
-        Effect.service(ManagedRelay.ManagedRelayDpopSigner).pipe(Effect.provide(signerLayer)),
-      )
-    : undefined;
+  const signer = window.isSecureContext ? await readSigner() : undefined;
   const result = await Effect.runPromise(
     enrollMember({
       baseUrl: window.location.origin,
       code,
       signer,
       ...(resume ? { resume } : {}),
-      device: {
-        ...device,
-        attest: (url, challenge) => {
-          sessionStorage.setItem(RETURN_KEY, JSON.stringify({ code, challenge }));
-          window.location.assign(url);
-          return new Promise<string>(() => {});
-        },
-      },
+      device: leavingDevice(code),
     }),
   );
   sessionStorage.removeItem(RETURN_KEY);
@@ -176,6 +196,16 @@ let finishing: Promise<void> | undefined;
 export const finishBrowserReturn = () =>
   pendingReturn && (finishing ??= browserEnroll(pendingReturn.code, pendingReturn));
 
+export const finishBrowserConfirm = () => {
+  if (!isConfirmingEmail() || finishing) return finishing;
+  finishing = browserConfirmEmail(pendingReturn).catch((error: unknown) => {
+    // Without it, a page loaded again would ask instead of failing the same way.
+    pendingReturn = undefined;
+    throw error;
+  });
+  return finishing;
+};
+
 export function forwardBrowserReturn() {
   if (window.location.pathname !== "/pair") return;
   pendingReturn = readBrowserReturn();
@@ -186,7 +216,9 @@ export function forwardBrowserReturn() {
       "",
       isThreadInviteToken(pendingReturn.code)
         ? buildThreadInviteUrl(window.location.origin, pendingReturn.code)
-        : "/pair?join=1",
+        : isConfirmingEmail()
+          ? "/pair"
+          : "/pair?join=1",
     );
     return;
   }

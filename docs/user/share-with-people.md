@@ -132,6 +132,23 @@ Before your first message, [sign in to your own coding agents](#coding-agent-acc
 - Programs their agents or terminals left running in the background. End them in a terminal, or restart the machine.
 - Logins they added for something other than a coding agent. Sign those out, and change what they could have copied.
 
+## Require a confirmed email
+
+By default, whoever you added stays until you remove them. If your organization runs [a sign-in service of its own](../../infra/relay/email-attester.md), you can let its list decide instead. As the owner, turn on **Require a confirmed email** in **Settings → Sharing & access → People** of the commons. The setting only appears where email sign-in is set up.
+
+While it is on:
+
+- Everyone but the owner needs an email address that the sign-in service lists. That goes for every way in, also for one-time links and people invited to single threads. Someone who confirmed once can add more devices as usual.
+- The commons asks the service about everyone again each hour. Someone who was taken off the list loses access, their agents stop, and their scheduled tasks and linked computers do nothing. Nothing of theirs is deleted, and if they are listed again, they get back in by themselves. To end it for good, choose **Remove**.
+- If the service cannot be reached, everyone stays in for up to three days. After that they have no access until it answers, but their agents and scheduled tasks go on.
+- [Guest links](./guest-links.md) stop working, because nobody confirms anything there.
+
+People who joined without an email are not cut off at once. Before you turn it on, you see who they are. They have three days to choose **Confirm your email**, which they find in the commons's threads and under **People**. After that they have no access, and their agents and scheduled tasks stop, until they do. If someone who never gave an email lost their only device, choose **Add a device** for them under **People**. Under **People** you also see who has not done it yet and who the service no longer lists.
+
+When a commons asks you to confirm your email and you already did, its sign-in service may no longer list you. Ask the owner.
+
+As the owner you always stay in and never need an email. Neither does an [app you let in](#let-claude-in-slack-read-and-comment). If you turn the setting off, everyone it kept out can come in again, so remove those who should not first.
+
 ## Start work there from your own computer
 
 Once the commons is in your own T3 Code app, open its page from the row above the sidebar's search. **Let _your computer_ start work here as _you_** links the two, with the access level you choose. Your agents can then send tasks to the commons, as you. You still answer their questions and approvals there.

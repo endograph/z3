@@ -3,6 +3,8 @@ import { AuthStandardClientScopes, AuthThreadWatchScope } from "@t3tools/contrac
 import {
   OWNER_MEMBER_ID,
   type MemberChallenge,
+  type MemberConfirmRequest,
+  type MemberId,
   type MemberEnrollRequest,
   type MemberEnrollResponse,
 } from "@t3tools/contracts/multiplayer";
@@ -31,7 +33,8 @@ import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as PayloadSigner from "../auth/PayloadSigner.ts";
 import { EnvironmentSigningKey } from "../cloud/environmentKeys.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-import { AdmissionDenied, admit, isAdmissionDenied } from "./grants.ts";
+import * as EmailChecks from "./EmailChecks.ts";
+import { AdmissionDenied, admit, isAdmissionDenied, reserveNonce } from "./grants.ts";
 import { MEMBER_SCOPES } from "./Multiplayer.ts";
 import * as MultiplayerStore from "./MultiplayerStore.ts";
 import { emailAttesters } from "./signInService.ts";
@@ -83,6 +86,12 @@ export class Enrollment extends Context.Service<
       body: MemberEnrollRequest,
       proof: Proof | undefined,
     ) => Effect.Effect<MemberEnrollResponse, AdmissionDenied>;
+    /** For someone whose session signed the request in. `jkt` is the key it proved. */
+    readonly confirm: (
+      body: MemberConfirmRequest,
+      id: MemberId,
+      jkt: string,
+    ) => Effect.Effect<void, AdmissionDenied>;
   }
 >()("t3/multiplayer/Enrollment") {}
 
@@ -91,6 +100,7 @@ const make = Effect.gen(function* () {
   const signature = yield* Signature.Signature;
   const auth = yield* EnvironmentAuth.EnvironmentAuth;
   const store = yield* MultiplayerStore.MultiplayerStore;
+  const checks = yield* EmailChecks.EmailChecks;
   const signingKey = yield* Effect.serviceOption(EnvironmentSigningKey);
   const environmentId = yield* (yield* ServerEnvironment.ServerEnvironmentIdentity)
     .getEnvironmentId;
@@ -173,6 +183,27 @@ const make = Effect.gen(function* () {
       ...(attesterRequest !== undefined ? { attesterRequest } : {}),
     };
   });
+  const readChallenge = Effect.fnUntraced(function* (token: string) {
+    const index = token.lastIndexOf(".");
+    const payload = token.slice(0, index);
+    if (index < 1 || !(yield* signer.verify(payload, token.slice(index + 1))))
+      return yield* new AdmissionDenied();
+    const claims = yield* decodeChallenge(payload);
+    if (claims.environmentId !== environmentId || claims.exp <= (yield* Clock.currentTimeMillis))
+      return yield* new AdmissionDenied();
+    return claims;
+  });
+  const readEmail = Effect.fnUntraced(function* (
+    emailJwt: string,
+    binding: { environmentId: string; nonce: string; dpopJkt: string },
+  ) {
+    const kid = yield* readRelayJwtKeyId(emailJwt);
+    const pin = attesters.find((attester) => attester.kid === kid);
+    if (!pin || !envKey) return yield* new AdmissionDenied();
+    return yield* verifyEmailAttestation(pin, emailJwt, { ...binding, envKey }).pipe(
+      Effect.provideService(Signature.Signature, signature),
+    );
+  });
   const enroll = Effect.fn("Enrollment.enroll")(
     function* (body: MemberEnrollRequest, proof: Proof | undefined) {
       const invitation =
@@ -185,13 +216,7 @@ const make = Effect.gen(function* () {
         (!proof && (!body.inviteToken || body.emailJwt || body.keyProof))
       )
         return yield* new AdmissionDenied();
-      const index = body.challengeToken.lastIndexOf(".");
-      const payload = body.challengeToken.slice(0, index);
-      if (index < 1 || !(yield* signer.verify(payload, body.challengeToken.slice(index + 1))))
-        return yield* new AdmissionDenied();
-      const claims = yield* decodeChallenge(payload);
-      if (claims.environmentId !== environmentId || claims.exp <= (yield* Clock.currentTimeMillis))
-        return yield* new AdmissionDenied();
+      const claims = yield* readChallenge(body.challengeToken);
       const binding = { environmentId, nonce: claims.nonce, dpopJkt: proof?.thumbprint ?? "" };
       const keyProof = body.keyProof;
       const key = keyProof
@@ -200,16 +225,7 @@ const make = Effect.gen(function* () {
             catch: () => new AdmissionDenied(),
           })
         : undefined;
-      const kid = body.emailJwt ? yield* readRelayJwtKeyId(body.emailJwt) : undefined;
-      const pin = attesters.find((attester) => attester.kid === kid);
-      if (body.emailJwt && (!pin || !envKey)) return yield* new AdmissionDenied();
-      const identity =
-        body.emailJwt && pin && envKey
-          ? yield* verifyEmailAttestation(pin, body.emailJwt, {
-              ...binding,
-              envKey,
-            }).pipe(Effect.provideService(Signature.Signature, signature))
-          : undefined;
+      const identity = body.emailJwt ? yield* readEmail(body.emailJwt, binding) : undefined;
       if (invitation !== undefined && proof) {
         const person = yield* sql.withTransaction(
           Effect.gen(function* () {
@@ -268,7 +284,17 @@ const make = Effect.gen(function* () {
     },
     Effect.mapError((cause) => (isAdmissionDenied(cause) ? cause : new AdmissionDenied())),
   );
-  return Enrollment.of({ challenge, enroll });
+  const confirm = Effect.fn("Enrollment.confirm")(
+    function* (body: MemberConfirmRequest, id: MemberId, jkt: string) {
+      const claims = yield* readChallenge(body.challengeToken);
+      const binding = { environmentId, nonce: claims.nonce, dpopJkt: jkt };
+      const identity = yield* readEmail(body.emailJwt, binding);
+      yield* sql.withTransaction(reserveNonce(sql, claims));
+      yield* checks.confirm(id, identity);
+    },
+    Effect.mapError((cause) => (isAdmissionDenied(cause) ? cause : new AdmissionDenied())),
+  );
+  return Enrollment.of({ challenge, enroll, confirm });
 });
 
 export const layer = Layer.effect(Enrollment, make);
