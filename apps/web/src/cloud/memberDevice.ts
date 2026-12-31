@@ -14,6 +14,7 @@ import {
 } from "@t3tools/contracts/multiplayer";
 import { memberAlgorithms, memberKeyId, signMemberChallenge } from "@t3tools/shared/memberIdentity";
 import { buildThreadInviteUrl, isThreadInviteToken } from "@t3tools/shared/remote";
+import { SIGN_IN_CALLBACK } from "@t3tools/shared/signInCallback";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -107,7 +108,7 @@ export const memberDevice = (): MemberDevice["Service"] => ({
   },
   // oxlint-disable-next-line t3code/no-untranslated-copy -- Fixed client product name sent to the external attester.
   label: window.desktopBridge ? "Z3-Desktop" : "Z3-Web",
-  callback: window.desktopBridge ? "z3://attest" : window.location.origin + "/pair",
+  callback: window.desktopBridge ? SIGN_IN_CALLBACK : window.location.origin + "/pair",
   fetch: betaPass.fetch,
   ask: async (service) => {
     const { title, detail, confirm, cancel } = signInPrompt(service, await getMessages());

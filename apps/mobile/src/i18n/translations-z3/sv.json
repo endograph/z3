@@ -283,6 +283,7 @@
     "b8f5efc6f1200574": "Sluta bevaka tråden",
     "b90edc31b46e589c": "Bara personer som ägaren lägger till. Den här länken släpper in dem som har lagts till med publik nyckel. Alla andra behöver en länk från ägaren.",
     "b97b9ca915b7ea0d": [["count", "plural", { "one": ["Inte en e-postadress: ", ["texts"]], "other": ["Inte e-postadresser: ", ["texts"]] }]],
+    "b995cb66c0a80a74": "E-postinloggningen i det här commonset kan inte återvända till den här appen. Dess server kan vara för gammal. Använd en webbläsare eller be ägaren att uppdatera den.",
     "b9a47d330987596e": "Försökte ta emot en gren för granskning",
     "b9f06d13e0301ae9": "Utforska",
     "bbb6e3338a1287d6": "Offentliga nycklar",

@@ -5,6 +5,7 @@
 import { makeBetaPass } from "@t3tools/client-runtime/beta-pass";
 import { makeBetaSignIn } from "@t3tools/client-runtime/beta-sign-in";
 import { DpopProof, ManagedRelay } from "@t3tools/client-runtime/relay";
+import { SIGN_IN_SCHEME } from "@t3tools/shared/signInCallback";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { Platform } from "nitro-ui-core";
@@ -43,7 +44,7 @@ export const betaPass = makeBetaPass({
   random: () => new Uint8Array(t3Platform().randomBytes(32)),
   device: "Z3-Mobile",
   open: async (url) => {
-    const link = await t3Platform().openAuthURL(url, "z3");
+    const link = await t3Platform().openAuthURL(url, SIGN_IN_SCHEME);
     if (link !== undefined) await betaSignIn.accept(link);
   },
   fetch: startupFetch,
