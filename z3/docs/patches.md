@@ -48,6 +48,30 @@ differs from what Git merges by itself, and must name a feature for every file e
 Git's pre-push hook checks this for pushes to `main`. A checkout without installed dependencies has no
 hooks, so the builder and the signed Mac build also refuse a commit on `main` that fails. Fix missing labels before landing.
 
+## Building a fork on Z3
+
+Follow Z3's release tags (for example, `v0.1.19-z3.20261230.2049`), never `main`. Tags never
+move, but Z3 may rewrite `main` between releases. Fetch the tags and run
+`git rebase --onto <new tag> <old tag>` on your fork's branch to replay just your commits.
+Once Z3 stops rewriting `main`, you can use `git merge <new tag>` instead.
+
+In your first commit, add `z3-fork.json` at the repository root with these settings.
+
+```json
+{ "baseTags": "v*-z3.*", "featuresFile": "fork/features.json", "trailer": "Fork-Feature" }
+```
+
+Add `fork/features.json` in the same commit, for example `{"features":{"colors":"Custom colors"}}`,
+and end its message with `Fork-Feature: colors`. Leave `z3/features.json` alone. The feature report,
+`check` and the pre-push hook now track only your changes relative to the matching tags.
+
+Stay within about one tagged release of Z3. Apps and servers need the same
+`ORCHESTRATION_PROTOCOL_VERSION` in `packages/contracts/src/environment.ts`. Z3's release notes
+will say when it changes.
+
+Never add numbered database migrations. T3 Code uses those numbers. Create separate tables with
+`CREATE TABLE IF NOT EXISTS` as Z3 does. Never share a data folder between two brands.
+
 ## Rewriting the stack
 
 For now, fold and rebase right before a tagged release or as part of an upstream update, when no
@@ -222,8 +246,8 @@ number.
    - New upstream code gets around the rules of a commons
      ([checklist](#merging-with-multiplayer)).
 4. Never change, reorder or renumber a migration that has already run, on either side. Databases
-   remember what ran and don't run it again. Take upstream's files as they are, and put what Z3 needs
-   in a new migration after them.
+   remember what ran and don't run it again. Keep upstream's migrations intact and create Z3's
+   separate tables with `CREATE TABLE IF NOT EXISTS`.
 5. Regenerate what is generated instead of resolving it by hand:
    - Translations: take upstream's catalogs (`src/i18n/translations`) exactly as they are, with
      `git checkout vV -- <folder>` in each app. Then run `vp run i18n:generate` in `apps/web` and

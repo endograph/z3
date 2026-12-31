@@ -19,6 +19,7 @@ A tagged release is for everyone, and only the maintainer starts one:
    between releases, so run `git fetch --tags origin` and compare the files (`git diff <last tag>
    <commit>`), not the log. The app's update card shows only the first eight bullets, in order. Keep
    each on one line of at most 220 characters.
+   Say in the release notes if `ORCHESTRATION_PROTOCOL_VERSION` changed since the last tag.
 3. [Build and publish](#make-a-release) the Mac app. This creates the tag, and installed copies update.
 4. Upload a TestFlight build of the same commit with `z3/scripts/z3-testflight.sh`. In App Store
    Connect, give it the same notes and the release's version, and add it to the external group. The phone
