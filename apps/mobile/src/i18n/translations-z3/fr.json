@@ -215,6 +215,7 @@
     "8bc6e87b6afb38c0": "Ouvrir les bots",
     "8be8a1cad5aeb3eb": "Les appareils pouvant gérer cet ordinateur peuvent rejoindre l’espace en votre nom. Les agents ont besoin de votre approbation.",
     "8c230428eb3ae367": "Fermer Attention",
+    "8c4f2a4641d36563": ["Votre navigateur va ouvrir ", ["host"], ", le service de connexion de ce commons. Continuez seulement si vous le reconnaissez."],
     "8cc15a6f70507c21": "Partagé avec vous",
     "8cda677511f61ceb": ["Reporter ", ["title"], " · ", ["option"]],
     "8e92913172ff9282": "Instructions pour les agents ici",

@@ -63,6 +63,7 @@ export type PairingOutcome =
       readonly ok: false;
       /** Shown beside the pairing form; null when the failure got its own dialog. */
       readonly error: string | null;
+      readonly wentBack?: true;
       readonly cause: unknown;
     };
 
@@ -87,6 +88,9 @@ export async function pairEnvironment(
     return { ok: true, error: null, ...result.value };
   }
   const error = Cause.squash(result.cause);
+  // The person went back before the sign-in, which needs no message.
+  if (Cause.hasInterruptsOnly(result.cause))
+    return { ok: false, error: null, wentBack: true, cause: error };
   const message = errorDisplayMessage(error, m) ?? m(msg("Failed to pair with the environment."));
   if (
     error !== null &&

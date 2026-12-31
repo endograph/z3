@@ -96,11 +96,12 @@ export function JoinCommonsScreen({
     const outcome = await pairEnvironment(
       code ? buildPairingUrl(host, code) : `${host}${COMMONS_LINK_PATH}`,
     );
-    void Haptics.notificationAsync(
-      outcome.ok
-        ? Haptics.NotificationFeedbackType.Success
-        : Haptics.NotificationFeedbackType.Error,
-    );
+    if (outcome.ok || !outcome.wentBack)
+      void Haptics.notificationAsync(
+        outcome.ok
+          ? Haptics.NotificationFeedbackType.Success
+          : Haptics.NotificationFeedbackType.Error,
+      );
     if (outcome.ok) {
       if (ownLinkSource) {
         const attempt = async (replace = false) => {

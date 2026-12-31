@@ -79,7 +79,7 @@ t3 serve --commons --public-url https://commons.example.com \
 
 Replace the placeholders with the copied identifiers. Commas let any listed device sign in. A semicolon requires both factors. Startup grants are initial provisions. Repeating a name, email or key does not change an existing grant or restore a removed person. Keep a second owner key for recovery.
 
-Send the host's `/join` URL to the owner, key holders, and email invitees. That URL contains no secret and automatically runs key or email sign-in. Email requires the address from `--public-url`, and a build with a sign-in service or [one of your own](../../infra/relay/email-attester.md). Check the email, hostname and device on the confirmation page before continuing.
+Send the host's `/join` URL to the owner, key holders, and email invitees. That URL contains no secret and automatically runs key or email sign-in. Email requires the address from `--public-url`, and a build with a sign-in service or [one of your own](../../infra/relay/email-attester.md). Before the browser opens, the app says which sign-in service asks. Its name comes from the host, so go by the hostname beside it. Check the email, hostname and device on the confirmation page before continuing.
 
 `--commons` only takes an environment nobody has worked in, and it stays a commons from then on. `--shared`, its earlier name, still works. If something is in the way, the command ends and says what to do.
 

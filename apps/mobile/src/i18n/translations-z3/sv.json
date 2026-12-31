@@ -215,6 +215,7 @@
     "8bc6e87b6afb38c0": "Öppna bottar",
     "8be8a1cad5aeb3eb": "Enheter som kan hantera den här datorn kan gå med som du. Agenter behöver godkännande.",
     "8c230428eb3ae367": "Stäng Uppmärksamhet",
+    "8c4f2a4641d36563": ["Din webbläsare öppnar ", ["host"], ", inloggningstjänsten för det här commonset. Fortsätt bara om du känner igen den."],
     "8cc15a6f70507c21": "Delat med dig",
     "8cda677511f61ceb": ["Skjut upp ", ["title"], " · ", ["option"]],
     "8e92913172ff9282": "Instruktioner för agenter här",

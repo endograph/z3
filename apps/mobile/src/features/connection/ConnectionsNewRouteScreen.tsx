@@ -272,11 +272,12 @@ function PairingForm({
     setIsSubmitting(false);
     setSubmitError(outcome.error);
     if (!navigation.isFocused()) return;
-    void Haptics.notificationAsync(
-      outcome.ok
-        ? Haptics.NotificationFeedbackType.Success
-        : Haptics.NotificationFeedbackType.Error,
-    );
+    if (outcome.ok || !outcome.wentBack)
+      void Haptics.notificationAsync(
+        outcome.ok
+          ? Haptics.NotificationFeedbackType.Success
+          : Haptics.NotificationFeedbackType.Error,
+      );
     if (outcome.ok) {
       // Replacing with Home would nest it inside any sheet below; return to the opener.
       if (!navigation.canGoBack()) {

@@ -263,11 +263,16 @@ it.live("a build's sign-in service proves emails, and its beta passes prove none
 
 it.live("settings for the sign-in service replace the build's, and half a pair fails", () =>
   Effect.gen(function* () {
-    const own = { ...signInBuildValues, T3CODE_EMAIL_ATTESTER_PUBLIC_KEY: pemOf(stranger) };
+    const own = {
+      ...signInBuildValues,
+      T3CODE_EMAIL_ATTESTER_PUBLIC_KEY: pemOf(stranger),
+      T3CODE_EMAIL_ATTESTER_NAME: " Example Co ",
+    };
     yield* Effect.gen(function* () {
       const { token } = yield* setUp;
       const enrollment = yield* Enrollment.Enrollment;
       const challenge = yield* enrollment.challenge();
+      expect(challenge.attesterName).toBe("Example Co");
       for (const [signer, isAccepted] of [
         [attester, false],
         [spare, false],

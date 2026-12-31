@@ -185,6 +185,17 @@ it.effect(
         expect(html).toContain("a+b@example.com");
         expect(html).toContain("work.example.com");
         expect(html).toContain("Laptop");
+        expect(html).toContain("<title>Confirm Z3 sign-in</title>");
+        const named = yield* Effect.promise(async () =>
+          (
+            await worker.fetch(new Request(url, { headers: access }), {
+              ...env,
+              SERVICE_NAME: "Example <Co>",
+            })
+          ).text(),
+        );
+        expect(named).toContain("<title>Confirm Example &lt;Co&gt; sign-in</title>");
+        expect(named).not.toContain("Z3");
         expect(html).not.toContain("emailJwt");
         const headers = {
           ...access,

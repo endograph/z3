@@ -23,13 +23,15 @@ import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
-import { confirmPage, messagePage } from "./signInPage.ts";
+import { confirmPage, messagePage, serviceName } from "./signInPage.ts";
 
 interface Bindings {
   ACCESS_ISSUER: string;
   ACCESS_AUD: string;
   ATTESTER_ORIGIN: string;
   ATTESTER_SEED: string;
+  /** Whose sign-in the pages say it is. Z3's when unset. */
+  SERVICE_NAME?: string;
   /** Optional JSON array of additional trusted HTTPS callback URLs (e.g. a hosted web client). */
   CALLBACKS?: string;
   /** The Access group of literal addresses that may sign in, and a token that can only read it. */
@@ -140,10 +142,18 @@ const send = (page: Response) => {
 };
 // The same for every reason, so nobody learns whether an address is on the list.
 const deny = async (
-  reason = "Go back to Z3 and start again. If this keeps happening, ask the person who invited you.",
-) => send(await messagePage(403, "Access denied", reason));
-const unavailable = async () =>
-  send(await messagePage(503, "Sign-in is temporarily unavailable", "Try again later."));
+  env: Bindings,
+  reason = "Go back to the app and start again. If this keeps happening, ask the person who invited you.",
+) => send(await messagePage(403, "Access denied", reason, serviceName(env)));
+const unavailable = async (env: Bindings) =>
+  send(
+    await messagePage(
+      503,
+      "Sign-in is temporarily unavailable",
+      "Try again later.",
+      serviceName(env),
+    ),
+  );
 // A page of any environment renews here. No cookie is read, so any origin may ask.
 const apiHeaders = {
   ...headers,
@@ -413,7 +423,7 @@ interface SignIn {
 
 async function readSignIn(url: URL, env: Bindings, now: number): Promise<SignIn | Response> {
   const invalid = () =>
-    deny("This sign-in request is invalid or expired. Start again from the app.");
+    deny(env, "This sign-in request is invalid or expired. Start again from the app.");
   const raw = url.searchParams.get("req") ?? "";
   const proof = url.searchParams.get("proof");
   if (url.pathname === "/pass" && proof !== null) {
@@ -423,7 +433,7 @@ async function readSignIn(url: URL, env: Bindings, now: number): Promise<SignIn 
       proof,
       nowEpochSeconds: now,
     });
-    return request === undefined ? invalid() : { ...request, to: "Z3" };
+    return request === undefined ? invalid() : { ...request, to: serviceName(env) };
   }
   const isPass = url.pathname === "/pass";
   const signed = await verifySignedRequest(
@@ -435,7 +445,7 @@ async function readSignIn(url: URL, env: Bindings, now: number): Promise<SignIn 
   if (!signed) return invalid();
   const { envId, origin, nonce, jkt, device, callback, envKeyThumbprint } = signed;
   if (new URL(origin).origin !== origin || !["http:", "https:"].includes(new URL(origin).protocol))
-    return deny();
+    return deny(env);
   // A pass for a page goes to that page only. An installed app signs its own request.
   if (
     isPass
@@ -443,6 +453,7 @@ async function readSignIn(url: URL, env: Bindings, now: number): Promise<SignIn 
       : !isAllowedCallback(origin, callback, env)
   )
     return deny(
+      env,
       "The app or page that asked for this sign-in is not allowed to receive it. Ask the person who runs this machine.",
     );
   if (
@@ -450,7 +461,7 @@ async function readSignIn(url: URL, env: Bindings, now: number): Promise<SignIn 
     !/^[\w-]{43}$/u.test(nonce) ||
     !/^[\p{L}\p{N} ._()-]{1,64}$/u.test(device)
   )
-    return deny();
+    return deny(env);
   return {
     to: origin,
     device,
@@ -463,7 +474,7 @@ async function readSignIn(url: URL, env: Bindings, now: number): Promise<SignIn 
 
 async function handle(request: Request, env: Bindings) {
   const url = new URL(request.url);
-  if (url.origin !== env.ATTESTER_ORIGIN || url.protocol !== "https:") return deny();
+  if (url.origin !== env.ATTESTER_ORIGIN || url.protocol !== "https:") return deny(env);
   const mint = async (typ: string, payload: Record<string, unknown>, manifest = false) => {
     const signer = memberPqcSigner(env.ATTESTER_SEED);
     const kid = await digest(JSON.stringify(signer.jwk));
@@ -553,7 +564,7 @@ async function handle(request: Request, env: Bindings) {
     return reply(200, await issuePass({ ...renewal, renewed: now }));
   }
 
-  if (url.pathname !== "/attest" && url.pathname !== "/pass") return deny();
+  if (url.pathname !== "/attest" && url.pathname !== "/pass") return deny(env);
   // Without a usable key, the commons asks the person to sign in again instead.
   const sealCheck = async (email: Renewal["email"]) => {
     try {
@@ -563,11 +574,11 @@ async function handle(request: Request, env: Bindings) {
     }
   };
   const identity = await verifyAccess(request, env, now);
-  if (identity === "unavailable") return unavailable();
-  if (!identity) return deny();
+  if (identity === "unavailable") return unavailable(env);
+  if (!identity) return deny(env);
   const listed = await isListed(identity.email, env, now, true);
-  if (listed === undefined) return unavailable();
-  if (!listed) return deny();
+  if (listed === undefined) return unavailable(env);
+  if (!listed) return deny(env);
   const signIn = await readSignIn(url, env, now);
   if (signIn instanceof Response) return signIn;
   const { environment, callback, nonce, jkt } = signIn;
@@ -578,6 +589,7 @@ async function handle(request: Request, env: Bindings) {
     const csrf = Base64Url.encode(crypto.getRandomValues(new Uint8Array(32)));
     const page = send(
       await confirmPage({
+        service: serviceName(env),
         email: identity.email,
         to: signIn.to,
         device: signIn.device,
@@ -596,7 +608,7 @@ async function handle(request: Request, env: Bindings) {
     request.headers.get("origin") !== url.origin ||
     request.headers.get("content-type") !== "application/x-www-form-urlencoded"
   )
-    return deny();
+    return deny(env);
   const csrf = new URLSearchParams(await readBody(request, 256)).get("csrf");
   if (
     !csrf ||
@@ -605,7 +617,7 @@ async function handle(request: Request, env: Bindings) {
       ?.split(/;\s*/u)
       .includes(cookieName + "=" + (await binding(csrf)))
   )
-    return deny();
+    return deny(env);
   const result =
     url.pathname === "/pass"
       ? await issuePass({
@@ -649,6 +661,6 @@ export default {
       // A misconfigured Worker must not read as a refusal, which signs a device out for good.
       ["/renew", "/reviewer", EMAIL_CHECK_PATH].includes(new URL(request.url).pathname)
         ? reply(503, { error: "unavailable" })
-        : deny(),
+        : deny(env),
     ),
 };

@@ -67,7 +67,10 @@ export function SharedPairing({
     !resume && !isHandheld(os) && !isLocalLoopbackHost(new URL(commons.url).hostname);
 
   const joinHere = async () => {
-    if (isEnrollmentCode(code)) return browserEnroll(code, resume);
+    if (isEnrollmentCode(code)) {
+      if (!(await browserEnroll(code, resume))) setBusy(false);
+      return;
+    }
     await submitServerAuthCredential(code);
     offerAnotherDevice();
     onJoined();

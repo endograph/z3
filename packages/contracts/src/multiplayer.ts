@@ -81,6 +81,8 @@ export const MemberChallenge = Schema.Struct({
   methods: Schema.Array(Schema.Literals(["key", "email"])),
   keyAlgorithms: Schema.Array(MemberAlgorithm),
   attesterUrl: Schema.optionalKey(TrimmedNonEmptyString),
+  /** What the environment calls that service. Anyone can claim any name, so show the host with it. */
+  attesterName: Schema.optionalKey(Schema.String),
   /** Environment-signed request token for the email attester, binding origin, callback, nonce and DPoP key. */
   attesterRequest: Schema.optionalKey(TrimmedNonEmptyString),
 });

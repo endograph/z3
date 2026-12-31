@@ -37,7 +37,7 @@ import * as EmailChecks from "./EmailChecks.ts";
 import { AdmissionDenied, admit, isAdmissionDenied, reserveNonce } from "./grants.ts";
 import { MEMBER_SCOPES } from "./Multiplayer.ts";
 import * as MultiplayerStore from "./MultiplayerStore.ts";
-import { emailAttesters } from "./signInService.ts";
+import { emailAttesters, signInServiceName } from "./signInService.ts";
 import { admitInvited, anyoneInvited, isInvited } from "./threadInvites.ts";
 
 const ChallengeClaims = Schema.fromJsonString(
@@ -113,6 +113,7 @@ const make = Effect.gen(function* () {
   // Per-process: a challenge never initializes a persistent signing key.
   const signer = yield* PayloadSigner.fromSecret(crypto.getRandomValues(new Uint8Array(32)));
   const attesters = yield* emailAttesters;
+  const attesterName = yield* signInServiceName;
   // All of them have the same one.
   const issuer = attesters[0]?.issuer;
   const { origins, isMissing } = yield* emailOrigins;
@@ -179,7 +180,9 @@ const make = Effect.gen(function* () {
         ...(attesterRequest ? (["email"] as const) : []),
       ],
       keyAlgorithms: ["mldsa65", "mldsa87", "es384"],
-      ...(issuer === undefined ? {} : { attesterUrl: issuer + "/attest" }),
+      ...(issuer === undefined
+        ? {}
+        : { attesterUrl: issuer + "/attest", ...(attesterName ? { attesterName } : {}) }),
       ...(attesterRequest !== undefined ? { attesterRequest } : {}),
     };
   });

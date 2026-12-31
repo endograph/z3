@@ -215,6 +215,7 @@
     "8bc6e87b6afb38c0": "Open Bots",
     "8be8a1cad5aeb3eb": "Devices that can manage this computer can join as you. Agents need approval.",
     "8c230428eb3ae367": "Close Attention",
+    "8c4f2a4641d36563": ["Your browser opens ", ["host"], ", the sign-in service of this commons. Continue only if you recognize it."],
     "8cc15a6f70507c21": "Shared with you",
     "8cda677511f61ceb": ["Snooze ", ["title"], ": ", ["option"]],
     "8e92913172ff9282": "Instructions for agents here",

@@ -52,7 +52,10 @@ function useConfirmEmail(environmentId: EnvironmentId) {
   const confirm = useAtomCommand(confirmEnvironmentEmail, { reportFailure: false });
   const [busy, setBusy] = useState(false);
   const run = async () => {
-    if (isPage) return browserConfirmEmail();
+    if (isPage) {
+      await browserConfirmEmail();
+      return;
+    }
     const result = await confirm(environmentId);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result))
       throw squashAtomCommandFailure(result);
@@ -134,8 +137,9 @@ export function EmailRuleRows({
     const question = emailRuleQuestion(rule, m);
     if (
       question !== null &&
-      !(await requestConfirmDialog(question.title, {
-        details: <span className="whitespace-pre-line">{question.detail}</span>,
+      !(await requestConfirmDialog(question.detail, {
+        title: question.title,
+        confirmLabel: question.confirm,
       }))
     )
       return;
@@ -194,10 +198,13 @@ export function ConfirmEmailPage() {
     }
     setBusy(true);
     setFailure(null);
-    void browserConfirmEmail().catch(() => {
-      setBusy(false);
-      setFailure(m(EMAIL_NOT_CONFIRMED));
-    });
+    void browserConfirmEmail().then(
+      (left) => setBusy(left),
+      () => {
+        setBusy(false);
+        setFailure(m(EMAIL_NOT_CONFIRMED));
+      },
+    );
   };
 
   if (finishing) {

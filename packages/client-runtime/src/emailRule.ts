@@ -30,6 +30,22 @@ export const EMAIL_RULE_COPY = {
   offConfirm: msg("Stop asking"),
 } as const;
 
+/** The sign-in service of a commons, as the commons describes it. */
+export interface SignInService {
+  readonly name: string;
+  readonly host: string;
+}
+
+/** Whose sign-in the browser is about to open. The name proves nothing, so the host is always there. */
+export const signInPrompt = ({ name, host }: SignInService, m: M) => ({
+  title: m(msg`${{ host: name || host }} asks you to confirm your email`),
+  detail: m(
+    msg`Your browser opens ${{ host }}, the sign-in service of this commons. Continue only if you recognize it.`,
+  ),
+  confirm: m(msg("Continue")),
+  cancel: m(msg("Back")),
+});
+
 const localTime = (iso: string) => DateTime.toDateUtc(DateTime.makeUnsafe(iso)).toLocaleString();
 const names = (people: ReadonlyArray<UnconfirmedPerson>) =>
   people.map(({ name }) => name).join(", ");

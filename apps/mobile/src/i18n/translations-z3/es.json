@@ -215,6 +215,7 @@
     "8bc6e87b6afb38c0": "Abrir Bots",
     "8be8a1cad5aeb3eb": "Los dispositivos que pueden administrar este equipo pueden unirse en tu nombre. Los agentes necesitan aprobación.",
     "8c230428eb3ae367": "Cerrar Atención",
+    "8c4f2a4641d36563": ["Tu navegador abrirá ", ["host"], ", el servicio de inicio de sesión de este commons. Continúa solo si lo reconoces."],
     "8cc15a6f70507c21": "Compartido contigo",
     "8cda677511f61ceb": ["Posponer ", ["title"], " · ", ["option"]],
     "8e92913172ff9282": "Instrucciones para los agentes de aquí",

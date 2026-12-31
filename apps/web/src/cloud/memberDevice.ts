@@ -5,13 +5,21 @@ import {
   openMemberCallback,
   type MemberIdentity,
 } from "@t3tools/client-runtime/member-enrollment";
+import { signInPrompt } from "@t3tools/client-runtime/email-rule";
 import { ManagedRelay } from "@t3tools/client-runtime/relay";
-import { MemberChallenge, type MemberAlgorithm } from "@t3tools/contracts/multiplayer";
+import {
+  MemberChallenge,
+  type MemberAlgorithm,
+  type MemberEnrollResponse,
+} from "@t3tools/contracts/multiplayer";
 import { memberAlgorithms, memberKeyId, signMemberChallenge } from "@t3tools/shared/memberIdentity";
 import { buildThreadInviteUrl, isThreadInviteToken } from "@t3tools/shared/remote";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import { getMessages } from "gt-react";
 import { offerAnotherDevice } from "../components/multiplayer/addDeviceOfferStorage";
 import { takeSignInPath } from "../signInDestination";
 import { betaPass } from "./betaPass";
@@ -101,6 +109,18 @@ export const memberDevice = (): MemberDevice["Service"] => ({
   label: window.desktopBridge ? "Z3-Desktop" : "Z3-Web",
   callback: window.desktopBridge ? "z3://attest" : window.location.origin + "/pair",
   fetch: betaPass.fetch,
+  ask: async (service) => {
+    const { title, detail, confirm, cancel } = signInPrompt(service, await getMessages());
+    // This file is part of the first script a page runs, which the dialog's imports would grow.
+    const { requestConfirmDialog } = await import("../confirmDialog");
+    return (
+      (await requestConfirmDialog(detail, {
+        title,
+        confirmLabel: confirm,
+        cancelLabel: cancel,
+      })) ?? window.confirm(`${title}\n\n${detail}`)
+    );
+  },
   attest: async (url, challenge) => {
     if (window.desktopBridge)
       return openMemberCallback(
@@ -134,6 +154,15 @@ const readSigner = () =>
     Effect.service(ManagedRelay.ManagedRelayDpopSigner).pipe(Effect.provide(signerLayer)),
   );
 
+/** False when the person went back instead of leaving for the sign-in service. */
+async function unlessBack<A, E>(work: Effect.Effect<A, E>, proceed: (value: A) => Promise<void>) {
+  const exit = await Effect.runPromiseExit(work);
+  if (Exit.isSuccess(exit)) await proceed(exit.value);
+  else if (Cause.hasInterruptsOnly(exit.cause)) return false;
+  else throw Cause.squash(exit.cause);
+  return true;
+}
+
 /** Leaves this page for the sign-in service. The page it sends the browser back to goes on. */
 const leavingDevice = (code: string): MemberDevice["Service"] => ({
   ...memberDevice(),
@@ -149,19 +178,19 @@ const CONFIRM_ONLY = "z3:confirm-email";
 export const isConfirmingEmail = () => pendingReturn?.code === CONFIRM_ONLY;
 
 export async function browserConfirmEmail(resume?: ReturnType<typeof browserReturn>) {
-  await Effect.runPromise(
+  return unlessBack(
     confirmMemberEmail({
       baseUrl: window.location.origin,
       signer: await readSigner(),
       device: leavingDevice(CONFIRM_ONLY),
       ...(resume ? { resume } : {}),
     }),
+    async () => window.location.replace(takeSignInPath()),
   );
-  window.location.replace(takeSignInPath());
 }
 export async function browserEnroll(code: string, resume: ReturnType<typeof browserReturn>) {
   const signer = window.isSecureContext ? await readSigner() : undefined;
-  const result = await Effect.runPromise(
+  return unlessBack(
     enrollMember({
       baseUrl: window.location.origin,
       code,
@@ -169,7 +198,15 @@ export async function browserEnroll(code: string, resume: ReturnType<typeof brow
       ...(resume ? { resume } : {}),
       device: leavingDevice(code),
     }),
+    (result) => openSession(result, signer, resume),
   );
+}
+
+async function openSession(
+  result: MemberEnrollResponse,
+  signer: Awaited<ReturnType<typeof readSigner>> | undefined,
+  resume: ReturnType<typeof browserReturn>,
+) {
   sessionStorage.removeItem(RETURN_KEY);
   const url = window.location.origin + "/api/auth/browser-session";
   const proof = signer
@@ -191,7 +228,7 @@ export async function browserEnroll(code: string, resume: ReturnType<typeof brow
   window.location.replace(path);
 }
 
-let finishing: Promise<void> | undefined;
+let finishing: Promise<boolean> | undefined;
 /** Goes on with the email this browser just confirmed. A confirmation counts once, so this runs once. */
 export const finishBrowserReturn = () =>
   pendingReturn && (finishing ??= browserEnroll(pendingReturn.code, pendingReturn));
