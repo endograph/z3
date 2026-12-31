@@ -114,6 +114,22 @@ for (const target of ["installer", "standalone", "web", "desktop", "server", "mo
 
 export const NOTICE = `${NAME} is an unofficial fork of T3 Code. It is not made, endorsed or supported by T3 Tools Inc.`;
 export const ARTIFACT = NAME.replaceAll(" ", "-");
+// A folder of public files, not a signed or authenticated URL. Keep its path when resolving assets.
+function desktopFeed(value) {
+  if (value === undefined) return null;
+  const url = typeof value === "string" && URL.parse(value);
+  check(
+    url &&
+      url.protocol === "https:" &&
+      /^https:\/\/[^/]/u.test(value) &&
+      !url.username &&
+      !url.password &&
+      !/[?#\s\\]/u.test(value),
+    "desktopReleaseUrl (public HTTPS base URL)",
+  );
+  return url.href.replace(/\/*$/u, "/");
+}
+
 function privacyUrl(value = `https://github.com/${REPOSITORY}/blob/main/PRIVACY.md`) {
   const url = typeof value === "string" && URL.parse(value);
   check(
@@ -129,7 +145,11 @@ function privacyUrl(value = `https://github.com/${REPOSITORY}/blob/main/PRIVACY.
 }
 
 export const PRIVACY_URL = privacyUrl(data.privacyUrl);
-export const MAC_DOWNLOAD = `https://github.com/${REPOSITORY}/releases/latest/download/${ARTIFACT}-arm64.dmg`;
+export const DESKTOP_FEED = desktopFeed(data.desktopReleaseUrl);
+export const MAC_DOWNLOAD = new URL(
+  `${ARTIFACT}-arm64.dmg`,
+  DESKTOP_FEED ?? `https://github.com/${REPOSITORY}/releases/latest/download/`,
+).href;
 export const MAC_ICON = path("app-icon.icon");
 function image(file) {
   const contents = read(file);
@@ -174,6 +194,7 @@ if (import.meta.main) {
     name: NAME,
     artifact: ARTIFACT,
     repository: REPOSITORY,
+    publisher: DESKTOP_FEED ? "generic" : "github",
     notice: NOTICE,
     ios: IOS_ID,
     testflight: TESTFLIGHT_ID,

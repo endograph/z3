@@ -50,6 +50,16 @@ built it.
 To take a release back, publish a newer one. Deleting a release stops new downloads, but copies that
 already updated stay on it, and an update never goes to a lower version.
 
+## Other brands
+
+Use the same [branding folder](patches.md#name-and-artwork) for the build and the publisher.
+By default the Mac app follows the folder's GitHub repository. To host Mac updates yourself, set
+`"desktopReleaseUrl": "https://downloads.example.com/mac/"` in `brand.json`. Serve the download
+page there and put `latest-mac.yml`, the DMGs, ZIPs and blockmaps beside it. Keep the filenames
+and upload the manifest last. The address must work without sign-in, credentials or a query string.
+The local test feed still overrides it. The GitHub publisher refuses this mode. Standalone server
+releases still use GitHub for signed archives, manifests and repairs.
+
 ## Set up a Mac for it
 
 - Rust, Xcode, `pnpm`, Node and `gh`, signed in to an account that can release.
