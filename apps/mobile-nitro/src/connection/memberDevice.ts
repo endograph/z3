@@ -22,7 +22,8 @@ export const memberIdentity = secureMemberIdentity({
 async function openAttestation(url: string) {
   const link = await t3Platform().openAuthURL(url, SIGN_IN_SCHEME);
   if (link !== undefined) acceptMemberCallback(link);
-  else if (Platform.OS === "ios") throw new Error("Cancelled");
+  // The page is closed by now. This changes nothing for a sign-in that just finished.
+  if (Platform.OS === "ios") throw new Error("Cancelled");
 }
 
 export const deviceLayer = Layer.succeed(MemberDevice, {
@@ -35,5 +36,5 @@ export const deviceLayer = Layer.succeed(MemberDevice, {
     const { title, detail, confirm: confirmText } = signInPrompt(service, m);
     return confirm({ title, message: detail, confirmText });
   },
-  attest: (url, challenge) => openMemberCallback(url, openAttestation, challenge.nonce),
+  attest: (url, challenge) => openMemberCallback(url, openAttestation, challenge),
 });

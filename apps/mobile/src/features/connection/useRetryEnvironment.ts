@@ -9,13 +9,13 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { environmentCatalog } from "../../connection/catalog";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { useConfirmEmail } from "../multiplayer/EmailRule";
+import { useAdmit } from "../multiplayer/EmailRule";
 
 export function useRetryEnvironment() {
   const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
   const retryNow = useAtomCommand(environmentCatalog.retryNow, "environment retry");
   const setEnabled = useAtomCommand(environmentCatalog.setEnabled, "environment toggle");
-  const confirmEmail = useConfirmEmail();
+  const admit = useAdmit();
 
   return (environmentId: EnvironmentId) => {
     // A retry does nothing while the environment is switched off.
@@ -25,9 +25,7 @@ export function useRetryEnvironment() {
       appAtomRegistry.get(environmentCatalog.stateAtom(environmentId)),
       () => AVAILABLE_CONNECTION_STATE,
     );
-    // Nor would one help where the commons wants a confirmed email first.
-    return presentConnectionState(state).emailRequired
-      ? confirmEmail(environmentId)
-      : retryNow(environmentId);
+    // Nor would one help where the commons wants a confirmed email or a new sign-in first.
+    return admit(environmentId, presentConnectionState(state)) ?? retryNow(environmentId);
   };
 }

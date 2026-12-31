@@ -21,7 +21,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { useClientSettings } from "../../hooks/useSettings";
 import { accessConfig } from "../auth/ConnectAgentSurface";
 import { retryClerkLoad } from "../clerk/clerkLoadFailure";
-import { HeldEmailButton } from "../multiplayer/EmailRule";
+import { HeldButton } from "../multiplayer/EmailRule";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { formatAccessTimestamp } from "./ConnectionsSettings.logic";
@@ -619,20 +619,22 @@ function Reconnect({ environment }: { readonly environment: EnvironmentPresentat
   const gt = useGT();
   const m = useMessages();
   const retryNow = useAtomCommand(environmentCatalog.retryNow);
-  const { phase, signInMissing } = environment.connection;
+  const { phase, signInMissing, signInRequired } = environment.connection;
   if (!environment.entry.enabled || phase === "connected" || phase === "unsupported") return null;
   return (
     <div className="flex flex-wrap items-center gap-2">
       <span className="text-muted-foreground">{savedBackendStatus(environment, m).text}</span>
-      <Button
-        size="xs"
-        variant="outline"
-        disabled={phase === "connecting"}
-        onClick={signInMissing ? retryClerkLoad : () => void retryNow(environment.environmentId)}
-      >
-        {signInMissing ? gt`Reload` : gt`Reconnect`}
-      </Button>
-      <HeldEmailButton environmentId={environment.environmentId} />
+      {signInRequired ? null : (
+        <Button
+          size="xs"
+          variant="outline"
+          disabled={phase === "connecting"}
+          onClick={signInMissing ? retryClerkLoad : () => void retryNow(environment.environmentId)}
+        >
+          {signInMissing ? gt`Reload` : gt`Reconnect`}
+        </Button>
+      )}
+      <HeldButton environmentId={environment.environmentId} />
     </div>
   );
 }

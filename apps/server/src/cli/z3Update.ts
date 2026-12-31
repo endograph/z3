@@ -34,6 +34,7 @@ import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import { compareExactServiceVersions, SERVICE_STATE_FILE } from "../cloud/serviceProtocol.ts";
 import { readRelease } from "../cloud/z3Release.ts";
 import * as ServerConfig from "../config.ts";
+import * as SignInRecords from "../multiplayer/signInRecords.ts";
 import { readLiveServerRuntimeState } from "../serverRuntimeState.ts";
 import { readServiceState } from "../serviceLauncher.ts";
 
@@ -77,6 +78,7 @@ export const runZ3Update = Effect.fn("cli.z3Update")(function* (
       }),
       (session) =>
         Effect.gen(function* () {
+          yield* SignInRecords.admitHostSession(session.sessionId);
           // Keep the short-lived credential only while this CLI is waiting for the server.
           const renew = Effect.gen(function* () {
             yield* Effect.sleep("2 minutes");

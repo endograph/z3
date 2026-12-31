@@ -8,6 +8,14 @@ export const SIGN_IN_SCHEME = distribution?.linkScheme ?? Z3_SCHEME;
 export const SIGN_IN_CALLBACK = `${SIGN_IN_SCHEME}://attest`;
 
 /**
+ * What it brings is only for the sign-in that waits for it, never for navigation. Systems open the
+ * app for any spelling of its scheme, so this knows them all.
+ */
+export const isSignInReturn = (url: string) =>
+  url.slice(0, SIGN_IN_CALLBACK.length).toLowerCase() === SIGN_IN_CALLBACK &&
+  /^\/?(?:[?#]|$)/u.test(url.slice(SIGN_IN_CALLBACK.length));
+
+/**
  * Schemes that no app of its own answers. Browsers let a website handle many of these, from
  * `registerProtocolHandler`'s list, which would make it a web address after all.
  */

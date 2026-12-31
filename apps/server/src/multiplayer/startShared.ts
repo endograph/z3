@@ -8,13 +8,16 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as CliError from "effect/cli/CliError";
 
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerOwnership from "../serverOwnership.ts";
 import { readUse } from "./isCommons.ts";
 import * as MultiplayerStore from "./MultiplayerStore.ts";
 import { alreadyUsed, NEEDS_PUBLIC_URL } from "./publicUrl.ts";
+import { changeLasts, CLIENT_SECRET_NAME } from "./signInRecords.ts";
 import { checkSignInSettings } from "./signInService.ts";
+import type { SignInChange } from "./startSignIn.ts";
 
 const NOTICE =
   "This environment is a commons: everyone you add can use every file, login and program this computer account can. Each person signs in to their own coding agents. Run it on a machine or account set aside for that, not on someone's own.";
@@ -36,6 +39,22 @@ export const checkCanShare = Effect.fn("checkCanShare")(function* (
   return use;
 });
 
+const saveClientSecret = Effect.fn("startShared.saveClientSecret")(function* (secret: string) {
+  const secrets = yield* ServerSecretStore.ServerSecretStore;
+  yield* secrets.set(CLIENT_SECRET_NAME, new TextEncoder().encode(secret));
+});
+
+/** For a start without `--commons`, which takes this one setting from the environment. */
+export const replaceClientSecret = Effect.fn("replaceClientSecret")(function* (
+  config: ServerConfig.ServerConfig["Service"],
+  secret: string,
+) {
+  yield* ServerOwnership.holdServerOwnershipLock(config.serverRuntimeStatePath);
+  yield* saveClientSecret(secret).pipe(
+    Effect.provide(ServerSecretStore.layer.pipe(Layer.provide(ServerConfig.layer(config)))),
+  );
+}, Effect.scoped);
+
 /** For `t3 serve --commons`, before the server starts: a refusal ends the command with its reason. */
 export const startShared = Effect.fn("startShared")(function* (
   config: ServerConfig.ServerConfig["Service"],
@@ -43,6 +62,7 @@ export const startShared = Effect.fn("startShared")(function* (
     owner?: string | undefined;
     allow?: ReadonlyArray<string>;
     allowFile?: string | undefined;
+    signIn?: SignInChange | undefined;
   } = {},
 ) {
   const fs = yield* FileSystem.FileSystem;
@@ -54,7 +74,10 @@ export const startShared = Effect.fn("startShared")(function* (
     options.allowFile === undefined ? undefined : yield* fs.readFileString(options.allowFile);
   const { owner, allowed } = yield* Effect.try({
     try: () => ({
-      owner: options.owner === undefined ? [] : parseMemberKeys(options.owner),
+      owner:
+        options.owner === undefined || options.signIn?.ownerEmail !== undefined
+          ? []
+          : parseMemberKeys(options.owner),
       allowed: [...(options.allow ?? []), ...(file === undefined ? [] : decodeAllowFile(file))].map(
         parseMemberGrant,
       ),
@@ -69,17 +92,34 @@ export const startShared = Effect.fn("startShared")(function* (
     // A server that runs here would go on as the personal one it is.
     yield* ServerOwnership.holdServerOwnershipLock(config.serverRuntimeStatePath);
     const sql = yield* SqlClient.SqlClient;
-    const reason = yield* MultiplayerStore.startShared(
-      sql,
-      config.baseDir,
-      config.publicUrl?.origins,
+    const { signIn } = options;
+    // Together, so that a start that fails halfway leaves no commons without its people.
+    return yield* sql.withTransaction(
+      Effect.gen(function* () {
+        const reason = yield* MultiplayerStore.startShared(
+          sql,
+          config.baseDir,
+          config.publicUrl?.origins,
+          signIn?.settings,
+        );
+        if (reason !== null) return reason;
+        yield* provision(sql, owner, allowed, signIn?.ownerEmail);
+        if (signIn?.lasts !== undefined) yield* changeLasts(sql, signIn.lasts);
+        if (signIn?.secret !== undefined) {
+          yield* saveClientSecret(signIn.secret);
+        } else if (signIn?.settings !== undefined) {
+          // One that an earlier setup left here belongs to another service.
+          yield* (yield* ServerSecretStore.ServerSecretStore).remove(CLIENT_SECRET_NAME);
+        }
+        return null;
+      }),
     );
-    if (reason === null) yield* sql.withTransaction(provision(sql, owner, allowed));
-    return reason;
   }).pipe(
     Effect.scoped,
     Effect.provide(
-      SqlitePersistence.layerCliConfig.pipe(Layer.provide(ServerConfig.layer(config))),
+      Layer.mergeAll(SqlitePersistence.layerCliConfig, ServerSecretStore.layer).pipe(
+        Layer.provide(ServerConfig.layer(config)),
+      ),
     ),
   );
   if (refusal !== null) return yield* new CliError.UserError({ cause: refusal });

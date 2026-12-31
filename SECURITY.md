@@ -58,6 +58,10 @@ A member can authorize a personal computer to enroll other devices as that membe
 
 Email challenges bind to a configured server origin. The attester accepts a hosted web return address only when its operator has explicitly allowed it.
 
+A commons can instead have [its own sign-in](docs/internals/04_environment-auth.md#members-of-a-commons), an OpenID Connect service that its owner chose and trusts fully for who someone is. Only these sessions work there: a device that signed in at the service, until its fixed end; one paired with `t3 pair` on the machine, for 24 hours; the short ones `t3` commands make for themselves; a linked computer, while its person has a current sign-in; and an outside app the owner approved. Any other session or code that opens it is a finding. So are a sign-in finished with another key than the one that began it, an ID token accepted from another issuer or for another client, and anything `/sign-in` forwards without the server's own signature on `state`, or to another address than an app's own `<scheme>://attest` and the commons's own `/pair`.
+
+These are accepted there. Members share the computer account, so any of them can read the client secret, change the list of sessions or run `t3 pair`. Someone removed only at the service stays until their sign-ins end. Signed asset URLs outlive a sign-in by up to an hour. Apps of any name may start a sign-in, so someone who installs a hostile app and signs in through it lets it in as them.
+
 ## A real finding crosses one of these
 
 1. **No credential → session.** Any route or socket granting access without

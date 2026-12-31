@@ -17,7 +17,7 @@ import {
 import { environmentAvailabilityLabel } from "../environments/EnvironmentStatus";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
-import { ConfirmEmailButton, HeldEmailButton, useConfirmEmailBy } from "./EmailRule";
+import { ConfirmEmailButton, HeldButton, useConfirmEmailBy } from "./EmailRule";
 import { WatchButton } from "./Watching";
 
 /** Stands where the composer would in a thread this person was invited to. */
@@ -36,7 +36,7 @@ export function InvitedBar({ threadRef }: { readonly threadRef: ScopedThreadRef 
             {isDue ? (
               <ConfirmEmailButton environmentId={threadRef.environmentId} />
             ) : (
-              <HeldEmailButton environmentId={threadRef.environmentId} />
+              <HeldButton environmentId={threadRef.environmentId} />
             )}
             <WatchButton threadRef={threadRef} />
             {availability === "online" ? <FollowFromOwnButton threadRef={threadRef} /> : null}

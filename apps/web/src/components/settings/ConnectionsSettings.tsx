@@ -1185,14 +1185,15 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
       {accessEnvironmentId !== null ? (
         <>
           {renderClients?.({
-            createLink: canWriteAccess ? (
-              <CreatePairingLink
-                environmentId={accessEnvironmentId}
-                initiallyOpen={createsLink}
-                delegatableScopes={delegatableScopes(accessSessionState.data)}
-                onPairingLinkCreated={handlePairingLinkCreated}
-              />
-            ) : null,
+            createLink:
+              canWriteAccess && !accessServerConfig?.environment.ownSignIn ? (
+                <CreatePairingLink
+                  environmentId={accessEnvironmentId}
+                  initiallyOpen={createsLink}
+                  delegatableScopes={delegatableScopes(accessSessionState.data)}
+                  onPairingLinkCreated={handlePairingLinkCreated}
+                />
+              ) : null,
             sharing: {
               newestLinkId: newestPairingLinkId,
               credentials: createdPairingCredentials,
@@ -1343,7 +1344,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
             ) : canManageLocalBackend ? (
               renderDisabledNetworkAccessRow()
             ) : null}
-            {canReadRelay || canManageRelay ? (
+            {(canReadRelay || canManageRelay) && !accessServerConfig?.environment.ownSignIn ? (
               <CloudLinkRow
                 environmentId={accessEnvironmentId}
                 canReadRelay={canReadRelay}

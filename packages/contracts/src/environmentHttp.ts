@@ -178,6 +178,8 @@ export const EnvironmentAuthCredentialFailureReason = Schema.Literals([
   "beta_pass_required",
   /** The credential is fine. Its person has to confirm their email, at `MEMBER_CONFIRM_PATH`. */
   "email_confirmation_required",
+  /** The link is fine. It works again once its person signs in to the commons on any device. */
+  "commons_sign_in_required",
 ]);
 export type EnvironmentAuthCredentialFailureReason =
   typeof EnvironmentAuthCredentialFailureReason.Type;

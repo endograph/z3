@@ -30,7 +30,7 @@ import { resolveServerSelfUpdateCapability } from "../cloud/selfUpdate.ts";
 import { resolveServiceLauncherMode } from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
 import { databaseMigrationHead } from "../persistence/databaseMigrationHead.ts";
-import { isCommons } from "../multiplayer/isCommons.ts";
+import { isCommons, readOwnSignIn } from "../multiplayer/isCommons.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { isSpeechPlatformSupported } from "../speech/platform.ts";
@@ -234,6 +234,7 @@ export const make = Effect.gen(function* () {
     orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
     ...(databaseMigration === undefined ? {} : { databaseMigration }),
     ...(isCommons(serverConfig.dbPath) ? { commons: true } : {}),
+    ...(readOwnSignIn(serverConfig.dbPath) ? { ownSignIn: true } : {}),
     capabilities: {
       repositoryIdentity: true,
       connectionProbe: true,

@@ -1,6 +1,7 @@
 import { SERVER_EXIT_CODE_INCOMPATIBLE_DATABASE } from "@t3tools/contracts/desktopBootstrap";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Config from "effect/Config";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -16,6 +17,8 @@ import { awaitServiceLauncherStop } from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
 import { stopOnLauncherLoss } from "../launcherWatch.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { readOwnSignIn } from "../multiplayer/isCommons.ts";
+import type { SignInChange } from "../multiplayer/startSignIn.ts";
 import { parsePublicUrl } from "../multiplayer/publicUrl.ts";
 import { runServer } from "../serverStartup.ts";
 import * as AutomaticPort from "./automaticPort.ts";
@@ -24,6 +27,7 @@ import {
   normalizeServerCwdArgument,
   resolveServerConfig,
   sharedServerCommandFlags,
+  TtlFromString,
 } from "./config.ts";
 import { markServerRunning } from "./serverStop.ts";
 
@@ -67,6 +71,10 @@ const runServerCommand = Effect.fnUntraced(
       readonly allow?: ReadonlyArray<string>;
       readonly allowFile?: string | undefined;
       readonly publicUrl?: ReadonlyArray<string>;
+      readonly signIn?: string | undefined;
+      readonly signInClient?: string | undefined;
+      readonly signInLasts?: Duration.Duration | "token" | undefined;
+      readonly signInSecretFile?: string | undefined;
     },
   ) {
     // First: a supervisor can also stop the server while it is still starting.
@@ -98,12 +106,29 @@ const runServerCommand = Effect.fnUntraced(
         cause: "--owner, --allow and --allow-file require --commons.",
       });
     }
+    const hasSignInOption =
+      (options?.signIn ??
+        options?.signInClient ??
+        options?.signInLasts ??
+        options?.signInSecretFile) !== undefined;
+    if (!options?.shared && hasSignInOption) {
+      return yield* new CliError.UserError({ cause: "The --sign-in options require --commons." });
+    }
     // Stored project roots are trimmed, so bootstrapping here could open a sibling instead.
     if (config.autoBootstrapProjectFromCwd && config.cwd !== config.cwd.trimEnd()) {
       return yield* new CliError.UserError({
         cause:
           "Project paths cannot end in whitespace. Rename the folder or start T3 Code from another directory.",
       });
+    }
+    let signIn: SignInChange | undefined;
+    // Also without --commons where the commons has one, since any start can replace the address.
+    if (hasSignInOption || readOwnSignIn(config.dbPath) !== undefined) {
+      const { checkSignIn } = yield* Effect.promise(() => import("../multiplayer/startSignIn.ts"));
+      const signInSecret = Option.getOrUndefined(
+        yield* Config.Redacted("T3CODE_SIGN_IN_CLIENT_SECRET").pipe(Config.option),
+      );
+      signIn = yield* checkSignIn(config, { ...options, signInSecret });
     }
     if (config.publicUrl?.isAutomatic) {
       const [{ checkCanShare }, { ensureAddress }] = yield* Effect.promise(() =>
@@ -123,7 +148,12 @@ const runServerCommand = Effect.fnUntraced(
     }
     if (options?.shared === true) {
       const { startShared } = yield* Effect.promise(() => import("../multiplayer/startShared.ts"));
-      yield* startShared(config, options);
+      yield* startShared(config, { ...options, signIn });
+    } else if (signIn?.secret !== undefined) {
+      const { replaceClientSecret } = yield* Effect.promise(
+        () => import("../multiplayer/startShared.ts"),
+      );
+      yield* replaceClientSecret(config, signIn.secret);
     }
     const run = Effect.raceFirst(
       DatabaseMaintenance.withReclaimOnExit(
@@ -187,7 +217,9 @@ export const serveCommand = Command.make("serve", {
   ...serveCommandFlags,
   shared: commonsFlag,
   owner: Flag.String("owner").pipe(
-    Flag.withDescription("Comma-separated owner key IDs. Suppresses the startup pairing secret."),
+    Flag.withDescription(
+      "Comma-separated owner key IDs, or with --sign-in the owner's address as email:me@example.com. Suppresses the startup pairing secret.",
+    ),
     Flag.optional,
   ),
   allow: Flag.String("allow").pipe(
@@ -206,6 +238,29 @@ export const serveCommand = Command.make("serve", {
     ),
     Flag.atLeast(0),
   ),
+  signIn: Flag.String("sign-in").pipe(
+    Flag.withDescription(
+      "For a new commons: the https:// address of the OpenID Connect service that signs people in, instead of Z3. It cannot change later. Register the client there with the redirect address https://<commons>/sign-in.",
+    ),
+    Flag.optional,
+  ),
+  signInClient: Flag.String("sign-in-client").pipe(
+    Flag.withDescription("This commons's client ID at that service. It cannot change later."),
+    Flag.optional,
+  ),
+  signInLasts: Flag.String("sign-in-lasts").pipe(
+    Flag.withSchema(Schema.Union([Schema.Literal("token"), TtlFromString])),
+    Flag.withDescription(
+      "How long a device stays signed in, whether it is used or not: a length such as `7d` or `365d`, or `token` for as long as the service's ID token says. Can change later, for new sign-ins.",
+    ),
+    Flag.optional,
+  ),
+  signInSecretFile: Flag.String("sign-in-client-secret-file").pipe(
+    Flag.withDescription(
+      "A file with the client secret, for a service that insists on one. T3CODE_SIGN_IN_CLIENT_SECRET does the same. The commons remembers it.",
+    ),
+    Flag.optional,
+  ),
   // Services set up during the private beta may still pass it. It does nothing now.
   betaGate: Flag.String("beta-gate").pipe(Flag.withHidden, Flag.optional),
 }).pipe(
@@ -213,18 +268,35 @@ export const serveCommand = Command.make("serve", {
   Command.withDescription(
     "Run T3 Code in this terminal without opening a browser, and print pairing details. The background service runs this too, without printing them: pair with `t3 pair`. To set up access from your other devices, run `t3 up`.",
   ),
-  Command.withHandler(({ shared, owner, allow, allowFile, publicUrl, betaGate: _, ...flags }) =>
-    runServerCommand(
-      { ...flags, autoBootstrapProjectFromCwd: Option.none() },
-      {
-        shared,
-        owner: Option.getOrUndefined(owner),
-        allow,
-        allowFile: Option.getOrUndefined(allowFile),
-        publicUrl,
-        startupPresentation: "headless",
-        forceAutoBootstrapProjectFromCwd: false,
-      },
-    ),
+  Command.withHandler(
+    ({
+      shared,
+      owner,
+      allow,
+      allowFile,
+      publicUrl,
+      signIn,
+      signInClient,
+      signInLasts,
+      signInSecretFile,
+      betaGate: _,
+      ...flags
+    }) =>
+      runServerCommand(
+        { ...flags, autoBootstrapProjectFromCwd: Option.none() },
+        {
+          shared,
+          owner: Option.getOrUndefined(owner),
+          allow,
+          allowFile: Option.getOrUndefined(allowFile),
+          publicUrl,
+          signIn: Option.getOrUndefined(signIn),
+          signInClient: Option.getOrUndefined(signInClient),
+          signInLasts: Option.getOrUndefined(signInLasts),
+          signInSecretFile: Option.getOrUndefined(signInSecretFile),
+          startupPresentation: "headless",
+          forceAutoBootstrapProjectFromCwd: false,
+        },
+      ),
   ),
 );
