@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import type { EnvironmentPresentation } from "@t3tools/client-runtime/connection";
+import { CONFIRM_EMAIL } from "@t3tools/client-runtime/email-rule";
 import { linkedEnvironmentsUnavailable } from "@t3tools/client-runtime/link-request";
 import { AuthAccessReadScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -124,6 +125,7 @@ const HOP_ICONS = {
 
 function Diagnosis({ presentation }: { readonly presentation: EnvironmentPresentation }) {
   const gt = useGT();
+  const m = useMessages();
   const run = useEnvironmentActions();
   const { environmentId, label } = presentation.entry.target;
   const { diagnosis } = useConnectionDiagnosis(environmentId, presentation);
@@ -166,7 +168,7 @@ function Diagnosis({ presentation }: { readonly presentation: EnvironmentPresent
       <SettingsSection separated>
         <ListActionRow
           icon="arrow.clockwise"
-          label={gt`Try now`}
+          label={presentation.connection.emailRequired ? m(CONFIRM_EMAIL) : gt`Try now`}
           onPress={() => run("reconnect", environmentId)}
         />
         <ListActionRow

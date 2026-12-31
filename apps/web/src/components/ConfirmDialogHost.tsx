@@ -63,7 +63,11 @@ export function ConfirmDialogHost() {
   const queue = confirmDialogsFor(useOwnerWindow());
   const state = useSyncExternalStore(queue.subscribe, queue.read, queue.read);
 
-  const copy = resolveConfirmDialogCopy(state.status === "idle" ? "" : state.message, m);
+  const copy =
+    state.status !== "idle" && state.title !== undefined
+      ? { title: state.title, description: state.message }
+      : resolveConfirmDialogCopy(state.status === "idle" ? "" : state.message, m);
+  const confirmLabel = (state.status !== "idle" && state.confirmLabel) || <T>Confirm</T>;
   const confirmVariant = state.status === "idle" ? "default" : state.variant;
   const focusConfirm = state.status !== "idle" && state.initialFocus === "confirm";
   const details = state.status === "idle" ? null : state.details;
@@ -96,15 +100,13 @@ export function ConfirmDialogHost() {
         ) : null}
         <AlertDialogFooter>
           <AlertDialogClose render={<Button variant="outline" />}>
-            <T>Cancel</T>
+            {(state.status !== "idle" && state.cancelLabel) || <T>Cancel</T>}
           </AlertDialogClose>
           {focusConfirm && confirmVariant === "default" ? (
-            <AlertDialogAction onClick={onConfirm}>
-              <T>Confirm</T>
-            </AlertDialogAction>
+            <AlertDialogAction onClick={onConfirm}>{confirmLabel}</AlertDialogAction>
           ) : (
             <Button variant={confirmVariant} onClick={onConfirm}>
-              <T>Confirm</T>
+              {confirmLabel}
             </Button>
           )}
         </AlertDialogFooter>

@@ -563,6 +563,8 @@ export const AuthSessionState = Schema.Struct({
   sessionMethod: Schema.optionalKey(ServerAuthSessionMethod),
   /** This client's own session, so it can tell what it did from what another client did. */
   sessionId: Schema.optionalKey(AuthSessionId),
+  /** Signed in, and able to do nothing until this person confirms their email. */
+  emailConfirmationRequired: Schema.optionalKey(Schema.Boolean),
   expiresAt: Schema.optionalKey(Schema.DateTimeUtc),
 });
 export type AuthSessionState = typeof AuthSessionState.Type;

@@ -7,6 +7,7 @@ import {
   type EnvironmentConnectionPhase,
   type EnvironmentConnectionPresentation,
 } from "@t3tools/client-runtime/connection";
+import { CONFIRM_EMAIL } from "@t3tools/client-runtime/email-rule";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { View } from "react-native";
 
@@ -141,7 +142,11 @@ export function EnvironmentConnectionNotice(props: {
 
         {props.connection.phase !== "offline" && props.connection.phase !== "unsupported" ? (
           <View className="mt-1">
-            <Button label={gt`Retry now`} tone="secondary" onPress={props.onRetry} />
+            <Button
+              label={props.connection.emailRequired ? m(CONFIRM_EMAIL) : gt`Retry now`}
+              tone="secondary"
+              onPress={props.onRetry}
+            />
           </View>
         ) : null}
       </View>

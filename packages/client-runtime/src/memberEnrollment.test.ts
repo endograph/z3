@@ -1,9 +1,15 @@
 import { expect, it } from "@effect/vitest";
 import { MemberEnrollRequest } from "@t3tools/contracts/multiplayer";
 import { verifyMemberChallenge } from "@t3tools/shared/memberIdentity";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { enrollMember, secureMemberIdentity, type MemberDevice } from "./memberEnrollment.ts";
+import {
+  confirmMemberEmail,
+  enrollMember,
+  secureMemberIdentity,
+  type MemberDevice,
+} from "./memberEnrollment.ts";
 
 const decodeRequest = Schema.decodeUnknownSync(MemberEnrollRequest);
 
@@ -23,13 +29,25 @@ it.effect(
       const identity = secureMemberIdentity(storage);
       const origin = "https://work.example.com";
       const binding = { environmentId: "work", nonce: "nonce", dpopJkt: "transport" };
+      const requestOf = (claims: object) =>
+        ["{}", JSON.stringify(claims), "signature"]
+          .map((part) => Buffer.from(part).toString("base64url"))
+          .join(".");
+      const own = { envId: "work", nonce: "nonce", callback: "z3://attest", jkt: "transport" };
+      let attesterUrl = "https://auth.example.com/attest";
+      let attesterRequest = requestOf(own);
       const observed: string[] = [];
+      const asked: unknown[] = [];
       const device: MemberDevice["Service"] = {
         label: "Mobile",
         callback: "z3://attest",
         identity,
+        ask: async (service) => {
+          asked.push(service);
+          return true;
+        },
         attest: async (url) => {
-          expect(new URL(url).searchParams.get("req")).toBe("signed-attester-request");
+          expect(new URL(url).searchParams.get("req")).toBe(attesterRequest);
           return "z3://attest#nonce=nonce&emailJwt=attestation";
         },
         fetch: async (url, init) => {
@@ -45,8 +63,9 @@ it.effect(
               methods: ["key", "email"],
               keyAlgorithms: ["mldsa65"],
               challengeToken: "signed",
-              attesterUrl: "https://auth.example.com/attest",
-              attesterRequest: "signed-attester-request",
+              attesterUrl,
+              attesterName: `\u202e Example\n Co\u200b ${"!".repeat(100)}`,
+              attesterRequest,
             });
           }
           expect(request.headers.get("DPoP")).toBe("proof");
@@ -71,6 +90,44 @@ it.effect(
       };
       expect((yield* enrollMember(input)).pairingCredential).toBe("credential");
       expect(observed).toEqual([first.id, first.id]);
+      // The name is the environment's word, so the host comes with it and nothing in it can hide.
+      expect(asked).toEqual([{ name: `Example Co ${"!".repeat(49)}`, host: "auth.example.com" }]);
+      const back = yield* Effect.exit(
+        enrollMember({
+          ...input,
+          code: "z3m_email",
+          device: {
+            ...device,
+            ask: async () => false,
+            attest: async () => expect.unreachable("The browser opened"),
+          },
+        }),
+      );
+      expect(back._tag === "Failure" && Cause.hasInterruptsOnly(back.cause)).toBe(true);
+      // Nobody is even asked for a request made for another environment or device, or for an
+      // address that is no sign-in service's.
+      const unasked = enrollMember({
+        ...input,
+        code: "z3m_email",
+        device: { ...device, ask: async () => expect.unreachable("The person was asked") },
+      });
+      for (const foreign of [
+        { envId: "other" },
+        { nonce: "other" },
+        { callback: "https://work.example.com/pair" },
+        { jkt: "other" },
+      ]) {
+        attesterRequest = requestOf({ ...own, ...foreign });
+        expect(yield* Effect.flip(unasked)).toMatchObject({ _tag: "MemberEnrollmentError" });
+      }
+      attesterRequest = "not a request";
+      expect(yield* Effect.flip(unasked)).toMatchObject({ _tag: "MemberEnrollmentError" });
+      attesterRequest = requestOf(own);
+      for (const url of ["https://[", "https://good.example@auth.example.com/attest"]) {
+        attesterUrl = url;
+        expect(yield* Effect.flip(unasked)).toMatchObject({ _tag: "MemberEnrollmentError" });
+      }
+      attesterUrl = "https://auth.example.com/attest";
       expect(yield* Effect.isFailure(enrollMember({ ...input, environmentId: "other" }))).toBe(
         true,
       );
@@ -112,5 +169,38 @@ it.effect(
       expect(sent).toEqual([
         { challengeToken: "signed", inviteToken: code, emailJwt: "attestation" },
       ]);
+
+      const confirmed: Request[] = [];
+      const confirm = {
+        ...input,
+        device: {
+          ...device,
+          fetch: async (url: RequestInfo | URL, init?: RequestInit) => {
+            if (String(url).endsWith("/challenge")) return device.fetch(url, init);
+            confirmed.push(new Request(url, init));
+            return Response.json({});
+          },
+        },
+      };
+      yield* confirmMemberEmail(confirm);
+      yield* confirmMemberEmail({
+        ...confirm,
+        authorize: () => Effect.succeed({ authorization: "DPoP token" }),
+      });
+      // A page has its cookie and proves its key. An app has its token, and sends no cookie.
+      expect(
+        confirmed.map(({ url, credentials, headers }) => [
+          url,
+          credentials,
+          headers.get("DPoP") ?? headers.get("authorization"),
+        ]),
+      ).toEqual([
+        [origin + "/api/auth/member/confirm", "same-origin", "proof"],
+        [origin + "/api/auth/member/confirm", "omit", "DPoP token"],
+      ]);
+      expect(yield* Effect.promise(() => confirmed[0]!.json())).toEqual({
+        challengeToken: "signed",
+        emailJwt: "attestation",
+      });
     }),
 );

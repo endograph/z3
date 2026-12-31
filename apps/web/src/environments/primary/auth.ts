@@ -29,6 +29,7 @@ import {
 import { PrimaryEnvironmentHttpClient } from "./httpClient";
 import { readDesktopPrimaryBearerToken } from "./desktopAuth";
 import { holdSignInDestination, readSignInDestination } from "../../signInDestination";
+import { isConfirmingEmail } from "../../cloud/memberDevice";
 import { runPrimaryHttp } from "../../lib/runtime";
 import { multiplayerMemory } from "../../multiplayerMemory";
 import { getMessages, msg } from "gt-react";
@@ -159,6 +160,8 @@ type ServerAuthGateState =
       threadInvite?: CommonsLink;
       /** All this browser had here was such an invitation, and it no longer works. */
       accessEnded?: boolean;
+      /** They are in this commons, which asks them to confirm their email. */
+      confirmsEmail?: true;
     };
 
 let bootstrapPromise: Promise<ServerAuthGateState> | null = null;
@@ -424,10 +427,16 @@ async function bootstrapServerAuth(urlCredential: string | null): Promise<Server
   const path = readPagePath();
   const currentSession = await fetchSessionState();
   // The pairing page only passes on what the page before it held.
+  const confirmsEmail = currentSession.emailConfirmationRequired === true;
   if (path !== "/pair") {
     holdSignInDestination(
-      currentSession.authenticated || urlCredential ? null : parseDestinationPath(path),
+      (currentSession.authenticated && !confirmsEmail) || urlCredential
+        ? null
+        : parseDestinationPath(path),
     );
+  }
+  if (confirmsEmail && !urlCredential) {
+    return { status: "requires-auth", auth: currentSession.auth, confirmsEmail };
   }
   if (currentSession.authenticated && !urlCredential) {
     return { status: "authenticated" };
@@ -478,6 +487,10 @@ export async function submitServerAuthCredential(credential: string): Promise<vo
 export async function resolveInitialServerAuthGateState(): Promise<ServerAuthGateState> {
   // An invitation says itself where it leads.
   if (peekPairingTokenFromUrl() !== null) holdSignInDestination(null);
+  if (isConfirmingEmail()) {
+    const { auth } = await fetchSessionState();
+    return { status: "requires-auth", auth, confirmsEmail: true };
+  }
   const waiting = await readWaitingLink();
   if (waiting !== null) {
     const { auth, authenticated: joined } = await fetchSessionState();

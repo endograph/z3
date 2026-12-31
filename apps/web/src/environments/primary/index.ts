@@ -1,5 +1,6 @@
 export {
   type CommonsLink,
+  fetchSessionState,
   isPairingCredentialRejected,
   peekPairingTokenFromUrl,
   PrimaryEnvironmentPairingCredentialRejectedError,

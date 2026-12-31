@@ -66,6 +66,12 @@ export const emailAttesters = Effect.gen(function* () {
   );
 });
 
+/** What people are told this service is called, next to its host. Empty without a name. */
+export const signInServiceName = Config.String("T3CODE_EMAIL_ATTESTER_NAME").pipe(
+  Config.withDefault(""),
+  Config.map((name) => name.trim()),
+);
+
 /** Fails with what is wrong where a commons would not start with these settings. */
 export const checkSignInSettings = Effect.andThen(
   pinnedIssuer.pipe(
