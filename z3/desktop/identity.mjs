@@ -4,6 +4,10 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
+if (process.env.Z3_BRANDING_DIR && !(await import("../brand/config.mjs")).IS_DEFAULT) {
+  throw new Error("This older Mac build only supports Z3. Use z3/desktop/installer/build.mjs.");
+}
+
 const NAME = "Z3";
 const BUNDLE_ID = "codes.foxnet.z3";
 const [source, target, icons] = process.argv.slice(2);
