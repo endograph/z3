@@ -15,7 +15,7 @@ export const COMMONS_MAC_DOWNLOAD = {
 } as const;
 
 /** TestFlight's public link. Null while there is none: people then ask for an invitation. */
-export const COMMONS_TESTFLIGHT_URL: string | null = null;
+export const COMMONS_TESTFLIGHT_URL: string | null = "https://testflight.apple.com/join/4YENB7yH";
 
 export const readClientOs = (): ClientOs =>
   browserClientOs({
