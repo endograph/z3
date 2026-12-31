@@ -48,6 +48,7 @@
     "1f0f3ff7db62ff93": ["Quelqu’un a partagé avec vous un fil sur ", { "t": "bdi", "i": 1, "c": { "i": 2, "v": "v" } }, ". Vous pouvez le lire, pas y écrire. Connectez-vous avec l’adresse e-mail à laquelle vous avez été invité."],
     "1f10cc19c46aae24": ["Impossible d’ajouter ", ["label"], " via ", ["source"]],
     "2029030ca0bb52a0": "Cette app n’a pas d’adresse qu’une autre machine puisse atteindre.",
+    "2055183e29c44197": "La personne qui gère la machine de ce commons peut voir ce que vous y faites et utiliser les connexions que vous y enregistrez. Rejoignez-le seulement si vous lui faites confiance.",
     "207bfd4084186059": [["count", "plural", { "one": ["Vérifications des membres d’un commons (", ["count"], ")"], "other": ["Vérifications des membres d’un commons (", ["count"], ")"] }]],
     "21ee01207f4f7c8c": "Ils utilisent la connexion à la bêta de Z3 d'un appareil qui a rejoint le commons en votre nom. Celui-ci a peut-être été associé autrement. Le rejoindre de nouveau en votre nom règle le problème.",
     "228ebcecdea15d09": "Il est réservé à vous seul : il ouvre une session à votre nom. Il fonctionne une fois et expire bientôt. Vous pouvez en créer un autre dans Paramètres, Partage et accès.",

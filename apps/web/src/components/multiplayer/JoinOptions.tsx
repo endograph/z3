@@ -5,6 +5,7 @@ import type { MemberLinkSource } from "@t3tools/client-runtime/state/member-link
 import { Checkbox } from "../ui/checkbox";
 import { Label } from "../ui/label";
 import { requestConfirmDialog } from "../../confirmDialog";
+import { SharedEnvironmentNote } from "./SharedEnvironmentNote";
 
 type Source = MemberLinkSource & { readonly local: boolean };
 export function JoinOptions({
@@ -48,12 +49,17 @@ export async function confirmCommonsLink(message: string, sources: readonly Sour
   let selected: Source | null = sources.find((source) => source.local) ?? null;
   const confirmed = await requestConfirmDialog(message, {
     details: (
-      <JoinOptions
-        sources={sources}
-        onChange={(source) => {
-          selected = source;
-        }}
-      />
+      <div className="grid gap-4">
+        <SharedEnvironmentNote joining />
+        {sources.length > 0 ? (
+          <JoinOptions
+            sources={sources}
+            onChange={(source) => {
+              selected = source;
+            }}
+          />
+        ) : null}
+      </div>
     ),
   });
   return { confirmed, selected };

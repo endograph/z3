@@ -47,6 +47,7 @@
     "1f10cc19c46aae24": [["label"], " konnte über ", ["source"], " nicht hinzugefügt werden"],
     "1fab2476ccccfaee": "Keine abonnierten Threads",
     "2029030ca0bb52a0": "Diese App kennt dafür keine Adresse, die ein anderer Rechner erreichen kann.",
+    "2055183e29c44197": "Wer den Rechner dieses Commons betreibt, kann sehen, was du dort tust, und die Anmeldungen nutzen, die du darauf speicherst. Tritt nur bei, wenn du der Person vertraust.",
     "207bfd4084186059": [["count", "plural", { "one": ["Mitgliedschaft im Commons ", ["count"], "-mal geprüft"], "other": ["Mitgliedschaft im Commons ", ["count"], "-mal geprüft"] }]],
     "21ee01207f4f7c8c": "Sie nutzen die Z3-Beta-Anmeldung eines Geräts, das als du beigetreten ist. Dieses hier wurde vielleicht anders gekoppelt. Wenn du damit noch einmal als du beitrittst, ist das behoben.",
     "21f49a72dcc0ba5d": "Person",

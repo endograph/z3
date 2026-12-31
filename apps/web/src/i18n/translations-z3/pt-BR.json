@@ -48,6 +48,7 @@
     "1f0f3ff7db62ff93": ["Alguém compartilhou com você uma thread em ", { "t": "bdi", "i": 1, "c": { "i": 2, "v": "v" } }, ". Você pode lê-la, mas não escrever nela. Entre com o e-mail do convite."],
     "1f10cc19c46aae24": ["Não foi possível adicionar ", ["label"], " via ", ["source"]],
     "2029030ca0bb52a0": "Este app não tem um endereço que outra máquina consiga acessar.",
+    "2055183e29c44197": "Quem administra a máquina deste commons pode ver o que você faz nela e usar os logins que você salvar. Entre somente se confiar nessa pessoa.",
     "207bfd4084186059": [["count", "plural", { "one": ["Verificações de quem trabalha em um commons (", ["count"], ")"], "other": ["Verificações de quem trabalha em um commons (", ["count"], ")"] }]],
     "21ee01207f4f7c8c": "Eles usam o login no beta do Z3 de um dispositivo que entrou como você. Este pode ter sido pareado de outra forma. Entrar de novo como você resolve isso.",
     "228ebcecdea15d09": "É só para você: ele entra como você. Funciona uma vez e expira logo. Você pode criar outro em Configurações, Compartilhamento e acesso.",

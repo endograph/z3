@@ -6,6 +6,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import {
   COMMONS_NOTE,
+  COMMONS_TRUST,
   isPersonalInvitation,
   joinFailure,
   PERSONAL_TOOLS_NOTE,
@@ -204,6 +205,7 @@ export function JoinCommonsScreen({
           <Text className="text-center text-sm leading-normal text-foreground-muted">
             {m(COMMONS_NOTE)}
           </Text>
+          <Text className="text-center text-sm leading-normal">{m(COMMONS_TRUST)}</Text>
           <View>
             {isPersonalInvitation(effectiveCode) ? (
               <Button

@@ -15,6 +15,11 @@ export const COMMONS_NOTE = msg(
   "A commons is a separate machine you share with people who were invited. Everyone in it can see and change everything there. Each person signs in to their own coding agents. All other logins saved there, such as GitHub, are for everyone.",
 );
 
+/** Said to someone about to join, next to the address. */
+export const COMMONS_TRUST = msg(
+  "Whoever runs this commons’s machine can see what you do there and use the logins you save on it. Join only if you trust them.",
+);
+
 /** Said where someone links their own server to a commons, and where they add a project's servers. */
 export const PERSONAL_TOOLS_NOTE = msg(
   "Hosted MCP servers you add to a project on your own server also work in all your threads for the same project in a commons you linked. Your sign-ins stay on your server, but everyone in the commons can read what the tools return. Someone who controls the commons's machine could also use the tools until you unlink your computer.",

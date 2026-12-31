@@ -47,6 +47,7 @@
     "1f10cc19c46aae24": ["Kunde inte lägga till ", ["label"], " via ", ["source"]],
     "1fab2476ccccfaee": "Inga trådar följs",
     "2029030ca0bb52a0": "Den här appen har ingen adress som en annan dator kan nå.",
+    "2055183e29c44197": "Den som driver det här commonsets dator kan se vad du gör där och använda inloggningar som du sparar på den. Gå bara med om du litar på personen.",
     "207bfd4084186059": [["count", "plural", { "one": ["Antal kontroller av vilka som arbetar i ett commons – ", ["count"]], "other": ["Antal kontroller av vilka som arbetar i ett commons – ", ["count"]] }]],
     "21ee01207f4f7c8c": "De använder Z3-betans inloggning från en enhet som gick med som du. Den här kan ha parkopplats på ett annat sätt. Det löser sig om du går med som du igen.",
     "21f49a72dcc0ba5d": "Person",

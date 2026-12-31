@@ -192,7 +192,7 @@ export function DesktopWebLinkCoordinator() {
         ? gt`Join the commons at ${{ origin }}?`
         : gt`Add the backend at ${{ origin }}?`;
     const { confirmed, selected } =
-      isCommons && !isInvite && sources.length
+      isCommons && !isInvite
         ? await confirmCommonsLink(message, sources)
         : { confirmed: await requestConfirmDialog(message), selected: null };
     if (!confirmed) return;

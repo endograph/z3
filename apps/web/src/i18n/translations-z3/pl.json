@@ -48,6 +48,7 @@
     "1f0f3ff7db62ff93": ["Ktoś udostępnił ci jeden wątek na ", { "t": "bdi", "i": 1, "c": { "i": 2, "v": "v" } }, ". Możesz go czytać, ale nie możesz w nim pisać. Zaloguj się adresem e-mail, na który wysłano zaproszenie."],
     "1f10cc19c46aae24": ["Nie udało się dodać ", ["label"], " przez ", ["source"]],
     "2029030ca0bb52a0": "Ta aplikacja nie zna adresu, z którym mógłby się połączyć inny komputer.",
+    "2055183e29c44197": "Osoba zarządzająca komputerem tego commons może widzieć, co tam robisz, i używać zapisanych na nim logowań. Dołącz tylko, jeśli jej ufasz.",
     "207bfd4084186059": [["count", "plural", { "one": ["Liczba sprawdzeń, kto pracuje w commons – ", ["count"]], "other": ["Liczba sprawdzeń, kto pracuje w commons – ", ["count"]] }]],
     "21ee01207f4f7c8c": "Korzystają z logowania do bety Z3 na urządzeniu, które dołączyło jako ty. To mogło zostać sparowane inaczej. Ponowne dołączenie jako ty to naprawi.",
     "228ebcecdea15d09": "Jest tylko dla ciebie: loguje jako ty. Działa raz i wkrótce wygaśnie. Nowy możesz utworzyć w Ustawieniach, w sekcji Udostępnianie i dostęp.",

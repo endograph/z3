@@ -48,6 +48,7 @@
     "1f0f3ff7db62ff93": ["Alguien compartió contigo un hilo en ", { "t": "bdi", "i": 1, "c": { "i": 2, "v": "v" } }, ". Puedes leerlo, no escribir en él. Inicia sesión con el correo al que te invitaron."],
     "1f10cc19c46aae24": ["No se pudo añadir ", ["label"], " a través de ", ["source"]],
     "2029030ca0bb52a0": "Esta app no tiene una dirección que otra máquina pueda alcanzar.",
+    "2055183e29c44197": "Quien administra la máquina de este commons puede ver lo que haces allí y usar las sesiones que guardes en ella. Únete solo si confías en esa persona.",
     "207bfd4084186059": [["count", "plural", { "one": ["Comprobaciones de quién trabaja en un commons (", ["count"], ")"], "other": ["Comprobaciones de quién trabaja en un commons (", ["count"], ")"] }]],
     "21ee01207f4f7c8c": "Usan el inicio de sesión en la beta de Z3 de un dispositivo que se unió como tú. Puede que este se haya emparejado de otra forma. Unirte de nuevo como tú lo soluciona.",
     "228ebcecdea15d09": "Es solo para ti: inicia sesión en tu nombre. Funciona una vez y caduca pronto. Puedes crear otro en Ajustes, Compartir y acceso.",

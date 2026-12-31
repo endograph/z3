@@ -48,6 +48,7 @@
     "1f0f3ff7db62ff93": ["Someone shared one thread on", " ", { "t": "bdi", "i": 1, "c": { "i": 2, "v": "v" } }, " ", "with you. You can read it, not write in it. Sign in with the email address you were invited with."],
     "1f10cc19c46aae24": ["Could not add ", ["label"], " through ", ["source"]],
     "2029030ca0bb52a0": "This app has no address for it that another machine can reach.",
+    "2055183e29c44197": "Whoever runs this commons’s machine can see what you do there and use the logins you save on it. Join only if you trust them.",
     "207bfd4084186059": [["count", "plural", { "one": ["Checked who works in a commons ", ["count"], " time"], "other": ["Checked who works in a commons ", ["count"], " times"] }]],
     "21ee01207f4f7c8c": "They use the Z3 beta sign-in of a device that joined as you. This one may have been paired another way. Joining again as you fixes it.",
     "228ebcecdea15d09": "It is only for you: it signs in as you. It works once and expires soon. You can make another one in Settings, Sharing & access.",

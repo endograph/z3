@@ -24,6 +24,7 @@ import { COMMONS_SIGN_IN_CODE, isThreadInviteToken } from "@t3tools/shared/remot
 import { joinFailure } from "@t3tools/client-runtime/member-join";
 import { followJoinLink, isMemberPairingUrl } from "@t3tools/client-runtime/member-link";
 import { JoinOptions } from "../multiplayer/JoinOptions";
+import { SharedEnvironmentNote } from "../multiplayer/SharedEnvironmentNote";
 import { Input } from "../ui/input";
 import { CommandShortcut } from "../ui/command";
 import {
@@ -290,10 +291,12 @@ export function AddEnvironmentDialog({
       const followed = link === pastedLink ? null : parsePairingUrlFields(link);
       if (followed) {
         const origin = followed.host;
+        const isInvite = isThreadInviteToken(followed.pairingCode);
         const confirmed = await requestConfirmDialog(
-          isThreadInviteToken(followed.pairingCode)
+          isInvite
             ? gt`Open the thread shared with you at ${{ origin }}? You sign in with the email you were invited with.`
             : gt`Join the commons at ${{ origin }}?`,
+          isInvite ? {} : { details: <SharedEnvironmentNote joining /> },
         );
         if (!confirmed || session !== savedBackendSessionRef.current) {
           setIsAddingSavedBackend(false);
@@ -549,6 +552,7 @@ export function AddEnvironmentDialog({
           />
         </label>
       </div>
+      {commonsInvite ? <SharedEnvironmentNote joining /> : null}
       {showSources ? (
         <JoinOptions
           sources={sources}

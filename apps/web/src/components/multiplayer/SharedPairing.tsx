@@ -214,7 +214,7 @@ export function SharedPairing({
         ) : null}
       </div>
       <div className="mt-6 flex flex-col items-start gap-3 border-t border-border/70 pt-4">
-        <SharedEnvironmentNote />
+        <SharedEnvironmentNote joining />
         {isEnrollmentCode(code) && window.isSecureContext && !resume ? (
           <Button
             size="xs"

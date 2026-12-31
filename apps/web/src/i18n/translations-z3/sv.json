@@ -48,6 +48,7 @@
     "1f0f3ff7db62ff93": ["Någon har delat en tråd på ", { "t": "bdi", "i": 1, "c": { "i": 2, "v": "v" } }, " med dig. Du kan läsa den, men inte skriva i den. Logga in med e-postadressen du blev inbjuden med."],
     "1f10cc19c46aae24": ["Kunde inte lägga till ", ["label"], " via ", ["source"]],
     "2029030ca0bb52a0": "Den här appen har ingen adress som en annan dator kan nå.",
+    "2055183e29c44197": "Den som driver det här commonsets dator kan se vad du gör där och använda inloggningar som du sparar på den. Gå bara med om du litar på personen.",
     "207bfd4084186059": [["count", "plural", { "one": ["Antal kontroller av vilka som arbetar i ett commons – ", ["count"]], "other": ["Antal kontroller av vilka som arbetar i ett commons – ", ["count"]] }]],
     "21ee01207f4f7c8c": "De använder Z3-betans inloggning från en enhet som gick med som du. Den här kan ha parkopplats på ett annat sätt. Det löser sig om du går med som du igen.",
     "228ebcecdea15d09": "Den är bara för dig: den loggar in som du. Den fungerar en gång och går snart ut. Du kan skapa en ny i Inställningar, Delning och åtkomst.",

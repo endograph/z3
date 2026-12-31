@@ -113,6 +113,8 @@ When you get such a link, open it. If the app doesn't open by itself, a page say
 
 While Z3 is in private beta, the app asks you to sign in first. Choose **Continue with email** and type the code you get by email. Then the link goes on where it was. You stay signed in on that device, also offline. If no code arrives, ask the person who invited you, or use the browser instead, which asks for no such sign-in. To sign out, open **Settings → Environments**, or on a phone **Settings**, and look for **Z3 beta**. This is separate from joining, so an email invitation can ask for a second code.
 
+Whoever runs the machine of a commons can see what you do there and use the logins you save on it, including those of your coding agents. Join only if you trust them.
+
 On a computer, the page also has a code to scan with your phone. You can paste the link into **Settings → Environments → Add environment** in your own T3 Code app too. If you open the phone app before the link, choose **I have an invitation** and paste it there.
 
 When you join, choose which computers can add your other devices. Only the local computer is selected by default. Any device that can manage a selected computer can join as you. Agents on a newly linked computer need approval to act. Clear all selections to join on this device alone.
