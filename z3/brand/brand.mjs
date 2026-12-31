@@ -30,7 +30,7 @@ import {
 } from "./config.mjs";
 import { brandIdentity } from "./identity.mjs";
 import { readCatalog, z3Catalog } from "./catalogs.mjs";
-import { keepsCopy, renameCopy, renameSource } from "./rename.mjs";
+import { keepsCopy, renameCopy, renameOwn, renameSource } from "./rename.mjs";
 
 const DISTRIBUTION = "packages/shared/src/distribution.ts";
 const APPS = {
@@ -43,6 +43,8 @@ const APPS = {
   mobile: ["apps/mobile", "apps/mobile-nitro/src"],
 };
 const TEXT = /\.(?:ts|tsx|js|mjs|cjs|html|css|svg|webmanifest|template|swift)$/u;
+// Instructions Z3 gives to agents, which upstream has none of.
+const OWN_TEXT = /^apps\/server\/src\/multiplayer\/.*\.md$/u;
 const CATALOG = /^apps\/\w+\/src\/i18n\/translations\/[\w-]+\.json$/u;
 const SKIP = [
   /\.test\.|\.testkit\.|\/testkit\/|\/testing\/|\/fixtures\//u,
@@ -98,11 +100,13 @@ const FIXES = [
   ],
 ];
 
-const renameTree = (value) => {
-  if (typeof value === "string") return renameCopy(value);
-  if (Array.isArray(value)) return value.map(renameTree);
+const renameTree = (value, rename) => {
+  if (typeof value === "string") return rename(value);
+  if (Array.isArray(value)) return value.map((item) => renameTree(item, rename));
   if (value && typeof value === "object")
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, renameTree(item)]));
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, renameTree(item, rename)]),
+    );
   return value;
 };
 
@@ -135,11 +139,8 @@ async function renameCatalogs(tree, files) {
     const source = readCatalog(NodePath.join(root, english));
     for (const [key, value] of Object.entries(source)) {
       // In some languages the company's name looks the same as "T3 tools".
-      if (keepsCopy(value)) {
-        kept.add(key);
-        continue;
-      }
-      const renamed = renameTree(value);
+      if (keepsCopy(value)) kept.add(key);
+      const renamed = renameTree(value, kept.has(key) ? renameOwn : renameCopy);
       if (JSON.stringify(renamed) === JSON.stringify(value)) continue;
       const format = FORMATS.findIndex((candidate) => hash(value, candidate) === key);
       if (format === -1) throw new Error(`${english}: cannot reproduce the key ${key}`);
@@ -148,7 +149,7 @@ async function renameCatalogs(tree, files) {
     for (const file of files.filter((candidate) => candidate.startsWith(`${folder}/`))) {
       const renamed = Object.entries(readCatalog(NodePath.join(root, file))).map(([key, value]) => [
         keys.get(key) ?? key,
-        kept.has(key) ? value : renameTree(value),
+        renameTree(value, kept.has(key) ? renameOwn : renameCopy),
       ]);
       tree.write(file, `${JSON.stringify(Object.fromEntries(renamed), null, 2)}\n`);
       // Z3's texts are in the catalog now.
@@ -413,11 +414,11 @@ export async function brand(
     // A whole web page about a year in T3 Code, which nothing opens.
     tree.write(wrapped, JSON.stringify({ js: "", css: "", translations: {} }));
   }
-  for (const file of files.filter((candidate) => TEXT.test(candidate))) {
+  for (const file of files.filter((name) => TEXT.test(name) || OWN_TEXT.test(name))) {
     const path = NodePath.join(root, file);
     if (!NodeFS.lstatSync(path, { throwIfNoEntry: false })?.isFile()) continue;
     const text = NodeFS.readFileSync(path, "utf8");
-    const renamed = brandIdentity(file, renameSource(text));
+    const renamed = brandIdentity(file, OWN_TEXT.test(file) ? renameOwn(text) : renameSource(text));
     if (renamed !== text) tree.write(file, renamed);
   }
   await renameCatalogs(

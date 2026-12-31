@@ -102,6 +102,8 @@ before the usual Mac, server or phone commands. Use the same folder through sign
 - Choose a name, wordmark, GitHub `owner/repo`, automation email, reverse-DNS app and iOS IDs,
   and a lowercase link scheme such as `acme-desk` without `://`. The scheme names the Mac profile,
   home folders and service, and has at most 40 characters. Keep it and the IDs stable. The notice about T3 Tools is automatic.
+- `privacyUrl` is an optional HTTPS address for **Privacy**. Without it the apps open `PRIVACY.md` on
+  the `main` branch of the repository.
 - Use HTTPS links or `null` for the stores and TestFlight. For a separate TestFlight ID add
   `testFlightBundleId`. Z3 keeps its existing phone build settings. Keep the feature lists unless
   you also provide the services those features require.
@@ -111,7 +113,9 @@ before the usual Mac, server or phone commands. Use the same folder through sign
   folder. The copies in the apps are for development.
   Run `node z3/brand/config.mjs digest` to validate the folder.
 
-The step writes the distribution record, adjusts static links and replaces the artwork. It keeps
+The step writes the distribution record, adjusts static links and replaces the artwork. It also puts
+your name wherever texts say T3 Code or Z3, so keep writing "Z3" in new texts. The sign-in service
+is not part of a build: set its `SERVICE_NAME`. It keeps
 the original wire protocol and version track. Email sign-ins return to the app at `<scheme>://attest`,
 which the sign-in service [has to allow](../../infra/relay/email-attester.md#allow-another-app). `rename.mjs` preserves T3
 service names. `check.mjs` checks the built app for upstream names and icons.

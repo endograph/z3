@@ -56,7 +56,8 @@ export const {
 const matches = (value, pattern) => typeof value === "string" && pattern.test(value);
 const reserved = JSON.parse(NodeFS.readFileSync(NodePath.join(defaults, "brand.json"), "utf8"));
 const label = /^[A-Za-z0-9]+(?:[ -][A-Za-z0-9]+)*$/u;
-check(matches(NAME, label) && NAME.length <= 60, "name");
+// The sign-in takes 64 characters for a device, which is the name and "-Desktop".
+check(matches(NAME, label) && NAME.length <= 56, "name");
 check(matches(WORDMARK, label), "wordmark");
 check(matches(REPOSITORY, /^[\w-]+\/[\w-][\w.-]*$/u), "repository (owner/repo)");
 // A link scheme is also the standalone server's dot-folder in the user's home.
@@ -129,6 +130,21 @@ function desktopFeed(value) {
   return url.href.replace(/\/*$/u, "/");
 }
 
+function privacyUrl(value = `https://github.com/${REPOSITORY}/blob/main/PRIVACY.md`) {
+  const url = typeof value === "string" && URL.parse(value);
+  check(
+    url &&
+      url.protocol === "https:" &&
+      !url.username &&
+      !url.password &&
+      // It goes into source text as it is.
+      /^https:\/\/[^/][\w./?=&%#~:@+,;-]*$/u.test(value),
+    "privacyUrl (public HTTPS URL)",
+  );
+  return value;
+}
+
+export const PRIVACY_URL = privacyUrl(data.privacyUrl);
 export const DESKTOP_FEED = desktopFeed(data.desktopReleaseUrl);
 export const MAC_DOWNLOAD = new URL(
   `${ARTIFACT}-arm64.dmg`,

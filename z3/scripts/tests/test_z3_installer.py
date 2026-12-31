@@ -50,7 +50,10 @@ class InstallerTests(unittest.TestCase):
             schemes = ('z3', 'bad://', 't3code', 't3code-dev', 't3codeother', 'ssh', 'config', 'cache',
                        'http', 'file', 'mailto', 'matrix', 'ms-acme', 'a' * 41)
             for key, value in [*(('linkScheme', scheme) for scheme in schemes), ('appId', 'codes.foxnet.z3'),
-                               ('iosBundleId', 'dev.foxnet.z3'), ('appId', 'bad..id'), ('name', ''),
+                               ('iosBundleId', 'dev.foxnet.z3'), ('appId', 'bad..id'), ('name', ''), ('name', 'a' * 57),
+                               *(('privacyUrl', url) for url in (
+                                   None, '', 'http://example.invalid', 'https://', 'https://user@example.invalid/p',
+                                   'https://example.invalid/"+x+"', 'https://example.invalid/${x}', 'https://example.invalid/a b')),
                                ('desktopReleaseUrl', 'http://example.invalid'),
                                ('desktopReleaseUrl', 'https://user@example.invalid/mac'),
                                ('desktopReleaseUrl', 'https://example.invalid/mac?token=x')]:
@@ -72,10 +75,8 @@ class InstallerTests(unittest.TestCase):
             script = '''
                 import assert from "node:assert/strict";
                 import { brandIdentity } from "./z3/brand/identity.mjs";
-                for (const partial of ['"Z3"', '"z3-server"']) {
-                  assert.throws(() => brandIdentity("apps/server/src/cloud/bootService.ts", partial),
-                                /bootService.ts: expected text not found/);
-                }
+                assert.throws(() => brandIdentity("apps/server/src/cloud/bootService.ts", '"Z3"'),
+                              /bootService.ts: expected text not found/);
                 assert.throws(() => brandIdentity("apps/server/src/os-jank.ts", 'newHome'),
                               /os-jank.ts: expected text not found/);
             '''
@@ -115,7 +116,8 @@ class InstallerTests(unittest.TestCase):
 
             file = folder / 'brand.json'
             base = 'https://downloads.example.invalid/mac'
-            file.write_text(json.dumps(json.loads(file.read_text()) | {'desktopReleaseUrl': base}))
+            file.write_text(json.dumps(json.loads(file.read_text()) | {
+                'desktopReleaseUrl': base, 'privacyUrl': 'https://example.invalid/privacy?a=1&b=2'}))
             apply('installer')
             self.assertFalse((tree / 'apps/desktop/resources/app-icon.icon/Assets/.DS_Store').exists())
             record = read('packages/shared/src/distribution.ts')
@@ -133,7 +135,15 @@ class InstallerTests(unittest.TestCase):
                  f"{json.dumps(str(tree / 'packages/shared/src/signInCallback.ts'))}; console.log(SIGN_IN_CALLBACK)"],
                 capture_output=True, text=True, check=True)
             self.assertEqual(callback.stdout.strip(), 'acme-desk://attest')
+            # The web client a server carries offers the app of the same name, at its own scheme.
             links = read('apps/web/src/components/multiplayer/z3App.ts')
+            self.assertIn('COMMONS_APP_NAME = "Acme Desk"', links)
+            self.assertIn('isForZ3 ? "acme-desk"', read('packages/shared/src/remote.ts'))
+            self.assertIn('Open in Acme Desk', read('apps/web/src/components/multiplayer/SharedPairing.tsx'))
+            self.assertIn('"https://example.invalid/privacy?a=1&b=2"', read('apps/web/src/legalLinks.ts'))
+            self.assertIn('label: window.desktopBridge ? "Acme-Desk-Desktop" : "Acme-Desk-Web"',
+                          read('apps/web/src/cloud/memberDevice.ts'))
+            self.assertIn('In Acme Desk öffnen', read('apps/web/src/i18n/translations/de.json'))
             self.assertIn(f'{base}/Acme-Desk-arm64.dmg', links)
             self.assertIn(f'distribution && "{base}/"', record)
             self.assertIn('{"provider":"generic","url":"' + base + '/","channel":"latest"}',
@@ -165,18 +175,22 @@ class InstallerTests(unittest.TestCase):
             self.check_brand_sources(tree, ('apps/mobile', 'apps/mobile-nitro/src', 'packages'))
 
     def check_brand_sources(self, tree, roots):
-        # Prose and translation catalogs have their own pass. Stored keys, the version
-        # track, archive protocol and onz3.app service keep their wire names.
+        # Nobody may read "Z3" anywhere, translations and agent instructions included. What stays is
+        # lowercase or part of an identifier: stored keys, token types, headers, code prefixes, the
+        # version track, the archive protocol and the onz3.app service.
+        name = re.compile(r'(?<!\w)Z3(?!\w)', re.ASCII)
         leftover = re.compile(r'endograph/z3|4YENB7yH|foxnet\.z3|@z3\.invalid|[/.]z3-mark.*svg|'
                               r'\bz3://|\bz3[|]|[|]z3\)|"z3:"|["`]Z3["`]|Z3-arm64|'
                               r'(?<!foxnet/)\.z3(?:/|")|(?:scheme|WORDMARK|product)[: =]+"z3"')
         for root in roots:
             for file in (tree / root).rglob('*'):
-                if file.suffix not in ('.ts', '.tsx', '.html', '.webmanifest', '.svg', '.mjs'):
+                if file.suffix not in ('.ts', '.tsx', '.html', '.webmanifest', '.svg', '.mjs', '.cjs', '.json',
+                                       '.md', '.css', '.swift'):
                     continue
-                if '.test' in file.name or file.is_symlink():
+                if '.test' in file.name or file.is_symlink() or not file.is_file():
                     continue
-                match = leftover.search(file.read_text())
+                text = file.read_text()
+                match = name.search(text) or leftover.search(text)
                 if match:
                     self.fail(f'{file.relative_to(tree)} still contains {match[0]}')
 

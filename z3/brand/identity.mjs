@@ -1,5 +1,6 @@
 // Values used before the app starts (Expo, electron-builder), static imports, and the link
 // parsers shared with unbranded development builds. Keep the original source in a Z3 build.
+// The name itself is up to rename.mjs, which runs before this.
 import {
   ARTIFACT,
   IS_DEFAULT,
@@ -7,12 +8,10 @@ import {
   LINK_SCHEME,
   MAC_DOWNLOAD,
   NAME,
-  REPOSITORY,
+  PRIVACY_URL,
   TESTFLIGHT_URL,
   WORDMARK,
 } from "./config.mjs";
-
-const privacy = `https://github.com/${REPOSITORY}/blob/main/PRIVACY.md`;
 
 export function brandIdentity(file, text) {
   const replace = (from, to) => {
@@ -27,7 +26,6 @@ export function brandIdentity(file, text) {
       replace(/\/z3-mark/gu, `/${LINK_SCHEME}-mark`);
       break;
     case "apps/web/src/components/multiplayer/z3App.ts":
-      replace(/COMMONS_APP_NAME = "[^"]+"/u, `COMMONS_APP_NAME = "${NAME}"`);
       replace(/url: "[^"]+\.dmg"/u, () => `url: "${MAC_DOWNLOAD}"`);
       replace(
         /(COMMONS_TESTFLIGHT_URL: string \| null = ).*;/u,
@@ -37,13 +35,12 @@ export function brandIdentity(file, text) {
     case "apps/web/src/legalLinks.ts":
     case "apps/mobile/src/features/settings/lib/legal-document-url.ts":
     case "apps/mobile-nitro/src/features/settings/AboutScreens.tsx":
-      replace(/https:\/\/github\.com\/[^"]+\/blob\/main\/PRIVACY\.md/u, privacy);
+      replace(/https:\/\/github\.com\/[^"]+\/blob\/main\/PRIVACY\.md/u, () => PRIVACY_URL);
       break;
     case "apps/mobile/app.config.ts":
       if (!IS_DEFAULT) {
         replace('iosBundleIdentifier: "com.t3tools.t3code"', `iosBundleIdentifier: "${IOS_ID}"`);
       }
-      replace('appName: "Z3"', `appName: "${NAME}"`);
       replace('scheme: "z3"', `scheme: "${LINK_SCHEME}"`);
       break;
     case "apps/mobile/src/components/CompactBrandTitle.tsx":
@@ -52,16 +49,6 @@ export function brandIdentity(file, text) {
       break;
     case "apps/mobile-nitro/src/features/home/HomeScreen.tsx":
       replace('"z3  "', `"${WORDMARK}  "`);
-      break;
-    case "apps/mobile/src/features/connection/WelcomeRouteScreen.tsx":
-    case "apps/server/src/mcp/McpClientOAuth.ts":
-    case "packages/provider-copilot/src/server/sdk.ts":
-      replace('"Z3"', `"${NAME}"`);
-      break;
-    case "apps/web/src/cloud/memberDevice.ts":
-    case "apps/mobile/src/features/multiplayer/memberDevice.ts":
-    case "apps/mobile-nitro/src/connection/memberDevice.ts":
-      replace(/"Z3-/gu, `"${ARTIFACT}-`);
       break;
     case "packages/shared/src/remote.ts":
     case "packages/shared/src/promptLinks.ts":
@@ -77,7 +64,6 @@ export function brandIdentity(file, text) {
       break;
     case "apps/server/src/cloud/bootService.ts":
       replace('"z3-server"', `"${LINK_SCHEME}-server"`);
-      replace('"Z3"', `"${NAME}"`);
       break;
     case "apps/server/src/cli/install.ts":
     case "apps/server/src/os-jank.ts":
