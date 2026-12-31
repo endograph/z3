@@ -387,9 +387,10 @@ const make = Effect.gen(function* () {
       }),
     );
   });
-  // A beta: while it is off, no link opens and every guest request is refused.
+  // A beta: while it is off, no link opens and every guest request is refused. Nor does one where
+  // everyone needs a confirmed email, which nobody behind a link has.
   const sharingEnabled = serverSettings.getSettings.pipe(
-    Effect.map((settings) => settings.guestSharingEnabled),
+    Effect.map((settings) => settings.guestSharingEnabled && access.emailIssuer() === undefined),
     Effect.orElseSucceed(() => false),
   );
 

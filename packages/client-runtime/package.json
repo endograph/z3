@@ -143,6 +143,7 @@
     "./member-link": "./src/memberLink.ts",
     "./commons-share": "./src/commonsShare.ts",
     "./member-people": "./src/memberPeople.ts",
+    "./email-rule": "./src/emailRule.ts",
     "./beta-pass": "./src/betaPass.ts",
     "./beta-sign-in": "./src/betaSignIn.ts",
     "./member-enrollment": "./src/memberEnrollment.ts",

@@ -61,6 +61,18 @@ it.effect("consumes an invite only once and enforces both factors on every subse
       yield* Effect.flip(enroll({ key, identity: { ...identity, sub: "other" } })),
     ).toMatchObject({ _tag: "AdmissionDenied" });
     expect((yield* enroll({ key, identity })).memberId).toBe(id);
+    // The owner moved to another sign-in service. Its word on the same email is theirs.
+    const moved = { ...identity, iss: "https://login.example.com" };
+    const other = { ...moved, email: "b@co.com" };
+    expect(yield* Effect.flip(enroll({ key, nonce: "c", identity: other }))).toMatchObject({
+      _tag: "AdmissionDenied",
+    });
+    const next = { ...moved, sub: "42" };
+    expect((yield* enroll({ key, nonce: "c", identity: next })).memberId).toBe(id);
+    expect(yield* Effect.flip(enroll({ key, nonce: "d", identity: moved }))).toMatchObject({
+      _tag: "AdmissionDenied",
+    });
+    expect((yield* enroll({ key, nonce: "d", identity })).memberId).toBe(id);
     expect(yield* Effect.flip(enroll({ key, identity }))).toMatchObject({
       _tag: "AdmissionDenied",
     });

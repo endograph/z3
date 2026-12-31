@@ -6,13 +6,16 @@ import { useThreadPopoutStore } from "./threadPopoutStore";
 type ConfirmDialogRequestOptions = ConfirmDialogOptions & {
   /** Scrolls between the question and the buttons. */
   readonly details?: ReactNode;
+  /** Shown as it is. Without it, the question in the message is the title. */
+  readonly title?: string;
   /** Replaces "Confirm". */
   readonly confirmLabel?: string;
+  readonly cancelLabel?: string;
   /** A second answer beside Confirm. Choosing it runs `onSelect`, then resolves to false. */
   readonly alternative?: { readonly label: string; readonly onSelect: () => void };
 };
 
-type Confirmation = {
+type Confirmation = Pick<ConfirmDialogRequestOptions, "title" | "cancelLabel"> & {
   readonly message: string;
   readonly variant: ConfirmDialogVariant;
   readonly initialFocus: ConfirmDialogOptions["initialFocus"];
@@ -62,6 +65,7 @@ function createConfirmDialogQueue() {
       if (listeners.size === 0) return undefined;
       return new Promise<boolean>((resolve) => {
         pending.push({
+          ...options,
           message,
           variant: options?.variant ?? "default",
           initialFocus: options?.initialFocus,

@@ -285,6 +285,7 @@ import { ComposerPopoverHost } from "./ComposerPopoverHost";
 import { ThreadFeed, type ThreadFeedHistoryControls } from "./ThreadFeed";
 import { WorkspaceMutationIdProvider } from "./WorkspaceMutationIdProvider";
 import { useThreadHasSubagents } from "./ThreadAgentsSheet";
+import { useConfirmEmailNotice } from "../multiplayer/EmailRule";
 import { ComposerQueuedEditBanner } from "./ComposerQueuedEdit";
 import { useThreadQueuedCount } from "./ThreadQueueControl";
 import { ThreadSideChatsRow } from "./ThreadSideChatsRow";
@@ -1125,6 +1126,7 @@ function ThreadDetailBody(
     setGoalSheetThreadKey(null);
   }
   const goalSheetOpen = goalSheetThreadKey === selectedThreadKey && goalPresentation !== null;
+  const emailNotice = useConfirmEmailNotice(props.environmentId);
   const floatingStatus = ((): FloatingWorkingStatus | null => {
     const connectionStatus = connectionFloatingStatus(
       {
@@ -1224,6 +1226,7 @@ function ThreadDetailBody(
     if (extensionStatus !== null && contentPresentationKind === "ready") {
       return { kind: "extension", ...extensionStatus };
     }
+    if (emailNotice !== null && !props.draftMode) return { kind: "connection", ...emailNotice };
     return null;
   })();
   const showWorkingControl = floatingStatus !== null;

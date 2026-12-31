@@ -27,13 +27,15 @@ const encoded = (value: unknown) => Buffer.from(JSON.stringify(value)).toString(
 const now = 1800000000;
 const pemOf = (spki: string) =>
   `-----BEGIN PUBLIC KEY-----\n${Buffer.from(spki, "base64url").toString("base64")}\n-----END PUBLIC KEY-----`;
+let groups = 0;
 const makeEnv = (): Parameters<typeof worker.fetch>[1] => ({
   ACCESS_ISSUER: "https://team.example.com",
   ACCESS_AUD: "app-aud",
   ATTESTER_ORIGIN: "https://auth.example.com",
   ATTESTER_SEED: Buffer.alloc(32, 3).toString("base64url"),
   ACCESS_ACCOUNT_ID: "account",
-  ACCESS_GROUP_ID: "group",
+  // The Worker keeps a group's list for a moment, so every list in a test is of another group.
+  ACCESS_GROUP_ID: `group-${++groups}`,
   ACCESS_GROUP_TOKEN: "read-only",
   RENEWAL_KEY: Buffer.alloc(32, 4).toString("base64url"),
 });
@@ -55,14 +57,19 @@ const makeAccess = async (env: ReturnType<typeof makeEnv>) => {
     ["sign", "verify"],
   );
   const jwk = await crypto.subtle.exportKey("jwk", pair.publicKey);
-  const group: { current: () => Promise<Response> } = {
-    current: async () => Response.json(groupOf("A+B@example.com")),
-  };
+  let list: () => Response | Promise<Response> = () => Response.json(groupOf("A+B@example.com"));
   const certs: { current: () => Promise<Response> } = {
     current: async () => Response.json({ keys: [{ ...jwk, kid: "access" }] }),
   };
   return {
-    group,
+    setList: (next: typeof list) => {
+      list = next;
+      env.ACCESS_GROUP_ID = `group-${++groups}`;
+    },
+    /** What Cloudflare has now, where the Worker may still know what it had before. */
+    changeList: (next: typeof list) => {
+      list = next;
+    },
     certs,
     sign: async (type: string, email = " A+B@example.com ") => {
       const input =
@@ -91,10 +98,10 @@ const makeAccess = async (env: ReturnType<typeof makeEnv>) => {
         if (init?.redirect === "error") throw new TypeError("Invalid redirect value");
         if (String(input).startsWith(env.ACCESS_ISSUER)) return certs.current();
         expect(String(input)).toBe(
-          "https://api.cloudflare.com/client/v4/accounts/account/access/groups/group",
+          `https://api.cloudflare.com/client/v4/accounts/account/access/groups/${env.ACCESS_GROUP_ID}`,
         );
         expect(new Headers(init?.headers).get("authorization")).toBe("Bearer read-only");
-        return group.current();
+        return list();
       }),
   };
 };
@@ -178,6 +185,17 @@ it.effect(
         expect(html).toContain("a+b@example.com");
         expect(html).toContain("work.example.com");
         expect(html).toContain("Laptop");
+        expect(html).toContain("<title>Confirm Z3 sign-in</title>");
+        const named = yield* Effect.promise(async () =>
+          (
+            await worker.fetch(new Request(url, { headers: access }), {
+              ...env,
+              SERVICE_NAME: "Example <Co>",
+            })
+          ).text(),
+        );
+        expect(named).toContain("<title>Confirm Example &lt;Co&gt; sign-in</title>");
+        expect(named).not.toContain("Z3");
         expect(html).not.toContain("emailJwt");
         const headers = {
           ...access,
@@ -214,7 +232,95 @@ it.effect(
             trusted: new Map([[pin.kid, pin.key]]),
           })).generation,
         ).toBe(1);
-        expect((yield* verifyEmailAttestation(pin, token, binding)).sub).toBe("person");
+        const proved = yield* verifyEmailAttestation(pin, token, binding);
+        expect(proved.sub).toBe("person");
+
+        // A commons asks with it later. Only a list that was read says no.
+        const check = (body: string) =>
+          Effect.promise(async () => {
+            const url = new URL("/check", env.ATTESTER_ORIGIN);
+            const response = await worker.fetch(new Request(url, { method: "POST", body }), env);
+            return [response.status, (await response.json()) as unknown];
+          });
+        const asked = JSON.stringify({ token: proved.check });
+        expect(proved.check).not.toContain("example");
+        const own = () => Response.json(groupOf("A+B@example.com"));
+        const others = () => Response.json(groupOf("other@example.com"));
+        const unread = () => new Response(null, { status: 500 });
+        const reads = () =>
+          accessApp.fetch.mock.calls.filter(([url]) => String(url).includes("/groups/")).length;
+        accessApp.setList(own);
+        const before = reads();
+        for (let count = 0; count < 20; count++)
+          expect(yield* check(asked)).toEqual([200, { listed: true }]);
+        // Anyone with a token may ask without end, and Cloudflare limits how often it is read.
+        expect(reads()).toBe(before + 1);
+        accessApp.changeList(others);
+        clock.mockReturnValue((now + 31) * 1000);
+        expect(yield* check(asked)).toEqual([200, { listed: false }]);
+        // Someone who was just added need not wait for that, and nobody makes it read each time.
+        accessApp.changeList(own);
+        expect((yield* request(access)).status).toBe(403);
+        expect(reads()).toBe(before + 2);
+        clock.mockReturnValue((now + 37) * 1000);
+        expect((yield* request(access)).status).toBe(200);
+        expect(yield* check(asked)).toEqual([200, { listed: true }]);
+        expect(reads()).toBe(before + 3);
+        clock.mockReturnValue(now * 1000);
+
+        // Nor do many who ask at once, of a Worker that knows nothing yet.
+        const atOnce = <A>(ask: Effect.Effect<A>, count: number) =>
+          Effect.all(
+            Array.from({ length: count }, () => ask),
+            { concurrency: "unbounded" },
+          );
+        const readsOf = Effect.fnUntraced(function* <A>(ask: Effect.Effect<A>) {
+          const start = reads();
+          const answers = yield* ask;
+          return [reads() - start, answers] as const;
+        });
+        accessApp.setList(own);
+        const [once, answers] = yield* readsOf(atOnce(check(asked), 300));
+        expect(once).toBe(1);
+        expect(new Set(answers.map((answer) => JSON.stringify(answer)))).toEqual(
+          new Set(['[200,{"listed":true}]']),
+        );
+        for (const [next, status] of [
+          [others, 403],
+          [unread, 503],
+        ] as const) {
+          accessApp.setList(next);
+          const [count, pages] = yield* readsOf(atOnce(request(access), 10));
+          expect(count).toBe(1);
+          expect(new Set(pages.map((page) => page.status))).toEqual(new Set([status]));
+          for (let again = 0; again < 5; again++)
+            expect((yield* request(access)).status).toBe(status);
+          expect((yield* readsOf(request(access)))[0]).toBe(0);
+        }
+
+        // A read that never ends holds nobody up for long.
+        accessApp.setList(() => new Promise<Response>(() => {}));
+        const started = reads();
+        void worker.fetch(
+          new Request(new URL("/check", env.ATTESTER_ORIGIN), { method: "POST", body: asked }),
+          env,
+        );
+        yield* Effect.promise(() => vi.waitFor(() => expect(reads()).toBe(started + 1)));
+        expect(yield* check(asked)).toEqual([503, { error: "unavailable" }]);
+        accessApp.changeList(own);
+        clock.mockReturnValue((now + 6) * 1000);
+        expect(yield* check(asked)).toEqual([200, { listed: true }]);
+        clock.mockReturnValue(now * 1000);
+        accessApp.setList(unread);
+        expect(yield* check(asked)).toEqual([503, { error: "unavailable" }]);
+        accessApp.setList(own);
+        const renewalKey = env.RENEWAL_KEY!;
+        env.RENEWAL_KEY = Buffer.alloc(32, 9).toString("base64url");
+        for (const unknown of [asked, JSON.stringify({ token: "x" }), "{}"])
+          expect(yield* check(unknown)).toEqual([401, { error: "invalid_token" }]);
+        delete env.RENEWAL_KEY;
+        expect(yield* check(asked)).toEqual([503, { error: "unavailable" }]);
+        env.RENEWAL_KEY = renewalKey;
         for (const change of [
           { environmentId: "sibling" },
           { envKey: "wrong-env-key" },
@@ -308,12 +414,12 @@ it.effect(
               result_info: { page: 1, per_page: 1, count: 1, total_count: 2 },
             }),
         ]) {
-          accessApp.group.current = async () => group();
+          accessApp.setList(group);
           const listed = yield* answer({});
           expect(listed[0]).toBe(503);
           expect(yield* answer({}, unlisted)).toEqual(listed);
         }
-        accessApp.group.current = async () => Response.json(groupOf("a+b@example.com"));
+        accessApp.setList(() => Response.json(groupOf("a+b@example.com")));
         expect((yield* answer({}))[0]).toBe(200);
         accessApp.certs.current = async () => new Response(null, { status: 502 });
         expect((yield* answer({}))[0]).toBe(503);
@@ -516,6 +622,12 @@ it.effect("gives a listed device a pass it renews until its address leaves the l
         };
         at = now + 29 * 86400;
         clock.mockReturnValue(at * 1000);
+        // The two kinds of token are sealed with one key, and neither passes for the other.
+        const other = new Request(new URL("/check", env.ATTESTER_ORIGIN), {
+          method: "POST",
+          body: JSON.stringify({ token: page.renewal }),
+        });
+        expect((await worker.fetch(other, env)).status).toBe(401);
         const [status, renewed] = await post("/renew", page.renewal);
         expect(status).toBe(200);
         expect(isForPage(renewed.pass!, at)).toBe(true);
@@ -537,12 +649,11 @@ it.effect("gives a listed device a pass it renews until its address leaves the l
         env.RENEWAL_KEY = renewalKey;
 
         // An unread list signs nobody out. Leaving it does, in the same words as a lapsed token.
-        const listed = access.group.current;
-        access.group.current = async () => new Response(null, { status: 500 });
+        access.setList(() => new Response(null, { status: 500 }));
         expect(await post("/renew", renewed.renewal!)).toEqual([503, { error: "unavailable" }]);
-        access.group.current = async () => Response.json(groupOf("other@example.com"));
+        access.setList(() => Response.json(groupOf("other@example.com")));
         expect(await post("/renew", renewed.renewal!)).toEqual(refused);
-        access.group.current = listed;
+        access.setList(() => Response.json(groupOf("A+B@example.com")));
 
         // Unused for 30 days, and in the end after 90, a device signs in again.
         at = now + 31 * 86400;

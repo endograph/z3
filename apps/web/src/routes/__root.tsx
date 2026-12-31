@@ -53,6 +53,7 @@ import { ConnectDeviceApprovalCoordinator } from "../components/ConnectDeviceApp
 import { ChatGptWelcomeCoordinator } from "../components/settings/ChatGptWelcomeCoordinator";
 import { ThemeEditorHost } from "../components/settings/ThemeEditorHost";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
+import { PageEmailWatch } from "../components/multiplayer/EmailRule";
 import { Button } from "../components/ui/button";
 import { StandalonePage, StandalonePageHeader } from "../components/ui/standalone-page";
 import { SharedTooltipProvider } from "../components/ui/shared-tooltip";
@@ -213,7 +214,14 @@ function RootRouteBranch() {
     authGateState.status === "hosted-static",
   );
 
-  if (isShellLessPage(pathname)) return <Outlet />;
+  // A page that lets someone in asks before it sends them to a sign-in service.
+  const pageAlone = (
+    <>
+      <ConfirmDialogHost />
+      <Outlet />
+    </>
+  );
+  if (isShellLessPage(pathname)) return pageAlone;
 
   // Handle links before onboarding redirects lose them.
   if (hostedPromptLinkLanding !== null) {
@@ -221,7 +229,7 @@ function RootRouteBranch() {
   }
 
   if (authGateState.status !== "authenticated" && authGateState.status !== "hosted-static") {
-    return <Outlet />;
+    return pageAlone;
   }
 
   // Settings can reopen /welcome mid-session, so it mounts everything the app does except the
@@ -255,6 +263,7 @@ function RootRouteBranch() {
       <ConnectDeviceApprovalCoordinator />
       {isElectron ? <DesktopHostRequestNotice /> : null}
       {isElectron ? null : <AddDeviceOffer />}
+      {isElectron ? null : <PageEmailWatch />}
       <AddProjectToMachineDialogHost />
       <UseInAnotherAppDialogHost />
       {import.meta.env.DEV && primaryEnvironmentAuthenticated ? <DevReplayHost /> : null}
