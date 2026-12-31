@@ -111,7 +111,7 @@ When you get such a link, open it. If the app doesn't open by itself, a page say
 - **Get the app** gives you Z3 if you don't have it: a download on a Mac with Apple silicon, TestFlight on an iPhone or iPad. If the page offers no TestFlight button, ask the person who invited you. Then open the same link again. Looking at the page does not use it up.
 - **Use the browser instead** joins right there. On Windows, Linux and Android this is the way in.
 
-While Z3 is in private beta, the app and the pages of a commons ask you to sign in first. Choose **Continue with email**, use the address you were invited with, and type the code you get by email. Then the link goes on where it was. You stay signed in on that device, also offline. If no code arrives, ask the person who invited you. At an address that doesn't start with `https`, use the app, because browsers can't sign in there. To sign out, open **Settings → Environments**, or on a phone **Settings**, and look for **Z3 beta**. This is separate from joining, so an email invitation can ask for a second code.
+While Z3 is in private beta, the app asks you to sign in first. Choose **Continue with email** and type the code you get by email. Then the link goes on where it was. You stay signed in on that device, also offline. If no code arrives, ask the person who invited you, or use the browser instead, which asks for no such sign-in. To sign out, open **Settings → Environments**, or on a phone **Settings**, and look for **Z3 beta**. This is separate from joining, so an email invitation can ask for a second code.
 
 On a computer, the page also has a code to scan with your phone. You can paste the link into **Settings → Environments → Add environment** in your own T3 Code app too. If you open the phone app before the link, choose **I have an invitation** and paste it there.
 
@@ -124,8 +124,6 @@ If you lose a device, sign it out of your linked computers first so it can’t r
 If you remove the commons, open **Add environment** to add it again through a linked computer when available. Otherwise use an invitation. In a standalone browser, choose **Add your phone** (on a phone, **Add another device**), or later use **Add a device** in the menu beside your name under **People**.
 
 Before your first message, [sign in to your own coding agents](#coding-agent-accounts). Nothing else needs setting up.
-
-If you own the commons and it refuses your linked computers during the private beta, open **People** in the app and choose **Join again**. This happens on a device that was paired with a code from the command line.
 
 **Add a device** gives someone a link for their next browser or phone, with a QR code to scan. **Remove key** signs out devices enrolled with that key and ends links and device pairings made through it. Older links created before key tracking need to be unlinked separately. Keep at least one key when a key is required. If you no longer trust someone who had terminal access, destroy the machine and rebuild from trusted sources.
 

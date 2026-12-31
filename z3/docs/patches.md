@@ -191,8 +191,9 @@ public address and send the code only on **Join**.
 
 `T3CODE_BETA_PASS_ISSUER` and `T3CODE_BETA_PASS_PUBLIC_KEYS` in `z3/.env` turn on the sign-in of the
 private beta. The server, web and desktop builds and both iOS scripts take them, and they are in the
-cache keys of all of these, so changing one rebuilds everything. Set both or neither. Without them a
-build has no gate. An app with them still works with servers that have none.
+cache keys of all of these, so changing one rebuilds everything. Set both or neither. Without them an
+app has no gate. Servers and browser pages never have one: a server only takes from these values whose
+email sign-in it trusts.
 
 The sign-in service and its keys are described in `infra/relay/email-attester.md`.
 

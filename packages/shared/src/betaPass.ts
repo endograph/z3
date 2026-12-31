@@ -9,7 +9,8 @@ import { verifyDpopProof } from "./dpop.ts";
 import { memberPqcVerifier } from "./memberPqc.ts";
 
 export const BETA_PASS_TYP = "z3-beta-pass+jwt";
-/** The request of a web page, signed by the environment that serves it. */
+/** The request of a web page, signed by the commons that serves it. Only builds from before the end
+ * of the gate there make one. */
 export const BETA_PASS_REQUEST_TYP = "z3-beta-pass-request+jwt";
 export const BETA_PASS_COMMONS_AUDIENCE = "z3-commons";
 /** Opens the app for a store reviewer. No commons accepts it. */
@@ -19,14 +20,12 @@ export const BETA_PASS_LIFETIME_SECONDS = 72 * 3600;
 export const BETA_RENEWAL_IDLE_SECONDS = 30 * 24 * 3600;
 export const BETA_RENEWAL_ABSOLUTE_SECONDS = 90 * 24 * 3600;
 export const BETA_PASS_NATIVE_CALLBACK = "z3://attest";
-/** A request shows its pass here, whatever else signs the request in. */
+/** A request to an older commons shows its pass here, whatever else signs the request in. */
 export const BETA_PASS_HEADER = "x-z3-beta-pass";
 /** A DPoP proof from the pass's key for this request, with the pass as its access token. */
 export const BETA_PASS_PROOF_HEADER = "x-z3-beta-proof";
-/** Shows a pass for the session that signs the request in. */
+/** Where an older commons takes a pass for the session that signs the request in. */
 export const BETA_PASS_PATH = "/api/auth/beta-pass";
-/** Asks a commons to sign a sign-in request for the page it serves. */
-export const BETA_SIGN_IN_PATH = "/api/auth/beta-sign-in";
 
 const CLOCK_SKEW_SECONDS = 60;
 const REQUEST_LIFETIME_SECONDS = 300;
@@ -49,8 +48,6 @@ const Claims = Schema.Struct({
 export type BetaPassClaims = typeof Claims.Type;
 
 const Device = Schema.String.check(Schema.isPattern(/^[\p{L}\p{N} ._()-]{1,64}$/u));
-export const BetaSignInRequest = Schema.Struct({ nonce: Thumbprint, device: Device });
-export type BetaSignInRequest = typeof BetaSignInRequest.Type;
 
 /** What an installed app asks for. Its device key signs all of it, as a DPoP proof's `ath`. */
 const NativeRequest = Schema.Struct({

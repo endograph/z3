@@ -19,7 +19,6 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { memberKeyId, signMemberChallenge } from "@t3tools/shared/memberIdentity";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as BetaGate from "../multiplayer/BetaGate.ts";
 import * as Enrollment from "../multiplayer/Enrollment.ts";
 import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
 import { provision, revokeGrants } from "../multiplayer/grants.ts";
@@ -84,7 +83,6 @@ it.live("routes a signed owner enrollment through DPoP without exposing grants o
     const routes = MultiplayerHttp.layer.pipe(
       Layer.provideMerge(Layer.succeed(Enrollment.Enrollment, enrollment)),
       Layer.provideMerge(Layer.succeed(ServerSecretStore.ServerSecretStore, secretStore)),
-      Layer.provideMerge(BetaGate.layerOff),
       Layer.provideMerge(NodePlatformCrypto.layer),
     );
     const pair = yield* Effect.promise(() =>

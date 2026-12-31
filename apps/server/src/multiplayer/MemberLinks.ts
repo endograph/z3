@@ -1,4 +1,4 @@
-import { MemberId, OWNER_MEMBER_ID } from "@t3tools/contracts/multiplayer";
+import { type MemberId, OWNER_MEMBER_ID } from "@t3tools/contracts/multiplayer";
 import { AuthMcpTokenError } from "@t3tools/contracts/auth";
 import { PeerLinkError } from "@t3tools/contracts/peerLink";
 import * as Schema from "effect/Schema";
@@ -16,20 +16,16 @@ import * as SessionStore from "../auth/SessionStore.ts";
 import { sessionCookieNames } from "../auth/utils.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import { FOLLOWER_TOOLS } from "../mcp/McpInvocationContext.ts";
-import { BETA_PASS_PATH } from "@t3tools/shared/betaPass";
-import { admitHostSession, BetaGate } from "./BetaGate.ts";
 import {
   type AppBinding,
   hashLinkCode,
   type LinkBinding,
   memberOfSession,
-  memberSubject,
   MultiplayerStore,
 } from "./MultiplayerStore.ts";
 import {
   bindFollowSession,
   followerOf,
-  invitedId,
   invitedThreads,
   isInvited,
   isInvitedSession,
@@ -51,7 +47,6 @@ const ASK_OWNER =
 
 const INVITED_ROUTES: ReadonlySet<string> = new Set([
   "/api/auth/session",
-  BETA_PASS_PATH,
   "/api/auth/websocket-ticket",
   // Apps ask for a ticket by its use. The other uses stay closed.
   "/api/auth/websocket-ticket/rpc",
@@ -163,7 +158,6 @@ export const layerOAuth = Layer.effect(
     const auth = yield* EnvironmentAuth.EnvironmentAuth;
     const sessions = yield* SessionStore.SessionStore;
     const sql = yield* SqlClient.SqlClient;
-    const gate = yield* BetaGate;
     const approved = new Map<string, { readonly link: LinkBinding; readonly expiresAt: number }>();
     /** The same for people invited to single threads, who link nothing but a follow. */
     const followers = new Map<string, { readonly id: string; readonly expiresAt: number }>();
@@ -226,20 +220,6 @@ export const layerOAuth = Layer.effect(
           apps.set(code, { app, expiresAt: now + APPROVAL_TTL_MS });
           return redirect;
         }
-        if (decision._tag === "pairing-code") {
-          // Asked before the code is spent, so it still works once its person is admitted.
-          const codeHash = hashLinkCode(decision.code);
-          const [asker] = yield* sql<{ person_id: string | null; member_id: string | null }>`
-            SELECT person_id, NULL AS member_id FROM shared_thread_follow_codes
-              WHERE code_hash = ${codeHash}
-            UNION ALL SELECT NULL, member_id FROM shared_link_codes
-              WHERE code_hash = ${codeHash}`.pipe(Effect.orDie);
-          const { person_id: personId, member_id: memberId } = asker ?? {};
-          const principal = personId
-            ? invitedId(personId)
-            : memberId && memberSubject(MemberId.make(memberId));
-          if (principal && !(yield* gate.admits(principal))) return yield* refused;
-        }
         const follower =
           decision._tag === "pairing-code"
             ? yield* takeFollowCode(sql, hashLinkCode(decision.code)).pipe(Effect.orDie)
@@ -286,7 +266,6 @@ export const layerOAuth = Layer.effect(
         const code = input.token.code === undefined ? "" : Redacted.value(input.token.code);
         const follower = followers.get(code);
         if (follower !== undefined) {
-          if (!(yield* gate.admits(follower.id))) return yield* invalid;
           followers.delete(code);
           const issued = yield* base.exchangeCode(input);
           const session = yield* sessions
@@ -312,21 +291,11 @@ export const layerOAuth = Layer.effect(
           const session = yield* sessions
             .verify(issued.access_token)
             .pipe(Effect.mapError(() => invalid));
-          const { expiresAt } = session;
-          if (expiresAt !== undefined) {
-            // It has no person to show a pass. The owner had one when they let it in.
-            yield* admitHostSession({ sessionId: session.sessionId, expiresAt }).pipe(
-              Effect.provideService(SqlClient.SqlClient, sql),
-            );
-          }
           // Last: until then `layerAuth` refuses it, and nobody can disconnect it and be outrun.
           yield* store.bindAppSession(session.sessionId, app.app);
           return issued;
         }
         const entry = approved.get(code);
-        if (entry && !(yield* gate.admits(memberSubject(entry.link.memberId)))) {
-          return yield* invalid;
-        }
         approved.delete(code);
         if (
           entry === undefined ||

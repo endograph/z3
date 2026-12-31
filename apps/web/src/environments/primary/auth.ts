@@ -29,7 +29,6 @@ import {
 import { PrimaryEnvironmentHttpClient } from "./httpClient";
 import { readDesktopPrimaryBearerToken } from "./desktopAuth";
 import { holdSignInDestination, readSignInDestination } from "../../signInDestination";
-import { betaSignInLanded, requireBetaSignIn } from "../../cloud/betaPass";
 import { runPrimaryHttp } from "../../lib/runtime";
 import { multiplayerMemory } from "../../multiplayerMemory";
 import { getMessages, msg } from "gt-react";
@@ -220,13 +219,7 @@ async function requestSessionState(): Promise<AuthSessionState> {
   return runPrimaryHttp(requestSessionStateEffect);
 }
 
-/** Throws `BetaSignInRequired` before anything is spent in a commons that wants a beta pass. */
 export async function fetchSessionState(): Promise<AuthSessionState> {
-  await betaSignInLanded();
-  return requireBetaSignIn(await fetchOpenSessionState(), fetchOpenSessionState);
-}
-
-async function fetchOpenSessionState(): Promise<AuthSessionState> {
   return retryTransientBootstrap(async () => {
     try {
       return await requestSessionState();
@@ -277,9 +270,7 @@ async function exchangeBootstrapCredential(credential: string): Promise<AuthBrow
       if (
         isEnvironmentHttpCommonError(error) &&
         error._tag === "EnvironmentAuthInvalidError" &&
-        error.reason === "invalid_credential" &&
-        // The beta gate refused before it looked at the credential, which still works.
-        error.credentialFailureReason !== "beta_pass_required"
+        error.reason === "invalid_credential"
       ) {
         throw new PrimaryEnvironmentPairingCredentialRejectedError({
           providedLength: credential.length,

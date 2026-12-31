@@ -28,7 +28,7 @@ const buildValues = Config.all({
 });
 
 /** Undefined in a build without the values. Dies on wrong ones. */
-export const pinnedIssuer = Effect.flatMap(buildValues, (values) =>
+const pinnedIssuer = Effect.flatMap(buildValues, (values) =>
   Effect.sync(() => betaPassIssuer(values.issuer, values.publicKeys)),
 );
 
@@ -45,8 +45,7 @@ export const emailAttesters = Effect.gen(function* () {
     if (!url || !pem || !/^https:\/\/[^/?#@]+\/?$/u.test(url)) return yield* new AdmissionDenied();
     return [yield* importAttester(new URL(url).origin, pem)];
   }
-  // A commons does not start with wrong values, since its gate reads them too. A personal
-  // environment only goes without email.
+  // Only a new commons refuses to start with wrong values. Any other server goes without email.
   const pinned = yield* pinnedIssuer.pipe(
     Effect.catchDefect((cause) =>
       Effect.as(

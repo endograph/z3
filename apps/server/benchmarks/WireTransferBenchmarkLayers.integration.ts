@@ -44,7 +44,6 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
 import * as EnvironmentAuth from "../src/auth/EnvironmentAuth.ts";
 import * as PairingGrantStore from "../src/auth/PairingGrantStore.ts";
-import * as BetaGate from "../src/multiplayer/BetaGate.ts";
 import * as ServerSecretStore from "../src/auth/ServerSecretStore.ts";
 import * as ServerSelfUpdate from "../src/cloud/selfUpdate.ts";
 import * as SessionStore from "../src/auth/SessionStore.ts";
@@ -440,7 +439,6 @@ export function makeWireBenchmarkServicesLayer(input: WireBenchmarkServicesInput
       ),
     ).pipe(Layer.provide(SessionStore.layer)),
     PairingGrantStore.layer,
-    BetaGate.layerOff,
     Layer.effect(
       ResourceTelemetry.ResourceTelemetry,
       Effect.map(ResourceTelemetry.ResourceTelemetry, (service) =>

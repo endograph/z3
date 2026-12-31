@@ -4,7 +4,6 @@ import {
   BETA_PASS_PATH,
   BETA_PASS_PROOF_HEADER,
   BETA_PASS_TYP,
-  BETA_SIGN_IN_PATH,
   betaPassIssuer,
   readBetaPass,
   verifyBetaPassRequest,
@@ -120,8 +119,6 @@ const setUp = async (
       return renewals() ?? Response.json({ pass: await issue(jkt), renewal: `${token}+` });
     }
     if (origin !== commons) return Response.json({ ok: true });
-    if (pathname === BETA_SIGN_IN_PATH)
-      return Response.json({ url: `${issuer}/pass?req=signed-by-the-environment` });
     if (pathname === "/oauth/token") {
       const until = passUntil(request);
       if (until === undefined) return askForPass();
@@ -313,32 +310,13 @@ it.live("shows the pass only to an environment that asks, and shows a renewed on
   }),
 );
 
-it.live(
-  "a page signs in through its environment, and a build without the gate changes nothing",
-  () =>
-    withSigner(async (signer) => {
-      const test = await setUp(signer, { page: commons });
-      const betaPass = makeBetaPass(test.options);
-      expect(await betaPass.signIn()).toBe(true);
-      expect(test.opened).toEqual([`${issuer}/pass?req=signed-by-the-environment`]);
-      const nonce = /"nonce":"([^"]+)"/u.exec(test.stored())![1]!;
-      const finish = async (aud: string) =>
-        `${commons}/pair#${new URLSearchParams({ pass: await test.issue(test.jkt, aud), renewal: "renewal", nonce }).toString()}`;
-      // The page was left and loaded again on the way back.
-      const returned = makeBetaPass(test.options);
-      expect(await returned.acceptCallback(await finish("env:box"))).toBe(true);
-      expect(returned.status()).toBe("signed-in");
-
-      const elsewhere = makeBetaPass({
-        ...test.options,
-        fetch: async () => Response.json({ url: "https://elsewhere.example.com/pass?req=x" }),
-      });
-      expect(await elsewhere.signIn()).toBe(false);
-
-      const off = makeBetaPass({ ...test.options, issuer: "", publicKeys: "" });
-      expect(off.status()).toBe("off");
-      expect(off.fetch).toBe(test.options.fetch);
-    }),
+it.live("a build without the gate changes nothing", () =>
+  withSigner(async (signer) => {
+    const test = await setUp(signer);
+    const off = makeBetaPass({ ...test.options, issuer: "", publicKeys: "" });
+    expect(off.status()).toBe("off");
+    expect(off.fetch).toBe(test.options.fetch);
+  }),
 );
 
 it.live("a slow answer or write never undoes what the person did since", () =>
@@ -457,7 +435,7 @@ it.live("a renewed pass that is about to end is shown without renewing again", (
   }),
 );
 
-it.live("a page shows its pass only to its own commons, and each server gets its own sign-in", () =>
+it.live("each older commons gets its own sign-in, and the issuer none", () =>
   withSigner(async (signer) => {
     const other = "https://other.example.com";
     const requests: Array<Request> = [];
@@ -465,34 +443,17 @@ it.live("a page shows its pass only to its own commons, and each server gets its
       const request = new Request(input, init);
       requests.push(request);
       const { pathname } = new URL(request.url);
-      if (pathname.endsWith("/api/auth/session"))
-        return Response.json({ authenticated: true, betaPassRequired: true });
       if (pathname === BETA_PASS_PATH) return new Response(null, { status: 204 });
       return Response.json({ reason: "beta_pass_required" }, { status: 401 });
     };
     const test = await setUp(signer);
     const native = makeBetaPass(test.options);
     await native.acceptCallback(await test.confirm(native));
-    const session = JSON.parse(test.stored()) as { session: { pass: string } };
     const shownTo = () =>
       requests
         .filter((request) => request.headers.has(BETA_PASS_HEADER))
         .map((request) => [request.url, request.headers.get("authorization")]);
 
-    const page = makeBetaPass({
-      ...test.options,
-      page: commons,
-      storage: { ...test.options.storage, read: async () => encodeJson(session) },
-      fetch: askAll,
-    });
-    await page.fetch(`${other}/api/thing`, { headers: { authorization: "Bearer other" } });
-    await page.fetch(`${other}/oauth/token`, { method: "POST" });
-    await page.fetch(`${commons}/files/api/auth/session`);
-    expect(shownTo()).toEqual([]);
-    await page.fetch(`${commons}/api/auth/session`);
-    expect(shownTo()).toEqual([[commons + BETA_PASS_PATH, null]]);
-
-    requests.length = 0;
     const app = makeBetaPass({ ...test.options, fetch: askAll });
     await app.fetch(`${commons}/api/thing`, { headers: { authorization: "Bearer own" } });
     await app.fetch(`${other}/api/thing`, { headers: { authorization: "Bearer other" } });

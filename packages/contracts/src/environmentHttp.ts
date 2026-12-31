@@ -174,7 +174,7 @@ export type EnvironmentAuthInvalidReason = typeof EnvironmentAuthInvalidReason.T
 export const EnvironmentAuthCredentialFailureReason = Schema.Literals([
   "session_expired",
   "session_revoked",
-  /** The credential is fine. During the private beta, this commons also needs a beta pass. */
+  /** The credential is fine. A commons on a build from the private beta also needs a beta pass. */
   "beta_pass_required",
 ]);
 export type EnvironmentAuthCredentialFailureReason =

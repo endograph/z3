@@ -9,21 +9,14 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { ClientOs, EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { MultiplayerPeople } from "@t3tools/contracts/multiplayer";
 import { memberPairingUrl } from "@t3tools/client-runtime/member-link";
-import { parseDestinationPath } from "@t3tools/shared/destinationLinks";
-import {
-  buildThreadInviteUrl,
-  COMMONS_LINK_PATH,
-  getPairingTokenFromUrl,
-  isThreadInviteToken,
-} from "@t3tools/shared/remote";
 import * as Option from "effect/Option";
 import { T, useGT, useMessages } from "gt-react";
 import { type ReactNode, useEffect, useId, useState, useSyncExternalStore } from "react";
 
-import { betaPageHref, betaPass, betaSignIn, holdLinks } from "../../cloud/betaPass";
+import { betaPass, betaSignIn, holdLinks } from "../../cloud/betaPass";
 import { requestConfirmDialog } from "../../confirmDialog";
 import { connectPairing } from "../../connection/onboarding";
 import { isElectron } from "../../env";
@@ -44,17 +37,10 @@ import { Input } from "../ui/input";
 import { StandalonePage, StandalonePageHeader } from "../ui/standalone-page";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { MultiplayerItemRow } from "./MultiplayerItemRow";
-import { GetTheApp } from "./SharedPairing";
 import { useMultiplayerAction } from "./useMultiplayerAction";
-import {
-  COMMONS_APP_NAME,
-  commonsAppLink,
-  destinationAppLink,
-  readClientOs,
-  whenAppStaysClosed,
-} from "./z3App";
+import { COMMONS_APP_NAME } from "./z3App";
 
-export const useBetaSignIn = () => useSyncExternalStore(betaSignIn.subscribe, betaSignIn.view);
+const useBetaSignIn = () => useSyncExternalStore(betaSignIn.subscribe, betaSignIn.view);
 
 function HeldLinks() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the browser hands the finished sign-in to the desktop bridge
@@ -70,7 +56,7 @@ export function DesktopBetaGate({ children }: { readonly children: ReactNode }) 
     <>
       <HeldLinks />
       <div className="drag-region fixed inset-x-0 top-0 h-[var(--workspace-topbar-height)]" />
-      {screen === "wait" ? null : <SignInPage canUseCode />}
+      {screen === "wait" ? null : <SignInPage />}
     </>
   );
 }
@@ -110,21 +96,14 @@ function DesktopBetaUpdate() {
   );
 }
 
-function SignInPage({
-  canUseCode = false,
-  children,
-}: {
-  readonly canUseCode?: boolean;
-  readonly children?: ReactNode;
-}) {
+function SignInPage() {
   const m = useMessages();
   const { step, failure } = useBetaSignIn();
   const [enteringCode, setEnteringCode] = useState(false);
   const [code, setCode] = useState("");
   const codeId = useId();
   const busy = step === "busy" || step === "finishing";
-  // A page leaves for the sign-in, so only the app waits for its browser.
-  const waiting = canUseCode && step === "browser";
+  const waiting = step === "browser";
   return (
     <StandalonePage>
       <StandalonePageHeader
@@ -180,7 +159,6 @@ function SignInPage({
                   : BETA_COPY.signIn,
             )}
           </Button>
-          {children}
         </div>
       )}
       <div aria-live="polite">
@@ -193,86 +171,14 @@ function SignInPage({
           </Alert>
         )}
       </div>
-      {canUseCode && !enteringCode ? (
+      {!enteringCode ? (
         <div className="mt-6 border-t border-border/70 pt-4">
           <Button size="xs" variant="ghost-muted" onClick={() => setEnteringCode(true)}>
             {m(BETA_COPY.openCode)}
           </Button>
         </div>
       ) : null}
-      {canUseCode ? <DesktopBetaUpdate /> : null}
-    </StandalonePage>
-  );
-}
-
-/** The link that opens this page's address in the app, where there is one. */
-function pageAppLink(os: ClientOs) {
-  const url = new URL(betaPageHref() || window.location.href);
-  const token = getPairingTokenFromUrl(url);
-  if (token === null) {
-    const destination = parseDestinationPath(url.pathname);
-    return destination === null
-      ? commonsAppLink(url.origin + COMMONS_LINK_PATH, os)
-      : destinationAppLink(destination, os);
-  }
-  return commonsAppLink(
-    isThreadInviteToken(token)
-      ? buildThreadInviteUrl(url.origin, token)
-      : memberPairingUrl(url.origin, token),
-    os,
-  );
-}
-
-/** Shown in place of a page whose commons wants a beta pass this browser does not have. */
-export function PageBetaSignIn() {
-  const [os] = useState(readClientOs);
-  const [help, setHelp] = useState<"get" | "stuck" | null>(null);
-  const appLink = pageAppLink(os);
-  // A pass is bound to an https address, so nobody can sign in on another one.
-  const canSignIn = window.location.protocol === "https:";
-  const app =
-    appLink === null ? null : (
-      <>
-        <Button
-          size={canSignIn ? "lg" : "xl"}
-          variant={canSignIn ? "outline" : "default"}
-          render={<a href={appLink} rel="noreferrer" />}
-          onClick={() => whenAppStaysClosed(() => setHelp("stuck"))}
-        >
-          <T>Open the app</T>
-        </Button>
-        <Button
-          size="lg"
-          variant="ghost-muted"
-          aria-expanded={help !== null}
-          onClick={() => setHelp(help === "get" ? null : "get")}
-        >
-          <T>Get the app</T>
-        </Button>
-        <div aria-live="polite">
-          {help === null ? null : (
-            <GetTheApp os={os} stuck={help === "stuck"}>
-              <T>Then open this same link again.</T>
-            </GetTheApp>
-          )}
-        </div>
-      </>
-    );
-  if (canSignIn) return <SignInPage>{app}</SignInPage>;
-  return (
-    <StandalonePage>
-      <StandalonePageHeader
-        appName={COMMONS_APP_NAME}
-        title={<T>Use the app to sign in</T>}
-        description={
-          <T>
-            Z3 is in private beta, and signing in from a browser needs an address that starts with
-            https. This one does not. Open it in the Z3 app, or ask the person who invited you for
-            an https address.
-          </T>
-        }
-      />
-      <div className="mt-6 flex flex-col items-stretch gap-2">{app}</div>
+      <DesktopBetaUpdate />
     </StandalonePage>
   );
 }
@@ -284,7 +190,7 @@ export function BetaAccountSection() {
   const { status } = useBetaSignIn();
   if (status !== "signed-in" && status !== "reviewer") return null;
   const signOut = async () => {
-    const question = `${m(BETA_COPY.signOutTitle)}\n${m(isElectron ? BETA_COPY.signOutDetail : BETA_COPY.signOutPageDetail)}`;
+    const question = `${m(BETA_COPY.signOutTitle)}\n${m(BETA_COPY.signOutDetail)}`;
     if (!(await requestConfirmDialog(question))) return;
     await betaPass
       .signOut()
@@ -320,9 +226,7 @@ export function OwnerJoinRow({
   const [busy, setBusy] = useState(false);
   const connection = Option.getOrUndefined(usePreparedConnection(environmentId));
   if (connection === undefined || !mayNeedOwnerJoin(status, people)) return null;
-  // This page's own session is a cookie, which only its pairing page can replace.
-  const isPage = !isElectron && connection.target._tag === "PrimaryConnectionTarget";
-  const address = isPage ? window.location.origin : ownerJoinAddress(connection);
+  const address = ownerJoinAddress(connection);
   if (address === null)
     return (
       <MultiplayerItemRow
@@ -344,10 +248,6 @@ export function OwnerJoinRow({
     const link = await run({ type: "device.link", memberId: people.me });
     if (link?.token === undefined) return;
     const pairingUrl = memberPairingUrl(address, link.token);
-    if (isPage) {
-      window.location.assign(pairingUrl);
-      return;
-    }
     const result = await connect({ pairingUrl, expectedEnvironmentId: environmentId });
     if (result._tag === "Success") {
       toastManager.add({ type: "success", title: gt`This device joined as you` });

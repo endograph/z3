@@ -2,7 +2,7 @@
 
 Run the Worker separately from the relay. Key-only enrollment and open invitations work without it.
 
-A server built with the [private beta values](#private-beta-gate) already trusts their Worker for email invitations, whatever the mode of the gate. It accepts proofs signed with either pinned key. There, only step 3 below concerns a server. Setting `T3CODE_EMAIL_ATTESTER_URL` and `T3CODE_EMAIL_ATTESTER_PUBLIC_KEY` replaces both built-in values. With only one of them, or a wrong one, the server does not start.
+A server built with the [private beta values](#private-beta-gate) already trusts their Worker for email invitations. It asks for no pass, as only apps have the gate. It accepts proofs signed with either pinned key. There, only step 3 below concerns a server. To let a commons trust another service, set `T3CODE_EMAIL_ATTESTER_URL` and `T3CODE_EMAIL_ATTESTER_PUBLIC_KEY`. They replace both built-in values, and people join with any build of the app. With only one of them, or a wrong one, the server does not start.
 
 1. Copy [the Wrangler configuration](wrangler.email-attester.jsonc) into a private deployment configuration alongside the original. Give the Worker a dedicated HTTPS hostname. Protect the paths `/attest` and `/pass` with a single Cloudflare Access self-hosted application using One-Time PIN. Its only policy includes one Access group, which lists each address that may sign in. Access sends no mail to anybody else and shows them the same page. Leave `/keys`, `/renew` and `/reviewer` outside Access. Each host still enforces its own invitations. Enable seat expiration, HttpOnly and the Binding Cookie. Use a short Access session. Keep the hostname separate from the environments. Do not forward Access assertions to them.
 2. Set `ACCESS_ISSUER` to the team origin without a trailing slash, `ACCESS_AUD` to this application's audience tag, and `ATTESTER_ORIGIN` to the Worker's HTTPS origin. Keep alternate routes disabled. The Worker checks the Access assertion header against the team JWKS on both requests.
@@ -25,19 +25,18 @@ Member keys default to ML-DSA-65. Node 26.15.0 WebCrypto generated, signed, expo
 
 ## Private beta gate
 
-While the beta is private, only listed people can use a commons. `/pass` signs an app or a commons page in the way `/attest` does and returns a pass, valid for 72 hours, with a renewal token. `/renew` reads the list again and returns a new pair. The Worker stores neither.
+While the beta is private, an installed app with these build values opens only after a sign-in. `/pass` signs the app in the way `/attest` does and returns a pass, valid for 72 hours, with a renewal token. `/renew` reads the list again and returns a new pair. The Worker stores neither.
 
 1. Generate 32 random bytes as in step 4 above and store them as the secret `RENEWAL_KEY`. Do not reuse the signing seed. Changing this key signs everybody out.
 2. Generate a second signing seed as a spare and keep it offline. Derive its public PEM as in step 5.
 3. Build the server and the apps with `T3CODE_BETA_PASS_ISSUER` set to the Worker's origin and `T3CODE_BETA_PASS_PUBLIC_KEYS` set to both public PEMs in one string, with literal `\n` for line breaks. Without these values a build has no gate.
 4. For a store reviewer, generate a code of at least 24 random characters. Set `REVIEWER_CODE_HASH` to its SHA-256 as unpadded base64url and `REVIEWER_CODE_EXPIRES` to an ISO date. The code opens the app and no commons.
-5. A page served by a commons can sign in only at an HTTPS origin given with `--public-url` or `T3CODE_EMAIL_ORIGINS`. Installed apps need no such setting.
 
-A commons with these values enforces the gate. Start it with `t3 serve --beta-gate report` (or `T3CODE_BETA_GATE=report`) first to log who would be refused, and with `--beta-gate off` to turn the gate off. Personal environments have no gate.
+Servers have no gate, so a commons decides alone who may join, and pages in a browser never ask for a pass. `t3 serve --beta-gate` and `T3CODE_BETA_GATE` from earlier builds are accepted and do nothing. Apps still show their pass to a commons on such a build, and `/pass` still signs its pages in.
 
-To remove somebody, take their address out of the group. Their access ends within 72 hours. Removing them from a commons ends their access there at once.
+To remove somebody from the beta, take their address out of the group. Their app closes within 72 hours. To end their access to a commons, remove them there.
 
-To roll back, restart each commons with `--beta-gate off`, then deploy the previous Worker version. Restore its `TARGETS` setting if that version needs it. If the signing seed leaks, set `ATTESTER_SEED` to the spare: builds already pin its key. On a server that sets `T3CODE_EMAIL_ATTESTER_PUBLIC_KEY`, set it to the spare's public PEM too, or email invitations stop there. A new build must then drop the leaked key.
+To roll back, deploy the previous Worker version. Restore its `TARGETS` setting if that version needs it. If the signing seed leaks, set `ATTESTER_SEED` to the spare: builds already pin its key. On a server that sets `T3CODE_EMAIL_ATTESTER_PUBLIC_KEY`, set it to the spare's public PEM too, or email invitations stop there. A new build must then drop the leaked key.
 
 Do not enable request logging for this Worker. Its URLs, headers and bodies carry addresses and tokens.
 

@@ -1,8 +1,8 @@
 // oxlint-disable effecttsgo/global-date -- Apps call this from React handlers and their fetch, outside an Effect runtime.
 /**
- * The private beta in an app. Temporary: delete this module and follow the compile errors.
- * An environment that needs a pass says so before it spends anything, so `fetch` sends every
- * request as before and only answers that refusal.
+ * The private beta in an installed app. Temporary: delete this module and follow the compile errors.
+ * No environment asks for a pass any more, except a commons on a build from before that. It says so
+ * before it spends anything, so `fetch` sends every request as before and only answers that refusal.
  */
 import { MEMBER_ENROLL_PATH } from "@t3tools/contracts/multiplayer";
 import {
@@ -14,7 +14,6 @@ import {
   BETA_PASS_PROOF_HEADER,
   BETA_RENEWAL_ABSOLUTE_SECONDS,
   BETA_RENEWAL_IDLE_SECONDS,
-  BETA_SIGN_IN_PATH,
   betaPassIssuer,
   encodeBetaPassRequest,
   readBetaPass,
@@ -28,8 +27,8 @@ import * as Schema from "effect/Schema";
 import type { ManagedRelayDpopProofInput, ManagedRelayDpopSigner } from "./relay/managedRelay.ts";
 
 /**
- * Only `signed-out` needs the sign-in screen, and in a page only if its environment's session state
- * has `betaPassRequired`. A device stays `signed-in` offline. No commons accepts a `reviewer`.
+ * Only `signed-out` needs the sign-in screen. A device stays `signed-in` offline. No older commons
+ * accepts a `reviewer`.
  */
 export type BetaPassStatus = "off" | "loading" | "signed-out" | "signed-in" | "reviewer";
 
@@ -47,11 +46,9 @@ export interface BetaPassOptions {
   readonly random: () => Uint8Array;
   /** Shown on the confirmation page. Letters, digits, spaces and `._()-`, 64 at most. */
   readonly device: string;
-  /** Opens the sign-in: the system browser from an app, this same tab from a page. */
+  /** Opens the sign-in in the system browser. */
   readonly open: (url: string) => unknown;
   readonly fetch: typeof globalThis.fetch;
-  /** The origin of the environment that serves this page. Leave it out in an installed app. */
-  readonly page?: string;
 }
 
 export interface BetaPass {
@@ -104,7 +101,6 @@ const Stored = Schema.fromJsonString(
 type Stored = typeof Stored.Type;
 const decodeStored = Schema.decodeUnknownOption(Stored);
 const encodeStored = Schema.encodeSync(Stored);
-const decodeSignIn = Schema.decodeUnknownOption(Schema.Struct({ url: Schema.String }));
 const Issued = Schema.Struct({ pass: Schema.String, renewal: Schema.optionalKey(Schema.String) });
 const decodeIssued = Schema.decodeUnknownOption(Issued);
 const isRefused = Schema.is(Schema.Struct({ error: Schema.Literal("refused") }));
@@ -131,9 +127,7 @@ const signedInUntil = (session: Session) =>
 
 export function makeBetaPass(options: BetaPassOptions): BetaPass {
   const pinned = betaPassIssuer(options.issuer, options.publicKeys);
-  const { page } = options;
-  // Only an HTTPS page can finish a sign-in, and it must be the page of an environment.
-  if (pinned === undefined || (page !== undefined && !page.startsWith("https://"))) {
+  if (pinned === undefined) {
     return {
       status: () => "off",
       subscribe: () => () => {},
@@ -147,7 +141,6 @@ export function makeBetaPass(options: BetaPassOptions): BetaPass {
     };
   }
 
-  const callback = page === undefined ? BETA_PASS_NATIVE_CALLBACK : `${page}/pair`;
   let stored: Stored = {};
   /** The state storage holds. It is not `stored` while a refusal could not be written. */
   let written: Stored = stored;
@@ -163,7 +156,6 @@ export function makeBetaPass(options: BetaPassOptions): BetaPass {
     string,
     { readonly authorization: string | null; readonly credentials?: RequestCredentials }
   >();
-  if (page !== undefined) gated.set(page, { authorization: null, credentials: "include" });
 
   const updateStatus = () => {
     const { session } = stored;
@@ -249,8 +241,7 @@ export function makeBetaPass(options: BetaPassOptions): BetaPass {
     if (jkt !== (await thumbprint())) return undefined;
     return { pass: token, jkt, passUntil: claims.exp * 1000 };
   };
-  const isOwnAudience = (aud: string) =>
-    page === undefined ? aud === BETA_PASS_COMMONS_AUDIENCE : aud.startsWith("env:");
+  const isOwnAudience = (aud: string) => aud === BETA_PASS_COMMONS_AUDIENCE;
 
   /** Asks the issuer for a pass with a token of ours: a renewal token or a reviewer's code. */
   const exchange = async (
@@ -376,13 +367,11 @@ export function makeBetaPass(options: BetaPassOptions): BetaPass {
     if (gated.size === 0 && !isRefusal && !isSessionState) return response;
     let url: URL;
     try {
-      url = new URL(String(input), page);
+      url = new URL(String(input));
     } catch {
       return response;
     }
-    // A page signs in to the one environment that serves it, and nobody asks for the issuer.
-    if (url.origin === pinned.issuer || (page !== undefined && url.origin !== page))
-      return response;
+    if (url.origin === pinned.issuer) return response;
     if (!isRefusal && isSessionState && url.pathname !== SESSION_STATE_PATH) return response;
     const authorization = new Headers(init?.headers).get("authorization");
     const learn = () =>
@@ -390,11 +379,11 @@ export function makeBetaPass(options: BetaPassOptions): BetaPass {
         authorization,
         ...(init?.credentials === undefined ? {} : { credentials: init.credentials }),
       });
-    if (page === undefined && authorization !== null && gated.has(url.origin)) learn();
+    if (authorization !== null && gated.has(url.origin)) learn();
     if (!isRefusal && !isSessionState) return response;
     const answer = await readJson(response.clone());
     if (!(isRefusal ? asksForPass(answer) : isUnadmittedSession(answer))) return response;
-    if (page === undefined && !gated.has(url.origin)) learn();
+    if (!gated.has(url.origin)) learn();
 
     const method = (init?.method ?? "GET").toUpperCase() as ManagedRelayDpopProofInput["method"];
     try {
@@ -448,32 +437,14 @@ export function makeBetaPass(options: BetaPassOptions): BetaPass {
         await load();
         const began = changes;
         const nonce = Base64Url.encode(options.random());
-        let url: string;
-        if (page === undefined) {
-          const request = encodeBetaPassRequest({
-            nonce,
-            device: options.device,
-            nowEpochSeconds: Math.floor(Date.now() / 1000),
-          });
-          const target = `${pinned.issuer}/pass`;
-          const proof = await prove({ method: "GET", url: target, accessToken: request });
-          url = `${target}?${new URLSearchParams({ req: request, proof }).toString()}`;
-        } else {
-          const target = page + BETA_SIGN_IN_PATH;
-          const response = await options.fetch(target, {
-            method: "POST",
-            redirect: "error",
-            headers: {
-              "content-type": "application/json",
-              DPoP: await prove({ method: "POST", url: target }),
-            },
-            body: encodeJson({ nonce, device: options.device }),
-          });
-          const answer = response.ok ? decodeSignIn(await readJson(response)) : Option.none();
-          if (Option.isNone(answer) || !answer.value.url.startsWith(`${pinned.issuer}/pass?`))
-            return false;
-          url = answer.value.url;
-        }
+        const request = encodeBetaPassRequest({
+          nonce,
+          device: options.device,
+          nowEpochSeconds: Math.floor(Date.now() / 1000),
+        });
+        const target = `${pinned.issuer}/pass`;
+        const proof = await prove({ method: "GET", url: target, accessToken: request });
+        const url = `${target}?${new URLSearchParams({ req: request, proof }).toString()}`;
         const pending = { nonce, until: Date.now() + SIGN_IN_LIFETIME_MS };
         if (!(await save((now) => (changes === began ? { ...now, pending } : undefined))))
           return false;
@@ -485,7 +456,7 @@ export function makeBetaPass(options: BetaPassOptions): BetaPass {
     },
     acceptCallback: (url) => {
       const [address, fragment] = url.split("#", 2);
-      if (address !== callback || fragment === undefined) return undefined;
+      if (address !== BETA_PASS_NATIVE_CALLBACK || fragment === undefined) return undefined;
       const params = new URLSearchParams(fragment);
       return params.has("pass") ? accept(params).catch(() => false) : undefined;
     },
@@ -511,7 +482,7 @@ export function makeBetaPass(options: BetaPassOptions): BetaPass {
       const { pending, ...rest } = stored;
       if (pending !== undefined) stored = rest;
       await save(() => ({}));
-      for (const origin of gated.keys()) if (origin !== page) gated.delete(origin);
+      gated.clear();
     },
     fetch: signedFetch,
   };

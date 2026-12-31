@@ -27,9 +27,6 @@ export const BETA_COPY = {
   signOut: msg("Sign out"),
   signOutTitle: msg("Sign out of the Z3 beta?"),
   signOutDetail: msg("Z3 on this device stays closed until you sign in again. Nothing is deleted."),
-  signOutPageDetail: msg(
-    "This browser asks you to sign in again within three days. Nothing is deleted.",
-  ),
   ownerTitle: msg("Are your linked computers refused?"),
   ownerDetail: msg(
     "They use the Z3 beta sign-in of a device that joined as you. This one may have been paired another way. Joining again as you fixes it.",

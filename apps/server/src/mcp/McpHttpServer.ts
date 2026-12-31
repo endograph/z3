@@ -56,7 +56,6 @@ import * as DeviceService from "../device/DeviceService.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";
 import * as MilestoneEvents from "../milestones/MilestoneEvents.ts";
-import * as BetaGate from "../multiplayer/BetaGate.ts";
 import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -412,7 +411,6 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
   );
   const pullRequests = yield* Effect.serviceOption(PullRequestService.PullRequestService);
   const projections = yield* Effect.serviceOption(ProjectionStore.ProjectionStoreV2);
-  const runAsSession = yield* BetaGate.runAsSession;
   const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
   const environment = yield* Effect.serviceOption(ServerEnvironment.ServerEnvironment);
   // The descriptor reads files, and every forwarded call passes here.
@@ -644,7 +642,6 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       admitted.thread === undefined
         ? MultiplayerStore.runAsMcpClient(admitted.client?.sessionId)
         : MultiplayerStore.runAsThreadOwner(admitted.thread.threadId),
-      runAsSession(sessionId),
       Effect.map((response) => trackToolReplies(response, pending)),
       Effect.map(normalizeMcpHttpResponse),
       Effect.map((response) => endWithSession(response, request, sessionId)),

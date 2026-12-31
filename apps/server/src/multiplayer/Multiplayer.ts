@@ -57,7 +57,6 @@ import * as TerminalManager from "../terminal/Manager.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import { runAs } from "./CurrentPerson.ts";
-import { BetaGate } from "./BetaGate.ts";
 import * as MultiplayerStore from "./MultiplayerStore.ts";
 import * as PersonalAccounts from "./PersonalAccounts.ts";
 import * as SharedThreads from "./SharedThreads.ts";
@@ -119,7 +118,6 @@ export const layer = Layer.effect(
     const sql = yield* SqlClient.SqlClient;
     const store = yield* MultiplayerStore.MultiplayerStore;
     const auth = yield* EnvironmentAuth.EnvironmentAuth;
-    const gate = yield* BetaGate;
     const sessionStore = yield* SessionStore.SessionStore;
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const joins = yield* SharedThreads.SharedThreadJoins;
@@ -424,8 +422,6 @@ export const layer = Layer.effect(
         (session) => auth.revokeSession(session.sessionId),
         { discard: true },
       );
-      // Last, so a session that was still open can't bring it back.
-      yield* gate.clear(subject);
     });
 
     /** Stops one person's threads and terminals, as they could themselves. */
@@ -594,7 +590,6 @@ export const layer = Layer.effect(
         (session) => auth.revokeSession(session.sessionId),
         { discard: true },
       );
-      yield* gate.clear(subject);
     });
 
     const share = Effect.fn("Multiplayer.share")(function* (
@@ -735,7 +730,6 @@ export const layer = Layer.effect(
             yield* auth
               .revokeSession(action.sessionId)
               .pipe(Effect.mapError(() => fail("Could not disconnect this app.")));
-            yield* gate.clear(`session:${action.sessionId}`);
             yield* store.peopleChanged;
             return {};
           }

@@ -56,7 +56,6 @@ import {
 } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import { CloudManagedEndpointRuntime } from "../cloud/ManagedEndpointRuntime.ts";
-import { BetaGate } from "../multiplayer/BetaGate.ts";
 import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
 import * as CommandOutputHub from "../orchestration-v2/CommandOutputHub.ts";
 import { GUEST_FAILURE } from "../orchestration-v2/GuestShareDecider.ts";
@@ -386,11 +385,9 @@ const make = Effect.gen(function* () {
       }),
     );
   });
-  // Nobody behind a guest link can show a beta pass.
-  const gate = yield* BetaGate;
   // A beta: while it is off, no link opens and every guest request is refused.
   const sharingEnabled = serverSettings.getSettings.pipe(
-    Effect.map((settings) => settings.guestSharingEnabled && !gate.isEnforced),
+    Effect.map((settings) => settings.guestSharingEnabled),
     Effect.orElseSucceed(() => false),
   );
 

@@ -52,8 +52,6 @@ import { ConnectDeviceApprovalCoordinator } from "../components/ConnectDeviceApp
 import { ChatGptWelcomeCoordinator } from "../components/settings/ChatGptWelcomeCoordinator";
 import { ThemeEditorHost } from "../components/settings/ThemeEditorHost";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
-import { PageBetaSignIn } from "../components/multiplayer/BetaGate";
-import { isBetaSignInRequired } from "../cloud/betaPass";
 import { Button } from "../components/ui/button";
 import { StandalonePage, StandalonePageHeader } from "../components/ui/standalone-page";
 import { SharedTooltipProvider } from "../components/ui/shared-tooltip";
@@ -154,9 +152,7 @@ export const Route = createRootRoute({
   },
   component: RootRouteView,
   errorComponent: RootRouteErrorView,
-  onCatch: (error) => {
-    if (!isBetaSignInRequired(error)) reportClientError("router.error", error);
-  },
+  onCatch: (error) => reportClientError("router.error", error),
   notFoundComponent: RootRouteNotFoundView,
   head: () => ({
     meta: [{ name: "title", content: APP_DISPLAY_NAME }],
@@ -304,11 +300,7 @@ function RootRouteBranch() {
   );
 }
 
-function RootRouteErrorView(props: ErrorComponentProps) {
-  return isBetaSignInRequired(props.error) ? <PageBetaSignIn /> : <RootRouteCrashView {...props} />;
-}
-
-function RootRouteCrashView({ error }: ErrorComponentProps) {
+function RootRouteErrorView({ error }: ErrorComponentProps) {
   useBroadcastMode(window);
   const router = useRouter();
   const gt = useGT();

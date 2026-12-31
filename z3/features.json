@@ -24,7 +24,7 @@
     "github-commons": "Offer agents a skill for connecting a commons to repositories through a private GitHub App. Prefer a locally installed replacement.",
     "git-bridge": "Move committed branches between a personal environment and a linked commons for review.",
     "personal-mcp": "A hosted MCP server someone adds to a project on their own server also works in their threads for that project in a commons they linked. Their server keeps the sign-in and makes each call.",
-    "private-beta": "The email sign-in that apps and a commons can require during the private beta. See infra/relay/email-attester.md.",
+    "private-beta": "The email sign-in that installed apps require during the private beta. Servers never ask for it. See infra/relay/email-attester.md.",
     "commons-address": "A commons gets a public address below onz3.app with --public-url auto, approved by email in a browser. Each has its own Cloudflare Tunnel, made by a Worker of ours. See infra/relay/commons-addresses.md.",
     "copy-links": "Copy a link to a thread or environment that opens it for people who already have access and lets nobody in. Opens in the apps, on the web and through the launcher page on the link host, also after signing in.",
     "explore": "The Explore page for environments, people and projects.",

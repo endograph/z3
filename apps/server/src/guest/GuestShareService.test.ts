@@ -45,7 +45,6 @@ import * as CommandOutputHub from "../orchestration-v2/CommandOutputHub.ts";
 import * as EffectOutbox from "../orchestration-v2/EffectOutbox.ts";
 import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
-import * as BetaGate from "../multiplayer/BetaGate.ts";
 import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -137,7 +136,6 @@ const layerAnalytics = Layer.succeed(
 );
 const makeLayerTest = (getHostname: Effect.Effect<string | null> = Effect.succeed("env.t3.test")) =>
   GuestShareService.layer.pipe(
-    Layer.provide(BetaGate.layerOff),
     Layer.provideMerge(MultiplayerStore.layer),
     Layer.provideMerge(
       CommandOutputHub.layer.pipe(

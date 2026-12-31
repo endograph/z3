@@ -210,7 +210,6 @@ import * as SecretRequests from "./secrets/SecretRequests.ts";
 import * as FeedbackStore from "./feedback/FeedbackStore.ts";
 import * as Multiplayer from "./multiplayer/Multiplayer.ts";
 import * as InvitedRpc from "./multiplayer/invitedRpc.ts";
-import { BetaGate } from "./multiplayer/BetaGate.ts";
 import * as MultiplayerStore from "./multiplayer/MultiplayerStore.ts";
 import { isInvitedSession } from "./multiplayer/threadInvites.ts";
 import * as GuestShareService from "./guest/GuestShareService.ts";
@@ -5378,7 +5377,6 @@ export const makeWsRoute = <E, R>(
       }
       const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
       const sessions = yield* SessionStore.SessionStore;
-      const gate = yield* BetaGate;
       const analytics = yield* AnalyticsService.AnalyticsService;
       const session = yield* serverAuth.authenticateWebSocketUpgrade(request, "rpc").pipe(
         Effect.catchIf(EnvironmentAuth.isServerAuthCredentialError, (error) =>
@@ -5442,7 +5440,6 @@ export const makeWsRoute = <E, R>(
         const { protocol, httpEffect } = yield* RpcServer.makeProtocolWithHttpEffectWebsocket;
         yield* startRpcServer(connection).pipe(
           MultiplayerStore.runAsMember(memberId),
-          gate.runAsSession(session.sessionId),
           Effect.provideService(RpcServer.Protocol, withOutputWindow(protocol, { ackWindow })),
           Effect.forkScoped,
         );

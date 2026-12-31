@@ -8,7 +8,7 @@ import {
   addPeopleLabel,
   afterAdding,
   alreadyHere,
-  BETA_LIST_NOTE,
+  SIGN_IN_LIST_NOTE,
   confirmInvites,
   dropInvitee,
   hasInvites,
@@ -53,7 +53,6 @@ import { multiplayerEnvironment } from "../../state/threads";
 import { readInviteAddress } from "../../state/threadSharing";
 import { useSheetStackOptions } from "../layout/nested-stacks";
 import { SendLinkRows } from "../settings/access/PairingLinkDetails";
-import { useBetaSignIn } from "./BetaGate";
 import { MemberLink, MemberRow, PersonDetails, useCommons } from "./CommonsPeople";
 import { sharedPairingUrl } from "./pairingLinks";
 import { LocalOnly } from "./ShareThreadSheet";
@@ -237,7 +236,6 @@ function AddPage({ route }: Page<"Add">) {
   const navigation = useSteps();
   const { people, connected } = useCommons(environmentId);
   const access = useAtomValue(multiplayerEnvironment.accessAtom(environmentId));
-  const betaApplies = useBetaSignIn().status === "signed-in";
   const refusal = useRef("");
   const run = useMultiplayerAction(environmentId, (reason) => {
     refusal.current = reason;
@@ -317,9 +315,9 @@ function AddPage({ route }: Page<"Add">) {
       {added === null ? null : (
         <View className="gap-2 px-2" accessibilityLiveRegion="polite">
           <Text className="text-xl font-t3-semibold text-foreground">{addedPeople(added, m)}</Text>
-          {betaApplies && byEmail ? (
+          {byEmail ? (
             <Text textRole="footnote" className="text-foreground-muted">
-              {m(BETA_LIST_NOTE)}
+              {m(SIGN_IN_LIST_NOTE)}
             </Text>
           ) : null}
         </View>

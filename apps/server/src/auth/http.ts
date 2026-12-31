@@ -49,7 +49,6 @@ import * as ConnectRenewal from "./ConnectRenewal.ts";
 import { traceAuthenticatedRelayRequest, traceRelayRequest } from "../cloud/traceRelayRequest.ts";
 import { deriveAuthClientMetadata, sessionCookieNames } from "./utils.ts";
 import { checkRequestDpopProof } from "./dpop.ts";
-import * as BetaGate from "../multiplayer/BetaGate.ts";
 import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
 import { requestUrl } from "../requestUrl.ts";
 
@@ -279,7 +278,6 @@ export const layerAuthenticatedAuth = Layer.effect(
   EnvironmentAuthenticatedAuth,
   Effect.gen(function* () {
     const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
-    const runAsSession = yield* BetaGate.runAsSession;
     return (httpEffect) =>
       Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest;
@@ -303,7 +301,6 @@ export const layerAuthenticatedAuth = Layer.effect(
             scopes: new Set(session.scopes),
           }),
           MultiplayerStore.runAsMember(MultiplayerStore.memberOfSession(session)),
-          runAsSession(session.sessionId),
         );
         return yield* session.subject === EnvironmentAuth.CLOUD_CONNECT_SUBJECT
           ? traceAuthenticatedRelayRequest(handler, { startTime, endTime })

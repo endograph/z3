@@ -6,7 +6,7 @@ import {
   addPeopleLabel,
   afterAdding,
   alreadyHere,
-  BETA_LIST_NOTE,
+  SIGN_IN_LIST_NOTE,
   confirmInvites,
   dropInvitee,
   hasInvites,
@@ -51,7 +51,6 @@ import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { alert, confirmAlert, copyText, dismissKeyboard, shareUrl } from "../../ui/uikit.ts";
-import { useBetaSignIn } from "../connection/BetaGate.tsx";
 import { FieldRow, Note, ToggleRow } from "../settings/controls.tsx";
 import { PairingQrCode } from "../settings/PairingLinkDetails.tsx";
 import { CopyLinkRow, LocalOnly, ShareLinkRow } from "./ShareThreadScreen.tsx";
@@ -309,7 +308,6 @@ export function AddToCommonsScreen() {
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const { environmentId, withoutEmail } = useRoute().params as DetailRoutes["AddToCommons"];
   const { people, access, connected } = useCommons(environmentId);
-  const betaApplies = useBetaSignIn().status === "signed-in";
   const byEmail = !withoutEmail;
   const [draft, setDraft] = useState(NO_INVITES);
   // The field keeps its own text, so a new key is what puts other text in it.
@@ -400,7 +398,7 @@ export function AddToCommonsScreen() {
             <Text fontSize={20} fontWeight="semibold" color={theme.foreground} numberOfLines={0}>
               {addedPeople(added, m)}
             </Text>
-            {betaApplies && byEmail ? <Note>{m(BETA_LIST_NOTE)}</Note> : null}
+            {byEmail ? <Note>{m(SIGN_IN_LIST_NOTE)}</Note> : null}
           </View>
         )}
         {added !== null && links.length === 0 ? (

@@ -6,7 +6,7 @@ import {
   addPeopleLabel,
   afterAdding,
   alreadyHere,
-  BETA_LIST_NOTE,
+  SIGN_IN_LIST_NOTE,
   confirmInvites,
   dropInvitee,
   hasInvites,
@@ -49,7 +49,6 @@ import {
 } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
-import { useBetaSignIn } from "./BetaGate";
 import { CommonsPeople, MemberLinkField, readCommonsLink } from "./CommonsPeople";
 import { shareCommonsDialog } from "./shareCommonsDialogState";
 import { SharedEnvironmentNote } from "./SharedEnvironmentNote";
@@ -142,7 +141,6 @@ function ShareCommons({
   const run = useMultiplayerAction(environmentId, (reason) => {
     refusal.current = reason;
   });
-  const betaApplies = useBetaSignIn().status === "signed-in";
   const { copyToClipboard, isCopied } = useCopyToClipboard();
   const byEmail = access?.canInvite === true;
   const [draft, setDraft] = useState(NO_INVITES);
@@ -341,8 +339,8 @@ function ShareCommons({
               {added === null ? null : (
                 <div className="flex flex-col gap-1">
                   <p className="text-sm text-foreground">{addedPeople(added, m)}</p>
-                  {betaApplies && added.byEmail ? (
-                    <p className="text-xs text-muted-foreground">{m(BETA_LIST_NOTE)}</p>
+                  {added.byEmail ? (
+                    <p className="text-xs text-muted-foreground">{m(SIGN_IN_LIST_NOTE)}</p>
                   ) : null}
                 </div>
               )}

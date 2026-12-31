@@ -63,8 +63,6 @@ export interface DeriveServerPathsOptions {
   readonly baseDirIsExplicit?: boolean;
 }
 
-export const BetaGateMode = Schema.Literals(["report", "enforce", "off"]);
-
 export class ServerConfig extends Context.Service<
   ServerConfig,
   ServerDerivedPaths & {
@@ -105,7 +103,6 @@ export class ServerConfig extends Context.Service<
     readonly devAllowedOrigins: ReadonlyArray<string>;
     readonly noBrowser: boolean;
     readonly memberOwnerConfigured?: boolean;
-    readonly betaGate?: typeof BetaGateMode.Type | undefined;
     /** From `--public-url` or `T3CODE_PUBLIC_URL`. No origins means `none`. */
     readonly publicUrl?:
       | {

@@ -16,8 +16,6 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { checkRequestDpopProof } from "../auth/dpop.ts";
 import { requestUrl } from "../requestUrl.ts";
-import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
-import { BetaGate } from "./BetaGate.ts";
 import * as Enrollment from "./Enrollment.ts";
 import { AdmissionDenied, isAdmissionDenied } from "./grants.ts";
 
@@ -27,10 +25,7 @@ const denied = (error: unknown) =>
   HttpServerResponse.json(
     isAdmissionDenied(error) && error.required
       ? { reason: "additional_factor_required", required: error.required }
-      : EnvironmentAuth.isServerAuthCredentialError(error) &&
-          EnvironmentAuth.serverAuthCredentialFailureReason(error) === "beta_pass_required"
-        ? { reason: "beta_pass_required" }
-        : { reason: "invalid" },
+      : { reason: "invalid" },
     { status: 403, headers },
   );
 
@@ -71,7 +66,6 @@ export const layer = Layer.mergeAll(
         Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(24576)),
         Effect.flatMap(Schema.decodeUnknownEffect(MemberEnrollRequest)),
       );
-      yield* (yield* BetaGate).requirePass;
       return yield* (yield* Enrollment.Enrollment).enroll(body, proof);
     }).pipe(Effect.flatMap(success), Effect.catch(denied)),
   ),

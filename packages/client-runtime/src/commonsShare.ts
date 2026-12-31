@@ -293,9 +293,9 @@ export const EMAIL_NEEDS_ADDRESS = msg(
   "Email invitations need the address people open. Start the server with --public-url https://commons.example.com, or set T3CODE_PUBLIC_URL, using your own address. If it has none, use none as the address.",
 );
 
-/** For the owner while the private beta lasts. Temporary, like `betaSignIn.ts`. */
-export const BETA_LIST_NOTE = msg(
-  "During the private beta, sign-in codes only reach emails on the beta list.",
+/** For the owner, once people are added by email. */
+export const SIGN_IN_LIST_NOTE = msg(
+  "Sign-in codes only reach emails on the list of this commons’s sign-in service.",
 );
 
 /** Who the commons's own link lets in. */

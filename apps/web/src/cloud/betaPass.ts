@@ -1,19 +1,17 @@
 /**
- * The private beta on desktop and in the page of a commons. Temporary: delete this file, its
- * components in `components/multiplayer/BetaGate.tsx` and follow the compile errors.
+ * The private beta in the desktop app. Browsers have none, as the environment that serves the page
+ * decides who may use it. Temporary: delete this file, its components in
+ * `components/multiplayer/BetaGate.tsx` and follow the compile errors.
  */
 import { makeBetaPass } from "@t3tools/client-runtime/beta-pass";
 import { makeBetaSignIn } from "@t3tools/client-runtime/beta-sign-in";
 import { ManagedRelay } from "@t3tools/client-runtime/relay";
-import type { AuthSessionState } from "@t3tools/contracts/auth";
 import { readPairingAppLink } from "@t3tools/shared/remote";
 import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
 
 import { isElectron } from "../env";
 import { signerLayer } from "./dpop";
 
-const RETURN_KEY = "z3.beta.return";
 const PASS_KEY = "pass";
 
 /** IndexedDB, as for this app's device key. */
@@ -42,8 +40,8 @@ async function withStore<A>(
 let signer: Promise<ManagedRelay.ManagedRelayDpopSigner["Service"]> | undefined;
 
 export const betaPass = makeBetaPass({
-  issuer: import.meta.env.T3CODE_BETA_PASS_ISSUER ?? "",
-  publicKeys: import.meta.env.T3CODE_BETA_PASS_PUBLIC_KEYS ?? "",
+  issuer: isElectron ? (import.meta.env.T3CODE_BETA_PASS_ISSUER ?? "") : "",
+  publicKeys: isElectron ? (import.meta.env.T3CODE_BETA_PASS_PUBLIC_KEYS ?? "") : "",
   storage: {
     read: () =>
       withStore("readonly", (store): IDBRequest<string | undefined> => store.get(PASS_KEY)),
@@ -59,22 +57,12 @@ export const betaPass = makeBetaPass({
       throw error;
     })),
   random: () => crypto.getRandomValues(new Uint8Array(32)),
-  device: isElectron ? "Z3-Desktop" : "Z3-Web",
+  device: "Z3-Desktop",
   open: async (url) => {
-    if (isElectron) {
-      const { readLocalApi } = await import("~/localApi");
-      await readLocalApi()?.shell.openExternal(url);
-      return;
-    }
-    try {
-      sessionStorage.setItem(RETURN_KEY, pageHref);
-    } catch {
-      // Without it, the sign-in ends on the start page.
-    }
-    window.location.assign(url);
+    const { readLocalApi } = await import("~/localApi");
+    await readLocalApi()?.shell.openExternal(url);
   },
   fetch: (input, init) => globalThis.fetch(input, init),
-  ...(isElectron || typeof location === "undefined" ? {} : { page: location.origin }),
 });
 
 export const betaSignIn = makeBetaSignIn(betaPass);
@@ -82,58 +70,9 @@ export const betaSignIn = makeBetaSignIn(betaPass);
 /** `betaSignIn.accept` for a link from the OS. `z3/desktop/boot.cjs` wraps those as pairing links. */
 export const acceptBetaLink = (url: string) => betaSignIn.accept(readPairingAppLink(url) ?? url);
 
-/** The address this page was opened with. The router takes tokens out of it before it asks. */
-let pageHref = "";
-let landed: Promise<void> | undefined;
-
-export const betaSignInLanded = () => landed;
-export const betaPageHref = () => pageHref;
-
-/** Null too where the browser blocks this storage. */
-function takeReturnHref() {
-  try {
-    const from = sessionStorage.getItem(RETURN_KEY);
-    sessionStorage.removeItem(RETURN_KEY);
-    return from;
-  } catch {
-    return null;
-  }
-}
-
-/** Takes in a sign-in that came back to this page, and goes back to where it started. */
-export function landBetaSignIn() {
-  const { href, origin } = window.location;
-  pageHref = href;
-  if (betaPass.status() === "off") return;
-  landed = betaSignIn.accept(href);
-  const from = takeReturnHref();
-  if (landed !== undefined)
-    window.history.replaceState(null, "", from?.startsWith(`${origin}/`) ? from : "/");
-  pageHref = window.location.href;
-  betaSignIn.start();
-}
-
-class BetaSignInRequired extends Schema.TaggedError<BetaSignInRequired>()(
-  "BetaSignInRequired",
-  {},
-) {}
-export const isBetaSignInRequired = Schema.is(BetaSignInRequired);
-
-/** The session state says when this page belongs to a commons that wants a pass. */
-export async function requireBetaSignIn(
-  session: AuthSessionState,
-  askAgain: () => Promise<AuthSessionState>,
-): Promise<AuthSessionState> {
-  if (session.betaPassRequired !== true) return session;
-  await betaPass.refresh();
-  if (betaPass.status() === "signed-in") {
-    // Without a session there is nothing to admit yet: pairing shows the pass itself.
-    if (!session.authenticated) return session;
-    // Asking shows the pass, which the refresh may just have renewed.
-    const next = await askAgain();
-    if (next.betaPassRequired !== true) return next;
-  }
-  throw new BetaSignInRequired();
+/** Before the app's first render. */
+export function startBetaSignIn() {
+  if (betaPass.status() !== "off") betaSignIn.start();
 }
 
 const heldLinks: Array<string> = [];

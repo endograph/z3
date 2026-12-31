@@ -66,7 +66,6 @@ const runServerCommand = Effect.fnUntraced(
       readonly owner?: string | undefined;
       readonly allow?: ReadonlyArray<string>;
       readonly allowFile?: string | undefined;
-      readonly betaGate?: ServerConfig.ServerConfig["Service"]["betaGate"];
       readonly publicUrl?: ReadonlyArray<string>;
     },
   ) {
@@ -89,7 +88,6 @@ const runServerCommand = Effect.fnUntraced(
     const config = {
       ...(yield* resolveServerConfig(flags, logLevel, { ...options, selectAutomaticPort })),
       memberOwnerConfigured: options?.owner !== undefined,
-      betaGate: options?.betaGate,
       publicUrl,
     };
     if (
@@ -208,18 +206,14 @@ export const serveCommand = Command.make("serve", {
     ),
     Flag.atLeast(0),
   ),
-  betaGate: Flag.Literals("beta-gate", ServerConfig.BetaGateMode.literals).pipe(
-    Flag.withDescription(
-      "Whether a commons asks people for a beta pass, only reports who has none, or neither (equivalent to T3CODE_BETA_GATE).",
-    ),
-    Flag.optional,
-  ),
+  // Services set up during the private beta may still pass it. It does nothing now.
+  betaGate: Flag.String("beta-gate").pipe(Flag.withHidden, Flag.optional),
 }).pipe(
   Command.withShortDescription("Run T3 Code in this terminal, with no browser."),
   Command.withDescription(
     "Run T3 Code in this terminal without opening a browser, and print pairing details. The background service runs this too, without printing them: pair with `t3 pair`. To set up access from your other devices, run `t3 up`.",
   ),
-  Command.withHandler(({ shared, owner, allow, allowFile, publicUrl, betaGate, ...flags }) =>
+  Command.withHandler(({ shared, owner, allow, allowFile, publicUrl, betaGate: _, ...flags }) =>
     runServerCommand(
       { ...flags, autoBootstrapProjectFromCwd: Option.none() },
       {
@@ -228,7 +222,6 @@ export const serveCommand = Command.make("serve", {
         allow,
         allowFile: Option.getOrUndefined(allowFile),
         publicUrl,
-        betaGate: Option.getOrUndefined(betaGate),
         startupPresentation: "headless",
         forceAutoBootstrapProjectFromCwd: false,
       },

@@ -1,4 +1,3 @@
-import { BETA_PASS_HEADER, BETA_PASS_PROOF_HEADER } from "@t3tools/shared/betaPass";
 import { ORCHESTRATION_PROTOCOL_HEADER } from "@t3tools/contracts/environment";
 
 export const browserApiCorsAllowedMethods = ["GET", "POST", "OPTIONS"] as const;
@@ -9,8 +8,6 @@ export const browserApiCorsAllowedHeaders = [
   "content-type",
   "content-encoding",
   "dpop",
-  BETA_PASS_HEADER,
-  BETA_PASS_PROOF_HEADER,
   "if-none-match",
   "if-modified-since",
   // Disk-image previews probe with a suffix range (`bytes=-512`), which is not CORS-safelisted.
