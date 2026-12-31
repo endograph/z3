@@ -7,7 +7,7 @@ const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, shell } = requir
 
 const NAME = "Z3";
 const SCHEME = "z3";
-const RELEASES = "https://github.com/rt2zz/z3/releases";
+const RELEASES = "https://github.com/endograph/z3/releases";
 const root = path.resolve(__dirname);
 
 process.env.T3CODE_HOME = process.env.Z3_DESKTOP_HOME || path.join(os.homedir(), ".t3", "z3-app");

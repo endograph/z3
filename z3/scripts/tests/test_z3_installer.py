@@ -162,7 +162,7 @@ class InstallerTests(unittest.TestCase):
     def check_brand_sources(self, tree, roots):
         # Prose and translation catalogs have their own pass. The attester's callback, stored
         # keys, version track, archive protocol and onz3.app service keep their wire names.
-        leftover = re.compile(r'rt2zz/z3|4YENB7yH|foxnet\.z3|@z3\.invalid|[/.]z3-mark.*svg|'
+        leftover = re.compile(r'endograph/z3|4YENB7yH|foxnet\.z3|@z3\.invalid|[/.]z3-mark.*svg|'
                               r'\bz3://(?!attest)|\bz3[|]|[|]z3\)|"z3:"|["`]Z3["`]|Z3-arm64|'
                               r'(?<!foxnet/)\.z3(?:/|")|(?:scheme|WORDMARK|product)[: =]+"z3"')
         for root in roots:
@@ -235,7 +235,7 @@ class InstallerTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which('ditto'), 'not a Mac')
     def test_publish_takes_only_a_newer_build_that_updates_from_our_releases(self):
         version = '0.1.19-z3.20261231.1405'
-        good = 'owner: rt2zz\nrepo: z3\nprovider: github\n'
+        good = 'owner: endograph\nrepo: z3\nprovider: github\n'
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for name, script in {'xcrun': 'exit 0', 'gh': 'case "$*" in *releases/latest*) echo "$LATEST";; *compare*) echo "$COMPARE";;'
@@ -274,8 +274,8 @@ class InstallerTests(unittest.TestCase):
             self.assertNotIn('--latest', draft)
             for latest in (f'v{version}', 'v0.1.19-z3.20270101.7', 'v0.1.20-z3.20261231.1'):
                 self.assertIn('is not higher than', publish(latest=latest))
-            for feed in ('provider: generic\nurl: http://localhost:4141\n', good.replace('rt2zz', 'pingdotgg')):
-                self.assertIn('does not update from rt2zz/z3', publish(feed=feed))
+            for feed in ('provider: generic\nurl: http://localhost:4141\n', good.replace('endograph', 'pingdotgg')):
+                self.assertIn('does not update from endograph/z3', publish(feed=feed))
             self.assertIn("not on GitHub's main", publish(compare='diverged'))
 
 

@@ -374,7 +374,7 @@ export function LicenseDetailScreen() {
   );
 }
 
-const LEGAL_URL = "https://github.com/rt2zz/z3/blob/main/PRIVACY.md";
+const LEGAL_URL = "https://github.com/endograph/z3/blob/main/PRIVACY.md";
 
 // apps/mobile's legal-document-url allow list: the legal index and the pages it links to.
 const LEGAL_DOCUMENT_URLS = [

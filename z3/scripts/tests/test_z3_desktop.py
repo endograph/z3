@@ -74,7 +74,7 @@ class BootTests(unittest.TestCase):
         self.assertEqual([unquote(url) for url, in got['load']],
                          ['data:text/html;charset=utf-8,<b>Z3</b> → 100%', 't3code://app/T3 Code'])
         self.assertEqual(got['image'], [['/r/z3-icon.png'], ['/other.png']])
-        self.assertEqual(got['open'], [['https://github.com/rt2zz/z3/releases'], ['https://example.test/']])
+        self.assertEqual(got['open'], [['https://github.com/endograph/z3/releases'], ['https://example.test/']])
         self.assertEqual(got['branding'], {'baseName': 'Z3', 'displayName': 'Z3', 'stage': 'n'})
 
 

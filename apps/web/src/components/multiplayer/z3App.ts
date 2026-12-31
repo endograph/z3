@@ -11,7 +11,7 @@ export const COMMONS_APP_NAME = "Z3";
 export const COMMONS_MAC_DOWNLOAD = {
   // oxlint-disable-next-line t3code/no-untranslated-copy -- product names
   label: `${COMMONS_APP_NAME} (Apple silicon)`,
-  url: "https://github.com/rt2zz/z3/releases/latest/download/Z3-arm64.dmg",
+  url: "https://github.com/endograph/z3/releases/latest/download/Z3-arm64.dmg",
 } as const;
 
 /** TestFlight's public link. Null while there is none: people then ask for an invitation. */

@@ -2,7 +2,7 @@
   "name": "Z3",
   "tile": "z3-ios-1024.png",
   "wordmark": "z3",
-  "repository": "rt2zz/z3",
+  "repository": "endograph/z3",
   "linkScheme": "z3",
   "appId": "codes.foxnet.z3",
   "iosBundleId": "dev.foxnet.z3",
