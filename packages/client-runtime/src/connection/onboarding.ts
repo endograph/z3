@@ -8,12 +8,17 @@ import {
   isEnrollmentCode,
   type MemberEnrollmentError,
 } from "../memberEnrollment.ts";
+import { SIGN_IN_FAILURES, SIGN_IN_NEEDS_DIRECT } from "../ownSignIn.ts";
 import { msg } from "gt-i18n";
 import { detailFromError, translatableDetail } from "../errors/translatable.ts";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
 import type { DesktopSshEnvironmentTarget } from "@t3tools/contracts/ipc";
-import { isThreadInviteToken, resolveRemotePairingTarget } from "@t3tools/shared/remote";
+import {
+  COMMONS_SIGN_IN_CODE,
+  isThreadInviteToken,
+  resolveRemotePairingTarget,
+} from "@t3tools/shared/remote";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -64,9 +69,10 @@ import { orchestrationProtocolCompatibilityError } from "./compatibility.ts";
 import {
   connectionRouteId,
   connectionRoutes,
-  credentialConnectionId,
+  directAddresses,
   isRelayLearnedRoute,
   routeEntry,
+  signInAddresses,
   signsInThroughConnect,
   sshTargetKey,
   typedAddressRoute,
@@ -140,6 +146,13 @@ export class ConnectionOnboarding extends Context.Service<
     ) => Effect.Effect<void, ConnectionAttemptError | Persistence.ConnectionPersistenceError>;
     /** Confirms the person's email in a commons that asks for it, then connects again. */
     readonly confirmEmail: (
+      environmentId: EnvironmentId,
+    ) => Effect.Effect<void, ConnectionAttemptError | Persistence.ConnectionPersistenceError>;
+    /**
+     * Signs the person in again at a commons with its own service. The environment stays the same
+     * record, with the same key on this device.
+     */
+    readonly signInAgain: (
       environmentId: EnvironmentId,
     ) => Effect.Effect<void, ConnectionAttemptError | Persistence.ConnectionPersistenceError>;
     /** What answers at `host`, or null if nothing does. Nothing is sent but the question. */
@@ -288,7 +301,11 @@ const preparePairingRegistration = Effect.fn(
       new ConnectionBlockedError({
         reason: "configuration",
         ...translatableDetail(
-          error?.reason === "app_not_accepted" ? EMAIL_APP_NOT_ACCEPTED : refusal,
+          error?.reason === undefined
+            ? refusal
+            : error.reason === "app_not_accepted"
+              ? EMAIL_APP_NOT_ACCEPTED
+              : SIGN_IN_FAILURES[error.reason],
         ),
       });
     if (Option.isNone(device) || Option.isNone(signer)) return yield* refused();
@@ -327,10 +344,7 @@ const preparePairingRegistration = Effect.fn(
     );
     const registration = new BearerConnectionRegistration({
       ...route,
-      credential: new DpopConnectionCredential({
-        accessToken: access.access_token,
-        expiresAtEpochMs: (yield* Clock.currentTimeMillis) + access.expires_in * 1_000,
-      }),
+      credential: DpopConnectionCredential.from(access, yield* Clock.currentTimeMillis),
     });
     return { registration, threadId, commons: descriptor.commons === true };
   }
@@ -505,6 +519,47 @@ const pairDirectlyConnection = Effect.fn("clientRuntime.connection.onboarding.pa
   },
 );
 
+const signInAgain = Effect.fn("clientRuntime.connection.onboarding.signInAgain")(function* (
+  environmentId: EnvironmentId,
+) {
+  const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+  const credentials = yield* ConnectionCredentialStore.ConnectionCredentialStore;
+  const readAddresses = SubscriptionRef.get(registry.entries).pipe(
+    Effect.map((entries) => {
+      const saved = entries.get(environmentId);
+      return saved === undefined ? [] : signInAddresses(saved);
+    }),
+  );
+  const direct = yield* readAddresses;
+  for (const [index, { httpBaseUrl }] of direct.entries()) {
+    // The last one is tried in any case, for its own words about what went wrong.
+    if (
+      index < direct.length - 1 &&
+      (yield* describeEnvironment(httpBaseUrl))?.environmentId !== environmentId
+    )
+      continue;
+    yield* registerPairingConnection({
+      host: httpBaseUrl,
+      pairingCode: COMMONS_SIGN_IN_CODE,
+      expectedEnvironmentId: environmentId,
+    });
+    // The new session replaced the one this device had, at whichever address that was made.
+    const signedIn = bearerConnectionId(environmentId, httpBaseUrl);
+    const renewed = yield* credentials.get(signedIn);
+    const others = (yield* readAddresses).filter(
+      (other) => other.connectionId !== signedIn && other.httpBaseUrl.startsWith("https:"),
+    );
+    if (Option.isSome(renewed)) {
+      for (const other of others) yield* credentials.put(other.connectionId, renewed.value);
+    }
+    return yield* registry.retryNow(environmentId);
+  }
+  return yield* new ConnectionBlockedError({
+    reason: "configuration",
+    ...translatableDetail(SIGN_IN_NEEDS_DIRECT),
+  });
+});
+
 const confirmEnvironmentEmail = Effect.fn("clientRuntime.connection.onboarding.confirmEmail")(
   function* (environmentId: EnvironmentId) {
     const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
@@ -523,18 +578,10 @@ const confirmEnvironmentEmail = Effect.fn("clientRuntime.connection.onboarding.c
     if (Option.isNone(device) || Option.isNone(signer)) return yield* refused(EMAIL_NEEDS_DIRECT)();
     const direct = [];
     // Only a session of the commons's own says whose email this is.
-    for (const { target, profile } of saved === undefined ? [] : connectionRoutes(saved)) {
-      const address = Option.getOrNull(profile);
-      if (
-        target._tag !== "BearerConnectionTarget" ||
-        address?._tag !== "BearerConnectionProfile" ||
-        address.authorization === "t3-connect"
-      )
-        continue;
-      const connectionId = credentialConnectionId(target.connectionId);
+    const routes = saved === undefined ? [] : connectionRoutes(saved);
+    for (const { connectionId, httpBaseUrl } of directAddresses(routes)) {
       const credential = Option.getOrNull(yield* credentials.get(connectionId));
-      if (credential !== null)
-        direct.push({ connectionId, credential, httpBaseUrl: address.httpBaseUrl });
+      if (credential !== null) direct.push({ connectionId, credential, httpBaseUrl });
     }
     for (const [index, { connectionId, credential, httpBaseUrl }] of direct.entries()) {
       // The last one is tried in any case, for its own words about what went wrong.
@@ -789,6 +836,15 @@ export const make = Effect.gen(function* () {
       Effect.provideService(EnvironmentRegistry.EnvironmentRegistry, registry),
       Effect.provideService(ConnectionCredentialStore.ConnectionCredentialStore, credentials),
       Effect.provideService(RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization, remote),
+      Effect.provideService(HttpClient.HttpClient, httpClient),
+    ),
+    signInAgain: Effect.fnUntraced(
+      function* (environmentId) {
+        return yield* signInAgain(environmentId);
+      },
+      Effect.provideService(EnvironmentRegistry.EnvironmentRegistry, registry),
+      Effect.provideService(ClientCapabilities.ClientPresentation, presentation),
+      Effect.provideService(ConnectionCredentialStore.ConnectionCredentialStore, credentials),
       Effect.provideService(HttpClient.HttpClient, httpClient),
     ),
     describe: Effect.fnUntraced(

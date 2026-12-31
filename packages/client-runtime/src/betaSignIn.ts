@@ -40,9 +40,14 @@ export const BETA_COPY = {
  * every signed-in owner is asked, in a commons old enough to want a pass. Their own device link then replaces the session with one that is
  * them.
  */
-export const mayNeedOwnerJoin = (status: BetaPassStatus, people: MultiplayerPeople) =>
-  // Newer servers ask nobody for a pass, and always send this.
+export const mayNeedOwnerJoin = (
+  status: BetaPassStatus,
+  people: MultiplayerPeople,
+  connection: Pick<PreparedConnection, "descriptor">,
+) =>
+  // Newer servers ask nobody for a pass, and always send this unless people sign in another way.
   people.emailRule === undefined &&
+  connection.descriptor?.ownSignIn !== true &&
   status === "signed-in" &&
   people.shared &&
   people.me === OWNER_MEMBER_ID &&

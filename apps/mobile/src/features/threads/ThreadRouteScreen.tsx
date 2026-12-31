@@ -1,7 +1,12 @@
 import * as Dialog from "../../components/ui/Dialog";
 import { ACCESS_ENDED, ACCESS_ENDED_DETAIL } from "@t3tools/client-runtime/state/thread-access";
 import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
-import { type EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
+import type {
+  EnvironmentConnectionPhase,
+  EnvironmentConnectionPresentation,
+} from "@t3tools/client-runtime/connection";
+import { SIGN_IN_REQUIRED, signInToAgain } from "@t3tools/client-runtime/own-sign-in";
+import { admissionLabel } from "../multiplayer/EmailRule";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useRememberThreadProject } from "./useRememberThreadProject";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
@@ -412,24 +417,30 @@ function ThreadUnavailableScreen(props: {
 
 function ThreadConnectionWaitScreen(props: {
   readonly environment: string;
+  readonly connection: EnvironmentConnectionPresentation | undefined;
   readonly connecting: boolean;
   readonly onRetry: () => void;
   readonly onOpenConnections: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
+  const signInRequired = props.connection?.signInRequired === true;
+  const admission = props.connection === undefined ? null : admissionLabel(props.connection, m);
   return (
     <ThreadRouteMessage
       title={
-        props.connecting
-          ? gt`Connecting to ${{ environment: props.environment }}`
-          : gt`Can't reach ${{ environment: props.environment }}`
+        signInRequired
+          ? signInToAgain(props.environment, m)
+          : props.connecting
+            ? gt`Connecting to ${{ environment: props.environment }}`
+            : gt`Can't reach ${{ environment: props.environment }}`
       }
-      detail={gt`The thread opens once it connects.`}
+      detail={signInRequired ? m(SIGN_IN_REQUIRED) : gt`The thread opens once it connects.`}
       subtitle={props.environment}
     >
       <ThreadRouteButton
         tone="primary"
-        label={props.connecting ? gt`Retrying…` : gt`Retry`}
+        label={admission ?? (props.connecting ? gt`Retrying…` : gt`Retry`)}
         busy={props.connecting}
         onPress={props.onRetry}
       />
@@ -683,6 +694,7 @@ function LiveThreadRouteController(props: ThreadRouteScreenProps) {
     return withInspectorHeader(
       <ThreadConnectionWaitScreen
         environment={routeEnvironmentPresentation?.entry.target.label ?? environmentId}
+        connection={routeEnvironmentPresentation?.connection}
         connecting={connectionWait === "connecting"}
         onRetry={() => onReconnectEnvironment(environmentId)}
         onOpenConnections={() => {

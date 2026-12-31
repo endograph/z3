@@ -1,4 +1,4 @@
-import { HeldEmailButton } from "../multiplayer/EmailRule";
+import { HeldButton } from "../multiplayer/EmailRule";
 import { ACCESS_ENDED } from "@t3tools/client-runtime/state/thread-access";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
@@ -390,7 +390,7 @@ export function SavedBackendListRow({
               onToggle={() => setDiagnosisOpen((open) => !open)}
             />
           ) : null}
-          <HeldEmailButton environmentId={environmentId} />
+          <HeldButton environmentId={environmentId} />
           {environment.serverConfig?.z3Update?.phase === "waiting" &&
           environment.serverConfig.z3Update.latest ? (
             <Z3Waiting

@@ -532,6 +532,32 @@ export function isLearned(route: ConnectionRoute): boolean {
   return profile?._tag === "BearerConnectionProfile" && profile.learned === true;
 }
 
+/** The addresses where this device has a session of the environment's own. */
+export const directAddresses = (routes: ReadonlyArray<ConnectionRoute>) =>
+  routes.flatMap(({ target, profile }) => {
+    const address = Option.getOrNull(profile);
+    return target._tag === "BearerConnectionTarget" &&
+      address?._tag === "BearerConnectionProfile" &&
+      address.authorization !== "t3-connect"
+      ? [
+          {
+            connectionId: credentialConnectionId(target.connectionId),
+            httpBaseUrl: address.httpBaseUrl,
+          },
+        ]
+      : [];
+  });
+
+/**
+ * Where to sign in again, https first. Without learned routes: each borrows its credential, which
+ * may belong to an address without https.
+ */
+export function signInAddresses(entry: ConnectionCatalogEntry) {
+  const own = directAddresses(connectionRoutes(entry).filter((route) => !isLearned(route)));
+  const secure = own.filter(({ httpBaseUrl }) => httpBaseUrl.startsWith("https:"));
+  return [...secure, ...own.filter((address) => !secure.includes(address))];
+}
+
 /**
  * The route whose address the user typed, and can change. One found through another route borrows
  * that route's sign-in, and T3 Connect keeps its own routes current.

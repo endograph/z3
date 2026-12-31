@@ -38,7 +38,7 @@ import * as PubSub from "effect/PubSub";
 import * as SqlClient from "effect/sql/SqlClient";
 import { emailOrigins } from "./emailOrigins.ts";
 import * as EmailChecks from "./EmailChecks.ts";
-import { emailAttesters } from "./signInService.ts";
+import { emailAttestersOf } from "./signInService.ts";
 import {
   addGrant,
   authorizeDeviceLink,
@@ -131,9 +131,11 @@ export const layer = Layer.effect(
     const guestShares = yield* GuestShareService.GuestShareService;
     const emailChecks = yield* EmailChecks.EmailChecks;
     // Wrong settings stop the server in `Enrollment`.
-    const attesters = yield* emailAttesters.pipe(Effect.orElseSucceed(() => []));
+    const attesters = yield* emailAttestersOf(store).pipe(Effect.orElseSucceed(() => []));
     const { origins, isMissing } = yield* emailOrigins;
-    const canInvite = attesters.length > 0 && origins.size > 0;
+    // The owner's own service checks an email when its person signs in, and lets no one else in.
+    const hasOwnSignIn = store.ownSignIn() !== undefined;
+    const canInvite = hasOwnSignIn || (attesters.length > 0 && origins.size > 0);
     const isAddressMissing = attesters.length > 0 && isMissing;
 
     const isManager = (caller: Caller) =>
@@ -201,7 +203,7 @@ export const layer = Layer.effect(
         })),
         instructions: store.instructions(),
         purpose: store.purpose(),
-        ...(store.isShared() ? { emailRule: yield* emailRuleFor(caller) } : {}),
+        ...(store.isShared() && !hasOwnSignIn ? { emailRule: yield* emailRuleFor(caller) } : {}),
         ...(canEnrollDevices(caller) && store.isShared()
           ? {
               devices: sessions.flatMap((session) =>
@@ -270,7 +272,7 @@ export const layer = Layer.effect(
           type: "access",
           entries: [...invited, ...(yield* guestShares.links)],
           contacts: isOwner ? yield* inviteContacts(sql) : [],
-          canShare: isManager(caller),
+          canShare: isManager(caller) && !hasOwnSignIn,
           canInvite,
           ...(isOwner && isAddressMissing ? { emailOriginMissing: true } : {}),
         } satisfies MultiplayerEvent;
@@ -523,7 +525,7 @@ export const layer = Layer.effect(
         ),
       ),
     );
-    if (store.isShared()) yield* Effect.forkScoped(watchEmails);
+    if (store.isShared() && !hasOwnSignIn) yield* Effect.forkScoped(watchEmails);
 
     const remove = Effect.fn("Multiplayer.remove")(function* (memberId: MemberId) {
       const member = store.member(memberId);
@@ -578,6 +580,11 @@ export const layer = Layer.effect(
           yield* store.setPurpose(action.text.trim());
           return {};
         case "email.require": {
+          if (hasOwnSignIn) {
+            return yield* fail(
+              "The sign-in service of this commons already checks who someone is.",
+            );
+          }
           if (action.required && !canInvite)
             return yield* fail("This environment is not set up to check email addresses.");
           yield* emailChecks.setRequired(action.required);
@@ -593,10 +600,15 @@ export const layer = Layer.effect(
         case "member.invite": {
           if (action.email && !canInvite)
             return yield* fail("This environment is not set up to check email addresses.");
+          if (hasOwnSignIn && (!action.email || action.keys.length > 0)) {
+            return yield* fail("People join this commons with their email address only.");
+          }
           const id = MemberId.make("m" + NodeCrypto.randomBytes(16).toString("hex"));
-          const token = action.link
-            ? (action.email ? "z3e_" : "z3i_") + NodeCrypto.randomBytes(32).toString("base64url")
-            : undefined;
+          // The email alone lets them in there, so the plain join link is all they need.
+          const token =
+            action.link && !hasOwnSignIn
+              ? (action.email ? "z3e_" : "z3i_") + NodeCrypto.randomBytes(32).toString("base64url")
+              : undefined;
           const expiresAt = yield* sql
             .withTransaction(
               Effect.gen(function* () {
@@ -622,6 +634,9 @@ export const layer = Layer.effect(
           return token && expiresAt ? { token, expiresAt } : {};
         }
         case "member.add": {
+          if (hasOwnSignIn) {
+            return yield* fail("People join this commons with their email address only.");
+          }
           const id = MemberId.make(`m${NodeCrypto.randomBytes(5).toString("hex")}`);
           yield* store.saveMember({ id, name: action.name, removed: false });
           return yield* pairingFor(id, true);
@@ -683,6 +698,8 @@ export const layer = Layer.effect(
       >,
     ) {
       const failed = Effect.mapError(() => fail("Could not change who can open this thread."));
+      if (hasOwnSignIn && (action.type === "thread.invite" || action.type === "thread.link.create"))
+        return yield* fail("Only people in this commons can open its threads.");
       switch (action.type) {
         case "thread.invite": {
           if (!canInvite) {
@@ -820,6 +837,8 @@ export const layer = Layer.effect(
             if (memberId !== me && !isManager(caller)) {
               return yield* fail("You can only link your own devices.");
             }
+            // Each device signs in for itself, so all it needs is the join link.
+            if (hasOwnSignIn) return { token: "z3m_auto" };
             const enrollment = store.isShared()
               ? yield* enrollmentLink(sql, memberId, isManager(caller)).pipe(
                   Effect.mapError(() => fail("Could not issue an invitation.")),
@@ -836,6 +855,9 @@ export const layer = Layer.effect(
           }
           case "link.begin": {
             if (!store.isShared()) return yield* fail("This environment is not a commons.");
+            if (!(yield* store.hasCurrentSignIn(me))) {
+              return yield* fail("Sign in to this commons first. A link needs that to work.");
+            }
             if (action.enrollDevices && !canEnrollDevices(caller))
               return yield* fail("This device cannot enroll other devices.");
             const email = yield* emailChecks.standing(me);
@@ -868,7 +890,7 @@ export const layer = Layer.effect(
               {
                 memberId: me,
                 ...(keyId ? { keyId } : {}),
-                enrollDevices: action.enrollDevices === true,
+                enrollDevices: action.enrollDevices === true && !hasOwnSignIn,
                 environmentId: action.environmentId,
                 label: action.label,
                 access: action.access,

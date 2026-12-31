@@ -258,7 +258,8 @@ export const hasAccessEnded = (
   invitedThreads !== null &&
   phase === "blocked" &&
   lastFailure?.reason === "authentication" &&
-  lastFailure.failureCause !== "email_required";
+  lastFailure.failureCause !== "email_required" &&
+  lastFailure.failureCause !== "sign_in_required";
 
 export const ACCESS_ENDED = msg("Your access has ended");
 export const ACCESS_ENDED_DETAIL = msg(

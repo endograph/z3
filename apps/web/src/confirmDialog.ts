@@ -11,6 +11,8 @@ type ConfirmDialogRequestOptions = ConfirmDialogOptions & {
   /** Replaces "Confirm". */
   readonly confirmLabel?: string;
   readonly cancelLabel?: string;
+  /** Takes the question back, answered with false. */
+  readonly signal?: AbortSignal;
   /** A second answer beside Confirm. Choosing it runs `onSelect`, then resolves to false. */
   readonly alternative?: { readonly label: string; readonly onSelect: () => void };
 };
@@ -63,9 +65,10 @@ function createConfirmDialogQueue() {
     },
     request(message: string, options?: ConfirmDialogRequestOptions) {
       if (listeners.size === 0) return undefined;
+      const { signal, ...shown } = options ?? {};
       return new Promise<boolean>((resolve) => {
-        pending.push({
-          ...options,
+        const confirmation = {
+          ...shown,
           message,
           variant: options?.variant ?? "default",
           initialFocus: options?.initialFocus,
@@ -73,7 +76,17 @@ function createConfirmDialogQueue() {
           confirmLabel: options?.confirmLabel,
           alternative: options?.alternative,
           resolve,
-        });
+        };
+        pending.push(confirmation);
+        signal?.addEventListener(
+          "abort",
+          () => {
+            const at = pending.indexOf(confirmation);
+            if (at === 0 && state.status === "confirming") this.respond(state, false);
+            else if (at >= 0) pending.splice(at, 1)[0]!.resolve(false);
+          },
+          { once: true },
+        );
         if (state.status === "idle") showNext();
       });
     },

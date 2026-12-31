@@ -139,6 +139,8 @@ export function JoinCommonsScreen({
       .then(() => setCopied(true))
       .catch(() => setFailure(gt`Could not load your public key.`));
 
+  // There each device signs in for itself, and by email only.
+  const ownSignIn = commons?.ownSignIn === true;
   const showOpen = isIn && !joining && commons !== null;
   return (
     <SettingsScreen title={gt`Join a commons`}>
@@ -185,7 +187,7 @@ export function JoinCommonsScreen({
               onPress={() => void join()}
             />
           )}
-          {!showOpen && sources.length > 0 ? (
+          {!showOpen && !ownSignIn && sources.length > 0 ? (
             <View className="gap-3">
               {sources.map((source) => (
                 <View key={source.environmentId} className="flex-row items-center gap-3">
@@ -207,7 +209,7 @@ export function JoinCommonsScreen({
           </Text>
           <Text className="text-center text-sm leading-normal">{m(COMMONS_TRUST)}</Text>
           <View>
-            {isPersonalInvitation(effectiveCode) ? (
+            {isPersonalInvitation(effectiveCode) && !ownSignIn ? (
               <Button
                 tone="text"
                 fullWidth

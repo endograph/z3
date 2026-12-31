@@ -7,7 +7,7 @@ import {
   AuthStandardClientScopes,
   MCP_PEER_LINK_SOFTWARE_ID,
 } from "@t3tools/contracts/auth";
-import { AuthSessionId, EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { MemberId, OWNER_MEMBER_ID } from "@t3tools/contracts/multiplayer";
 import { expect, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
@@ -178,9 +178,7 @@ it.effect("a guest link is listed for the owner and whose thread it is, not for 
     const ownLink = { threadId: ownThread, guestName: "Sam" };
     const shares = [guestLink, ownLink];
     const listFor = (subject: string) =>
-      MultiplayerStore.managedBy(
-        MultiplayerStore.memberOfSession({ sessionId: AuthSessionId.make("device"), subject }),
-      )(shares);
+      MultiplayerStore.managedBy(MultiplayerStore.memberOfSession({ subject }))(shares);
     expect(yield* listFor("desktop-bootstrap")).toEqual(shares);
     yield* share;
     const store = yield* MultiplayerStore.MultiplayerStore;

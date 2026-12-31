@@ -85,6 +85,8 @@ export const MemberChallenge = Schema.Struct({
   attesterName: Schema.optionalKey(Schema.String),
   /** Environment-signed request token for the email attester, binding origin, callback, nonce and DPoP key. */
   attesterRequest: Schema.optionalKey(TrimmedNonEmptyString),
+  /** People sign in at the service this commons's owner chose, through `MEMBER_SIGN_IN_START_PATH`. */
+  ownSignIn: Schema.optionalKey(Schema.Boolean),
 });
 export type MemberChallenge = typeof MemberChallenge.Type;
 export const MemberKeyProof = Schema.Struct({
@@ -113,6 +115,52 @@ export const MemberEnrollResponse = Schema.Struct({
   threadId: Schema.optionalKey(ThreadId),
 });
 export type MemberEnrollResponse = typeof MemberEnrollResponse.Type;
+
+/** Starts a sign-in at the commons's own service. Needs a DPoP proof, and so does finishing it. */
+export const MEMBER_SIGN_IN_START_PATH = "/api/auth/member/sign-in/start";
+/** Answers with a `MemberEnrollResponse`, whose credential only the same key redeems. */
+export const MEMBER_SIGN_IN_FINISH_PATH = "/api/auth/member/sign-in/finish";
+/** Where that service sends people back to: the redirect address to register there. */
+export const COMMONS_SIGN_IN_PATH = "/sign-in";
+export const MemberSignInStartRequest = Schema.Struct({
+  /**
+   * Where the browser goes in the end, with `code` or `error` and `state` in the fragment: an app's
+   * own `<scheme>://attest`, or `/pair` at the commons's public address. Nothing else is accepted.
+   */
+  callback: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
+});
+export type MemberSignInStartRequest = typeof MemberSignInStartRequest.Type;
+export const MemberSignInStart = Schema.Struct({
+  url: TrimmedNonEmptyString.check(Schema.isMaxLength(8192)),
+  /**
+   * Comes back beside the code, and tells which attempt it belongs to. With them comes `key`, the
+   * thumbprint of the key that started it: an app must drop a return with any key but its own.
+   */
+  state: TrimmedNonEmptyString.check(Schema.isMaxLength(1024)),
+});
+export type MemberSignInStart = typeof MemberSignInStart.Type;
+export const MemberSignInFinishRequest = Schema.Struct({
+  code: TrimmedNonEmptyString.check(Schema.isMaxLength(4096)),
+  state: TrimmedNonEmptyString.check(Schema.isMaxLength(1024)),
+});
+export type MemberSignInFinishRequest = typeof MemberSignInFinishRequest.Type;
+export const MemberSignInRefusalReason = Schema.Literals([
+  /** The account is known, but nobody here was invited with its email. */
+  "not_invited",
+  "email_missing",
+  "email_unverified",
+  /** It took too long, was already used, or the service says that the sign-in is over. */
+  "expired",
+  /** The service did not answer, or not as it should. The server's log says what was wrong. */
+  "unavailable",
+  /** The return address is neither an app's nor the public address, where alone browsers sign in. */
+  "wrong_address",
+  "invalid",
+]);
+export type MemberSignInRefusalReason = typeof MemberSignInRefusalReason.Type;
+/** What both routes answer with status 403. */
+export const MemberSignInRefusal = Schema.Struct({ reason: MemberSignInRefusalReason });
+export type MemberSignInRefusal = typeof MemberSignInRefusal.Type;
 export const MemberFactorRequired = Schema.Struct({
   reason: Schema.Literal("additional_factor_required"),
   required: Schema.Literals(["email", "key"]),
@@ -209,7 +257,7 @@ const People = Schema.Struct({
    * that cannot keep one, so that apps offer no field there.
    */
   purpose: Schema.optionalKey(Schema.String),
-  /** Absent on servers without the setting, and in a personal environment. */
+  /** Absent on servers without the setting, in a personal environment, and with `ownSignIn`. */
   emailRule: Schema.optionalKey(EmailRule),
   /** Only the caller's own. */
   devices: Schema.optionalKey(

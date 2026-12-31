@@ -160,6 +160,7 @@ import { MessageToolkit } from "./toolkits/message/tools.ts";
 import * as MessageHandlers from "./toolkits/message/handlers.ts";
 import { HtmlPreviewTool, HtmlPreviewToolkit, HtmlRenderToolkit } from "./toolkits/html/tools.ts";
 import { MCP_HTTP_PATH } from "../httpCors.ts";
+import { SIGN_IN_REQUIRED } from "../peer/linkAdmission.ts";
 import { requestUrl } from "../requestUrl.ts";
 import { routineSpan } from "@t3tools/shared/observability";
 
@@ -204,11 +205,17 @@ const unauthorized = (input: {
 export class McpClientAuthenticator extends Context.Service<
   McpClientAuthenticator,
   {
-    readonly authenticate: (
-      request: HttpServerRequest.HttpServerRequest,
-    ) => Effect.Effect<McpInvocationContext.McpInvocationScope | undefined>;
+    readonly authenticate: (request: HttpServerRequest.HttpServerRequest) => Effect.Effect<
+      // The second for a link whose person has to sign in to this commons again.
+      McpInvocationContext.McpInvocationScope | "sign-in-required" | undefined
+    >;
   }
 >()("t3/mcp/McpHttpServer/McpClientAuthenticator") {}
+
+const signInRequired = HttpServerResponse.jsonUnsafe(
+  { error: SIGN_IN_REQUIRED, message: "The person who made this link has to sign in again." },
+  { status: 401, headers: { "cache-control": "no-store" } },
+);
 
 type AuthenticatedHttpEffect = Effect.Effect<
   HttpServerResponse.HttpServerResponse,
@@ -561,6 +568,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
         (Option.isSome(clients) && token.length > 0
           ? yield* clients.value.authenticate(request)
           : undefined));
+    if (invocation === "sign-in-required") return signInRequired;
     if (!invocation) {
       yield* Effect.logWarning("rejected MCP request with an unusable credential", {
         reason: external

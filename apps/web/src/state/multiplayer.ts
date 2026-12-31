@@ -17,9 +17,17 @@ import { environmentCatalog } from "../connection/catalog";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useEnvironments } from "./environments";
 import { readEnvironmentScope, useEnvironmentScope } from "./session";
+import { serverEnvironment } from "./server";
 import { multiplayerEnvironment } from "./threads";
 
 const NOTHING = Atom.make(null);
+
+/** Whether people sign in to this commons at the service its owner chose. */
+export const useOwnSignIn = (environmentId: EnvironmentId | null): boolean =>
+  useAtomValue(
+    environmentId === null ? NOTHING : serverEnvironment.configValueAtom(environmentId),
+    (config) => config?.environment.ownSignIn === true,
+  );
 
 export const sharedEnvironmentsAtom = Atom.make((get) => {
   const shared = new Map<EnvironmentId, MultiplayerState>();
