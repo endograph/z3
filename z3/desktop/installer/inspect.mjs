@@ -64,7 +64,7 @@ function outsideSignature(file, value) {
   }
 }
 
-export function inspect(zip, { repo, version, signed, notarized }) {
+export function inspect(zip, { repo, version, signed, notarized, feedUrl }) {
   const folder = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "z3-inspect-"));
   try {
     run("ditto", "-x", "-k", zip, folder);
@@ -86,6 +86,14 @@ export function inspect(zip, { repo, version, signed, notarized }) {
     );
     if (!feed.includes(`updaterCacheDirName: ${LINK_SCHEME}-updater`))
       problems.push("wrong update cache");
+    if (
+      feedUrl &&
+      (!feed.includes("provider: generic") ||
+        !feed.includes(feedUrl) ||
+        !feed.includes("channel: latest"))
+    ) {
+      problems.push("wrong public update feed");
+    }
     if (/pingdotgg/u.test(feed)) problems.push("updates come from T3 Code's releases");
 
     // Every signature names its Apple team, so that value may be there and nowhere else.

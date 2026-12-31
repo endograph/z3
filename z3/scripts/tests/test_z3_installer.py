@@ -53,7 +53,10 @@ class InstallerTests(unittest.TestCase):
                                ('iosBundleId', 'dev.foxnet.z3'), ('appId', 'bad..id'), ('name', ''), ('name', 'a' * 57),
                                *(('privacyUrl', url) for url in (
                                    None, '', 'http://example.invalid', 'https://', 'https://user@example.invalid/p',
-                                   'https://example.invalid/"+x+"', 'https://example.invalid/${x}', 'https://example.invalid/a b'))]:
+                                   'https://example.invalid/"+x+"', 'https://example.invalid/${x}', 'https://example.invalid/a b')),
+                               ('desktopReleaseUrl', 'http://example.invalid'),
+                               ('desktopReleaseUrl', 'https://user@example.invalid/mac'),
+                               ('desktopReleaseUrl', 'https://example.invalid/mac?token=x')]:
                 file.write_text(json.dumps(good | {key: value}))
                 result = check()
                 self.assertNotEqual(result.returncode, 0)
@@ -112,8 +115,9 @@ class InstallerTests(unittest.TestCase):
                 return (tree / file).read_text()
 
             file = folder / 'brand.json'
+            base = 'https://downloads.example.invalid/mac'
             file.write_text(json.dumps(json.loads(file.read_text()) | {
-                'privacyUrl': 'https://example.invalid/privacy?a=1&b=2'}))
+                'desktopReleaseUrl': base, 'privacyUrl': 'https://example.invalid/privacy?a=1&b=2'}))
             apply('installer')
             self.assertFalse((tree / 'apps/desktop/resources/app-icon.icon/Assets/.DS_Store').exists())
             record = read('packages/shared/src/distribution.ts')
@@ -140,7 +144,23 @@ class InstallerTests(unittest.TestCase):
             self.assertIn('label: window.desktopBridge ? "Acme-Desk-Desktop" : "Acme-Desk-Web"',
                           read('apps/web/src/cloud/memberDevice.ts'))
             self.assertIn('In Acme Desk öffnen', read('apps/web/src/i18n/translations/de.json'))
-            self.assertIn('example/acme-desk/releases/latest/download/Acme-Desk-arm64.dmg', links)
+            self.assertIn(f'{base}/Acme-Desk-arm64.dmg', links)
+            self.assertIn(f'distribution && "{base}/"', record)
+            self.assertIn('{"provider":"generic","url":"' + base + '/","channel":"latest"}',
+                          read('scripts/build-desktop-artifact.ts'))
+            updates = read('apps/web/src/components/desktopUpdate.logic.ts')
+            self.assertIn('return distributionReleasesUrl ??', updates)
+            self.assertNotIn('/tag/v', updates)
+            self.assertEqual(updates.count('return desktopReleaseRepositoryUrl(repository);'), 2)
+            # No credentials, network or real publisher, even if the guard regresses.
+            (root / 'gh').write_text('#!/bin/sh\ntouch "$CALLED"\nexit 1\n')
+            (root / 'gh').chmod(0o755)
+            refusal = subprocess.run(['bash', INSTALLER / 'publish.sh', root, file],
+                                     env=env | {'PATH': f'{root}:{env["PATH"]}', 'CALLED': str(root / 'called')},
+                                     text=True, capture_output=True)
+            self.assertNotEqual(refusal.returncode, 0)
+            self.assertIn('Refusing to publish', refusal.stderr)
+            self.assertFalse((root / 'called').exists())
             self.assertIn('string | null = null;', links)
             self.check_brand_sources(tree, ('apps/web', 'apps/desktop', 'apps/server', 'packages'))
             apply('restore')
@@ -239,12 +259,14 @@ class InstallerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for name, script in {'xcrun': 'exit 0', 'gh': 'case "$*" in *releases/latest*) echo "$LATEST";; *compare*) echo "$COMPARE";;'
-                                 ' "release create"*) echo "$*" > "$OUT";; esac'}.items():
+                                 ' "auth status"*) echo work; echo owner;; "auth token"*) echo "$4";;'
+                                 ' *permissions.push*) [ "$GH_TOKEN" = owner ] && echo true || echo false;;'
+                                 ' "release create"*) echo "$GH_TOKEN $*" > "$OUT";; esac'}.items():
                 (root / name).write_text(f'#!/bin/sh\n{script}\n')
                 (root / name).chmod(0o755)
             (root / 'notes.md').write_text('What is new\n')
 
-            def publish(*options, feed=good, latest='v2026.1230.6', compare='behind'):
+            def publish(*options, feed=good, latest='v2026.1230.6', compare='behind', token='x'):
                 build, out = root / 'build', root / 'out'
                 shutil.rmtree(build, ignore_errors=True)
                 out.unlink(missing_ok=True)
@@ -259,7 +281,7 @@ class InstallerTests(unittest.TestCase):
                 (build / 'SHA256SUMS').write_text(''.join(
                     f'{hashlib.sha256(file.read_bytes()).hexdigest()}  {file.name}\n' for file in sorted(build.iterdir())))
                 (build / 'commit').write_text('a' * 40)
-                env = {'PATH': f'{root}:{os.environ["PATH"]}', 'GH_TOKEN': 'x', 'OUT': str(out), 'LATEST': latest, 'COMPARE': compare}
+                env = {'PATH': f'{root}:{os.environ["PATH"]}', 'GH_TOKEN': token, 'OUT': str(out), 'LATEST': latest, 'COMPARE': compare}
                 result = subprocess.run(['bash', INSTALLER / 'publish.sh', build, root / 'notes.md', *options], capture_output=True,
                                         text=True, env=env)
                 self.assertEqual(result.returncode == 0, out.exists(), result.stderr)
@@ -269,6 +291,7 @@ class InstallerTests(unittest.TestCase):
                 created = publish(latest=latest)
                 self.assertIn(f'release create v{version}', created)
                 self.assertIn('--latest', created)
+            self.assertTrue(publish(token='').startswith('owner release create'))
             draft = publish('--draft')
             self.assertIn('--draft', draft)
             self.assertNotIn('--latest', draft)
