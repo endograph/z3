@@ -68,7 +68,7 @@ import {
 } from "./signInService.testkit.ts";
 
 const layer = layerWith();
-it.live("only signs email challenges for configured origins, including hosted web callbacks", () =>
+it.live("only signs email challenges for configured origins, web clients and installed apps", () =>
   Effect.gen(function* () {
     yield* setUp;
     const enrollment = yield* Enrollment.Enrollment;
@@ -87,6 +87,25 @@ it.live("only signs email challenges for configured origins, including hosted we
       (yield* enrollment.challenge({ ...input, callback: "https://app.example.com/elsewhere" }))
         .attesterRequest,
     ).toBeUndefined();
+    for (const callback of ["z3://attest", "acme-desk://attest"]) {
+      const { attesterRequest } = yield* enrollment.challenge({ ...input, callback });
+      const claims = Buffer.from(attesterRequest!.split(".")[1]!, "base64url").toString();
+      expect(claims).toContain(`"callback":"${callback}"`);
+    }
+    for (const callback of [
+      "http://app.example.com/pair",
+      "https://user@app.example.com/pair",
+      "https://attest",
+      "javascript://attest",
+      "Acme-Desk://attest",
+      "acme-desk://attest/pair",
+      "acme-desk://user@attest",
+      "acme-desk://attest#x",
+    ])
+      expect(
+        (yield* enrollment.challenge({ ...input, callback })).attesterRequest,
+        callback,
+      ).toBeUndefined();
   }).pipe(Effect.scoped, Effect.provide(layerWith())),
 );
 const layerCommons = layerWith(layerCommonsDatabase);

@@ -283,6 +283,7 @@
     "b8f5efc6f1200574": "Parar de observar o tópico",
     "b90edc31b46e589c": "Só as pessoas que o proprietário adicionar. Este link permite a entrada de quem foi adicionado por chave pública. As demais precisam de um link do proprietário.",
     "b97b9ca915b7ea0d": [["count", "plural", { "one": ["Não é um endereço de e-mail: ", ["texts"]], "many": ["Não são endereços de e-mail: ", ["texts"]], "other": ["Não são endereços de e-mail: ", ["texts"]] }]],
+    "b995cb66c0a80a74": "O login por e-mail deste commons não consegue voltar para este app. O servidor dele pode ser antigo demais. Use um navegador ou peça ao proprietário para atualizá-lo.",
     "b9a47d330987596e": "Tentou receber uma branch para revisão",
     "b9f06d13e0301ae9": "Explorar",
     "bbb6e3338a1287d6": "Chaves públicas",

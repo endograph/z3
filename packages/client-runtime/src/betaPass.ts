@@ -9,7 +9,6 @@ import {
   BETA_PASS_APP_AUDIENCE,
   BETA_PASS_COMMONS_AUDIENCE,
   BETA_PASS_HEADER,
-  BETA_PASS_NATIVE_CALLBACK,
   BETA_PASS_PATH,
   BETA_PASS_PROOF_HEADER,
   BETA_RENEWAL_ABSOLUTE_SECONDS,
@@ -19,6 +18,7 @@ import {
   readBetaPass,
   type BetaPassClaims,
 } from "@t3tools/shared/betaPass";
+import { SIGN_IN_CALLBACK } from "@t3tools/shared/signInCallback";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Option from "effect/Option";
@@ -456,7 +456,7 @@ export function makeBetaPass(options: BetaPassOptions): BetaPass {
     },
     acceptCallback: (url) => {
       const [address, fragment] = url.split("#", 2);
-      if (address !== BETA_PASS_NATIVE_CALLBACK || fragment === undefined) return undefined;
+      if (address !== SIGN_IN_CALLBACK || fragment === undefined) return undefined;
       const params = new URLSearchParams(fragment);
       return params.has("pass") ? accept(params).catch(() => false) : undefined;
     },

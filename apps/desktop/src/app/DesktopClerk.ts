@@ -19,6 +19,7 @@ import { m } from "../i18n/messages.ts";
 import { providerAuthReturnUrl } from "@t3tools/shared/providerAuthReturnUrl";
 import { promptLinkAppPath } from "@t3tools/shared/promptLinks";
 import { readPairingAppLink } from "@t3tools/shared/remote";
+import { SIGN_IN_CALLBACK } from "@t3tools/shared/signInCallback";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { isExecutableFileWithNode } from "@t3tools/shared/shell";
 import { clerkFrontendApiHostnameFromPublishableKey } from "@t3tools/shared/relayAuth";
@@ -333,12 +334,12 @@ export const make = Effect.gen(function* () {
       const openAppLink = (value: string | undefined) => {
         if (
           !value ||
-          (!/^(?:z3|t3code):\/\/attest#/u.test(value) &&
+          (!value.startsWith(`${SIGN_IN_CALLBACK}#`) &&
             promptLinkAppPath(value) === null &&
             readPairingAppLink(value) === null)
         )
           return false;
-        void runPromise(webLinks.receive(value.replace(/^t3code:\/\/attest#/u, "z3://attest#")));
+        void runPromise(webLinks.receive(value));
         return true;
       };
       const args = yield* HostProcess.Arguments;

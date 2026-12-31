@@ -14,6 +14,7 @@ import {
 } from "@t3tools/shared/emailAttestation";
 import { hostKeyThumbprint } from "@t3tools/shared/hostRequest";
 import { isThreadInviteToken } from "@t3tools/shared/remote";
+import { isAppSignInCallback } from "@t3tools/shared/signInCallback";
 import { verifyMemberChallenge } from "@t3tools/shared/memberIdentity";
 import { readRelayJwtKeyId } from "@t3tools/shared/relayJwt";
 import * as Context from "effect/Context";
@@ -69,9 +70,10 @@ export const pemToBase64UrlSpki = (pem: string): string | undefined => {
   return Result.isSuccess(der) ? Base64Url.encode(der.success) : undefined;
 };
 
-// The Worker additionally requires an explicit CALLBACKS entry for a hosted web client.
+// Any app, or the /pair page of any site. This only checks the shape: the Worker refuses a site that is
+// not this commons's own and any app but Z3, unless its CALLBACKS lists them.
 const isSafeAttesterCallback = (callback: string): boolean => {
-  if (callback === "z3://attest") return true;
+  if (isAppSignInCallback(callback)) return true;
   const parsed = URL.parse(callback);
   return parsed?.protocol === "https:" && callback === `${parsed.origin}/pair`;
 };
