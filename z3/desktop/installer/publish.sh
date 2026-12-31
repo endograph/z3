@@ -10,13 +10,14 @@ notes="${2:?$usage}"
 grep -q '[^[:space:]]' "$notes" || { echo "$notes is empty" >&2; exit 2; }
 notes="$(cat "$notes")"
 config="$(dirname "$0")/../../brand/config.mjs"
+[ "$(node "$config" publisher)" = github ] || {
+  echo "This brand uses a public HTTPS feed. Refusing to publish it to GitHub." >&2
+  exit 1
+}
 repository="$(node "$config" repository)"
 name="$(node "$config" name)"
 artifact="$(node "$config" artifact)"
 notice="$(node "$config" notice)"
-# gh may be signed in to several accounts, and only the owner's can publish here.
-GH_TOKEN="${GH_TOKEN:-$(gh auth token -u "${repository%/*}")}"
-export GH_TOKEN
 verify="$(cd "$(dirname "$0")/../../server" && pwd)/verify.mjs"
 cd "$folder"
 shasum -a 256 --check --quiet SHA256SUMS
@@ -39,6 +40,9 @@ for zip in "$artifact-$version-"*.zip; do
   done
   rm -rf "$app"
 done
+# gh may be signed in to several accounts, and only the owner's can publish here.
+GH_TOKEN="${GH_TOKEN:-$(gh auth token -u "${repository%/*}")}"
+export GH_TOKEN
 case "$(gh api "repos/$repository/compare/main...$commit" --jq .status || true)" in
   identical|behind) ;;
   *) echo "$commit is not on GitHub's main; push it first" >&2; exit 1 ;;

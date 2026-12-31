@@ -14,6 +14,7 @@ import * as NodeUtil from "node:util";
 import {
   APP_ID,
   AUTOMATION_EMAIL,
+  DESKTOP_FEED,
   DIGEST,
   FAVICONS,
   FEATURES,
@@ -426,6 +427,48 @@ export async function brand(
   if (folders.includes("apps/web")) await writeWebIcons(tree);
 
   if (target === "mobile") writePhoneIcons(tree);
+
+  if (DESKTOP_FEED) {
+    // The shared download page serves the menu, recovery screen, sidebar and web app.
+    replaceOnce(
+      tree,
+      DISTRIBUTION,
+      "`https://github.com/${distribution.repository}/releases`",
+      () => JSON.stringify(DESKTOP_FEED),
+    );
+    if (folders.includes("apps/web")) {
+      // A generic feed has a download page, with no per-version GitHub tags.
+      const updates = "apps/web/src/components/desktopUpdate.logic.ts";
+      replaceOnce(
+        tree,
+        updates,
+        "import { distribution }",
+        "import { distribution, distributionReleasesUrl }",
+      );
+      replaceOnce(
+        tree,
+        updates,
+        "return `https://github.com/${releaseRepository}/releases`;",
+        "return distributionReleasesUrl ?? `https://github.com/${releaseRepository}/releases`;",
+      );
+      replaceOnce(
+        tree,
+        updates,
+        "`${desktopReleaseRepositoryUrl(repository)}/tag/v${encodeURIComponent(normalizedVersion)}`",
+        "desktopReleaseRepositoryUrl(repository)",
+      );
+    }
+    if (target === "installer") {
+      // Pin latest explicitly: electron-builder otherwise infers "z3" from the version.
+      const feed = { provider: "generic", url: DESKTOP_FEED, channel: "latest" };
+      replaceOnce(
+        tree,
+        "scripts/build-desktop-artifact.ts",
+        "const publishConfig = yield* resolveGitHubPublishConfig(updateChannel);",
+        () => `const publishConfig = mockUpdates ? undefined : ${JSON.stringify(feed)};`,
+      );
+    }
+  }
 
   // Written last, so the notice keeps T3 Code's name.
   const distribution = {

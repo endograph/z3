@@ -11,7 +11,7 @@ import * as NodeUtil from "node:util";
 import { checkRelease } from "../../server/release.mjs";
 import { brand } from "../../brand/brand.mjs";
 import { check } from "../../brand/check.mjs";
-import { ARTIFACT, NAME, REPOSITORY, LINK_SCHEME } from "../../brand/config.mjs";
+import { ARTIFACT, DESKTOP_FEED, NAME, REPOSITORY, LINK_SCHEME } from "../../brand/config.mjs";
 import { BETA_NAMES, inspect, savedValues } from "./inspect.mjs";
 import { checkVersion, newVersion, upstreamVersionOf } from "./version.mjs";
 
@@ -79,7 +79,9 @@ const env = {
     NodePath.join(NodeOS.homedir(), ".cargo/bin"),
     "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
   ].join(":"),
-  ...(options["test-feed-port"] ? {} : { T3CODE_DESKTOP_UPDATE_REPOSITORY: REPOSITORY }),
+  ...(options["test-feed-port"] || DESKTOP_FEED
+    ? {}
+    : { T3CODE_DESKTOP_UPDATE_REPOSITORY: REPOSITORY }),
 };
 const saved = savedValues(repo);
 for (const name of BETA_NAMES) {
@@ -147,6 +149,7 @@ for (const [index, arch] of options.arch.entries()) {
     repo,
     version,
     signed: options.signed,
+    feedUrl: options["test-feed-port"] ? undefined : DESKTOP_FEED,
     notarized: options.signed && Boolean(env.APPLE_KEYCHAIN_PROFILE),
   });
   for (const name of NodeFS.readdirSync(folder)) {
@@ -154,7 +157,7 @@ for (const [index, arch] of options.arch.entries()) {
     NodeFS.copyFileSync(NodePath.join(folder, name), NodePath.join(out, name));
   }
 }
-// electron-builder names the manifest of a generic feed after the version's suffix.
+// The local mock feed alone takes its channel from the version suffix.
 const manifest = options["test-feed-port"] ? "z3-mac.yml" : "latest-mac.yml";
 const manifests = options.arch.map((arch) => NodePath.join(work, "out", arch, manifest));
 NodeFS.copyFileSync(manifests[0], NodePath.join(out, "latest-mac.yml"));

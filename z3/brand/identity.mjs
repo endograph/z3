@@ -5,6 +5,7 @@ import {
   IS_DEFAULT,
   IOS_ID,
   LINK_SCHEME,
+  MAC_DOWNLOAD,
   NAME,
   REPOSITORY,
   TESTFLIGHT_URL,
@@ -12,7 +13,6 @@ import {
 } from "./config.mjs";
 
 const privacy = `https://github.com/${REPOSITORY}/blob/main/PRIVACY.md`;
-const download = `https://github.com/${REPOSITORY}/releases/latest/download/${ARTIFACT}-arm64.dmg`;
 
 export function brandIdentity(file, text) {
   const replace = (from, to) => {
@@ -28,7 +28,7 @@ export function brandIdentity(file, text) {
       break;
     case "apps/web/src/components/multiplayer/z3App.ts":
       replace(/COMMONS_APP_NAME = "[^"]+"/u, `COMMONS_APP_NAME = "${NAME}"`);
-      replace(/url: "[^"]+\.dmg"/u, `url: "${download}"`);
+      replace(/url: "[^"]+\.dmg"/u, () => `url: "${MAC_DOWNLOAD}"`);
       replace(
         /(COMMONS_TESTFLIGHT_URL: string \| null = ).*;/u,
         `$1${JSON.stringify(TESTFLIGHT_URL)};`,
