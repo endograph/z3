@@ -101,7 +101,7 @@ before the usual Mac, server or phone commands. Use the same folder through sign
 
 - Choose a name, wordmark, GitHub `owner/repo`, automation email, reverse-DNS app and iOS IDs,
   and a lowercase link scheme such as `acme-desk` without `://`. The scheme names the Mac profile,
-  home folders and service. Keep it and the IDs stable. The notice about T3 Tools is automatic.
+  home folders and service, and has at most 40 characters. Keep it and the IDs stable. The notice about T3 Tools is automatic.
 - Use HTTPS links or `null` for the stores and TestFlight. For a separate TestFlight ID add
   `testFlightBundleId`. Z3 keeps its existing phone build settings. Keep the feature lists unless
   you also provide the services those features require.
@@ -112,7 +112,8 @@ before the usual Mac, server or phone commands. Use the same folder through sign
   Run `node z3/brand/config.mjs digest` to validate the folder.
 
 The step writes the distribution record, adjusts static links and replaces the artwork. It keeps
-the original wire protocol, version track and attestation callback. `rename.mjs` preserves T3
+the original wire protocol and version track. Email sign-ins return to the app at `<scheme>://attest`,
+which the sign-in service [has to allow](../../infra/relay/email-attester.md#allow-another-app). `rename.mjs` preserves T3
 service names. `check.mjs` checks the built app for upstream names and icons.
 The builder uses this checkout's branding scripts and includes the folder contents in the cache keys.
 After changing the folder, run phone preparation again or start a TestFlight archive from a clean tree.

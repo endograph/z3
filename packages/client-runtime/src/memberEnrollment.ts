@@ -16,6 +16,11 @@ import {
   type EnrollmentBinding,
 } from "@t3tools/shared/memberIdentity";
 import { COMMONS_SIGN_IN_CODE, isThreadInviteToken } from "@t3tools/shared/remote";
+import {
+  isAppSignInCallback,
+  SIGN_IN_CALLBACK,
+  Z3_SIGN_IN_CALLBACK,
+} from "@t3tools/shared/signInCallback";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
@@ -99,7 +104,7 @@ export class MemberDevice extends Context.Service<
 
 const callbacks = new Map<string, (url: string) => void>();
 export function acceptMemberCallback(value: string) {
-  if (!value.startsWith("z3://attest#")) return false;
+  if (!value.startsWith(`${SIGN_IN_CALLBACK}#`)) return false;
   const nonce = new URLSearchParams(new URL(value).hash.slice(1)).get("nonce");
   if (nonce) callbacks.get(nonce)?.(value);
   return true;
@@ -132,13 +137,24 @@ export function openMemberCallback(
 
 export class MemberEnrollmentError extends Schema.TaggedError<MemberEnrollmentError>()(
   "MemberEnrollmentError",
-  {},
+  { reason: Schema.optionalKey(Schema.Literal("app_not_accepted")) },
 ) {}
 const decodeChallenge = Schema.decodeUnknownEffect(MemberChallenge);
 const decodeResult = Schema.decodeUnknownEffect(MemberEnrollResponse);
 const needsFactor = Schema.is(MemberFactorRequired);
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
-const invalid = () => new MemberEnrollmentError();
+const invalid = () => new MemberEnrollmentError({});
+const isEnrollmentError = Schema.is(MemberEnrollmentError);
+const asEnrollmentError = (error: unknown) => (isEnrollmentError(error) ? error : invalid());
+
+/** Servers from before any app but Z3 could sign in leave the request out and say nothing else. */
+const withoutEmail = ({ attesterUrl, attesterRequest }: MemberChallenge, callback: string) =>
+  attesterUrl !== undefined &&
+  attesterRequest === undefined &&
+  isAppSignInCallback(callback) &&
+  callback !== Z3_SIGN_IN_CALLBACK
+    ? new MemberEnrollmentError({ reason: "app_not_accepted" })
+    : invalid();
 
 interface Conversation {
   readonly baseUrl: string;
@@ -230,15 +246,15 @@ const confirmEmail = Effect.fnUntraced(function* (
   jkt: string,
 ) {
   const { device } = input;
-  const attesterUrl = challenge.attesterUrl ?? "";
+  const { attesterUrl = "", attesterRequest } = challenge;
+  if (attesterRequest === undefined) return yield* withoutEmail(challenge, device.callback);
   if (
     !/^https:\/\/[^/?#@\\\s]+\/attest$/u.test(attesterUrl) ||
-    !challenge.attesterRequest ||
-    !isOwnRequest(challenge.attesterRequest, challenge, device.callback, jkt)
+    !isOwnRequest(attesterRequest, challenge, device.callback, jkt)
   )
     return yield* invalid();
   const url = yield* Effect.try({ try: () => new URL(attesterUrl), catch: invalid });
-  url.search = new URLSearchParams({ req: challenge.attesterRequest }).toString();
+  url.search = new URLSearchParams({ req: attesterRequest }).toString();
   let response = input.resume?.response;
   if (response === undefined) {
     const service = { name: shownName(challenge.attesterName), host: url.host };
@@ -287,7 +303,7 @@ export const confirmMemberEmail = Effect.fn("MemberEnrollment.confirm")(function
     authorize ? "omit" : "same-origin",
   );
   if (result.status !== 200) return yield* invalid();
-}, Effect.mapError(invalid));
+}, Effect.mapError(asEnrollmentError));
 
 export const enrollMember = Effect.fn("MemberEnrollment.enroll")(function* (
   input: Conversation & {
@@ -337,11 +353,13 @@ export const enrollMember = Effect.fn("MemberEnrollment.enroll")(function* (
         challenge.attesterUrl !== undefined &&
         challenge.attesterRequest !== undefined;
       if (!canFallbackToEmail && (!needsFactor(result.data) || result.data.required !== "email"))
-        return yield* invalid();
+        return yield* code === COMMONS_SIGN_IN_CODE
+          ? withoutEmail(challenge, device.callback)
+          : invalid();
     }
   }
   if (!dpopJkt) return yield* invalid();
   const result = yield* submit(yield* confirmEmail(input, challenge, dpopJkt));
   if (result.status !== 200) return yield* invalid();
   return yield* decodeResult(result.data);
-}, Effect.mapError(invalid));
+}, Effect.mapError(asEnrollmentError));

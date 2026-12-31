@@ -63,12 +63,6 @@ export function brandIdentity(file, text) {
     case "apps/mobile-nitro/src/connection/memberDevice.ts":
       replace(/"Z3-/gu, `"${ARTIFACT}-`);
       break;
-    case "apps/desktop/src/app/DesktopClerk.ts":
-      // Keep the attester's wire callback inside the app.
-      if (IS_DEFAULT) break;
-      replace("(?:z3|t3code)", `(?:${LINK_SCHEME}|t3code)`);
-      replace("replace(/^t3code:", `replace(/^(?:${LINK_SCHEME}|t3code):`);
-      break;
     case "packages/shared/src/remote.ts":
     case "packages/shared/src/promptLinks.ts":
     case "packages/shared/src/destinationLinks.ts":

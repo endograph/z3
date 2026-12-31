@@ -363,6 +363,7 @@
     "b8f5efc6f1200574": "Unwatch thread",
     "b90edc31b46e589c": "Only people the owner adds. This link lets in those added by public key. Everyone else needs a link from the owner.",
     "b97b9ca915b7ea0d": [["count", "plural", { "one": ["Not an email address: ", ["texts"]], "other": ["Not email addresses: ", ["texts"]] }]],
+    "b995cb66c0a80a74": "The email sign-in of this commons can’t return to this app. Its server may be too old. Use a browser, or ask the owner to update it.",
     "b9a47d330987596e": "Tried to receive a branch for review",
     "b9a76837f247181c": "No active threads",
     "b9b1d093c517692a": "Agent",

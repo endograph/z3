@@ -48,7 +48,7 @@ class InstallerTests(unittest.TestCase):
             (folder / 'app-icon.icon/Assets/.DS_Store').touch()
             self.assertEqual(check().stdout, digest.stdout)
             schemes = ('z3', 'bad://', 't3code', 't3code-dev', 't3codeother', 'ssh', 'config', 'cache',
-                       'http', 'file', 'mailto')
+                       'http', 'file', 'mailto', 'matrix', 'ms-acme', 'a' * 41)
             for key, value in [*(('linkScheme', scheme) for scheme in schemes), ('appId', 'codes.foxnet.z3'),
                                ('iosBundleId', 'dev.foxnet.z3'), ('appId', 'bad..id'), ('name', ''),
                                ('desktopReleaseUrl', 'http://example.invalid'),
@@ -128,6 +128,11 @@ class InstallerTests(unittest.TestCase):
             self.assertIn('".acme-desk"', read('apps/server/src/os-jank.ts'))
             self.assertIn('acme-desk-mark.svg', read('apps/web/index.html'))
             self.assertIn('Acme', read('apps/web/public/acme-desk-mark-small.svg'))
+            callback = subprocess.run(
+                ['node', '--input-type=module', '-e', 'import { SIGN_IN_CALLBACK } from '
+                 f"{json.dumps(str(tree / 'packages/shared/src/signInCallback.ts'))}; console.log(SIGN_IN_CALLBACK)"],
+                capture_output=True, text=True, check=True)
+            self.assertEqual(callback.stdout.strip(), 'acme-desk://attest')
             links = read('apps/web/src/components/multiplayer/z3App.ts')
             self.assertIn(f'{base}/Acme-Desk-arm64.dmg', links)
             self.assertIn(f'distribution && "{base}/"', record)
@@ -160,10 +165,10 @@ class InstallerTests(unittest.TestCase):
             self.check_brand_sources(tree, ('apps/mobile', 'apps/mobile-nitro/src', 'packages'))
 
     def check_brand_sources(self, tree, roots):
-        # Prose and translation catalogs have their own pass. The attester's callback, stored
-        # keys, version track, archive protocol and onz3.app service keep their wire names.
+        # Prose and translation catalogs have their own pass. Stored keys, the version
+        # track, archive protocol and onz3.app service keep their wire names.
         leftover = re.compile(r'endograph/z3|4YENB7yH|foxnet\.z3|@z3\.invalid|[/.]z3-mark.*svg|'
-                              r'\bz3://(?!attest)|\bz3[|]|[|]z3\)|"z3:"|["`]Z3["`]|Z3-arm64|'
+                              r'\bz3://|\bz3[|]|[|]z3\)|"z3:"|["`]Z3["`]|Z3-arm64|'
                               r'(?<!foxnet/)\.z3(?:/|")|(?:scheme|WORDMARK|product)[: =]+"z3"')
         for root in roots:
             for file in (tree / root).rglob('*'):

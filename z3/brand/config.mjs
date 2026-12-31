@@ -3,6 +3,8 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
+import { isAppSignInCallback } from "../../packages/shared/src/signInCallback.ts";
+
 const defaults = NodePath.resolve(import.meta.dirname, "../../assets/foxnet/z3");
 export const DIRECTORY = NodeFS.realpathSync(process.env.Z3_BRANDING_DIR ?? defaults);
 export const IS_DEFAULT = DIRECTORY === NodeFS.realpathSync(defaults);
@@ -60,12 +62,14 @@ check(matches(REPOSITORY, /^[\w-]+\/[\w-][\w.-]*$/u), "repository (owner/repo)")
 // A link scheme is also the standalone server's dot-folder in the user's home.
 const reservedSchemes = new Set(
   `t3 t3nitro ssh config cache local git gnupg aws azure kube docker npm cargo rustup vscode
-   codex claude gemini trash gitconfig gcloud mozilla java pki fonts profile zshrc bashrc
-   http https file ftp ftps sftp ws wss mailto tel sms facetime facetime-audio itms itms-apps
-   itms-services webcal maps data javascript about blob smb vnc news telnet urn`.split(/\s+/u),
+   codex claude gemini trash gitconfig gcloud mozilla java pki fonts profile zshrc bashrc`.split(
+    /\s+/u,
+  ),
 );
 check(
-  matches(LINK_SCHEME, /^[a-z][a-z0-9-]*$/u) &&
+  typeof LINK_SCHEME === "string" &&
+    // Otherwise no server or sign-in service would send anyone back to the app.
+    isAppSignInCallback(`${LINK_SCHEME}://attest`) &&
     !LINK_SCHEME.startsWith("t3code") &&
     !reservedSchemes.has(LINK_SCHEME),
   "linkScheme",
