@@ -41,6 +41,7 @@ import * as ManagedLimits from "../policy/managedLimits.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import type * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
+import { isSignInRequired } from "../peer/linkAdmission.ts";
 import * as PayloadSigner from "./PayloadSigner.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
@@ -678,7 +679,9 @@ export const layerMcpClientAuthenticator = Layer.effect(
               (EnvironmentAuth.isServerAuthCredentialError(error)
                 ? Effect.void
                 : Effect.logWarning("MCP client authentication failed.", { cause: error })
-              ).pipe(Effect.as(undefined)),
+              ).pipe(
+                Effect.as(isSignInRequired(error) ? ("sign-in-required" as const) : undefined),
+              ),
             ),
           );
         },

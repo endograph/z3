@@ -17,6 +17,26 @@ export function isCommons(databasePath: string): boolean {
   }
 }
 
+/** Who signs people in to this commons, if its owner chose a service. Set with the commons, for good. */
+export function readOwnSignIn(
+  databasePath: string,
+): { readonly issuer: string; readonly clientId: string } | undefined {
+  try {
+    const db = new NodeSqlite.DatabaseSync(databasePath, { readOnly: true, timeout: 5_000 });
+    try {
+      const row = db.prepare("SELECT issuer, client_id FROM shared_sign_in").get();
+      return typeof row?.issuer === "string" && typeof row.client_id === "string"
+        ? { issuer: row.issuer, clientId: row.client_id }
+        : undefined;
+    } finally {
+      db.close();
+    }
+  } catch {
+    // No database yet, or one from before this.
+    return undefined;
+  }
+}
+
 /** The HTTPS address people open this commons at, if its owner named one. */
 export function readPublicOrigin(databasePath: string): string | undefined {
   try {

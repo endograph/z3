@@ -1,3 +1,4 @@
+import type { AuthAccessTokenResult } from "@t3tools/contracts/auth";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { DesktopSshEnvironmentTargetSchema } from "@t3tools/contracts/ipc";
 import * as Option from "effect/Option";
@@ -77,8 +78,21 @@ export class DpopConnectionCredential extends Schema.TaggedClass<DpopConnectionC
   {
     accessToken: Schema.String,
     expiresAtEpochMs: Schema.Number,
+    /** The session ends with this token, so nothing is left to renew. */
+    isLast: Schema.optionalKey(Schema.Boolean),
   },
-) {}
+) {
+  static from(access: AuthAccessTokenResult, now: number) {
+    const { access_token, expires_in, session_expires_in } = access;
+    return new DpopConnectionCredential({
+      accessToken: access_token,
+      expiresAtEpochMs: now + expires_in * 1_000,
+      ...(session_expires_in !== undefined && expires_in >= session_expires_in
+        ? { isLast: true }
+        : {}),
+    });
+  }
+}
 
 export const ConnectionCredential = Schema.Union([
   BearerConnectionCredential,

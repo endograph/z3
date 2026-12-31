@@ -119,6 +119,12 @@ const makeIssuer = Effect.gen(function* () {
         message: "This link cannot issue that pairing.",
       });
     }
+    if (memberDevice && sharedStore.ownSignIn() !== undefined) {
+      return yield* new PeerClientPairingRefused({
+        reason: "policy",
+        message: "Each device signs in to this commons for itself. Open its join link there.",
+      });
+    }
     const via = caller.label.startsWith(PeerLinks.LINK_CLIENT_NAME_PREFIX)
       ? caller.label.slice(PeerLinks.LINK_CLIENT_NAME_PREFIX.length)
       : caller.label;

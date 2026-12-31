@@ -235,6 +235,11 @@ export function linkPersonalHubOnJoin(input: {
       const presentation = input.registry.get(input.presentationAtom(input.sharedId));
       if (presentation?.connection.phase !== "connected" || presentation.serverConfig === null)
         return;
+      // Each device signs in there for itself.
+      if (presentation.serverConfig.environment.ownSignIn) {
+        finish(null);
+        return;
+      }
       if (presentation.serverConfig.environment.capabilities.commonsEnrollment !== true) {
         finish({ kind: "unsupported" });
         return;

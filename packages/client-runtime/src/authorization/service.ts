@@ -20,6 +20,7 @@ import {
   mapManagedRelayError,
   mapRemoteDpopEnvironmentError,
   mapRemoteEnvironmentError,
+  orSignInRequired,
 } from "../connection/errors.ts";
 import { DpopConnectionCredential } from "../connection/catalog.ts";
 import * as ConnectionCredentialStore from "../connection/credentialStore.ts";
@@ -308,7 +309,9 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
                 clientMetadata: presentation.metadata,
                 connectionMethod: input.connectionMethod,
               }).pipe(
-                Effect.mapError(mapRemoteEnvironmentError),
+                Effect.mapError((error) =>
+                  orSignInRequired(descriptor)(mapRemoteEnvironmentError(error)),
+                ),
                 Effect.provideService(HttpClient.HttpClient, httpClient),
               ),
             };
@@ -834,7 +837,7 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
         const now = yield* Clock.currentTimeMillis;
         if (
           current.accessToken !== rejectedAccessToken &&
-          current.expiresAtEpochMs - DPOP_ACCESS_TOKEN_REFRESH_SKEW_MS > now
+          current.expiresAtEpochMs - (current.isLast ? 0 : DPOP_ACCESS_TOKEN_REFRESH_SKEW_MS) > now
         ) {
           return current;
         }
@@ -858,10 +861,7 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
           Effect.provideService(HttpClient.HttpClient, httpClient),
           Effect.withSpan("environment.authorization.directRenewal"),
         );
-        const renewed = new DpopConnectionCredential({
-          accessToken: access.access_token,
-          expiresAtEpochMs: (yield* Clock.currentTimeMillis) + access.expires_in * 1_000,
-        });
+        const renewed = DpopConnectionCredential.from(access, yield* Clock.currentTimeMillis);
         yield* credentials.put(connection.connectionId, renewed);
         return renewed;
       }),
@@ -905,7 +905,10 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
           clientMetadata: presentation.metadata,
           connectionMethod: "direct",
         }).pipe(Effect.provideService(HttpClient.HttpClient, httpClient), Effect.result);
-      let credential = yield* directDpopToken(connection);
+      const orAskToSignIn = orSignInRequired(descriptor);
+      const readToken = (rejectedAccessToken?: string) =>
+        directDpopToken(connection, rejectedAccessToken).pipe(Effect.mapError(orAskToSignIn));
+      let credential = yield* readToken();
       let socket = yield* openSocket(credential);
       // A token the host refuses before its expiry, such as after a clock jump, renews once.
       if (
@@ -916,14 +919,14 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
         socket.failure.credentialFailureReason !== "session_revoked" &&
         socket.failure.dpopFailureReason === undefined
       ) {
-        credential = yield* directDpopToken(connection, credential.accessToken);
+        credential = yield* readToken(credential.accessToken);
         socket = yield* openSocket(credential);
       }
       if (Result.isFailure(socket)) {
         const failure = socket.failure;
         return yield* failure._tag === "ConnectionBlockedError"
           ? failure
-          : mapRemoteDpopEnvironmentError(failure, "direct");
+          : orAskToSignIn(mapRemoteDpopEnvironmentError(failure, "direct"));
       }
       return {
         environmentId: descriptor.environmentId,
@@ -1095,13 +1098,17 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
         const renewed = yield* (
           direct === undefined
             ? getDpopToken(input).pipe(Effect.map(({ token }) => token.expiresAtEpochMs))
-            : directDpopToken(direct).pipe(Effect.map((credential) => credential.expiresAtEpochMs))
+            : directDpopToken(direct).pipe(
+                Effect.map(({ expiresAtEpochMs, isLast }) => (isLast ? null : expiresAtEpochMs)),
+              )
         ).pipe(
           Effect.withSpan("environment.authorization.renewSocket"),
           withRelayClientTracing,
           // A relay blip retries until expiry; a blocked credential ends the loop.
           Effect.catchTags({ ConnectionTransientError: () => Effect.succeed(expiresAtEpochMs) }),
         );
+        // The sign-in ends with this token, and the server closes the socket then.
+        if (renewed === null) return;
         expiresAtEpochMs = Math.max(expiresAtEpochMs, renewed);
         now = yield* Clock.currentTimeMillis;
       }

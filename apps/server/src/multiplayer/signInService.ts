@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Jwk from "effect/jose/Jwk";
 
 import { AdmissionDenied } from "./grants.ts";
+import type { MultiplayerStore } from "./MultiplayerStore.ts";
 
 declare const __T3CODE_BUILD_BETA_PASS_ISSUER__: string | undefined;
 declare const __T3CODE_BUILD_BETA_PASS_PUBLIC_KEYS__: string | undefined;
@@ -65,6 +66,10 @@ export const emailAttesters = Effect.gen(function* () {
     })),
   );
 });
+
+/** The same for a running server. None where the service its owner chose signs people in. */
+export const emailAttestersOf = (store: MultiplayerStore["Service"]) =>
+  store.ownSignIn() === undefined ? emailAttesters : Effect.succeed([]);
 
 /** What people are told this service is called, next to its host. Empty without a name. */
 export const signInServiceName = Config.String("T3CODE_EMAIL_ATTESTER_NAME").pipe(

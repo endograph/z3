@@ -49,6 +49,15 @@ export const confirmEnvironmentEmail = createRuntimeCommand(connectionAtomRuntim
     ),
 });
 
+export const signInAgain = createRuntimeCommand(connectionAtomRuntime, {
+  label: "web:connection:sign-in-again",
+  concurrency: { mode: "singleFlight", key: (environmentId: EnvironmentId) => environmentId },
+  execute: (environmentId: EnvironmentId) =>
+    ConnectionOnboarding.ConnectionOnboarding.pipe(
+      Effect.flatMap((onboarding) => onboarding.signInAgain(environmentId)),
+    ),
+});
+
 export const reachesEnvironment = createRuntimeCommand(connectionAtomRuntime, {
   label: "web:connection:reaches-environment",
   execute: (input: { readonly host: string; readonly environmentId: EnvironmentId }) =>

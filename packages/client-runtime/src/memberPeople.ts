@@ -81,7 +81,12 @@ export function isMemberLinkUsed(people: MultiplayerPeople, link: NewMemberLink)
 /** Whether a link only opens sign-in, and the invited email or key is what lets someone in. */
 export const isSignInLink = (token: string) => token === "" || token.startsWith("z3m_");
 
-export function memberLinkDescription(link: Pick<MemberLink, "access" | "enrollDevices">, m: M) {
+/** `ownSignIn`: in a commons with its own sign-in service, where a link adds no devices. */
+export function memberLinkDescription(
+  link: Pick<MemberLink, "access" | "enrollDevices">,
+  m: M,
+  ownSignIn = false,
+) {
   const levels = {
     "approval-required": msg("Supervised"),
     "full-access": msg("Full access"),
@@ -89,6 +94,7 @@ export function memberLinkDescription(link: Pick<MemberLink, "access" | "enrollD
     "auto-accept-edits": msg("Auto-accept edits"),
     auto: msg("Auto"),
   };
+  if (ownSignIn) return m(levels[link.access]);
   return [
     m(levels[link.access]),
     m(link.enrollDevices ? msg("Adds devices automatically") : msg("Automatic enrollment off")),

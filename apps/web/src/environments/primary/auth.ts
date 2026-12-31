@@ -4,6 +4,7 @@ import {
   thrownErrorMessage,
 } from "@t3tools/client-runtime/errors";
 import { memberPairingUrl } from "@t3tools/client-runtime/member-link";
+import { isEnrollmentCode } from "@t3tools/client-runtime/member-enrollment";
 import type { AuthBrowserSessionResult, AuthSessionState } from "@t3tools/contracts/auth";
 import {
   EnvironmentHttpCommonError,
@@ -28,7 +29,11 @@ import {
 
 import { PrimaryEnvironmentHttpClient } from "./httpClient";
 import { readDesktopPrimaryBearerToken } from "./desktopAuth";
-import { holdSignInDestination, readSignInDestination } from "../../signInDestination";
+import {
+  holdSignInDestination,
+  holdSignInPage,
+  readSignInDestination,
+} from "../../signInDestination";
 import { isConfirmingEmail } from "../../cloud/memberDevice";
 import { runPrimaryHttp } from "../../lib/runtime";
 import { multiplayerMemory } from "../../multiplayerMemory";
@@ -144,6 +149,10 @@ export interface CommonsLink {
   readonly url: string;
   /** This browser joined before, so a used link still has somewhere to go. */
   readonly joined: boolean;
+  /** People sign in at the service this commons's owner chose. */
+  readonly ownSignIn?: boolean;
+  /** The page is no invitation: it needs a sign-in, or its last one has ended. */
+  readonly signedOut?: boolean;
   /** The page they were going to when they had to sign in first. */
   readonly destination?: LinkDestination;
 }
@@ -385,18 +394,24 @@ async function readWaitingLink(): Promise<{
       path === COMMONS_LINK_PATH ||
       (path === "/pair" && (url.searchParams.get("join") === "1" || isMarkedCommonsLink(url)));
     if (!wantsJoin) return null;
-    const { commons, label: name } = await fetchEnvironmentDescriptor();
+    const { commons, label: name, ownSignIn = false } = await fetchEnvironmentDescriptor();
     return commons === true || isMarkedCommonsLink(url)
       ? {
           commons: {
             name,
+            ownSignIn,
             token: COMMONS_SIGN_IN_CODE,
             url: new URL(COMMONS_LINK_PATH, url.origin).href,
           },
         }
       : null;
   }
-  const { commons, label: name } = await fetchEnvironmentDescriptor();
+  const { commons, label: name, ownSignIn = false } = await fetchEnvironmentDescriptor();
+  // An older invitation says nothing there: the sign-in alone tells who may come in.
+  if (ownSignIn && isEnrollmentCode(token)) {
+    const link = new URL(COMMONS_LINK_PATH, url.origin).href;
+    return { commons: { name, token: COMMONS_SIGN_IN_CODE, url: link, ownSignIn } };
+  }
   if (isThreadInviteToken(token)) {
     return { threadInvite: { name, token, url: buildThreadInviteUrl(url.origin, token) } };
   }
@@ -415,12 +430,21 @@ const hadOnlyInvitations = () =>
 /** Someone signed out who followed a plain link into a commons signs in there, as `/join` does. */
 async function readCommonsDestination(): Promise<CommonsLink | null> {
   const destination = readSignInDestination();
-  if (destination === null) return null;
-  const { commons, label: name } = await fetchEnvironmentDescriptor();
+  const descriptor = await fetchEnvironmentDescriptor().catch((error: unknown) => {
+    if (destination === null) return null;
+    throw error;
+  });
+  if (descriptor === null) return null;
+  const { commons, label: name, ownSignIn = false } = descriptor;
   const url = new URL(COMMONS_LINK_PATH, window.location.origin).href;
-  return commons === true
-    ? { name, token: COMMONS_SIGN_IN_CODE, url, joined: false, destination }
-    : null;
+  const link = { name, token: COMMONS_SIGN_IN_CODE, url, joined: false };
+  // Nothing but its sign-in lets a browser into such a commons, wherever they were going.
+  if (ownSignIn) {
+    const path = readPagePath();
+    if (path !== "/pair") holdSignInPage(path);
+    return { ...link, ownSignIn, signedOut: true, ...(destination ? { destination } : {}) };
+  }
+  return commons === true && destination !== null ? { ...link, destination } : null;
 }
 
 async function bootstrapServerAuth(urlCredential: string | null): Promise<ServerAuthGateState> {

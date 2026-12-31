@@ -322,6 +322,11 @@ export const ExecutionEnvironmentDescriptor = Schema.Struct({
   alwaysOn: Schema.optionalKey(Schema.Boolean),
   /** Only on a commons. Public, so that its links can wait for a choice before anyone signs in. */
   commons: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Only on a commons whose people sign in at a service its owner chose. Pairing codes, thread
+   * invitations, guest links and T3 Connect let nobody in there.
+   */
+  ownSignIn: Schema.optionalKey(Schema.Boolean),
   capabilities: ExecutionEnvironmentCapabilities,
 });
 export type ExecutionEnvironmentDescriptor = typeof ExecutionEnvironmentDescriptor.Type;

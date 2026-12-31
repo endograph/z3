@@ -56,7 +56,7 @@ import { SendLinkRows } from "../settings/access/PairingLinkDetails";
 import { MemberLink, MemberRow, PersonDetails, useCommons } from "./CommonsPeople";
 import { sharedPairingUrl } from "./pairingLinks";
 import { LocalOnly } from "./ShareThreadSheet";
-import { useMultiplayerAction } from "./useMultiplayer";
+import { useMultiplayerAction, useOwnSignIn } from "./useMultiplayer";
 
 type Commons = { readonly environmentId: EnvironmentId };
 type CommonsRoutes = {
@@ -116,6 +116,7 @@ function AccessPage({ route }: Page<"Access">) {
   const navigation = useSteps();
   const { people, label, connected } = useCommons(environmentId);
   const access = useAtomValue(multiplayerEnvironment.accessAtom(environmentId));
+  const ownSignIn = useOwnSignIn(environmentId);
   const byEmail = access?.canInvite === true;
   const add = (withoutEmail: boolean) => navigation.push("Add", { environmentId, withoutEmail });
   return (
@@ -147,7 +148,7 @@ function AccessPage({ route }: Page<"Access">) {
                   onPress={() => add(false)}
                 />
               ) : null}
-              {people.emailRule?.required ? null : (
+              {people.emailRule?.required || ownSignIn ? null : (
                 <ListRow
                   icon="link"
                   label={gt`Invite someone without an email`}
@@ -242,6 +243,7 @@ function AddPage({ route }: Page<"Add">) {
   const run = useMultiplayerAction(environmentId, (reason) => {
     refusal.current = reason;
   });
+  const ownSignIn = useOwnSignIn(environmentId);
   const byEmail = !withoutEmail;
   const [draft, setDraft] = useState(NO_INVITES);
   const [name, setName] = useState("");
@@ -317,7 +319,7 @@ function AddPage({ route }: Page<"Add">) {
       {added === null ? null : (
         <View className="gap-2 px-2" accessibilityLiveRegion="polite">
           <Text className="text-xl font-t3-semibold text-foreground">{addedPeople(added, m)}</Text>
-          {byEmail ? (
+          {byEmail && !ownSignIn ? (
             <Text textRole="footnote" className="text-foreground-muted">
               {m(SIGN_IN_LIST_NOTE)}
             </Text>
@@ -420,11 +422,13 @@ function AddPage({ route }: Page<"Add">) {
       <ListSection
         footer={gt`A commons is a separate machine you share with people who were invited. Everyone in it can see and change everything there. Each person signs in to their own coding agents. All other logins saved there, such as GitHub, are for everyone.`}
       >
-        <ListActionRow
-          icon={showsOptions ? "chevron.up" : "chevron.down"}
-          label={showsOptions ? gt`Less options` : gt`More options`}
-          onPress={() => setShowsOptions(!showsOptions)}
-        />
+        {ownSignIn ? null : (
+          <ListActionRow
+            icon={showsOptions ? "chevron.up" : "chevron.down"}
+            label={showsOptions ? gt`Less options` : gt`More options`}
+            onPress={() => setShowsOptions(!showsOptions)}
+          />
+        )}
         {showsOptions && (count <= 1 || draft.keys !== "") ? (
           <ListInputRow
             label={gt`Public keys`}

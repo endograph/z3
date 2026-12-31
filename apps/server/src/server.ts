@@ -232,6 +232,7 @@ import {
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import * as EnvironmentAuthPolicy from "./auth/EnvironmentAuthPolicy.ts";
 import * as CloudHttp from "./cloud/http.ts";
+import * as CommonsSignIn from "./multiplayer/CommonsSignIn.ts";
 import * as EmailChecks from "./multiplayer/EmailChecks.ts";
 import * as MemberLinks from "./multiplayer/MemberLinks.ts";
 import * as Multiplayer from "./multiplayer/Multiplayer.ts";
@@ -1020,6 +1021,14 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   Layer.provideMerge(CodexManagedTokenBroker.layer),
   Layer.provideMerge(layerServerEnvironment),
   Layer.provideMerge(
+    // Around `EmailChecks`, so whoever did not sign in is refused first. Only one of the two ever does
+    // anything: see `MultiplayerStore.ownSignIn` and `emailIssuer`.
+    CommonsSignIn.layer.pipe(
+      Layer.provide(MultiplayerStore.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
+      Layer.provide(ManagedPolicy.layer),
+    ),
+  ),
+  Layer.provideMerge(
     EmailChecks.layer.pipe(
       Layer.provide(MultiplayerStore.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
     ),
@@ -1123,6 +1132,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerAttachmentUploadRoute,
     GuestHttp.layer,
     MultiplayerHttp.layer,
+    CommonsSignIn.layerRoutes,
     LinkThreadHttp.layer,
     LinkGitHttp.layer.pipe(HttpRouter.provideRequest(CommonsGitHubs.layer)),
     PersonalToolsHttp.layer.pipe(HttpRouter.provideRequest(ProjectionStoreV2.layer)),

@@ -327,7 +327,8 @@ function useFleetGraph() {
       activeRouteId: active === null ? null : connectionRouteId(active.target),
       refusedRouteIds: environment.refusedRouteIds,
       offersLinks,
-      canWriteAccess: writable.has(environment.environmentId),
+      canWriteAccess:
+        writable.has(environment.environmentId) && !environment.serverConfig?.environment.ownSignIn,
       hasLinkAddress: (machineById.get(environment.environmentId)?.urls.length ?? 0) > 0,
       outgoing:
         list === undefined

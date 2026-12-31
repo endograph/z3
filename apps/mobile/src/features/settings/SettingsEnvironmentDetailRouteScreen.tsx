@@ -14,7 +14,7 @@ import {
   renamingAtom,
   savingNameAtom,
 } from "@t3tools/client-runtime/environment-editing";
-import { CONFIRM_EMAIL } from "@t3tools/client-runtime/email-rule";
+import { admissionLabel } from "../multiplayer/EmailRule";
 import { environmentNameToSave } from "@t3tools/client-runtime/environment-identity";
 import {
   ENVIRONMENT_ACTIONS,
@@ -246,7 +246,7 @@ function Environment({ presentation }: { readonly presentation: EnvironmentPrese
       <ListActionRow
         key="retry"
         icon="arrow.clockwise"
-        label={connection.emailRequired ? m(CONFIRM_EMAIL) : gt`Try now`}
+        label={admissionLabel(connection, m) ?? gt`Try now`}
         onPress={() => connections.onReconnectEnvironment(environmentId)}
       />,
     );

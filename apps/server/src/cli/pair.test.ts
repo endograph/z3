@@ -22,6 +22,7 @@ import * as Stream from "effect/Stream";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import * as TestConsole from "effect/testing/TestConsole";
 
@@ -31,6 +32,9 @@ import {
   SERVICE_LAUNCHER_PROTOCOL,
 } from "../cloud/serviceProtocol.ts";
 import * as ServiceLauncherClient from "../cloud/serviceLauncherClient.ts";
+import * as ServerConfig from "../config.ts";
+import { recordSignIn } from "../multiplayer/signInRecords.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerOwnership from "../serverOwnership.ts";
 import {
@@ -412,6 +416,33 @@ describe("t3 pair", () => {
         assert.equal(credentials.length, 1);
         assert.equal(credentials[0]?.label, "t3 pair");
         assert.deepEqual(credentials[0]?.scopes, AuthStandardClientScopes);
+
+        // The way into a commons whose own sign-in service is gone, as nothing else opens one.
+        const inDatabase = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
+          effect.pipe(
+            Effect.provide(
+              SqlitePersistence.layerCliConfig.pipe(
+                Layer.provide(ServerConfig.layerTest(baseDir, baseDir)),
+              ),
+            ),
+          );
+        const recoveries = Effect.flatMap(
+          SqlClient.SqlClient,
+          (sql) => sql`SELECT kind, l.label FROM shared_sign_in_pairings
+            JOIN auth_pairing_links l ON l.id = pairing_id`,
+        );
+        assert.deepEqual(yield* inDatabase(recoveries), []);
+        yield* inDatabase(
+          Effect.flatMap(SqlClient.SqlClient, (sql) =>
+            recordSignIn(sql, {
+              issuer: "https://id.example.com",
+              clientId: "commons",
+              lasts: "token",
+            }),
+          ),
+        );
+        yield* captureStdout(runCli(["pair", "--base-dir", baseDir]));
+        assert.deepEqual(yield* inDatabase(recoveries), [{ kind: "recovery", label: "t3 pair" }]);
       }),
     ).pipe(
       Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),

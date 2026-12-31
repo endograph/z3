@@ -193,7 +193,7 @@ export function DesktopWebLinkCoordinator() {
         : gt`Add the backend at ${{ origin }}?`;
     const { confirmed, selected } =
       isCommons && !isInvite
-        ? await confirmCommonsLink(message, sources)
+        ? await confirmCommonsLink(message, origin, sources)
         : { confirmed: await requestConfirmDialog(message), selected: null };
     if (!confirmed) return;
     const result = await connectPairingEnvironment({ pairingUrl });
