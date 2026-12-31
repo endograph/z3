@@ -9,6 +9,8 @@
     "ACCESS_ISSUER": "https://team.cloudflareaccess.com",
     "ACCESS_AUD": "replace-with-access-application-aud",
     "ATTESTER_ORIGIN": "https://auth.example.com",
+    // Whose sign-in the pages say it is. Leave it out for "Z3".
+    "SERVICE_NAME": "Example Co",
     "ACCESS_ACCOUNT_ID": "replace-with-account-id",
     "ACCESS_GROUP_ID": "replace-with-access-group-id",
   },

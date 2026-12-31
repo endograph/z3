@@ -48,10 +48,13 @@ export function ThreadInvitePage({
     }
     setBusy(true);
     setFailure(null);
-    void browserEnroll(invite.token, undefined).catch(() => {
-      setBusy(false);
-      setFailure(m(enrollmentRefusal(invite.token)));
-    });
+    void browserEnroll(invite.token, undefined).then(
+      (left) => setBusy(left),
+      () => {
+        setBusy(false);
+        setFailure(m(enrollmentRefusal(invite.token)));
+      },
+    );
   };
 
   if (opening) {
