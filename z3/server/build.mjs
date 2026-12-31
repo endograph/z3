@@ -6,6 +6,7 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { serverPlatforms, serverArchiveName } from "../../packages/shared/src/serverRelease.ts";
+import { DIGEST, IS_DEFAULT } from "../brand/config.mjs";
 import { brand } from "../brand/brand.mjs";
 import { checkVersion, upstreamVersionOf } from "../desktop/installer/version.mjs";
 import { archiveDigest } from "./release.mjs";
@@ -114,7 +115,15 @@ try {
   NodeFS.copyFileSync(archive, file, NodeFS.constants.COPYFILE_EXCL);
   NodeFS.writeFileSync(
     file + ".json",
-    JSON.stringify({ commit, platform, version, upstreamVersion, publicKey, asset }) + "\n",
+    JSON.stringify({
+      commit,
+      platform,
+      version,
+      upstreamVersion,
+      publicKey,
+      asset,
+      ...(!IS_DEFAULT ? { branding: DIGEST } : {}),
+    }) + "\n",
     { flag: "wx" },
   );
   console.log(file);
