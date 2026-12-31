@@ -94,29 +94,33 @@ If the lease fails, account for the new work before trying again.
 
 ## Name and artwork
 
-The repository keeps T3 Code's name, so a merge has nothing to resolve there. `z3/brand/brand.mjs` turns a
-build's own copy of the source into Z3: the public Mac app, the server, web and desktop client builds,
-and the iPhone builds all run it.
+The build scripts apply `z3/brand/brand.mjs` to their own copy of the source. They use
+[`assets/foxnet/z3`](../../assets/foxnet/z3) by default. To build another app, copy that
+folder, replace its artwork and edit `brand.json`. Set `export Z3_BRANDING_DIR="/path/to/folder"`
+before the usual Mac, server or phone commands. Use the same folder through signing and publishing.
 
-- `config.mjs` has the name, links, artwork, stores and which upstream features each build keeps. The
-  step writes them to `packages/shared/src/distribution.ts`, which is `null` in the repository. App code
-  asks `hasFeature`, never which build it is.
-- `rename.mjs` decides which mentions of T3 Code change. T3 Connect, T3 Chat, T3 accounts, the GitHub app
-  and names that other programs compare with stay.
-- `brand.mjs` has a short list of what a text rule cannot do. If it stops with "expected text not
-  found", upstream changed that file: update the list.
-- `check.mjs` only reads. Each build runs it on what it made and stops at T3 Code's name or icons, or at a
-  name that must not be Z3's. A sentence that should keep T3 Code's name goes in `KEEP_COPY`.
+- Choose a name, wordmark, GitHub `owner/repo`, automation email, reverse-DNS app and iOS IDs,
+  and a lowercase link scheme such as `acme-desk` without `://`. The scheme names the Mac profile,
+  home folders and service, and has at most 40 characters. Keep it and the IDs stable. The notice about T3 Tools is automatic.
+- `privacyUrl` is an optional HTTPS address for **Privacy**. Without it the apps open `PRIVACY.md` on
+  the `main` branch of the repository.
+- Use HTTPS links or `null` for the stores and TestFlight. For a separate TestFlight ID add
+  `testFlightBundleId`. Z3 keeps its existing phone build settings. Keep the feature lists unless
+  you also provide the services those features require.
+- Keep the image names and dimensions. `tile` names the square PNG. The Icon Composer project
+  includes its layers. The two SVG marks and favicons have no tile. The phone uses the PNG marks,
+  welcome images and splashes. Builds use the mark, welcome and splash images in the branding
+  folder. The copies in the apps are for development.
+  Run `node z3/brand/config.mjs digest` to validate the folder.
 
-The step's files are in the build keys, so changing one rebuilds the server and the clients. An iPhone
-tree gets the change as a generated commit on a detached HEAD; `z3-mobile-prepare.sh` starts again from
-the source branch. A TestFlight archive is a checkout of `main` that `z3-testflight.sh` gives the same
-commit. The builder runs the step of the checkout it is started from, not of the commit it builds.
-
-`apps/web/public/z3-mark.svg` is the logo without its tile, and `z3-mark-small.svg` has shorter tails
-for text size. The phone's PNGs are renders of them. Tab icons have no tile either: `favicon-*.png` in
-`assets/foxnet/z3` are renders of the two SVGs there, and the step puts a version in their address so
-that browsers fetch a changed one. Home screen, installed web app and Dock icons keep the dark tile.
+The step writes the distribution record, adjusts static links and replaces the artwork. It also puts
+your name wherever texts say T3 Code or Z3, so keep writing "Z3" in new texts. The sign-in service
+is not part of a build: set its `SERVICE_NAME`. It keeps
+the original wire protocol and version track. Email sign-ins return to the app at `<scheme>://attest`,
+which the sign-in service [has to allow](../../infra/relay/email-attester.md#allow-another-app). `rename.mjs` preserves T3
+service names. `check.mjs` checks the built app for upstream names and icons.
+The builder uses this checkout's branding scripts and includes the folder contents in the cache keys.
+After changing the folder, run phone preparation again or start a TestFlight archive from a clean tree.
 
 ## The desktop app: Z3 beside vanilla
 

@@ -8,7 +8,7 @@ import * as NodeURL from "node:url";
 import * as NodeUtil from "node:util";
 
 import { readCatalog } from "./catalogs.mjs";
-import { FAVICONS, FEATURES, NAME, NOTICE } from "./config.mjs";
+import { FAVICONS, FEATURES, LINK_SCHEME, NAME, NOTICE, WEB_IMAGES } from "./config.mjs";
 import { keepsCopy } from "./rename.mjs";
 
 const REPO = NodePath.resolve(NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)), "../..");
@@ -154,7 +154,8 @@ export function check(target, output, source = REPO) {
   const page = NodePath.join(output, "index.html");
   if (target !== "server" && target !== "mobile" && NodeFS.existsSync(page)) {
     const html = NodeFS.readFileSync(page, "utf8");
-    if (!html.includes('src="/z3-mark.svg"')) problems.push("index.html: no Z3 mark while loading");
+    if (!html.includes(`src="/${LINK_SCHEME}-mark.svg"`))
+      problems.push("index.html: no brand mark while loading");
     if (!html.includes(`<title>${NAME}</title>`)) problems.push(`index.html: not titled ${NAME}`);
     if (!/href="\/favicon\.ico\?v=\w+"/u.test(html)) {
       problems.push(
@@ -163,12 +164,18 @@ export function check(target, output, source = REPO) {
     }
     const favicon = NodeFS.readFileSync(NodePath.join(output, "favicon.ico"));
     for (const [size, file] of Object.entries(FAVICONS)) {
-      if (!favicon.includes(NodeFS.readFileSync(NodePath.join(REPO, file)))) {
-        problems.push(`favicon.ico: not Z3's transparent icon at ${size} pixels`);
+      if (!favicon.includes(NodeFS.readFileSync(file))) {
+        problems.push(`favicon.ico: not ${NAME}'s transparent icon at ${size} pixels`);
       }
     }
-    for (const mark of ["z3-mark.svg", "z3-mark-small.svg"]) {
-      if (!NodeFS.existsSync(NodePath.join(output, mark))) problems.push(`${mark} is missing`);
+    for (const mark of Object.keys(WEB_IMAGES)) {
+      const file = NodePath.join(output, mark);
+      if (
+        !NodeFS.existsSync(file) ||
+        !NodeFS.readFileSync(file).equals(NodeFS.readFileSync(WEB_IMAGES[mark]))
+      ) {
+        problems.push(`${mark} is missing or has the wrong artwork`);
+      }
     }
   }
   return problems;

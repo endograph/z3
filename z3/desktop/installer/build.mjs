@@ -11,7 +11,7 @@ import * as NodeUtil from "node:util";
 import { checkRelease } from "../../server/release.mjs";
 import { brand } from "../../brand/brand.mjs";
 import { check } from "../../brand/check.mjs";
-import { NAME, REPOSITORY } from "../../brand/config.mjs";
+import { ARTIFACT, NAME, REPOSITORY, LINK_SCHEME } from "../../brand/config.mjs";
 import { BETA_NAMES, inspect, savedValues } from "./inspect.mjs";
 import { checkVersion, newVersion, upstreamVersionOf } from "./version.mjs";
 
@@ -47,7 +47,10 @@ if (Boolean(serverPublicKey) !== Boolean(options.servers))
 const servers =
   options.servers &&
   checkRelease(options.servers, serverPublicKey, version, commit, upstreamVersion);
-const out = NodePath.resolve(options.out ?? NodePath.join(repo, "z3/private/desktop", version));
+const out = NodePath.resolve(
+  options.out ??
+    NodePath.join(repo, "z3/private/desktop", LINK_SCHEME === "z3" ? "" : LINK_SCHEME, version),
+);
 
 // Paths end up in source maps and build logs, so this one names no person.
 const work = "/private/tmp/z3-desktop-release";
@@ -140,14 +143,14 @@ for (const [index, arch] of options.arch.entries()) {
     (built) => check("installer", NodePath.join(source, built), source),
   );
   if (leftovers.length > 0) throw new Error(`T3 Code is still in it:\n- ${leftovers.join("\n- ")}`);
-  inspect(NodePath.join(folder, `${NAME}-${version}-${arch}.zip`), {
+  inspect(NodePath.join(folder, `${ARTIFACT}-${version}-${arch}.zip`), {
     repo,
     version,
     signed: options.signed,
     notarized: options.signed && Boolean(env.APPLE_KEYCHAIN_PROFILE),
   });
   for (const name of NodeFS.readdirSync(folder)) {
-    if (!name.startsWith(`${NAME}-`)) continue;
+    if (!name.startsWith(`${ARTIFACT}-`)) continue;
     NodeFS.copyFileSync(NodePath.join(folder, name), NodePath.join(out, name));
   }
 }
