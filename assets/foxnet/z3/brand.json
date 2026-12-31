@@ -1,0 +1,20 @@
+{
+  "name": "Z3",
+  "tile": "z3-ios-1024.png",
+  "wordmark": "z3",
+  "repository": "rt2zz/z3",
+  "linkScheme": "z3",
+  "appId": "codes.foxnet.z3",
+  "iosBundleId": "dev.foxnet.z3",
+  "testFlightUrl": "https://testflight.apple.com/join/4YENB7yH",
+  "automationEmail": "noreply@z3.invalid",
+  "stores": { "ios": null, "android": null },
+  "features": {
+    "installer": [],
+    "standalone": [],
+    "web": ["telemetry"],
+    "desktop": ["telemetry"],
+    "server": ["telemetry"],
+    "mobile": []
+  }
+}

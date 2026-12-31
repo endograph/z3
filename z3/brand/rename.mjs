@@ -1,5 +1,5 @@
 // Which mentions of T3 Code become Z3. Pure text rules, shared by the build step and its check.
-import { NAME } from "./config.mjs";
+import { IS_DEFAULT, NAME } from "./config.mjs";
 
 // Services and companies keep their own names.
 const OTHERS = "Connect\\b|Chat\\b|Tools\\b|[Tt]eam\\b|Stack\\b|Discord\\b";
@@ -31,6 +31,9 @@ const KEEP_COPY = [
 const KEEP = new RegExp(
   [
     ...KEEP_COPY,
+    // A display name may contain spaces. Keep the workflow API identifier, except that
+    // existing Z3 workflows already use Z3.workflow and must continue to work.
+    ...(IS_DEFAULT ? [] : ["T3\\.workflow", "T3: \\{ \\.\\.\\.t3, workflow \\}"]),
     // A translator's hint is part of its string's key, and nobody else reads it.
     '\\bcontext(?:=|: )"[^"]*"',
     // T3 Code on other machines, or an agent, compares these exact strings with ours.
@@ -55,7 +58,7 @@ export const renameSource = (text) => {
   return text
     .replace(KEEP, HOLE)
     .replace(PROSE, NAME)
-    .replaceAll("T3%20Code", NAME)
+    .replaceAll("T3%20Code", encodeURIComponent(NAME))
     .split(HOLE)
     .map((part, index) => part + (kept[index] ?? ""))
     .join("");

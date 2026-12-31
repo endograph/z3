@@ -28,7 +28,7 @@ Offline repair has no automatic trial or rollback. Keep the backup until you ver
 
 ## Build a release
 
-Use a single source commit, [version](desktop-release.md#versions) and public key on all three builders. Use the Node and pnpm versions in the root package manifest, Rust with Cargo, and the normal platform build tools. Linux builders also need patchelf, libatomic1 and dpkg. The Apple silicon builder uses Xcode. Its optional Developer ID and notarization settings are the upstream CLI archive settings.
+Use the same [branding folder](patches.md#name-and-artwork) on the builders, signer and publisher. Use a single source commit, [version](desktop-release.md#versions) and public key on all three builders. Use the Node and pnpm versions in the root package manifest, Rust with Cargo, and the normal platform build tools. Linux builders also need patchelf, libatomic1 and dpkg. The Apple silicon builder uses Xcode. Its optional Developer ID and notarization settings are the upstream CLI archive settings.
 
 Use one Ed25519 key for all platforms. Keep it with the release owner, outside source trees and GitHub. A separate signing machine limits the access a compromised build can get. If the signing Mac also builds the app, only run trusted code there. Verify the commit and builder outputs before approving a signature.
 

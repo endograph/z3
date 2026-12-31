@@ -1,42 +1,166 @@
-// What makes a build Z3 instead of T3 Code. Each part can change without the others.
-export const NAME = "Z3";
-export const REPOSITORY = "rt2zz/z3";
-export const LINK_SCHEME = "z3";
-export const NOTICE =
-  "Z3 is an unofficial fork of T3 Code. It is not made, endorsed or supported by T3 Tools Inc.";
+// The folder supplies data only. Nothing in it is loaded as a module or sourced by a shell.
+import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
 
-/** With the dark tile: installed web apps, the Dock and the home screen. */
-export const TILE = "assets/foxnet/z3/z3-ios-1024.png";
-export const MAC_ICON = "assets/foxnet/z3/app-icon.icon";
-
-/**
- * The same drawing without it: browser tabs, by size in pixels. Scaled from the layer in MAC_ICON.
- * icon.png beside them has a tighter glow, for project and thread icons. Not an SVG: the
- * phone apps fill its loops with black.
- */
-export const FAVICONS = {
-  16: "assets/foxnet/z3/favicon-16.png",
-  32: "assets/foxnet/z3/favicon-32.png",
-  48: "assets/foxnet/z3/favicon-48.png",
+const defaults = NodePath.resolve(import.meta.dirname, "../../assets/foxnet/z3");
+export const DIRECTORY = NodeFS.realpathSync(process.env.Z3_BRANDING_DIR ?? defaults);
+export const IS_DEFAULT = DIRECTORY === NodeFS.realpathSync(defaults);
+const path = (file) => NodePath.join(DIRECTORY, file);
+const check = (ok, field) => {
+  if (!ok) throw new Error(`${DIRECTORY}: missing or invalid ${field}`);
 };
-
-/** Where people get the phone app. Null hides rating, store links and QR codes. */
-export const STORES = { ios: null, android: null };
-
-/** Author of the commits a server makes for someone. `.invalid` never belongs to anybody. */
-export const AUTOMATION_EMAIL = "noreply@z3.invalid";
-
-/**
- * Upstream features a build keeps, of `DistributionFeature`. The others reach the T3 team
- * (feedback, triage, starPrompt) or are about T3 Code itself (wrapped). serverUpdates enables stock
- * installation paths. Z3 gates its own updater on the server release key. Keep telemetry settings wherever data can be sent.
- * The phone app has no such settings and tells servers to exclude it from telemetry.
- */
-export const FEATURES = {
-  installer: [],
-  standalone: [],
-  web: ["telemetry"],
-  desktop: ["telemetry"],
-  server: ["telemetry"],
-  mobile: [],
+const files = NodeFS.readdirSync(DIRECTORY, { recursive: true }).sort();
+const hash = NodeCrypto.createHash("sha256");
+for (const file of files) {
+  if (NodePath.basename(file) === ".DS_Store") continue;
+  const entry = NodeFS.lstatSync(path(file));
+  check(entry.isFile() || entry.isDirectory(), file);
+  if (entry.isFile()) {
+    const data = NodeFS.readFileSync(path(file));
+    hash.update(JSON.stringify([file, data.length])).update(data);
+  }
+}
+export const DIGEST = hash.digest("hex");
+const read = (file) => {
+  check(NodeFS.statSync(path(file), { throwIfNoEntry: false })?.isFile(), file);
+  return NodeFS.readFileSync(path(file));
 };
+const json = (file) => {
+  const contents = read(file);
+  try {
+    return JSON.parse(contents);
+  } catch {
+    throw new Error(`${path(file)}: invalid JSON`);
+  }
+};
+const data = json("brand.json");
+check(data && typeof data === "object", "brand.json");
+export const {
+  name: NAME,
+  wordmark: WORDMARK = NAME,
+  repository: REPOSITORY,
+  appId: APP_ID,
+  iosBundleId: IOS_ID = APP_ID,
+  testFlightBundleId: TESTFLIGHT_ID = IOS_ID,
+  linkScheme: LINK_SCHEME,
+  testFlightUrl: TESTFLIGHT_URL,
+  automationEmail: AUTOMATION_EMAIL,
+  stores: STORES,
+  features: FEATURES,
+} = data;
+
+// These values also appear in JSX, shell scripts, file names, a package name and URL regexes.
+const matches = (value, pattern) => typeof value === "string" && pattern.test(value);
+const reserved = JSON.parse(NodeFS.readFileSync(NodePath.join(defaults, "brand.json"), "utf8"));
+const label = /^[A-Za-z0-9]+(?:[ -][A-Za-z0-9]+)*$/u;
+check(matches(NAME, label) && NAME.length <= 60, "name");
+check(matches(WORDMARK, label), "wordmark");
+check(matches(REPOSITORY, /^[\w-]+\/[\w-][\w.-]*$/u), "repository (owner/repo)");
+// A link scheme is also the standalone server's dot-folder in the user's home.
+const reservedSchemes = new Set(
+  `t3 t3nitro ssh config cache local git gnupg aws azure kube docker npm cargo rustup vscode
+   codex claude gemini trash gitconfig gcloud mozilla java pki fonts profile zshrc bashrc
+   http https file ftp ftps sftp ws wss mailto tel sms facetime facetime-audio itms itms-apps
+   itms-services webcal maps data javascript about blob smb vnc news telnet urn`.split(/\s+/u),
+);
+check(
+  matches(LINK_SCHEME, /^[a-z][a-z0-9-]*$/u) &&
+    !LINK_SCHEME.startsWith("t3code") &&
+    !reservedSchemes.has(LINK_SCHEME),
+  "linkScheme",
+);
+for (const [key, value] of Object.entries({
+  appId: APP_ID,
+  iosBundleId: IOS_ID,
+  testFlightBundleId: TESTFLIGHT_ID,
+})) {
+  check(matches(value, /^[a-zA-Z][a-zA-Z0-9-]*(?:\.[a-zA-Z][a-zA-Z0-9-]*)+$/u), key);
+  check(
+    IS_DEFAULT || ![reserved.appId, reserved.iosBundleId].includes(value.toLowerCase()),
+    `${key} (reserved for Z3)`,
+  );
+}
+if (!IS_DEFAULT) {
+  check(LINK_SCHEME !== reserved.linkScheme, "linkScheme (reserved for Z3)");
+  check(NAME.toLowerCase() !== reserved.name.toLowerCase(), "name (reserved for Z3)");
+  check(WORDMARK.toLowerCase() !== reserved.wordmark, "wordmark (reserved for Z3)");
+  check(REPOSITORY.toLowerCase() !== reserved.repository, "repository (reserved for Z3)");
+  check(TESTFLIGHT_URL !== reserved.testFlightUrl, "testFlightUrl (reserved for Z3)");
+  check(AUTOMATION_EMAIL !== reserved.automationEmail, "automationEmail (reserved for Z3)");
+}
+check(matches(AUTOMATION_EMAIL, /^[\w.+-]+@[\w-]+(?:\.[\w-]+)+$/u), "automationEmail");
+check(
+  TESTFLIGHT_URL === null ||
+    matches(TESTFLIGHT_URL, /^https:\/\/testflight\.apple\.com\/join\/[\w-]+$/u),
+  "testFlightUrl",
+);
+for (const platform of ["ios", "android"]) {
+  const url = STORES?.[platform];
+  check(url === null || (matches(url, /^https:\/\//u) && URL.canParse(url)), `stores.${platform}`);
+}
+const features = ["feedback", "serverUpdates", "starPrompt", "telemetry", "triage", "wrapped"];
+for (const target of ["installer", "standalone", "web", "desktop", "server", "mobile"]) {
+  check(
+    Array.isArray(FEATURES?.[target]) && FEATURES[target].every((key) => features.includes(key)),
+    `features.${target}`,
+  );
+}
+
+export const NOTICE = `${NAME} is an unofficial fork of T3 Code. It is not made, endorsed or supported by T3 Tools Inc.`;
+export const ARTIFACT = NAME.replaceAll(" ", "-");
+export const MAC_ICON = path("app-icon.icon");
+function image(file) {
+  const contents = read(file);
+  check(
+    file.endsWith(".png")
+      ? contents.length > 24 &&
+          contents.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"))
+      : file.endsWith(".svg") && contents.includes("<svg"),
+    file,
+  );
+  return path(file);
+}
+check(matches(data.tile, /^[\w-]+\.png$/u), "tile");
+export const TILE = image(data.tile);
+export const FAVICONS = Object.fromEntries(
+  [16, 32, 48].map((size) => [size, image(`favicon-${size}.png`)]),
+);
+export const WEB_IMAGES = {
+  [`${LINK_SCHEME}-mark.svg`]: image("mark.svg"),
+  [`${LINK_SCHEME}-mark-small.svg`]: image("mark-small.svg"),
+};
+export const MOBILE_IMAGES = {
+  "z3-mark-small.png": image("mark-small.png"),
+  "welcome-motion/z3-mark.png": image("welcome.png"),
+  "welcome-motion/light/z3-mark.png": image("welcome-light.png"),
+  "splash/z3-dark.png": image("splash-dark.png"),
+  "splash/z3-light.png": image("splash-light.png"),
+};
+const icon = json("app-icon.icon/icon.json");
+check(Array.isArray(icon?.groups), "app-icon.icon/icon.json groups");
+const layers = icon.groups.flatMap((group) => group.layers);
+check(layers.length > 0, "app-icon.icon layers");
+for (const layer of layers) {
+  const file = layer?.["image-name"];
+  check(matches(file, /^[\w .-]+\.(?:svg|png)$/u), "app-icon.icon layer image-name");
+  image(`app-icon.icon/Assets/${file}`);
+}
+
+// Shell and Python builders query the same validated values before any build work.
+if (import.meta.main) {
+  const fields = {
+    name: NAME,
+    artifact: ARTIFACT,
+    repository: REPOSITORY,
+    notice: NOTICE,
+    ios: IOS_ID,
+    testflight: TESTFLIGHT_ID,
+    digest: DIGEST,
+    directory: DIRECTORY,
+    state: IS_DEFAULT ? LINK_SCHEME : `brand-${LINK_SCHEME}`,
+  };
+  const field = process.argv[2];
+  check(Object.hasOwn(fields, field), "config field");
+  console.log(fields[field]);
+}
