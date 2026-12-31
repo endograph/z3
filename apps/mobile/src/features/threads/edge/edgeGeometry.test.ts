@@ -6,6 +6,7 @@ import {
   edgeDragProgress,
   edgeOpenAfterDrag,
   edgeOpenAfterPull,
+  edgeTargetReach,
   type EdgeTarget,
   resolveEdgeCardRect,
   resolveEdgeCenterY,
@@ -93,6 +94,19 @@ describe("resolveEdgeTarget", () => {
         [-60, -32],
       ]),
     ).toEqual(["attention", "bots", "attention", "workspaces", "bots"]);
+  });
+
+  it("ignores up and down until the finger passes the middle of the screen", () => {
+    const reach = edgeTargetReach(402);
+    const at = (current: EdgeTarget, dx: number) =>
+      resolveEdgeTarget({ current, dx, dy: -90, roomAbove: 375, roomBelow: 400, reach });
+    expect(at("attention", -190)).toBe("attention");
+    expect(at("attention", -202)).toBe("bots");
+    expect(at("bots", -190)).toBe("bots");
+    expect(at("bots", -170)).toBe("attention");
+    const flick = { dx: -120, dy: -70, vx: -0.4, vy: -1.2, roomAbove: 375, roomBelow: 400, reach };
+    expect(resolveReleasedEdgeTarget({ current: "attention", ...flick })).toBe("attention");
+    expect(edgeTargetReach(1024)).toBe(240);
   });
 
   it("reaches both targets with the card fully out", () => {

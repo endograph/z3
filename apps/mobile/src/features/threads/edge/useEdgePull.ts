@@ -13,9 +13,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
   EDGE_GUIDE_DELAY_MS,
-  EDGE_GUIDE_DISTANCE,
   edgeDragProgress,
   edgeOpenAfterPull,
+  edgeTargetReach,
   type EdgeTarget,
   resolveEdgeTarget,
   resolveReleasedEdgeTarget,
@@ -58,7 +58,7 @@ export function useEdgePull(input: {
   readonly onEnd: (open: boolean, target: EdgeTarget) => void;
 }): EdgePull {
   const { span, progress, onStart, onTarget, onEnd } = input;
-  const { height: windowHeight } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const { top: topInset, bottom: bottomInset } = useSafeAreaInsets();
   const target = useSharedValue<EdgeTarget>("attention");
   const page = useSharedValue(0);
@@ -67,6 +67,7 @@ export function useEdgePull(input: {
   const startY = useSharedValue(0);
 
   return useMemo(() => {
+    const reach = edgeTargetReach(windowWidth);
     const show = (next: EdgeTarget, animated: boolean) => {
       "worklet";
       target.set(next);
@@ -93,24 +94,25 @@ export function useEdgePull(input: {
       show("attention", false);
       runOnJS(onStart)();
     };
-    const room = () => {
+    const bounds = () => {
       "worklet";
       return {
         roomAbove: startY.get() - topInset,
         roomBelow: windowHeight - bottomInset - startY.get(),
+        reach,
       };
     };
     const move = (dx: number, dy: number) => {
       "worklet";
       progress.set(edgeDragProgress(false, dx, span));
       const current = target.get();
-      const next = resolveEdgeTarget({ current, dx, dy, ...room() });
+      const next = resolveEdgeTarget({ current, dx, dy, ...bounds() });
       if (next !== current) {
         show(next, true);
         guideShown.set(true);
         guideOpacity.set(fadeGuide(1));
         runOnJS(onTarget)(next);
-      } else if (!guideShown.get() && -dx >= EDGE_GUIDE_DISTANCE) {
+      } else if (!guideShown.get() && -dx >= reach) {
         guideShown.set(true);
         guideOpacity.set(withDelay(EDGE_GUIDE_DELAY_MS, fadeGuide(1), ReduceMotion.Never));
       }
@@ -121,7 +123,7 @@ export function useEdgePull(input: {
       const current = target.get();
       const next = pull.canceled
         ? current
-        : resolveReleasedEdgeTarget({ current, ...pull, ...room() });
+        : resolveReleasedEdgeTarget({ current, ...pull, ...bounds() });
       if (next !== current) {
         show(next, true);
         runOnJS(onTarget)(next);
@@ -143,5 +145,6 @@ export function useEdgePull(input: {
     target,
     topInset,
     windowHeight,
+    windowWidth,
   ]);
 }

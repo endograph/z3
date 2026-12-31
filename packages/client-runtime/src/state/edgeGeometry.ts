@@ -76,15 +76,24 @@ export const EDGE_TARGET_ROOM_SHARE = 0.6;
 /** Entering never takes less than this, however little room there is. */
 export const EDGE_TARGET_ENTER_MIN = 24;
 
-/** The target guide appears after this much horizontal travel... */
-export const EDGE_GUIDE_DISTANCE = 24;
-/** ...and this long after that, so a quick flick ends before it shows. */
+/** The middle of a tablet is too far for a thumb. */
+export const EDGE_TARGET_REACH_MAX = 240;
+/** A picked target holds until the finger is this far back over that line, so it does not flicker. */
+export const EDGE_TARGET_REACH_SLACK = 24;
+
+/** The target guide appears this long after a pull can pick a target, so a quick flick ends first. */
 export const EDGE_GUIDE_DELAY_MS = 140;
 /** The guide stays this far from the screen's left edge, however far the finger travels. */
 export const EDGE_GUIDE_LEFT = 16;
 export const EDGE_GUIDE_WIDTH = 44;
 /** Height of one icon's slot in the guide. */
 export const EDGE_GUIDE_SLOT = 44;
+
+/** Travel to the middle of the screen, where going up or down starts to pick a target. */
+export function edgeTargetReach(windowWidth: number): number {
+  "worklet";
+  return Math.min(windowWidth / 2, EDGE_TARGET_REACH_MAX);
+}
 
 /** Which target a pull is on, from its travel since it began and the target it was on. */
 export function resolveEdgeTarget(input: {
@@ -94,8 +103,12 @@ export function resolveEdgeTarget(input: {
   /** Screen above and below the point where the pull began. */
   readonly roomAbove: number;
   readonly roomBelow: number;
+  /** Horizontal travel before going up or down counts. Without it, it always does. */
+  readonly reach?: number;
 }): EdgeTarget {
   "worklet";
+  const slack = input.current === "attention" ? 0 : EDGE_TARGET_REACH_SLACK;
+  if (input.reach !== undefined && -input.dx < input.reach - slack) return "attention";
   const toward = input.dy < 0 ? "bots" : "workspaces";
   const room = input.dy < 0 ? input.roomAbove : input.roomBelow;
   const reachable = Math.max(EDGE_TARGET_ENTER_MIN, room * EDGE_TARGET_ROOM_SHARE);
