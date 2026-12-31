@@ -7,6 +7,7 @@ import {
   newMemberLink,
   type NewMemberLink,
 } from "@t3tools/client-runtime/member-people";
+import { SIGN_IN_WITH_INVITED_EMAIL } from "@t3tools/client-runtime/own-sign-in";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { Member, MultiplayerPeople } from "@t3tools/contracts/multiplayer";
 import { useGT, useMessages } from "gt-react-native";
@@ -25,7 +26,7 @@ import { usePairingEndpoints } from "../settings/access/useEnvironmentAccess";
 import { SettingsSelectRow } from "../settings/components/SettingsSelectRow";
 import { MemberAvatar } from "./MemberAvatar";
 import { sharedPairingUrl } from "./pairingLinks";
-import { useMultiplayer, useMultiplayerAction } from "./useMultiplayer";
+import { useMultiplayer, useMultiplayerAction, useOwnSignIn } from "./useMultiplayer";
 
 /** One person in a list of them. It opens only for those who may do something about them. */
 export function MemberRow({
@@ -198,6 +199,8 @@ export function MemberLink(props: {
   readonly hidesCode?: boolean;
 }) {
   const gt = useGT();
+  const m = useMessages();
+  const ownSignIn = useOwnSignIn(props.environmentId);
   const { link } = props;
   const endpoints = usePairingEndpoints(props.environmentId);
   const [endpointId, setEndpointId] = useState<string | null>(null);
@@ -223,11 +226,13 @@ export function MemberLink(props: {
       <ListSection
         title={title}
         footer={
-          isSignInLink(link.token)
-            ? gt`Sign in with the invited email or public key.`
-            : props.isMine
-              ? gt`Works once, for one device.`
-              : gt`It pairs one device, once. Send it to that person only.`
+          ownSignIn
+            ? m(SIGN_IN_WITH_INVITED_EMAIL)
+            : isSignInLink(link.token)
+              ? gt`Sign in with the invited email or public key.`
+              : props.isMine
+                ? gt`Works once, for one device.`
+                : gt`It pairs one device, once. Send it to that person only.`
         }
       >
         <SendLinkRows url={url} copyLabel={gt`Copy invitation link`} />

@@ -100,6 +100,7 @@ export const ConnectionFailureCause = Schema.Literals([
   "approval_pending",
   "sign_in_missing",
   "email_required",
+  "sign_in_required",
 ]);
 export type ConnectionFailureCause = typeof ConnectionFailureCause.Type;
 

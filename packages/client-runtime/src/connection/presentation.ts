@@ -33,6 +33,8 @@ export interface EnvironmentConnectionPresentation {
   readonly signInMissing?: true;
   /** Set while this commons lets the person in again only once they confirm their email. */
   readonly emailRequired?: true;
+  /** Set once the person's sign-in to a commons with its own service has ended. */
+  readonly signInRequired?: true;
 }
 
 /**
@@ -59,6 +61,7 @@ function failureError(
     traceId: failure?.traceId ?? null,
     ...(failure?.failureCause === "sign_in_missing" ? { signInMissing: true } : {}),
     ...(failure?.failureCause === "email_required" ? { emailRequired: true } : {}),
+    ...(failure?.failureCause === "sign_in_required" ? { signInRequired: true } : {}),
   };
 }
 
@@ -135,6 +138,7 @@ export function connectionStatusText(
     case "unsupported":
       return resolve(msg("Client not supported"));
     case "error":
+      if (connection.signInRequired && error) return error;
       return error
         ? resolve(msg`Connection failed. Reason: ${{ error }}`)
         : resolve(msg("Connection failed"));

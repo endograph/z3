@@ -8,13 +8,16 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as CliError from "effect/cli/CliError";
 
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerOwnership from "../serverOwnership.ts";
-import { readUse } from "./isCommons.ts";
+import { hasOwnerGrant, readUse } from "./isCommons.ts";
 import * as MultiplayerStore from "./MultiplayerStore.ts";
 import { alreadyUsed, NEEDS_PUBLIC_URL } from "./publicUrl.ts";
+import { changeLasts, clientSecretName } from "./signInRecords.ts";
 import { checkSignInSettings } from "./signInService.ts";
+import type { SignInChange } from "./startSignIn.ts";
 
 const NOTICE =
   "This environment is a commons: everyone you add can use every file, login and program this computer account can. Each person signs in to their own coding agents. Run it on a machine or account set aside for that, not on someone's own.";
@@ -43,6 +46,7 @@ export const startShared = Effect.fn("startShared")(function* (
     owner?: string | undefined;
     allow?: ReadonlyArray<string>;
     allowFile?: string | undefined;
+    signIn?: SignInChange | undefined;
   } = {},
 ) {
   const fs = yield* FileSystem.FileSystem;
@@ -54,7 +58,13 @@ export const startShared = Effect.fn("startShared")(function* (
     options.allowFile === undefined ? undefined : yield* fs.readFileString(options.allowFile);
   const { owner, allowed } = yield* Effect.try({
     try: () => ({
-      owner: options.owner === undefined ? [] : parseMemberKeys(options.owner),
+      owner:
+        // Once the owner is known, one left over from an earlier start means nothing.
+        options.owner === undefined ||
+        options.signIn?.ownerEmail !== undefined ||
+        hasOwnerGrant(config.dbPath)
+          ? []
+          : parseMemberKeys(options.owner),
       allowed: [...(options.allow ?? []), ...(file === undefined ? [] : decodeAllowFile(file))].map(
         parseMemberGrant,
       ),
@@ -69,17 +79,35 @@ export const startShared = Effect.fn("startShared")(function* (
     // A server that runs here would go on as the personal one it is.
     yield* ServerOwnership.holdServerOwnershipLock(config.serverRuntimeStatePath);
     const sql = yield* SqlClient.SqlClient;
-    const reason = yield* MultiplayerStore.startShared(
-      sql,
-      config.baseDir,
-      config.publicUrl?.origins,
+    const { signIn } = options;
+    // Together, so that a start that fails halfway leaves no commons without its people.
+    return yield* sql.withTransaction(
+      Effect.gen(function* () {
+        const reason = yield* MultiplayerStore.startShared(
+          sql,
+          config.baseDir,
+          config.publicUrl?.origins,
+          signIn?.settings,
+        );
+        if (reason !== null) return reason;
+        yield* provision(sql, owner, allowed, signIn?.ownerEmail);
+        if (signIn?.lasts !== undefined) yield* changeLasts(sql, signIn.lasts);
+        const secrets = yield* ServerSecretStore.ServerSecretStore;
+        if (signIn?.secret !== undefined) {
+          yield* secrets.set(signIn.secret.name, new TextEncoder().encode(signIn.secret.value));
+        } else if (signIn?.settings !== undefined) {
+          // One that an earlier setup left here.
+          yield* secrets.remove(clientSecretName(signIn.settings));
+        }
+        return null;
+      }),
     );
-    if (reason === null) yield* sql.withTransaction(provision(sql, owner, allowed));
-    return reason;
   }).pipe(
     Effect.scoped,
     Effect.provide(
-      SqlitePersistence.layerCliConfig.pipe(Layer.provide(ServerConfig.layer(config))),
+      Layer.mergeAll(SqlitePersistence.layerCliConfig, ServerSecretStore.layer).pipe(
+        Layer.provide(ServerConfig.layer(config)),
+      ),
     ),
   );
   if (refusal !== null) return yield* new CliError.UserError({ cause: refusal });

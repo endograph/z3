@@ -14,7 +14,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { MailCheckIcon, WifiOffIcon } from "lucide-react";
 import { CONFIRM_EMAIL, confirmByText, EMAIL_REFUSED } from "@t3tools/client-runtime/email-rule";
-import { ConfirmEmailButton, useConfirmEmailBy } from "../multiplayer/EmailRule";
+import { ConfirmEmailButton, HeldButton, useConfirmEmailBy } from "../multiplayer/EmailRule";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { environmentCatalog } from "../../connection/catalog";
 import { retryClerkLoad } from "../clerk/clerkLoadFailure";
@@ -209,6 +209,7 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
     const awaitingApproval = unavailableConnection?.awaitingApproval === true;
     const signInMissing = unavailableConnection?.signInMissing === true;
     const emailRequired = unavailableConnection?.emailRequired === true;
+    const signInRequired = unavailableConnection?.signInRequired === true;
     const suppressUnavailableBanner =
       environmentReconnecting &&
       !awaitingApproval &&
@@ -243,15 +244,19 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
             ? gt`T3 Connect sign-in did not load`
             : emailRequired
               ? gt`${{ environment: activeEnvironmentUnavailableState.label }} asks you to confirm your email`
-              : environmentReconnecting
-                ? gt`${{ environment: activeEnvironmentUnavailableState.label }} is reconnecting`
-                : gt`${{ environment: activeEnvironmentUnavailableState.label }} is offline`,
+              : signInRequired
+                ? gt`Your sign-in to ${{ environment: activeEnvironmentUnavailableState.label }} has ended`
+                : environmentReconnecting
+                  ? gt`${{ environment: activeEnvironmentUnavailableState.label }} is reconnecting`
+                  : gt`${{ environment: activeEnvironmentUnavailableState.label }} is offline`,
         description: awaitingApproval ? (
           (unavailableConnection.error ?? undefined)
         ) : signInMissing ? (
           gt`Reload to reconnect ${{ environment: activeEnvironmentUnavailableState.label }}.`
         ) : emailRequired ? (
           messages(EMAIL_REFUSED)
+        ) : signInRequired ? (
+          gt`Sign in again to go on here. Nothing is lost.`
         ) : activeEnvironment ? (
           <ConnectionDiagnosisHeadline environment={activeEnvironment} />
         ) : undefined,
@@ -260,26 +265,31 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
         actions: (
           <>
             {disconnectAction}
-            <Button
-              size="xs"
-              variant="ghost"
-              disabled={!signInMissing && unavailableConnection.phase === "connecting"}
-              onClick={() =>
-                signInMissing
-                  ? retryClerkLoad()
-                  : void handleReconnectActiveEnvironmentStable(
-                      activeEnvironmentUnavailableState.environmentId,
-                    )
-              }
-            >
-              {signInMissing ? gt`Reload` : environmentReconnecting ? gt`Retry now` : gt`Reconnect`}
-            </Button>
-            {emailRequired ? (
-              <ConfirmEmailButton
-                environmentId={activeEnvironmentUnavailableState.environmentId}
+            {/* Trying again without a sign-in would only be refused. */}
+            {signInRequired ? null : (
+              <Button
+                size="xs"
                 variant="ghost"
-              />
-            ) : null}
+                disabled={!signInMissing && unavailableConnection.phase === "connecting"}
+                onClick={() =>
+                  signInMissing
+                    ? retryClerkLoad()
+                    : void handleReconnectActiveEnvironmentStable(
+                        activeEnvironmentUnavailableState.environmentId,
+                      )
+                }
+              >
+                {signInMissing
+                  ? gt`Reload`
+                  : environmentReconnecting
+                    ? gt`Retry now`
+                    : gt`Reconnect`}
+              </Button>
+            )}
+            <HeldButton
+              environmentId={activeEnvironmentUnavailableState.environmentId}
+              variant="ghost"
+            />
           </>
         ),
       });

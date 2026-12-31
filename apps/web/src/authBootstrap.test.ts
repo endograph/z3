@@ -95,17 +95,19 @@ function createSignal() {
 
 let disposeHttpTest: (() => Promise<void>) | undefined;
 
-const environment = (commons: boolean): ExecutionEnvironmentDescriptor => ({
+const environment = (commons: boolean, ownSignIn: boolean): ExecutionEnvironmentDescriptor => ({
   environmentId: EnvironmentId.make("environment-test"),
   label: "Example Studio",
   platform: { os: "linux", arch: "arm64" },
   serverVersion: "0.0.0",
   ...(commons ? { commons } : {}),
+  ...(ownSignIn ? { ownSignIn } : {}),
   capabilities: { repositoryIdentity: true },
 });
 
 async function installAuthApi(input: {
   readonly commons?: boolean;
+  readonly ownSignIn?: boolean;
   readonly session?: () => AuthSessionState;
   readonly browserSession?: (
     credential: string,
@@ -118,7 +120,7 @@ async function installAuthApi(input: {
   }>;
 }) {
   const testApi = await installEnvironmentHttpTest({
-    descriptor: () => Effect.succeed(environment(input.commons === true)),
+    descriptor: () => Effect.succeed(environment(input.commons === true, input.ownSignIn === true)),
     ...(input.session ? { session: () => Effect.succeed(input.session!()) } : {}),
     ...(input.browserSession
       ? { browserSession: (payload) => input.browserSession!(payload.credential) }
@@ -447,6 +449,14 @@ describe("resolveInitialServerAuthGateState", () => {
       expect(takeSignInPath()).toBe("/threads/env-1/thread-1");
     });
 
+    it("is the open page itself in a commons with its own sign-in", async () => {
+      const { takeSignInPath } = await import("./signInDestination");
+      for (const path of ["/env-1/thread-1", "/settings/general", "/threads/env-1/thread-1"]) {
+        await visit(path, { ownSignIn: true });
+        expect(takeSignInPath()).toBe(path);
+      }
+    });
+
     it("gives way to an invitation, another page and a signed-in visit", async () => {
       const { readSignInDestination } = await import("./signInDestination");
       for (const [path, input] of [
@@ -468,7 +478,8 @@ describe("resolveInitialServerAuthGateState", () => {
       "/threads/env-1/%2E%2E",
       "/threads/env-1/thread-1?prompt=hi",
       "/threads/env-1/thread-1#later",
-      "/settings",
+      "/settings/../threads",
+      "/\\evil.example",
     ])("is never a stored %s", async (value) => {
       const { holdSignInDestination, takeSignInPath } = await import("./signInDestination");
       holdSignInDestination({ kind: "environment", environmentId: EnvironmentId.make("env-1") });

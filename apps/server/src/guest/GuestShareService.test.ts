@@ -46,6 +46,7 @@ import * as CommandOutputHub from "../orchestration-v2/CommandOutputHub.ts";
 import * as EffectOutbox from "../orchestration-v2/EffectOutbox.ts";
 import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
+import { changeSignIn } from "../multiplayer/changeSignIn.ts";
 import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -154,6 +155,19 @@ const makeLayerTest = (getHostname: Effect.Effect<string | null> = Effect.succee
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
 const layerTest = makeLayerTest();
+/** For a server that starts again with what the test's own one left. */
+const layerNextServer = GuestShareService.layer.pipe(
+  Layer.provide(MultiplayerStore.layer),
+  Layer.provide(
+    Layer.mergeAll(
+      layerProviders,
+      layerConnect(Effect.succeed("env.t3.test")),
+      layerAnalytics,
+      ServerSecretStore.layer,
+      DocumentText.layer,
+    ),
+  ),
+);
 
 const threadId = ThreadId.make("thread:guest-share-service");
 
@@ -317,6 +331,42 @@ it.effect("starts a stream with the runs and items already in the thread", () =>
       "user_message",
     );
   }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect(
+  "refuses a commons's links from before its sign-in changed, also after changing back",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* MultiplayerStore.recordShared(sql, ["https://commons.example.com"]);
+      /** What a server that starts now says to a guest. */
+      const check = (session: string) =>
+        Effect.flatMap(GuestShareService.GuestShareService, (guestShares) =>
+          Effect.exit(guestShares.check(session)),
+        ).pipe(Effect.provide(layerNextServer, { local: true }), Effect.map(Exit.isSuccess));
+      const { orchestrator, guestShares, credential } = yield* shareThread;
+      const { token: before } = yield* guestShares.redeem({ credential, name: "Sam" });
+      assert.isTrue(yield* check(before));
+
+      const own = {
+        issuer: "https://id.example.com",
+        clientId: "commons",
+        lasts: "token",
+      } as const;
+      yield* sql.withTransaction(changeSignIn(sql, { to: own, emails: ["owner=me@example.com"] }));
+      yield* sql.withTransaction(changeSignIn(sql, { to: "z3" }));
+      assert.isFalse(yield* check(before));
+
+      yield* TestClock.adjust("1 second");
+      yield* orchestrator.dispatch({
+        type: "thread.guest-share.close",
+        commandId: CommandId.make("close-guest-share"),
+        threadId,
+      });
+      const { url } = yield* guestShares.create({ threadId });
+      const next = yield* guestShares.redeem({ credential: url.split("#")[1]!, name: "Sam" });
+      assert.isTrue(yield* check(next.token));
+    }).pipe(Effect.provide(layerTest)),
 );
 
 it.effect("redeems only a short invite whose signature and share id are both current", () =>

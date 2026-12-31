@@ -22,7 +22,7 @@ import type {
   PreparedConnection,
 } from "./model.ts";
 import { ConnectionTransientError } from "./model.ts";
-import { isHostCredentialRefusal, mapRemoteEnvironmentError } from "./errors.ts";
+import { isHostCredentialRefusal, mapRemoteEnvironmentError, orSignInRequired } from "./errors.ts";
 import * as HeaderAddressStore from "./headerAddressStore.ts";
 import * as ConnectionResolver from "./resolver.ts";
 import {
@@ -638,9 +638,11 @@ export const make = Effect.gen(function* () {
       timeoutMs: ROUTE_CHECK_TIMEOUT_MS,
     }).pipe(
       Effect.mapError((error) =>
-        mapRemoteEnvironmentError(
-          error,
-          prepared.target._tag === "SshConnectionTarget" ? "ssh" : "direct",
+        orSignInRequired(prepared.descriptor)(
+          mapRemoteEnvironmentError(
+            error,
+            prepared.target._tag === "SshConnectionTarget" ? "ssh" : "direct",
+          ),
         ),
       ),
       Effect.provideService(HttpClient.HttpClient, httpClient),

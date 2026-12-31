@@ -5,7 +5,8 @@ import * as ServerConfig from "../config.ts";
 import * as MultiplayerStore from "./MultiplayerStore.ts";
 import { canonicalHttpOrigin } from "./publicUrl.ts";
 
-const configured = Config.String("T3CODE_EMAIL_ORIGINS").pipe(
+/** More addresses than the one a commons keeps. */
+export const configuredEmailOrigins = Config.String("T3CODE_EMAIL_ORIGINS").pipe(
   Config.withDefault(""),
   Config.map((raw) =>
     raw
@@ -24,7 +25,10 @@ export const emailOrigins = Effect.gen(function* () {
   const own = store.isShared()
     ? store.publicOrigins()
     : (yield* ServerConfig.ServerConfig).publicUrl?.origins;
-  const origins: ReadonlySet<string> = new Set([...(own ?? []), ...(yield* configured)]);
+  const origins: ReadonlySet<string> = new Set([
+    ...(own ?? []),
+    ...(yield* configuredEmailOrigins),
+  ]);
   return {
     origins,
     /** A commons whose owner has named no address, nor said that it has none. */

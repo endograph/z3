@@ -2,9 +2,14 @@ import {
   MEMBER_CHALLENGE_PATH,
   MEMBER_CONFIRM_PATH,
   MEMBER_ENROLL_PATH,
+  MEMBER_SIGN_IN_FINISH_PATH,
+  MEMBER_SIGN_IN_START_PATH,
   MemberChallenge,
   MemberEnrollResponse,
   MemberFactorRequired,
+  MemberSignInRefusal,
+  MemberSignInRefusalReason,
+  MemberSignInStart,
   NormalizedEmail,
   type MemberKeyProof,
   type MultiplayerAction,
@@ -18,9 +23,11 @@ import {
 import { COMMONS_SIGN_IN_CODE, isThreadInviteToken } from "@t3tools/shared/remote";
 import {
   isAppSignInCallback,
+  isSignInReturn,
   SIGN_IN_CALLBACK,
   Z3_SIGN_IN_CALLBACK,
 } from "@t3tools/shared/signInCallback";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
@@ -89,6 +96,18 @@ export function secureMemberIdentity(storage: {
     }));
 }
 
+/** A sign-in started at a commons with its own service, until the browser is back from there. */
+export const SignInAttempt = Schema.Struct({
+  state: Schema.String,
+  /** The thumbprint of this device's key, which alone may have started it. */
+  jkt: Schema.String,
+  environmentId: Schema.String,
+  origin: Schema.String,
+  callback: Schema.String,
+  expiresAtEpochMs: Schema.Number,
+});
+export type SignInAttempt = typeof SignInAttempt.Type;
+
 export class MemberDevice extends Context.Service<
   MemberDevice,
   {
@@ -97,28 +116,66 @@ export class MemberDevice extends Context.Service<
     label: string;
     /** Says whose sign-in the browser is about to open. False when the person goes back. */
     ask: (service: SignInService) => Promise<boolean>;
-    attest: (url: string, challenge: MemberChallenge) => Promise<string>;
+    /** Opens the browser and settles with the address it came back to. */
+    attest: (url: string, pending: MemberChallenge | SignInAttempt) => Promise<string>;
     fetch: typeof fetch;
   }
 >()("@t3tools/client-runtime/memberEnrollment/MemberDevice") {}
 
-const callbacks = new Map<string, (url: string) => void>();
-export function acceptMemberCallback(value: string) {
+/** How long servers wait for a sign-in to come back. */
+const SIGN_IN_ATTEMPT_MS = 300_000;
+
+/**
+ * What a return says about exactly this attempt. Undefined for any other, which goes nowhere: a
+ * commons can hand its people a sign-in that it started itself at another one, to get in there as
+ * them. Only the key in the return tells, as the commons that made the state puts it there.
+ */
+export function readSignInReturn(value: string, attempt: SignInAttempt) {
+  if (!value.startsWith(`${attempt.callback}#`)) return undefined;
+  const params = new URLSearchParams(value.slice(attempt.callback.length + 1));
+  const isOnly = (name: string, expected: string) => {
+    const values = params.getAll(name);
+    return values.length === 1 && values[0] === expected;
+  };
+  if (params.has("emailJwt") || !isOnly("state", attempt.state) || !isOnly("key", attempt.jkt))
+    return undefined;
+  const error = params.get("error");
+  const code = params.get("code");
+  if (error !== null) return { error };
+  return code ? { code } : undefined;
+}
+
+/** Whether the browser brought back what this sign-in waits for. */
+function isReturnOf(value: string, pending: MemberChallenge | SignInAttempt) {
+  if ("state" in pending) return readSignInReturn(value, pending) !== undefined;
   if (!value.startsWith(`${SIGN_IN_CALLBACK}#`)) return false;
-  const nonce = new URLSearchParams(new URL(value).hash.slice(1)).get("nonce");
-  if (nonce) callbacks.get(nonce)?.(value);
+  const params = new URLSearchParams(value.slice(SIGN_IN_CALLBACK.length + 1));
+  return (
+    params.get("nonce") === pending.nonce && Boolean(params.get("emailJwt")) && !params.has("state")
+  );
+}
+
+const waiting = new Set<{
+  readonly pending: MemberChallenge | SignInAttempt;
+  readonly settle: (url: string) => void;
+}>();
+/** True for every return to this app, also one that no sign-in here waits for. */
+export function acceptMemberCallback(value: string) {
+  if (!isSignInReturn(value)) return false;
+  for (const { pending, settle } of waiting) if (isReturnOf(value, pending)) settle(value);
   return true;
 }
 
 export function openMemberCallback(
   url: string,
   open: (url: string) => void | Promise<unknown>,
-  expectedNonce?: string,
+  pending: MemberChallenge | SignInAttempt,
+  signal?: AbortSignal,
 ) {
   return new Promise<string>((resolve, reject) => {
-    const nonce = expectedNonce ?? new URL(url).searchParams.get("nonce")!;
     const cleanup = () => {
-      callbacks.delete(nonce);
+      signal?.removeEventListener("abort", cancel);
+      waiting.delete(waiter);
       clearTimeout(timer);
     };
     const cancel = () => {
@@ -126,21 +183,43 @@ export function openMemberCallback(
       reject(new Error("Confirmation expired"));
     };
     // oxlint-disable-next-line effecttsgo/global-timers -- The native URL callback outlives the open call and must be removed on timeout.
-    const timer = setTimeout(cancel, 300000);
-    callbacks.set(nonce, (value) => {
-      cleanup();
-      resolve(value);
-    });
+    const timer = setTimeout(cancel, SIGN_IN_ATTEMPT_MS);
+    signal?.addEventListener("abort", cancel);
+    const waiter = {
+      pending,
+      settle: (value: string) => {
+        cleanup();
+        resolve(value);
+      },
+    };
+    waiting.add(waiter);
     Promise.resolve(open(url)).catch(cancel);
   });
 }
 
 export class MemberEnrollmentError extends Schema.TaggedError<MemberEnrollmentError>()(
   "MemberEnrollmentError",
-  { reason: Schema.optionalKey(Schema.Literal("app_not_accepted")) },
+  {
+    reason: Schema.optionalKey(
+      Schema.Literals([
+        "app_not_accepted",
+        // The rest only at a commons with its own sign-in service.
+        ...MemberSignInRefusalReason.literals,
+        "declined",
+        "not_finished",
+        "unreachable",
+      ]),
+    ),
+  },
 ) {}
+export type SignInFailure = Exclude<
+  NonNullable<MemberEnrollmentError["reason"]>,
+  "app_not_accepted"
+>;
 const decodeChallenge = Schema.decodeUnknownEffect(MemberChallenge);
 const decodeResult = Schema.decodeUnknownEffect(MemberEnrollResponse);
+const decodeStart = Schema.decodeUnknownEffect(MemberSignInStart);
+const isRefusal = Schema.is(MemberSignInRefusal);
 const needsFactor = Schema.is(MemberFactorRequired);
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const invalid = () => new MemberEnrollmentError({});
@@ -161,7 +240,9 @@ interface Conversation {
   readonly device: MemberDevice["Service"];
   readonly environmentId?: string;
   /** What a browser came back with, whose page asked for the challenge before it left. */
-  readonly resume?: { readonly challenge: MemberChallenge; readonly response: string };
+  readonly resume?:
+    | { readonly challenge: MemberChallenge; readonly response: string }
+    | { readonly attempt: SignInAttempt; readonly response: string };
 }
 
 const post = (
@@ -169,7 +250,7 @@ const post = (
   path: string,
   body: unknown,
   headers: Readonly<Record<string, string>> = {},
-  credentials: RequestCredentials = "omit",
+  credentials: NonNullable<RequestInit["credentials"]> = "omit",
 ) =>
   Effect.tryPromise({
     try: async (signal) => {
@@ -189,7 +270,7 @@ const post = (
 const askChallenge = Effect.fnUntraced(function* (input: Conversation, dpopJkt?: string) {
   const { device } = input;
   const challenge =
-    input.resume?.challenge ??
+    (input.resume && "challenge" in input.resume ? input.resume.challenge : undefined) ??
     (yield* decodeChallenge(
       (yield* post(input, MEMBER_CHALLENGE_PATH, {
         callback: device.callback,
@@ -305,6 +386,76 @@ export const confirmMemberEmail = Effect.fn("MemberEnrollment.confirm")(function
   if (result.status !== 200) return yield* invalid();
 }, Effect.mapError(asEnrollmentError));
 
+const signInFailure = (reason: SignInFailure) => new MemberEnrollmentError({ reason });
+/** Says nothing of what the answer was, as it may hold what signs someone in. */
+const unusable = () => signInFailure("unavailable");
+
+const isOpenable = (url: URL) =>
+  url.protocol === "https:" && url.username === "" && url.password === "";
+
+/** Signs in at the service that the owner of this commons chose. */
+const signInAtCommons = Effect.fnUntraced(function* (
+  input: Conversation,
+  environmentId: string,
+  signer: ManagedRelayDpopSigner["Service"] | undefined,
+) {
+  const { device } = input;
+  const origin = new URL(input.baseUrl).origin;
+  // A page returns to itself, so the commons takes only its own.
+  if (!signer || !(isAppSignInCallback(device.callback) || device.callback === `${origin}/pair`))
+    return yield* signInFailure("wrong_address");
+  const jkt = yield* signer.thumbprint;
+  const send = Effect.fnUntraced(function* (path: string, body: unknown) {
+    const proof = yield* signer.createProof({ method: "POST", url: origin + path });
+    const { status, data } = yield* post(input, path, body, { DPoP: proof }).pipe(
+      Effect.mapError(() => signInFailure("unreachable")),
+    );
+    if (status === 200) return data;
+    return yield* signInFailure(isRefusal(data) ? data.reason : "unavailable");
+  });
+  let returned = input.resume && "attempt" in input.resume ? input.resume : undefined;
+  if (returned === undefined) {
+    const { url: address, state } = yield* decodeStart(
+      yield* send(MEMBER_SIGN_IN_START_PATH, { callback: device.callback }),
+    ).pipe(Effect.mapError(unusable));
+    const url = yield* Effect.try({ try: () => new URL(address), catch: unusable });
+    if (!isOpenable(url)) return yield* unusable();
+    const attempt: SignInAttempt = {
+      state,
+      jkt,
+      environmentId,
+      origin,
+      callback: device.callback,
+      expiresAtEpochMs: (yield* Clock.currentTimeMillis) + SIGN_IN_ATTEMPT_MS,
+    };
+    const service = { name: "", host: url.host, commons: new URL(origin).host };
+    if (!(yield* Effect.tryPromise({ try: () => device.ask(service), catch: invalid })))
+      return yield* Effect.interrupt;
+    const response = yield* Effect.tryPromise({
+      try: () => device.attest(url.href, attempt),
+      catch: () => signInFailure("not_finished"),
+    });
+    returned = { attempt, response };
+  }
+  const { attempt, response } = returned;
+  if ((yield* Clock.currentTimeMillis) >= attempt.expiresAtEpochMs)
+    return yield* signInFailure("expired");
+  const isOurs =
+    attempt.origin === origin && attempt.environmentId === environmentId && attempt.jkt === jkt;
+  const answer = isOurs ? readSignInReturn(response, attempt) : undefined;
+  if (answer === undefined) return yield* signInFailure("not_finished");
+  if (answer.code === undefined)
+    return yield* signInFailure(
+      answer.error === "access_denied" || answer.error.endsWith("_required")
+        ? "declined"
+        : "unavailable",
+    );
+  const { code } = answer;
+  return yield* decodeResult(
+    yield* send(MEMBER_SIGN_IN_FINISH_PATH, { code, state: attempt.state }),
+  ).pipe(Effect.mapError(unusable));
+});
+
 export const enrollMember = Effect.fn("MemberEnrollment.enroll")(function* (
   input: Conversation & {
     readonly code: string;
@@ -313,8 +464,15 @@ export const enrollMember = Effect.fn("MemberEnrollment.enroll")(function* (
 ) {
   const { device, signer, code } = input;
   const origin = new URL(input.baseUrl).origin;
+  if (input.resume && "attempt" in input.resume)
+    return yield* signInAtCommons(
+      input,
+      input.environmentId ?? input.resume.attempt.environmentId,
+      signer,
+    );
   const dpopJkt = signer ? yield* signer.thumbprint : undefined;
   const challenge = yield* askChallenge(input, dpopJkt);
+  if (challenge.ownSignIn) return yield* signInAtCommons(input, challenge.environmentId, signer);
   const inviteToken = code.startsWith("z3m_") ? undefined : code;
   if (!dpopJkt && (!inviteToken || !origin.startsWith("http:"))) return yield* invalid();
   // Someone invited to a thread is known by email alone, so no lasting key of theirs is sent.
