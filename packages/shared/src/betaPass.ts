@@ -7,6 +7,7 @@ import * as Schema from "effect/Schema";
 
 import { verifyDpopProof } from "./dpop.ts";
 import { memberPqcVerifier } from "./memberPqc.ts";
+import { isAppSignInCallback, SIGN_IN_CALLBACK } from "./signInCallback.ts";
 
 export const BETA_PASS_TYP = "z3-beta-pass+jwt";
 /** The request of a web page, signed by the commons that serves it. Only builds from before the end
@@ -19,7 +20,6 @@ export const BETA_PASS_LIFETIME_SECONDS = 72 * 3600;
 /** How long a device stays signed in without renewing its pass, and at most. */
 export const BETA_RENEWAL_IDLE_SECONDS = 30 * 24 * 3600;
 export const BETA_RENEWAL_ABSOLUTE_SECONDS = 90 * 24 * 3600;
-export const BETA_PASS_NATIVE_CALLBACK = "z3://attest";
 /** A request to an older commons shows its pass here, whatever else signs the request in. */
 export const BETA_PASS_HEADER = "x-z3-beta-pass";
 /** A DPoP proof from the pass's key for this request, with the pass as its access token. */
@@ -51,7 +51,7 @@ const Device = Schema.String.check(Schema.isPattern(/^[\p{L}\p{N} ._()-]{1,64}$/
 
 /** What an installed app asks for. Its device key signs all of it, as a DPoP proof's `ath`. */
 const NativeRequest = Schema.Struct({
-  callback: Schema.Literal(BETA_PASS_NATIVE_CALLBACK),
+  callback: Schema.String,
   nonce: Thumbprint,
   device: Device,
   iat: Schema.Int,
@@ -139,7 +139,7 @@ export const encodeBetaPassRequest = (input: {
 }) =>
   Base64Url.encode(
     encodeNativeRequest({
-      callback: BETA_PASS_NATIVE_CALLBACK,
+      callback: SIGN_IN_CALLBACK,
       nonce: input.nonce,
       device: input.device,
       iat: input.nowEpochSeconds,
@@ -147,7 +147,10 @@ export const encodeBetaPassRequest = (input: {
     }),
   );
 
-/** Checks an installed app's request, and names the key that signed it. */
+/**
+ * Checks an installed app's request, and names the key that signed it. The caller decides whether it
+ * sends passes to the app in `callback`.
+ */
 export function verifyBetaPassRequest(input: {
   readonly issuer: string;
   readonly request: string;
@@ -157,6 +160,7 @@ export function verifyBetaPassRequest(input: {
   const request = decodeNativeRequest(input.request);
   if (
     Option.isNone(request) ||
+    !isAppSignInCallback(request.value.callback) ||
     request.value.iat > input.nowEpochSeconds + CLOCK_SKEW_SECONDS ||
     request.value.exp <= input.nowEpochSeconds ||
     request.value.exp > request.value.iat + REQUEST_LIFETIME_SECONDS

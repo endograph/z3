@@ -81,8 +81,8 @@ export const confirmPage = (input: {
   readonly to: string;
   readonly device: string;
   readonly csrf: string;
-  /** Where the finished sign-in goes: the installed app, or the origin of a page. */
-  readonly target: "z3:" | (string & {});
+  /** Where the finished sign-in goes: the scheme of an installed app, or the origin of a page. */
+  readonly target: string;
 }) => {
   const title = `Confirm ${escape(input.service)} sign-in`;
   return page(
@@ -91,7 +91,7 @@ export const confirmPage = (input: {
     {
       service: input.service,
       formAction: input.target,
-      ...(input.target === "z3:" ? { script: SCRIPT } : {}),
+      ...(input.target.startsWith("https:") ? {} : { script: SCRIPT }),
     },
   );
 };

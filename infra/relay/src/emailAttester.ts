@@ -18,6 +18,7 @@ import {
   type EmailCheckInvalid,
 } from "@t3tools/shared/emailAttestation";
 import { memberPqcSigner } from "@t3tools/shared/memberPqc";
+import { isAppSignInCallback, Z3_SIGN_IN_CALLBACK } from "@t3tools/shared/signInCallback";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
@@ -32,7 +33,10 @@ interface Bindings {
   ATTESTER_SEED: string;
   /** Whose sign-in the pages say it is. Z3's when unset. */
   SERVICE_NAME?: string;
-  /** Optional JSON array of additional trusted HTTPS callback URLs (e.g. a hosted web client). */
+  /**
+   * Optional JSON array of further trusted return addresses: other apps, as `<scheme>://attest`, and
+   * HTTPS pages such as a hosted web client.
+   */
   CALLBACKS?: string;
   /** The Access group of literal addresses that may sign in, and a token that can only read it. */
   ACCESS_ACCOUNT_ID: string;
@@ -401,12 +405,17 @@ async function verifySignedRequest(raw: string, typ: string, env: Bindings, now:
   return { ...claims, envKeyThumbprint: await digest(spki) };
 }
 
+const isListedCallback = (callback: string, env: Bindings) =>
+  env.CALLBACKS ? decodeCallbacks(env.CALLBACKS).includes(callback) : false;
+
+const isAllowedApp = (callback: string, env: Bindings) =>
+  callback === Z3_SIGN_IN_CALLBACK ||
+  (isAppSignInCallback(callback) && isListedCallback(callback, env));
+
 function isAllowedCallback(origin: string, callback: string, env: Bindings): boolean {
-  if (callback === "z3://attest") return true;
   if (origin.startsWith("https://") && callback === `${origin}/pair`) return true;
-  if (!env.CALLBACKS) return false;
-  const extra = decodeCallbacks(env.CALLBACKS);
-  if (!extra.includes(callback)) return false;
+  if (isAllowedApp(callback, env)) return true;
+  if (!isListedCallback(callback, env)) return false;
   const parsed = new URL(callback);
   return parsed.protocol === "https:" && parsed.href === callback && !parsed.hash;
 }
@@ -424,6 +433,11 @@ interface SignIn {
 async function readSignIn(url: URL, env: Bindings, now: number): Promise<SignIn | Response> {
   const invalid = () =>
     deny(env, "This sign-in request is invalid or expired. Start again from the app.");
+  const notAllowed = () =>
+    deny(
+      env,
+      "The app or page that asked for this sign-in is not allowed to receive it. Ask the person who runs this machine.",
+    );
   const raw = url.searchParams.get("req") ?? "";
   const proof = url.searchParams.get("proof");
   if (url.pathname === "/pass" && proof !== null) {
@@ -433,7 +447,9 @@ async function readSignIn(url: URL, env: Bindings, now: number): Promise<SignIn 
       proof,
       nowEpochSeconds: now,
     });
-    return request === undefined ? invalid() : { ...request, to: serviceName(env) };
+    if (request === undefined) return invalid();
+    if (!isAllowedApp(request.callback, env)) return notAllowed();
+    return { ...request, to: serviceName(env) };
   }
   const isPass = url.pathname === "/pass";
   const signed = await verifySignedRequest(
@@ -452,10 +468,7 @@ async function readSignIn(url: URL, env: Bindings, now: number): Promise<SignIn 
       ? !origin.startsWith("https://") || callback !== `${origin}/pair`
       : !isAllowedCallback(origin, callback, env)
   )
-    return deny(
-      env,
-      "The app or page that asked for this sign-in is not allowed to receive it. Ask the person who runs this machine.",
-    );
+    return notAllowed();
   if (
     !/^[\w-]{43}$/u.test(jkt) ||
     !/^[\w-]{43}$/u.test(nonce) ||
@@ -594,7 +607,9 @@ async function handle(request: Request, env: Bindings) {
         to: signIn.to,
         device: signIn.device,
         csrf,
-        target: callback === "z3://attest" ? "z3:" : new URL(callback).origin,
+        target: callback.startsWith("https://")
+          ? new URL(callback).origin
+          : new URL(callback).protocol,
       }),
     );
     page.headers.set(

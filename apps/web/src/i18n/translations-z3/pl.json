@@ -362,6 +362,7 @@
     "b8f5efc6f1200574": "Przestań obserwować wątek",
     "b90edc31b46e589c": "Tylko osoby, które doda właściciel. Ten link wpuszcza osoby dodane kluczem publicznym. Pozostałe potrzebują linku od właściciela.",
     "b97b9ca915b7ea0d": [["count", "plural", { "one": ["To nie jest adres e-mail: ", ["texts"]], "few": ["To nie są adresy e-mail: ", ["texts"]], "many": ["To nie są adresy e-mail: ", ["texts"]], "other": ["To nie są adresy e-mail: ", ["texts"]] }]],
+    "b995cb66c0a80a74": "Logowanie e-mailem w tym commons nie może wrócić do tej aplikacji. Jego serwer może być zbyt stary. Użyj przeglądarki albo poproś właściciela o jego aktualizację.",
     "b9a47d330987596e": "Próbowano odebrać gałąź do przeglądu",
     "b9a76837f247181c": "Brak aktywnych wątków",
     "b9b1d093c517692a": "Agent",
