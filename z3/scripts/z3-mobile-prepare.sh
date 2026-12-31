@@ -22,8 +22,13 @@ FORCE=0
 [ "${2:-}" = "--force" ] && FORCE=1
 
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
-STATE="$HOME/.t3/z3"
+config="$ROOT/z3/brand/config.mjs"
+branding_dir="$(node "$config" directory)"
+export Z3_BRANDING_DIR="$branding_dir"
+brand="$(node "$config" state)"
+STATE="$HOME/.t3/$brand"
 TREE="$HOME/.t3/scratch/mobile"
+if [ "$brand" != z3 ]; then TREE="$TREE-$brand"; fi
 mkdir -p "$STATE"
 
 COMMIT="$(python3 "$ROOT/z3/scripts/t3-mcp-build.py" stack "$V")" || exit 3

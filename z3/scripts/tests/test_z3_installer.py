@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -20,6 +21,158 @@ class InstallerTests(unittest.TestCase):
         result = subprocess.run(['node', '--input-type=module', '-e', script], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
+
+    def acme(self, root):
+        folder = root / 'Acme Desk'
+        shutil.copytree(Z3.parent / 'assets/foxnet/z3', folder)
+        config = json.loads((folder / 'brand.json').read_text())
+        config.update(name='Acme Desk', wordmark='acme', appId='com.example.acmedesk',
+                      iosBundleId='com.example.acmedesk.phone', linkScheme='acme-desk',
+                      repository='example/acme-desk', automationEmail='robot@example.invalid', testFlightUrl=None)
+        (folder / 'brand.json').write_text(json.dumps(config))
+        return folder, dict(os.environ, Z3_BRANDING_DIR=str(folder))
+
+    def test_checks_identity_and_art_before_building(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder, env = self.acme(Path(directory))
+            file = folder / 'brand.json'
+            good = json.loads(file.read_text())
+
+            def check():
+                return subprocess.run(['node', Z3 / 'brand/config.mjs', 'digest'], env=env,
+                                      text=True, capture_output=True)
+
+            digest = check()
+            self.assertEqual(digest.returncode, 0, digest.stderr)
+            (folder / '.DS_Store').touch()
+            (folder / 'app-icon.icon/Assets/.DS_Store').touch()
+            self.assertEqual(check().stdout, digest.stdout)
+            schemes = ('z3', 'bad://', 't3code', 't3code-dev', 't3codeother', 'ssh', 'config', 'cache',
+                       'http', 'file', 'mailto', 'matrix', 'ms-acme', 'a' * 41)
+            for key, value in [*(('linkScheme', scheme) for scheme in schemes), ('appId', 'codes.foxnet.z3'),
+                               ('iosBundleId', 'dev.foxnet.z3'), ('appId', 'bad..id'), ('name', ''), ('name', 'a' * 57),
+                               *(('privacyUrl', url) for url in (
+                                   None, '', 'http://example.invalid', 'https://', 'https://user@example.invalid/p',
+                                   'https://example.invalid/"+x+"', 'https://example.invalid/${x}', 'https://example.invalid/a b'))]:
+                file.write_text(json.dumps(good | {key: value}))
+                result = check()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(key, result.stderr)
+            file.write_text(json.dumps(good))
+            mark = folder / 'mark.svg'
+            mark.write_text('<svg/>')
+            self.assertNotEqual(check().stdout, digest.stdout)
+            mark.unlink()
+            self.assertIn('mark.svg', check().stderr)
+
+    def test_custom_brand_refuses_missing_substitutions_and_legacy_builds(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            _, env = self.acme(root)
+            script = '''
+                import assert from "node:assert/strict";
+                import { brandIdentity } from "./z3/brand/identity.mjs";
+                assert.throws(() => brandIdentity("apps/server/src/cloud/bootService.ts", '"Z3"'),
+                              /bootService.ts: expected text not found/);
+                assert.throws(() => brandIdentity("apps/server/src/os-jank.ts", 'newHome'),
+                              /os-jank.ts: expected text not found/);
+            '''
+            subprocess.run(['node', '--input-type=module', '-e', script], env=env, cwd=Z3.parent, check=True)
+            for command in (['node', Z3 / 'desktop/identity.mjs'], ['bash', Z3 / 'desktop/icon.sh', root / 'out']):
+                result = subprocess.run(command, env=env, text=True, capture_output=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('only supports Z3', result.stderr)
+
+    def test_external_brand(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            folder, env = self.acme(root)
+            tree = root / 'source'
+            tree.mkdir()
+            # Exercise both halves of the real step, including the GT source hashes and artwork.
+            archive = root / 'inputs.tar'
+            subprocess.run(['git', 'archive', '-o', archive, 'HEAD', '--', 'packages', 'apps/web',
+                            'apps/desktop', 'apps/server', 'apps/mobile', 'apps/mobile-nitro/src',
+                            'assets/dev', 'assets/prod', 'assets/foxnet', 'scripts/build-desktop-artifact.ts'],
+                           cwd=Z3.parent, check=True)
+            subprocess.run(['tar', '-xf', archive, '-C', tree], check=True)
+            for app in ('apps/mobile', 'apps/web', 'apps/desktop', 'scripts'):
+                (tree / app / 'node_modules').symlink_to(Z3.parent / app / 'node_modules')
+            for mark in ('mark.svg', 'mark-small.svg'):
+                (folder / mark).write_text('<svg><title>Acme</title></svg>')
+            shutil.copyfile(folder / 'favicon-32.png', folder / 'mark-small.png')
+            (folder / 'app-icon.icon/Assets/.DS_Store').touch()
+            journal = root / 'journal'
+
+            def apply(target):
+                subprocess.run(['node', Z3 / 'brand/brand.mjs', target, tree, '--journal', journal],
+                               env=env, check=True, stdout=subprocess.DEVNULL)
+
+            def read(file):
+                return (tree / file).read_text()
+
+            file = folder / 'brand.json'
+            file.write_text(json.dumps(json.loads(file.read_text()) | {
+                'privacyUrl': 'https://example.invalid/privacy?a=1&b=2'}))
+            apply('installer')
+            self.assertFalse((tree / 'apps/desktop/resources/app-icon.icon/Assets/.DS_Store').exists())
+            record = read('packages/shared/src/distribution.ts')
+            for value in ['Acme Desk is an unofficial fork of T3 Code.', 'T3 Tools Inc.', 'com.example.acmedesk',
+                          '"homeFolder": "acme-desk-app"', '"profileFolder": "acme-desk"', '"linkScheme": "acme-desk"']:
+                self.assertIn(value, record)
+            self.assertIn('Acme-Desk-', read('scripts/build-desktop-artifact.ts'))
+            self.assertIn('T3: { ...t3, workflow }', read('apps/server/src/workflows/WorkflowRuntime.ts'))
+            self.assertIn('acme-desk-server', read('apps/server/src/cloud/bootService.ts'))
+            self.assertIn('".acme-desk"', read('apps/server/src/os-jank.ts'))
+            self.assertIn('acme-desk-mark.svg', read('apps/web/index.html'))
+            self.assertIn('Acme', read('apps/web/public/acme-desk-mark-small.svg'))
+            callback = subprocess.run(
+                ['node', '--input-type=module', '-e', 'import { SIGN_IN_CALLBACK } from '
+                 f"{json.dumps(str(tree / 'packages/shared/src/signInCallback.ts'))}; console.log(SIGN_IN_CALLBACK)"],
+                capture_output=True, text=True, check=True)
+            self.assertEqual(callback.stdout.strip(), 'acme-desk://attest')
+            # The web client a server carries offers the app of the same name, at its own scheme.
+            links = read('apps/web/src/components/multiplayer/z3App.ts')
+            self.assertIn('COMMONS_APP_NAME = "Acme Desk"', links)
+            self.assertIn('isForZ3 ? "acme-desk"', read('packages/shared/src/remote.ts'))
+            self.assertIn('Open in Acme Desk', read('apps/web/src/components/multiplayer/SharedPairing.tsx'))
+            self.assertIn('"https://example.invalid/privacy?a=1&b=2"', read('apps/web/src/legalLinks.ts'))
+            self.assertIn('label: window.desktopBridge ? "Acme-Desk-Desktop" : "Acme-Desk-Web"',
+                          read('apps/web/src/cloud/memberDevice.ts'))
+            self.assertIn('In Acme Desk öffnen', read('apps/web/src/i18n/translations/de.json'))
+            self.assertIn('example/acme-desk/releases/latest/download/Acme-Desk-arm64.dmg', links)
+            self.assertIn('string | null = null;', links)
+            self.check_brand_sources(tree, ('apps/web', 'apps/desktop', 'apps/server', 'packages'))
+            apply('restore')
+            apply('mobile')
+            self.assertFalse((tree / 'assets/foxnet/z3/app-icon.icon/Assets/.DS_Store').exists())
+            config = read('apps/mobile/app.config.ts')
+            self.assertIn('scheme: "acme-desk"', config)
+            self.assertIn('iosBundleIdentifier: "com.example.acmedesk.phone"', config)
+            self.assertIn('WORDMARK = "acme"', read('apps/mobile/src/components/CompactBrandTitle.tsx'))
+            self.assertEqual((tree / 'apps/mobile/assets/z3-mark-small.png').read_bytes(),
+                             (folder / 'mark-small.png').read_bytes())
+            self.check_brand_sources(tree, ('apps/mobile', 'apps/mobile-nitro/src', 'packages'))
+
+    def check_brand_sources(self, tree, roots):
+        # Nobody may read "Z3" anywhere, translations and agent instructions included. What stays is
+        # lowercase or part of an identifier: stored keys, token types, headers, code prefixes, the
+        # version track, the archive protocol and the onz3.app service.
+        name = re.compile(r'(?<!\w)Z3(?!\w)', re.ASCII)
+        leftover = re.compile(r'endograph/z3|4YENB7yH|foxnet\.z3|@z3\.invalid|[/.]z3-mark.*svg|'
+                              r'\bz3://|\bz3[|]|[|]z3\)|"z3:"|["`]Z3["`]|Z3-arm64|'
+                              r'(?<!foxnet/)\.z3(?:/|")|(?:scheme|WORDMARK|product)[: =]+"z3"')
+        for root in roots:
+            for file in (tree / root).rglob('*'):
+                if file.suffix not in ('.ts', '.tsx', '.html', '.webmanifest', '.svg', '.mjs', '.cjs', '.json',
+                                       '.md', '.css', '.swift'):
+                    continue
+                if '.test' in file.name or file.is_symlink() or not file.is_file():
+                    continue
+                text = file.read_text()
+                match = name.search(text) or leftover.search(text)
+                if match:
+                    self.fail(f'{file.relative_to(tree)} still contains {match[0]}')
 
     def test_renames_the_app_and_not_other_names(self):
         cases = {

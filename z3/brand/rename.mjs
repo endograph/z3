@@ -1,5 +1,6 @@
-// Which mentions of T3 Code become Z3. Pure text rules, shared by the build step and its check.
-import { NAME } from "./config.mjs";
+// Which mentions of T3 Code become Z3, and in a build with another name, which ones of Z3 become
+// that. Pure text rules, shared by the build step and its check.
+import { ARTIFACT, IS_DEFAULT, NAME } from "./config.mjs";
 
 // Services and companies keep their own names.
 const OTHERS = "Connect\\b|Chat\\b|Tools\\b|[Tt]eam\\b|Stack\\b|Discord\\b";
@@ -12,6 +13,13 @@ const CATALOG_PROSE = new RegExp(
   `(?<![\\w-])T3(?:[ -]Code(?![A-Za-z])(?: \\((?:Alpha|Beta|Nightly)\\))?|(?![\\w])(?![ -](?:${OTHERS.replace("Tools\\b|", "")})))`,
   "gu",
 );
+// Z3's own texts name Z3, so its own build keeps them as they are. Not in a URL, a file name or
+// base64, and one pass finds both names, so a new name that contains Z3 is not renamed again.
+const OWN = "(?<![\\w+/=.-])Z3(?![\\w+/=])";
+const COPY_NAMES = new RegExp(`${CATALOG_PROSE.source}|${OWN}`, "gu");
+// What an app calls its device, which has to stay one word.
+const DEVICE = '(?<=")Z3(?=-(?:Desktop|Mobile|Web)")';
+const SOURCE_NAMES = new RegExp(`(?<device>${DEVICE})|${PROSE.source}|${OWN}`, "gu");
 // Text about T3 Code itself, also in the catalogs, where a translation keeps it too.
 const KEEP_COPY = [
   // A real app, installed from its own page.
@@ -31,6 +39,9 @@ const KEEP_COPY = [
 const KEEP = new RegExp(
   [
     ...KEEP_COPY,
+    // A display name may contain spaces. Keep the workflow API identifier, except that
+    // existing Z3 workflows already use Z3.workflow and must continue to work.
+    ...(IS_DEFAULT ? [] : ["T3\\.workflow", "T3: \\{ \\.\\.\\.t3, workflow \\}"]),
     // A translator's hint is part of its string's key, and nobody else reads it.
     '\\bcontext(?:=|: )"[^"]*"',
     // T3 Code on other machines, or an agent, compares these exact strings with ours.
@@ -54,13 +65,15 @@ export const renameSource = (text) => {
   const kept = text.match(KEEP) ?? [];
   return text
     .replace(KEEP, HOLE)
-    .replace(PROSE, NAME)
-    .replaceAll("T3%20Code", NAME)
+    .replace(SOURCE_NAMES, (_, device) => (device ? ARTIFACT : NAME))
+    .replaceAll("T3%20Code", encodeURIComponent(NAME))
     .split(HOLE)
     .map((part, index) => part + (kept[index] ?? ""))
     .join("");
 };
-export const renameCopy = (text) => text.replace(CATALOG_PROSE, NAME);
+export const renameCopy = (text) => text.replace(COPY_NAMES, NAME);
+/** For text about T3 Code itself, and for text that is only ever Z3's. */
+export const renameOwn = (text) => text.replace(new RegExp(OWN, "gu"), NAME);
 
 /** Whether an English catalog entry, and so its translations, is about T3 Code or its company. */
 export const keepsCopy = (english) =>
