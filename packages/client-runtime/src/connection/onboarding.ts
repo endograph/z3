@@ -1,11 +1,12 @@
 import { isTailnetHost } from "@t3tools/shared/hostClassification";
 import { enrollmentRefusal } from "../memberJoin.ts";
-import { EMAIL_NEEDS_DIRECT, EMAIL_NOT_CONFIRMED } from "../emailRule.ts";
+import { EMAIL_APP_NOT_ACCEPTED, EMAIL_NEEDS_DIRECT, EMAIL_NOT_CONFIRMED } from "../emailRule.ts";
 import {
   MemberDevice,
   confirmMemberEmail,
   enrollMember,
   isEnrollmentCode,
+  type MemberEnrollmentError,
 } from "../memberEnrollment.ts";
 import { msg } from "gt-i18n";
 import { detailFromError, translatableDetail } from "../errors/translatable.ts";
@@ -283,10 +284,12 @@ const preparePairingRegistration = Effect.fn(
   if (isEnrollmentCode(credential)) {
     const refusal = enrollmentRefusal(credential);
     const device = yield* Effect.serviceOption(MemberDevice);
-    const refused = () =>
+    const refused = (error?: MemberEnrollmentError) =>
       new ConnectionBlockedError({
         reason: "configuration",
-        ...translatableDetail(refusal),
+        ...translatableDetail(
+          error?.reason === "app_not_accepted" ? EMAIL_APP_NOT_ACCEPTED : refusal,
+        ),
       });
     if (Option.isNone(device) || Option.isNone(signer)) return yield* refused();
     const result = yield* enrollMember({
@@ -510,8 +513,13 @@ const confirmEnvironmentEmail = Effect.fn("clientRuntime.connection.onboarding.c
     const device = yield* Effect.serviceOption(MemberDevice);
     const signer = yield* Effect.serviceOption(ManagedRelay.ManagedRelayDpopSigner);
     const saved = (yield* SubscriptionRef.get(registry.entries)).get(environmentId);
-    const refused = (detail: string) => () =>
-      new ConnectionBlockedError({ reason: "configuration", ...translatableDetail(detail) });
+    const refused = (detail: string) => (error?: MemberEnrollmentError) =>
+      new ConnectionBlockedError({
+        reason: "configuration",
+        ...translatableDetail(
+          error?.reason === "app_not_accepted" ? EMAIL_APP_NOT_ACCEPTED : detail,
+        ),
+      });
     if (Option.isNone(device) || Option.isNone(signer)) return yield* refused(EMAIL_NEEDS_DIRECT)();
     const direct = [];
     // Only a session of the commons's own says whose email this is.
