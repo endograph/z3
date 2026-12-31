@@ -363,6 +363,43 @@ it.effect(
         expect((yield* answer({ origin: work, callback: other + "/pair" }))[0]).toBe(403);
         env.CALLBACKS = JSON.stringify([other + "/pair"]);
         expect((yield* answer({ origin: work, callback: other + "/pair" }))[0]).toBe(200);
+
+        // Another app only when it is listed, and never by a name that is not an app's own.
+        const acme = "acme-desk://attest";
+        expect((yield* answer({ callback: acme }))[0]).toBe(403);
+        const hostile = [
+          "https://attest",
+          "javascript://attest",
+          "Acme-Desk://attest",
+          "acme-desk://user@attest",
+          "acme-desk://attest/more",
+          "acme-desk://attest?a=b",
+          "acme-desk://attest#a",
+          "acme-desk;https://attest",
+        ];
+        env.CALLBACKS = JSON.stringify([acme, ...hostile]);
+        for (const callback of hostile)
+          expect((yield* answer({ callback }))[0], callback).toBe(403);
+        expect((yield* answer({ callback: "acme-desk2://attest" }))[0]).toBe(403);
+        const acmeUrl = yield* Effect.promise(() => makeUrl({ callback: acme }));
+        const acmePage = yield* request(access, undefined, acmeUrl);
+        expect(acmePage.headers.get("content-security-policy")).toContain(
+          "form-action 'self' acme-desk:;",
+        );
+        const acmeHtml = yield* Effect.promise(() => acmePage.text());
+        expect(acmeHtml).toContain("Continue in the app");
+        const acmeResult = yield* request(
+          { ...headers, cookie: acmePage.headers.get("set-cookie")!.split(";")[0]! },
+          "csrf=" + acmeHtml.match(/name="csrf" value="([^"]+)"/u)![1],
+          acmeUrl,
+        );
+        expect(acmeResult.headers.get("location")).toMatch(/^acme-desk:\/\/attest#emailJwt=/u);
+        const zPage = yield* request(
+          access,
+          undefined,
+          yield* Effect.promise(() => makeUrl({ callback: "z3://attest" })),
+        );
+        expect(zPage.headers.get("content-security-policy")).toContain("form-action 'self' z3:;");
         delete env.CALLBACKS;
 
         // Expired, wrong audience, or tampered signed requests are refused.
@@ -562,6 +599,17 @@ it.effect("gives a listed device a pass it renews until its address leaves the l
         // The device's signature covers every field it asked with.
         const altered = encodeBetaPassRequest({ nonce, device: "Phone", nowEpochSeconds: now });
         expect((await confirm(passUrl(altered, proof))).status).toBe(403);
+
+        // Another app's own request, which that build signs with its own address.
+        const acme = "acme-desk://attest";
+        const asAcme = Buffer.from(
+          Buffer.from(asked, "base64url").toString().replace("z3://attest", acme),
+        ).toString("base64url");
+        const acmeUrl = passUrl(asAcme, await device.proof("GET", "/pass", asAcme, now));
+        expect((await confirm(acmeUrl)).status).toBe(403);
+        env.CALLBACKS = JSON.stringify([acme]);
+        expect(resultOf(await confirm(acmeUrl)).callback).toBe(acme);
+        delete env.CALLBACKS;
 
         // A page signs in through the environment that serves it, for that environment alone.
         const environmentKey = await crypto.subtle.generateKey({ name: "Ed25519" }, true, [

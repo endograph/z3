@@ -1,10 +1,12 @@
 import { expect, it } from "@effect/vitest";
 import { MemberEnrollRequest } from "@t3tools/contracts/multiplayer";
 import { verifyMemberChallenge } from "@t3tools/shared/memberIdentity";
+import { COMMONS_SIGN_IN_CODE } from "@t3tools/shared/remote";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import {
+  acceptMemberCallback,
   confirmMemberEmail,
   enrollMember,
   secureMemberIdentity,
@@ -204,3 +206,66 @@ it.effect(
       });
     }),
 );
+
+it.effect(
+  "another app learns that a commons does not know it, instead of a failed invitation",
+  () =>
+    Effect.gen(function* () {
+      const fetched: string[] = [];
+      const attempt = (callback: string, code: string) =>
+        Effect.flip(
+          enrollMember({
+            baseUrl: "https://work.example.com",
+            code,
+            signer: {
+              thumbprint: Effect.succeed("transport"),
+              createProof: () => Effect.succeed("proof"),
+            },
+            device: {
+              label: "Desktop",
+              callback,
+              identity: secureMemberIdentity({
+                read: async () => Buffer.alloc(32, 1).toString("base64url"),
+                write: async () => {},
+                random: () => new Uint8Array(32),
+              }),
+              ask: async () => expect.unreachable("The person was asked"),
+              attest: async () => expect.unreachable("The browser opened"),
+              fetch: async (url) => {
+                fetched.push(String(url));
+                return String(url).endsWith("/challenge")
+                  ? Response.json({
+                      environmentId: "work",
+                      nonce: "nonce",
+                      methods: ["key"],
+                      keyAlgorithms: ["mldsa65"],
+                      challengeToken: "signed",
+                      attesterUrl: "https://auth.example.com/attest",
+                    })
+                  : Response.json({ reason: "denied" }, { status: 403 });
+              },
+            },
+          }),
+        );
+      for (const code of [`z3t_${"a".repeat(43)}`, "z3m_email", COMMONS_SIGN_IN_CODE]) {
+        expect((yield* attempt("acme-desk://attest", code)).reason, code).toBe("app_not_accepted");
+        expect((yield* attempt("z3://attest", code)).reason, code).toBeUndefined();
+      }
+      // Refused for another reason than the email.
+      expect(
+        (yield* attempt("acme-desk://attest", `z3i_${"a".repeat(43)}`)).reason,
+      ).toBeUndefined();
+      expect(fetched).not.toHaveLength(0);
+    }),
+);
+
+it("takes a finished sign-in only at this app's own address", () => {
+  expect(acceptMemberCallback("z3://attest#nonce=a")).toBe(true);
+  for (const url of [
+    "acme-desk://attest#nonce=a",
+    "t3code://attest#nonce=a",
+    "z3://attest/x#nonce=a",
+    "https://attest#nonce=a",
+  ])
+    expect(acceptMemberCallback(url), url).toBe(false);
+});

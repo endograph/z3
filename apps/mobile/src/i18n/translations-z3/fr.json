@@ -283,6 +283,7 @@
     "b8f5efc6f1200574": "Ne plus surveiller le fil",
     "b90edc31b46e589c": "Uniquement les personnes ajoutées par le propriétaire. Ce lien laisse entrer celles ajoutées par clé publique. Les autres ont besoin d’un lien du propriétaire.",
     "b97b9ca915b7ea0d": [["count", "plural", { "one": ["Pas une adresse e-mail : ", ["texts"]], "many": ["Pas des adresses e-mail : ", ["texts"]], "other": ["Pas des adresses e-mail : ", ["texts"]] }]],
+    "b995cb66c0a80a74": "La connexion par e-mail de ce commons ne peut pas revenir à cette app. Son serveur est peut-être trop ancien. Utilisez un navigateur ou demandez au propriétaire de le mettre à jour.",
     "b9a47d330987596e": "Tentative de réception d’une branche pour relecture",
     "b9f06d13e0301ae9": "Explorer",
     "bbb6e3338a1287d6": "Clés publiques",

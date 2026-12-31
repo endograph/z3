@@ -283,6 +283,7 @@
     "b8f5efc6f1200574": "Thread nicht mehr beobachten",
     "b90edc31b46e589c": "Nur Personen, die der Inhaber hinzufügt. Dieser Link lässt alle herein, die mit öffentlichem Schlüssel hinzugefügt wurden. Alle anderen brauchen einen Link vom Inhaber.",
     "b97b9ca915b7ea0d": [["count", "plural", { "one": ["Keine E-Mail-Adresse: ", ["texts"]], "other": ["Keine E-Mail-Adressen: ", ["texts"]] }]],
+    "b995cb66c0a80a74": "Die E-Mail-Anmeldung dieses Commons kann nicht zu dieser App zurückkehren. Möglicherweise ist sein Server zu alt. Verwende einen Browser oder bitte den Eigentümer, ihn zu aktualisieren.",
     "b9a47d330987596e": "Versucht, einen Branch zur Prüfung zu empfangen",
     "b9f06d13e0301ae9": "Entdecken",
     "bbb6e3338a1287d6": "Öffentliche Schlüssel",

@@ -362,6 +362,7 @@
     "b8f5efc6f1200574": "Dejar de observar el hilo",
     "b90edc31b46e589c": "Solo las personas que añada el propietario. Este enlace deja entrar a quienes se añadieron con una clave pública. Los demás necesitan un enlace del propietario.",
     "b97b9ca915b7ea0d": [["count", "plural", { "one": ["No es una dirección de correo: ", ["texts"]], "many": ["No son direcciones de correo: ", ["texts"]], "other": ["No son direcciones de correo: ", ["texts"]] }]],
+    "b995cb66c0a80a74": "El inicio de sesión por correo de este commons no puede volver a esta app. Puede que su servidor sea demasiado antiguo. Usa un navegador o pide al propietario que lo actualice.",
     "b9a47d330987596e": "Intentó recibir una rama para revisión",
     "b9a76837f247181c": "No hay hilos activos",
     "b9b1d093c517692a": "Agente",

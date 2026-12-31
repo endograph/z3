@@ -12,6 +12,10 @@ export const EMAIL_REFUSED = msg(
 export const EMAIL_NOT_CONFIRMED = msg(
   "Could not confirm your email. Use the address you are known by here, or ask the owner.",
 );
+/** For an app that signs in at a commons too old to know it. A page there needs no return to an app. */
+export const EMAIL_APP_NOT_ACCEPTED = msg(
+  "The email sign-in of this commons can’t return to this app. Its server may be too old. Use a browser, or ask the owner to update it.",
+);
 export const EMAIL_NEEDS_DIRECT = msg(
   "Connect to this commons at its own web address to confirm your email. T3 Connect cannot do it.",
 );
