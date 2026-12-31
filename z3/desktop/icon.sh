@@ -3,6 +3,10 @@
 set -euo pipefail
 out="${1:?usage: icon.sh <out dir>}"
 root="$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
+if [ -n "${Z3_BRANDING_DIR:-}" ] && [ "$(node "$root/z3/brand/config.mjs" state)" != z3 ]; then
+  echo "This older Mac build only supports Z3. Use z3/desktop/installer/build.mjs." >&2
+  exit 1
+fi
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 git -C "$root" archive "${Z3_STACK:-main}" assets/foxnet/z3/app-icon.icon \

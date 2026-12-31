@@ -12,22 +12,25 @@ import * as NodeURL from "node:url";
 import * as NodeUtil from "node:util";
 
 import {
+  APP_ID,
   AUTOMATION_EMAIL,
+  DIGEST,
   FAVICONS,
   FEATURES,
   LINK_SCHEME,
   MAC_ICON,
+  MOBILE_IMAGES,
   NAME,
   NOTICE,
   REPOSITORY,
   STORES,
   TILE,
+  WEB_IMAGES,
 } from "./config.mjs";
+import { brandIdentity } from "./identity.mjs";
 import { readCatalog, z3Catalog } from "./catalogs.mjs";
-import { keepsCopy, renameCopy, renameSource } from "./rename.mjs";
+import { keepsCopy, renameCopy, renameOwn, renameSource } from "./rename.mjs";
 
-// The artwork comes from here: a tree made of upstream's release and our patches has none.
-const REPO = NodePath.resolve(NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)), "../..");
 const DISTRIBUTION = "packages/shared/src/distribution.ts";
 const APPS = {
   standalone: ["apps/web", "apps/server"],
@@ -39,6 +42,8 @@ const APPS = {
   mobile: ["apps/mobile", "apps/mobile-nitro/src"],
 };
 const TEXT = /\.(?:ts|tsx|js|mjs|cjs|html|css|svg|webmanifest|template|swift)$/u;
+// Instructions Z3 gives to agents, which upstream has none of.
+const OWN_TEXT = /^apps\/server\/src\/multiplayer\/.*\.md$/u;
 const CATALOG = /^apps\/\w+\/src\/i18n\/translations\/[\w-]+\.json$/u;
 const SKIP = [
   /\.test\.|\.testkit\.|\/testkit\/|\/testing\/|\/fixtures\//u,
@@ -51,7 +56,7 @@ const BUILT = new Set(["node_modules", "dist", "dist-electron", ".expo"]);
 // What a text rule cannot do: [file, from, to]. A port stops here when upstream changed one.
 const FIXES = [
   ["apps/web/index.html", /(#boot-shell-logo \{\s*width: )64px/u, "$196px"],
-  ["apps/web/index.html", 'src="/apple-touch-icon.png" alt', 'src="/z3-mark.svg" alt'],
+  ["apps/web/index.html", 'src="/apple-touch-icon.png" alt', `src="/${LINK_SCHEME}-mark.svg" alt`],
   // An installed app needs the dark tile, which the tab icon does not have.
   ["apps/web/public/manifest.webmanifest", /\{\s*"src": "\/favicon-32x32\.png",[^}]*\},\s*/u, ""],
   // The icon GitHub shows for T3 Code's own app, which the icons below would replace.
@@ -94,11 +99,13 @@ const FIXES = [
   ],
 ];
 
-const renameTree = (value) => {
-  if (typeof value === "string") return renameCopy(value);
-  if (Array.isArray(value)) return value.map(renameTree);
+const renameTree = (value, rename) => {
+  if (typeof value === "string") return rename(value);
+  if (Array.isArray(value)) return value.map((item) => renameTree(item, rename));
   if (value && typeof value === "object")
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, renameTree(item)]));
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, renameTree(item, rename)]),
+    );
   return value;
 };
 
@@ -131,11 +138,8 @@ async function renameCatalogs(tree, files) {
     const source = readCatalog(NodePath.join(root, english));
     for (const [key, value] of Object.entries(source)) {
       // In some languages the company's name looks the same as "T3 tools".
-      if (keepsCopy(value)) {
-        kept.add(key);
-        continue;
-      }
-      const renamed = renameTree(value);
+      if (keepsCopy(value)) kept.add(key);
+      const renamed = renameTree(value, kept.has(key) ? renameOwn : renameCopy);
       if (JSON.stringify(renamed) === JSON.stringify(value)) continue;
       const format = FORMATS.findIndex((candidate) => hash(value, candidate) === key);
       if (format === -1) throw new Error(`${english}: cannot reproduce the key ${key}`);
@@ -144,7 +148,7 @@ async function renameCatalogs(tree, files) {
     for (const file of files.filter((candidate) => candidate.startsWith(`${folder}/`))) {
       const renamed = Object.entries(readCatalog(NodePath.join(root, file))).map(([key, value]) => [
         keys.get(key) ?? key,
-        kept.has(key) ? value : renameTree(value),
+        renameTree(value, kept.has(key) ? renameOwn : renameCopy),
       ]);
       tree.write(file, `${JSON.stringify(Object.fromEntries(renamed), null, 2)}\n`);
       // Z3's texts are in the catalog now.
@@ -176,6 +180,10 @@ function openTree(root, journal) {
   };
   return {
     root,
+    remove(file) {
+      keep(file);
+      NodeFS.rmSync(NodePath.join(root, file), { force: true });
+    },
     write(file, contents) {
       keep(file);
       NodeFS.writeFileSync(NodePath.join(root, file), contents);
@@ -186,7 +194,7 @@ function openTree(root, journal) {
 const filesUnder = (folder) =>
   NodeFS.existsSync(folder)
     ? NodeFS.readdirSync(folder, { recursive: true, withFileTypes: true })
-        .filter((entry) => entry.isFile())
+        .filter((entry) => entry.isFile() && entry.name !== ".DS_Store")
         .map((entry) => NodePath.relative(folder, NodePath.join(entry.parentPath, entry.name)))
     : [];
 
@@ -239,11 +247,9 @@ function tile(size) {
   const folder = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "z3-tile-"));
   try {
     const target = NodePath.join(folder, "icon.png");
-    NodeChildProcess.execFileSync(
-      "sips",
-      ["-z", size, size, NodePath.join(REPO, TILE), "--out", target].map(String),
-      { stdio: "ignore" },
-    );
+    NodeChildProcess.execFileSync("sips", ["-z", size, size, TILE, "--out", target].map(String), {
+      stdio: "ignore",
+    });
     return NodeFS.readFileSync(target);
   } finally {
     NodeFS.rmSync(folder, { recursive: true, force: true });
@@ -270,16 +276,45 @@ function favicon(images) {
   return Buffer.concat([head, ...Object.values(images)]);
 }
 
+// The paths are also used by unbranded dev builds and static React Native imports.
+function copyImages(tree, folder, images) {
+  for (const [name, source] of Object.entries(images)) {
+    const file = NodePath.join(folder, name);
+    const contents = NodeFS.readFileSync(source);
+    const dest = NodePath.join(tree.root, file);
+    if (NodeFS.existsSync(dest) && contents.equals(NodeFS.readFileSync(dest))) continue;
+    NodeFS.mkdirSync(NodePath.dirname(dest), { recursive: true });
+    tree.write(file, contents);
+  }
+}
+
+const phoneIcon = "assets/foxnet/z3/app-icon.icon";
+function writePhoneIcons(tree) {
+  copyImages(tree, "apps/mobile/assets", MOBILE_IMAGES);
+  copyImages(tree, "assets/foxnet/z3", { "z3-ios-1024.png": TILE });
+  const dest = NodePath.join(tree.root, phoneIcon);
+  const iconFiles = filesUnder(MAC_ICON);
+  for (const file of filesUnder(dest)) {
+    if (!iconFiles.includes(file)) tree.remove(NodePath.join(phoneIcon, file));
+  }
+  copyImages(
+    tree,
+    phoneIcon,
+    Object.fromEntries(iconFiles.map((file) => [file, NodePath.join(MAC_ICON, file)])),
+  );
+}
+
 async function writeWebIcons(tree) {
+  for (const mark of ["z3-mark.svg", "z3-mark-small.svg"]) {
+    if (!Object.hasOwn(WEB_IMAGES, mark)) tree.remove(`apps/web/public/${mark}`);
+  }
+  copyImages(tree, "apps/web/public", WEB_IMAGES);
   tree.write(
     "assets/prod/t3-code-for-github.png",
     NodeFS.readFileSync(NodePath.join(tree.root, "assets/prod/t3-black-web-apple-touch-180.png")),
   );
   const images = Object.fromEntries(
-    Object.entries(FAVICONS).map(([size, file]) => [
-      size,
-      NodeFS.readFileSync(NodePath.join(REPO, file)),
-    ]),
+    Object.entries(FAVICONS).map(([size, file]) => [size, NodeFS.readFileSync(file)]),
   );
   const icons = {
     "favicon.ico": favicon(images),
@@ -299,9 +334,7 @@ async function writeWebIcons(tree) {
     ? undefined
     : NodeModule.createRequire(NodePath.join(tree.root, "scripts/package.json"))("sharp");
   for (const [name, size] of Object.entries(TILE_SIZES)) {
-    icons[name] = sharp
-      ? await sharp(NodePath.join(REPO, TILE)).resize(size, size).png().toBuffer()
-      : tile(size);
+    icons[name] = sharp ? await sharp(TILE).resize(size, size).png().toBuffer() : tile(size);
   }
   for (const [name, prod] of Object.entries(PROD_ICONS)) {
     for (const file of [
@@ -341,11 +374,10 @@ function prepareInstaller(tree) {
     }
     tree.write(`assets/prod/${name}`, tile(1024));
   }
-  NodeFS.cpSync(
-    NodePath.join(REPO, MAC_ICON),
-    NodePath.join(root, "apps/desktop/resources/app-icon.icon"),
-    { recursive: true },
-  );
+  NodeFS.cpSync(MAC_ICON, NodePath.join(root, "apps/desktop/resources/app-icon.icon"), {
+    filter: (source) => NodePath.basename(source) !== ".DS_Store",
+    recursive: true,
+  });
 }
 
 const isBranded = (root) =>
@@ -354,7 +386,14 @@ const isBranded = (root) =>
 export async function brand(
   root,
   target,
-  { version, upstreamVersion = version, serverPublicKey, serverInstaller, journal } = {},
+  {
+    version,
+    upstreamVersion = version,
+    serverPublicKey,
+    serverInstaller,
+    journal,
+    sourceCommit,
+  } = {},
 ) {
   if (!Object.hasOwn(APPS, target)) throw new Error(`No Z3 build is called ${target}`);
   if (isBranded(root)) throw new Error(`${root} is already ${NAME}`);
@@ -381,11 +420,11 @@ export async function brand(
     // A whole web page about a year in T3 Code, which nothing opens.
     tree.write(wrapped, JSON.stringify({ js: "", css: "", translations: {} }));
   }
-  for (const file of files.filter((candidate) => TEXT.test(candidate))) {
+  for (const file of files.filter((name) => TEXT.test(name) || OWN_TEXT.test(name))) {
     const path = NodePath.join(root, file);
     if (!NodeFS.lstatSync(path, { throwIfNoEntry: false })?.isFile()) continue;
     const text = NodeFS.readFileSync(path, "utf8");
-    const renamed = renameSource(text);
+    const renamed = brandIdentity(file, OWN_TEXT.test(file) ? renameOwn(text) : renameSource(text));
     if (renamed !== text) tree.write(file, renamed);
   }
   await renameCatalogs(
@@ -394,16 +433,35 @@ export async function brand(
   );
   if (folders.includes("apps/web")) await writeWebIcons(tree);
 
+  if (target === "mobile") {
+    writePhoneIcons(tree);
+    replaceOnce(
+      tree,
+      "packages/client-runtime/src/appCommit.ts",
+      "github.com/pingdotgg/t3code/commit/",
+      `github.com/${REPOSITORY}/commit/`,
+    );
+    // Metro sees the local artwork commit. About should link to its published parent.
+    if (sourceCommit) {
+      replaceOnce(
+        tree,
+        "apps/mobile/src/features/settings/SettingsAboutRouteScreen.tsx",
+        'import { commit } from "@t3tools/mobile-build-info";',
+        `const commit = ${JSON.stringify(sourceCommit.slice(0, 9))};`,
+      );
+    }
+  }
+
   // Written last, so the notice keeps T3 Code's name.
   const distribution = {
     name: NAME,
     version,
     upstreamVersion,
     repository: REPOSITORY,
-    appId: "codes.foxnet.z3",
+    appId: APP_ID,
     linkScheme: LINK_SCHEME,
-    homeFolder: "z3-app",
-    profileFolder: "z3",
+    homeFolder: `${LINK_SCHEME}-app`,
+    profileFolder: LINK_SCHEME,
     notice: NOTICE,
     stores: STORES,
     ...(serverPublicKey ? { serverPublicKey } : {}),
@@ -432,7 +490,8 @@ async function brandCheckout(root, target, options) {
   const branch = git("branch", "--show-current");
   git("checkout", "--quiet", "--detach");
   try {
-    await brand(root, target, options);
+    await brand(root, target, { ...options, sourceCommit: start });
+    if (target === "mobile") git("add", "--", phoneIcon);
     const author = ["-c", `user.name=${NAME}`, "-c", `user.email=${AUTOMATION_EMAIL}`];
     git(
       ...author,
@@ -441,7 +500,7 @@ async function brandCheckout(root, target, options) {
       "commit",
       "--quiet",
       "-am",
-      `${NAME}'s name and artwork (generated)`,
+      `${NAME}'s name and artwork (generated)\n\nBranding: ${DIGEST}`,
     );
   } catch (error) {
     // The tree was clean, so this drops only what the step wrote.
@@ -477,6 +536,12 @@ if (
   if (target === "restore") {
     restore(root, values.journal);
   } else if (values.commit && isBranded(root)) {
+    const saved = NodeChildProcess.execFileSync(
+      "git",
+      ["log", "-1", "--format=%(trailers:key=Branding,valueonly)"],
+      { cwd: root, encoding: "utf8" },
+    ).trim();
+    if (saved !== DIGEST) throw new Error("Branding changed. Prepare a clean phone tree again.");
     console.log(`${root}: already ${NAME}`);
   } else {
     const version =

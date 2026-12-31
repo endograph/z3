@@ -37,8 +37,14 @@
 # Xcode's caches are keyed by path, so a new folder compiles everything again.
 set -euo pipefail
 
-STATE="$HOME/.t3/z3-testflight"
-ARCHIVE="$STATE/Z3.xcarchive"
+ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)/z3"
+config="$ROOT/brand/config.mjs"
+branding_dir="$(node "$config" directory)"
+export Z3_BRANDING_DIR="$branding_dir"
+brand="$(node "$config" state)"
+STATE="$HOME/.t3/$brand-testflight"
+product="$(node "$config" artifact)"
+ARCHIVE="$STATE/$product.xcarchive"
 EXPORT="$STATE/export"
 DD="$STATE/dd"
 die() { echo "z3-testflight: $1" >&2; exit "${2:-1}"; }
@@ -63,13 +69,16 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)/z3"
 # What the environment already sets wins over .env.
 bundle_id="${Z3_TESTFLIGHT_BUNDLE_ID:-}" version="${Z3_TESTFLIGHT_VERSION:-}" build="${Z3_TESTFLIGHT_BUILD:-}"
 [ -f "$ROOT/.env" ] || die "no $ROOT/.env; copy .env.example"
 # shellcheck disable=SC1091
 . "$ROOT/.env"
-bundle_id="${bundle_id:-${Z3_TESTFLIGHT_BUNDLE_ID:-}}"
+if [ "$brand" = z3 ]; then
+  bundle_id="${bundle_id:-${Z3_TESTFLIGHT_BUNDLE_ID:-}}"
+else
+  bundle_id="$(node "$config" testflight)"
+fi
 version="${version:-${Z3_TESTFLIGHT_VERSION:-}}"
 build="${build:-${Z3_TESTFLIGHT_BUILD:-$(date -u +%Y%m%d%H%M)}}"
 mkdir -p "$STATE"
