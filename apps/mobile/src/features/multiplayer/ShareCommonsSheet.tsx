@@ -147,12 +147,14 @@ function AccessPage({ route }: Page<"Access">) {
                   onPress={() => add(false)}
                 />
               ) : null}
-              <ListRow
-                icon="link"
-                label={gt`Invite someone without an email`}
-                disabled={!connected}
-                onPress={() => add(true)}
-              />
+              {people.emailRule?.required ? null : (
+                <ListRow
+                  icon="link"
+                  label={gt`Invite someone without an email`}
+                  disabled={!connected}
+                  onPress={() => add(true)}
+                />
+              )}
             </ListSection>
           ) : null}
           <CommonsLink environmentId={environmentId} people={people} byEmail={byEmail} />

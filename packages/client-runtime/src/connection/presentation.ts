@@ -30,6 +30,8 @@ export interface EnvironmentConnectionPresentation {
    */
   readonly awaitingApproval?: true;
   readonly signInMissing?: true;
+  /** Set while this commons lets the person in again only once they confirm their email. */
+  readonly emailRequired?: true;
 }
 
 /**
@@ -49,12 +51,13 @@ export interface EnvironmentPresentation {
 
 function failureError(
   failure: SupervisorConnectionState["lastFailure"],
-): Pick<EnvironmentConnectionPresentation, "error" | "i18nError" | "traceId" | "signInMissing"> {
+): Omit<EnvironmentConnectionPresentation, "phase" | "awaitingApproval"> {
   return {
     error: failure?.message ?? null,
     ...(failure?.i18nMessage !== undefined ? { i18nError: failure.i18nMessage } : {}),
     traceId: failure?.traceId ?? null,
     ...(failure?.failureCause === "sign_in_missing" ? { signInMissing: true } : {}),
+    ...(failure?.failureCause === "email_required" ? { emailRequired: true } : {}),
   };
 }
 

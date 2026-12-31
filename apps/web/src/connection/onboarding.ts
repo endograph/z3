@@ -40,6 +40,15 @@ export const connectSshEnvironment = createRuntimeCommand(connectionAtomRuntime,
     ),
 });
 
+export const confirmEnvironmentEmail = createRuntimeCommand(connectionAtomRuntime, {
+  label: "web:connection:confirm-email",
+  concurrency: { mode: "singleFlight", key: (environmentId: EnvironmentId) => environmentId },
+  execute: (environmentId: EnvironmentId) =>
+    ConnectionOnboarding.ConnectionOnboarding.pipe(
+      Effect.flatMap((onboarding) => onboarding.confirmEmail(environmentId)),
+    ),
+});
+
 export const reachesEnvironment = createRuntimeCommand(connectionAtomRuntime, {
   label: "web:connection:reaches-environment",
   execute: (input: { readonly host: string; readonly environmentId: EnvironmentId }) =>

@@ -344,7 +344,7 @@ export const layerSessions = Layer.effect(
           return yield* refuse(
             store.member(person.id) === undefined
               ? "Nobody here owns this work, so it cannot run."
-              : `${person.name} was removed from this environment.`,
+              : `${person.name} no longer has access to this environment.`,
           );
         }
         const problem = yield* AgentLaunch.findProblem(baseDir).pipe(

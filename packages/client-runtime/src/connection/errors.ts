@@ -5,6 +5,7 @@ import type { ManagedRelayClientError } from "../relay/managedRelay.ts";
 import { msg } from "gt-i18n";
 import { dpopFailureText, relayProtectedErrorText } from "../relay/errorPresentation.ts";
 import type { RemoteEnvironmentAuthError } from "../authorization/remote.ts";
+import { EMAIL_REQUIRED } from "../emailRule.ts";
 import { NETWORK_BLOCKING_HINT } from "../errors/network.ts";
 import {
   detailFromError,
@@ -34,11 +35,18 @@ export function credentialMissingError(connectionId: string): ConnectionBlockedE
   });
 }
 
-/** A commons in the private beta wants a pass. The credential is fine, so nothing renews or drops it. */
-export const isBetaPassRequired = (error: { readonly _tag: string }): boolean =>
+const refusedFor = (error: { readonly _tag: string }, reason: string) =>
   error._tag === "EnvironmentAuthInvalidError" &&
   "credentialFailureReason" in error &&
-  error.credentialFailureReason === "beta_pass_required";
+  error.credentialFailureReason === reason;
+
+/** An older commons in the private beta wants a pass. */
+const isBetaPassRequired = (error: { readonly _tag: string }) =>
+  refusedFor(error, "beta_pass_required");
+
+/** The commons wants something of the person. Their credential is fine, so nothing renews or drops it. */
+export const isPersonHeld = (error: { readonly _tag: string }): boolean =>
+  isBetaPassRequired(error) || refusedFor(error, "email_confirmation_required");
 
 /** The host itself answered and refused this device's credential, which pairing again fixes. */
 export function isHostCredentialRefusal(error: ConnectionAttemptError): boolean {
@@ -46,7 +54,8 @@ export function isHostCredentialRefusal(error: ConnectionAttemptError): boolean 
     error._tag === "ConnectionBlockedError" &&
     error.hop === "server" &&
     (error.reason === "authentication" || error.reason === "permission") &&
-    error.failureCause !== "clock_skew"
+    error.failureCause !== "clock_skew" &&
+    error.failureCause !== "email_required"
   );
 }
 
@@ -251,6 +260,16 @@ function mapEnvironmentAuthInvalidError(
       traceId: error.traceId,
       hop: "server",
       via,
+    });
+  }
+  if (error.credentialFailureReason === "email_confirmation_required") {
+    return new ConnectionBlockedError({
+      reason: "authentication",
+      ...translatableDetail(EMAIL_REQUIRED),
+      traceId: error.traceId,
+      hop: "server",
+      via,
+      failureCause: "email_required",
     });
   }
   if (error.reason === "missing_credential") {

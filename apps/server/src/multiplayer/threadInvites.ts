@@ -15,6 +15,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 
+import { type EmailIdentity, forgetEmail, recordEmail } from "./emailRule.ts";
 import { AdmissionDenied, reserveNonce, sessionGrant } from "./grants.ts";
 
 /**
@@ -149,6 +150,7 @@ export const removeInvite = Effect.fn("ThreadInvites.remove")(function* (
   const isLast = !(yield* isInvited(sql, id));
   if (isLast) {
     yield* sql`DELETE FROM shared_thread_follow_codes WHERE person_id = ${removed.person_id}`;
+    yield* forgetEmail(sql, id);
   }
   return { id, threadId: ThreadId.make(removed.thread_id), isLast };
 });
@@ -163,9 +165,7 @@ export const admitInvited = Effect.fn("ThreadInvites.admit")(function* (
     readonly token: string;
     readonly nonce: string;
     readonly exp: number;
-    readonly identity:
-      | { readonly email: string; readonly iss: string; readonly sub: string }
-      | undefined;
+    readonly identity: EmailIdentity | undefined;
   },
 ) {
   yield* reserveNonce(sql, proof);
@@ -179,13 +179,14 @@ export const admitInvited = Effect.fn("ThreadInvites.admit")(function* (
   }>`SELECT i.invite_id, i.person_id, i.thread_id, p.name FROM shared_thread_invites i
     JOIN shared_thread_people p ON p.person_id = i.person_id
     WHERE i.revoked_at IS NULL AND p.email = ${identity.email}
-      AND (p.verified_sub IS NULL
-        OR (p.verified_issuer = ${identity.iss} AND p.verified_sub = ${identity.sub}))`;
+      AND (p.verified_sub IS NULL OR p.verified_issuer != ${identity.iss}
+        OR p.verified_sub = ${identity.sub})`;
   const found = rows.find((row) => threadInviteToken(row.invite_id) === proof.token);
   if (found === undefined) return yield* new AdmissionDenied();
   yield* sql`UPDATE shared_thread_people
     SET verified_issuer = ${identity.iss}, verified_sub = ${identity.sub}
     WHERE person_id = ${found.person_id}`;
+  yield* recordEmail(sql, invitedId(found.person_id), identity);
   yield* sql`UPDATE shared_thread_invites SET opened_at = ${yield* nowIso}
     WHERE person_id = ${found.person_id} AND opened_at IS NULL AND revoked_at IS NULL`;
   return {
@@ -231,10 +232,10 @@ export const inviteEntries = (sql: SqlClient.SqlClient, withEmails: boolean) =>
 /** Everyone invited by email before, to a thread or to a commons. */
 export const inviteContacts = (sql: SqlClient.SqlClient) =>
   sql<ThreadInviteContact>`SELECT name, email FROM shared_thread_people
-    UNION SELECT m.name, g.require_email AS email FROM shared_grants g
+    UNION SELECT m.name, COALESCE(g.require_email, g.verified_email) AS email FROM shared_grants g
       JOIN shared_members m ON m.id = g.member_id
-      WHERE g.require_email IS NOT NULL AND m.removed = 0
-        AND g.require_email NOT IN (SELECT email FROM shared_thread_people)
+      WHERE COALESCE(g.require_email, g.verified_email) IS NOT NULL AND m.removed = 0
+        AND COALESCE(g.require_email, g.verified_email) NOT IN (SELECT email FROM shared_thread_people)
     ORDER BY name, email`;
 
 const FOLLOW_CODE_TTL_MS = 3 * 60_000;

@@ -28,6 +28,7 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ServerConfig from "../config.ts";
 import { commentsTable } from "./appComments.ts";
 import { CurrentPerson, type Person, runAs } from "./CurrentPerson.ts";
+import { emailCheckTable, forgetEmail, mayWork, readCheck } from "./emailRule.ts";
 import { grantTables, revokeGrants } from "./grants.ts";
 import { alreadyUsed, NEEDS_PUBLIC_URL } from "./publicUrl.ts";
 import { inviteTables, invitedThreads, isInvitedId } from "./threadInvites.ts";
@@ -113,12 +114,13 @@ const createTables = Effect.fn("MultiplayerStore.createTables")(function* (
     [
       ...grantTables,
       ...inviteTables,
+      emailCheckTable,
       `CREATE TABLE IF NOT EXISTS thread_watches (
         member_id TEXT NOT NULL, thread_id TEXT NOT NULL, seen INTEGER NOT NULL,
         PRIMARY KEY (member_id, thread_id))`,
       `CREATE TABLE IF NOT EXISTS shared_environment (
         id INTEGER PRIMARY KEY CHECK (id = 1), instructions TEXT NOT NULL DEFAULT '',
-        purpose TEXT NOT NULL DEFAULT '', public_url TEXT)`,
+        purpose TEXT NOT NULL DEFAULT '', public_url TEXT, email_issuer TEXT)`,
       `CREATE TABLE IF NOT EXISTS shared_members (
         id TEXT PRIMARY KEY, name TEXT NOT NULL, removed INTEGER NOT NULL DEFAULT 0)`,
       `CREATE TABLE IF NOT EXISTS shared_threads (thread_id TEXT PRIMARY KEY, member_id TEXT NOT NULL)`,
@@ -157,6 +159,9 @@ const createTables = Effect.fn("MultiplayerStore.createTables")(function* (
   // NULL until its owner names the addresses. Empty says that it has none.
   if (!columns.some(({ name }) => name === "public_url")) {
     yield* sql`ALTER TABLE shared_environment ADD COLUMN public_url TEXT`;
+  }
+  if (!columns.some(({ name }) => name === "email_issuer")) {
+    yield* sql`ALTER TABLE shared_environment ADD COLUMN email_issuer TEXT`;
   }
 });
 
@@ -203,10 +208,12 @@ const make = Effect.gen(function* () {
     instructions: string;
     purpose: string;
     public_url: string | null;
-  }>`SELECT instructions, purpose, public_url FROM shared_environment`;
+    email_issuer: string | null;
+  }>`SELECT instructions, purpose, public_url, email_issuer FROM shared_environment`;
   const isShared = environment !== undefined;
   let instructions = environment?.instructions ?? "";
   let purpose = environment?.purpose ?? "";
+  let emailIssuer = environment?.email_issuer ?? undefined;
   // Tests build this without a server.
   const given = Option.getOrUndefined(
     yield* Effect.serviceOption(ServerConfig.ServerConfig),
@@ -332,7 +339,10 @@ const make = Effect.gen(function* () {
       INSERT INTO shared_members (id, name, removed)
       VALUES (${member.id}, ${member.name}, ${member.removed ? 1 : 0})
       ON CONFLICT(id) DO UPDATE SET name = excluded.name, removed = excluded.removed`;
-        if (member.removed) yield* revokeGrants(sql, member.id);
+        if (member.removed) {
+          yield* revokeGrants(sql, member.id);
+          yield* forgetEmail(sql, memberSubject(member.id));
+        }
       }),
     );
     members.set(member.id, member);
@@ -341,10 +351,13 @@ const make = Effect.gen(function* () {
 
   const isActive = Effect.fn("MultiplayerStore.isActive")(function* (memberId: MemberId) {
     if (members.get(memberId)?.removed !== false) return false;
-    const now = DateTime.formatIso(yield* DateTime.now);
+    const now = yield* DateTime.now;
     const blocked = yield* sql`SELECT 1 FROM shared_grants WHERE member_id=${memberId} AND
-        (revoked_at IS NOT NULL OR state!='active' OR membership_expires_at<=${now})`;
-    return !blocked.length;
+      (revoked_at IS NOT NULL OR state!='active' OR membership_expires_at<=${DateTime.formatIso(now)})`;
+    if (blocked.length) return false;
+    if (emailIssuer === undefined || memberId === OWNER_MEMBER_ID) return true;
+    const row = yield* readCheck(sql, memberSubject(memberId));
+    return mayWork(row, emailIssuer, now.epochMilliseconds);
   }, Effect.orDie);
 
   const canWatch = Effect.fn("MultiplayerStore.canWatch")(function* (
@@ -417,6 +430,11 @@ const make = Effect.gen(function* () {
       purpose = text;
       yield* sql`UPDATE shared_environment SET purpose = ${text}`;
       yield* peopleChanged;
+    }, Effect.orDie),
+    emailIssuer: () => emailIssuer,
+    setEmailIssuer: Effect.fn("MultiplayerStore.setEmailIssuer")(function* (issuer) {
+      yield* sql`UPDATE shared_environment SET email_issuer = ${issuer ?? null}`;
+      emailIssuer = issuer;
     }, Effect.orDie),
     changes,
     peopleChanged,
@@ -513,6 +531,9 @@ export class MultiplayerStore extends Context.Service<
     /** What the commons is for. No agent session gets it; empty when the owner wrote none. */
     readonly purpose: () => string;
     readonly setPurpose: (text: string) => Effect.Effect<void>;
+    /** The sign-in service that has to know everyone's email here. Undefined while none has to. */
+    readonly emailIssuer: () => string | undefined;
+    readonly setEmailIssuer: (issuer: string | undefined) => Effect.Effect<void>;
     readonly watches: (
       memberId: MemberId,
       threadId?: ThreadId,

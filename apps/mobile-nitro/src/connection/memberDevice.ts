@@ -1,3 +1,4 @@
+import { signInPrompt } from "@t3tools/client-runtime/email-rule";
 import {
   acceptMemberCallback,
   MemberDevice,
@@ -6,7 +7,9 @@ import {
 } from "@t3tools/client-runtime/member-enrollment";
 import * as Layer from "effect/Layer";
 import { Platform } from "nitro-ui-core";
+import { m } from "../i18n/messages.ts";
 import { t3Platform } from "../platform/native.ts";
+import { confirm } from "../ui/uikit.ts";
 import { betaPass } from "./betaPass.ts";
 
 export const memberIdentity = secureMemberIdentity({
@@ -27,5 +30,9 @@ export const deviceLayer = Layer.succeed(MemberDevice, {
   label: "Z3-Mobile",
   callback: "z3://attest",
   fetch: betaPass.fetch,
+  ask: (service) => {
+    const { title, detail, confirm: confirmText } = signInPrompt(service, m);
+    return confirm({ title, message: detail, confirmText });
+  },
   attest: (url, challenge) => openMemberCallback(url, openAttestation, challenge.nonce),
 });

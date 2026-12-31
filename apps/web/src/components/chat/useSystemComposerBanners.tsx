@@ -12,7 +12,9 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { WifiOffIcon } from "lucide-react";
+import { MailCheckIcon, WifiOffIcon } from "lucide-react";
+import { CONFIRM_EMAIL, confirmByText, EMAIL_REFUSED } from "@t3tools/client-runtime/email-rule";
+import { ConfirmEmailButton, useConfirmEmailBy } from "../multiplayer/EmailRule";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { environmentCatalog } from "../../connection/catalog";
 import { retryClerkLoad } from "../clerk/clerkLoadFailure";
@@ -86,6 +88,7 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
   const setEnvironmentEnabled = useAtomCommand(environmentCatalog.setEnabled, {
     reportFailure: false,
   });
+  const confirmEmailBy = useConfirmEmailBy(activeEnvironment?.environmentId ?? null);
   const activeEnvironmentConnectionPhase = activeEnvironment?.connection.phase ?? "available";
   const activeReconnectingEnvironmentId =
     activeEnvironmentConnectionPhase === "connecting" ||
@@ -203,6 +206,7 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
         unavailableConnection.phase === "reconnecting");
     const awaitingApproval = unavailableConnection?.awaitingApproval === true;
     const signInMissing = unavailableConnection?.signInMissing === true;
+    const emailRequired = unavailableConnection?.emailRequired === true;
     const suppressUnavailableBanner =
       environmentReconnecting &&
       !awaitingApproval &&
@@ -221,13 +225,17 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
           ? gt`${{ environment: activeEnvironmentUnavailableState.label }} is waiting to approve this device`
           : signInMissing
             ? gt`T3 Connect sign-in did not load`
-            : environmentReconnecting
-              ? gt`${{ environment: activeEnvironmentUnavailableState.label }} is reconnecting`
-              : gt`${{ environment: activeEnvironmentUnavailableState.label }} is offline`,
+            : emailRequired
+              ? gt`${{ environment: activeEnvironmentUnavailableState.label }} asks you to confirm your email`
+              : environmentReconnecting
+                ? gt`${{ environment: activeEnvironmentUnavailableState.label }} is reconnecting`
+                : gt`${{ environment: activeEnvironmentUnavailableState.label }} is offline`,
         description: awaitingApproval ? (
           (unavailableConnection.error ?? undefined)
         ) : signInMissing ? (
           gt`Reload to reconnect ${{ environment: activeEnvironmentUnavailableState.label }}.`
+        ) : emailRequired ? (
+          messages(EMAIL_REFUSED)
         ) : activeEnvironment ? (
           <ConnectionDiagnosisHeadline environment={activeEnvironment} />
         ) : undefined,
@@ -250,7 +258,30 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
             >
               {signInMissing ? gt`Reload` : environmentReconnecting ? gt`Retry now` : gt`Reconnect`}
             </Button>
+            {emailRequired ? (
+              <ConfirmEmailButton
+                environmentId={activeEnvironmentUnavailableState.environmentId}
+                variant="ghost"
+              />
+            ) : null}
           </>
+        ),
+      });
+    }
+    if (
+      confirmEmailBy !== undefined &&
+      activeEnvironment !== null &&
+      !activeEnvironmentUnavailable
+    ) {
+      items.push({
+        id: `confirm-email:${activeEnvironment.environmentId}`,
+        variant: "warning",
+        group: "environment",
+        icon: <MailCheckIcon />,
+        title: messages(CONFIRM_EMAIL),
+        description: confirmByText(confirmEmailBy, messages),
+        actions: (
+          <ConfirmEmailButton environmentId={activeEnvironment.environmentId} variant="ghost" />
         ),
       });
     }

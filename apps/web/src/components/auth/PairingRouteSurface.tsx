@@ -1,6 +1,9 @@
 import { Alert, AlertDescription } from "../ui/alert";
 import type { AuthSessionState } from "@t3tools/contracts/auth";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, Var } from "gt-react";
 import React, { startTransition, useEffect, useEffectEvent, useRef, useState } from "react";
@@ -165,9 +168,12 @@ export function HostedPairingRouteSurface() {
   const [status, setStatus] = useState<"confirm" | "pairing" | "paired" | "error">(
     origin ? "confirm" : "error",
   );
+  const question = m(
+    msg("This link adds a backend to this browser. Continue only if you trust it."),
+  );
   const [message, setMessage] = useState(() =>
     origin
-      ? m(msg("This link adds a backend to this browser. Continue only if you trust it."))
+      ? question
       : request
         ? m(msg("This pairing link has an invalid backend host."))
         : m(msg("This pairing link is missing its backend host or token.")),
@@ -215,8 +221,13 @@ export function HostedPairingRouteSurface() {
     }
 
     tokenSubmittedRef.current = false;
-    setStatus("error");
     setCanRetry(true);
+    if (isAtomCommandInterrupted(result)) {
+      setStatus("confirm");
+      setMessage(question);
+      return;
+    }
+    setStatus("error");
     setMessage(
       gt`${{ error: errorMessageFromUnknown(squashAtomCommandFailure(result), m) }} If the backend accepted this one-time token, request a new pairing link before retrying.`,
     );
