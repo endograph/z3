@@ -61,6 +61,53 @@ It prints a link and a code. Open the link on any device, check that the page sh
 - **Only one machine may use the address.** Stop the old machine before you move its data to another.
 - **This is a beta.** An address can be turned off, for example after a report of abuse. Uploads over 100 MB do not go through. For a commons that must stay up, use an address of your own.
 
+### Use your own sign-in service
+
+You can have a service of your choice sign people in, instead of Z3. It decides what someone has to show, such as a passkey, and Z3 trusts it fully for who they are. It must support OpenID Connect with PKCE. Who belongs to the commons is still your list of people: everyone needs an invitation by email.
+
+Decide this before the first start. A commons that exists already cannot switch, and one that has its own service keeps that service and client ID for good.
+
+1. Settle on one `https://` address. For one below onz3.app, run `t3 commons-address --get` first.
+2. Register the commons at the service as a client that is used for nothing else, with the redirect address `https://commons.example.com/sign-in`. A public client, without a secret, is best.
+3. Have the service put `email` and `email_verified` in the ID token for the scope `email`. The first time someone signs in, their invitation is found by that email, so it must be marked as verified there.
+4. Start the commons:
+
+   ```sh
+   t3 serve --commons --public-url https://commons.example.com \
+     --sign-in https://id.example.com --sign-in-client <client ID> \
+     --sign-in-lasts 7d --owner email:me@example.com
+   ```
+
+   This asks the service whether it fits, and changes nothing if something is wrong. The commons remembers the settings, so later starts can leave these options out.
+
+5. Open `https://commons.example.com/join` and sign in with the email from `--owner`. [Add people](#add-people) by email and send them the same address. You can also pass them as `--allow "Sam=email:sam@example.com"`.
+
+`--sign-in-lasts` says how long a device stays signed in, counted from its sign-in and whether it is used or not. Give a length such as `7d` or `365d`, or `token` for as long as the service's ID token is valid, which is often an hour or less. There is no maximum, but a browser may forget a sign-in after 400 days. A new value applies to new sign-ins. When the time is up, Z3 sends the person back to the service. If the service still remembers them, it may let them through without asking for anything. To have it ask every time, set that at the service.
+
+If the service insists on a client secret, pass it with `--sign-in-client-secret-file <file>` or in `T3CODE_SIGN_IN_CLIENT_SECRET`. The commons remembers it, and a later start can replace it. Everyone in the commons can read it, which is why the client must serve only this commons.
+
+For example, passkeys with [Pocket ID](https://pocket-id.org) 3.6:
+
+- Create an OIDC client with the callback URL `https://commons.example.com/sign-in`. Turn on **Public Client** and **PKCE**. It needs no secret, and its client ID goes to `--sign-in-client`.
+- Let all users use the client, or a group that has everyone you invite.
+- Mark each person's email as verified. Pocket ID puts the email in the ID token by itself.
+- Give `--sign-in` exactly the value of Pocket ID's `APP_URL`.
+
+What is different in such a commons:
+
+- **People join with the plain `/join` link**, in a browser or in the app. The app names the sign-in page before it opens it. Another web app, such as one you host elsewhere, cannot add the commons: open its own address instead.
+- **When a sign-in ends, its device shows Sign in again** on the environment, in open threads and above the composer. Drafts and settings stay, and a browser returns to the page it was on.
+- **Each device signs in for itself.** Pairing codes, one-time links, public keys, T3 Connect and links to single threads let nobody in.
+- **A linked computer works while its person is signed in on any device.** After that it says **Sign in to … again**, and goes on by itself once they do, unless the link was unused for 30 days.
+- **[Require a confirmed email](#require-a-confirmed-email) does not exist there.** Your service already decides who can sign in.
+- **Agents, schedules and terminals go on** when a sign-in ends.
+- **Removing someone here works at once.** Removing them only at the service works when their sign-ins end, and their schedules go on until you remove them here.
+- **People are tied to their account at the service.** They can replace a passkey there or change their email. If their account is deleted and made anew, they are refused: remove them here and invite them again. Someone invited again starts as a new person. An owner in that position has only `t3 pair`.
+- **`t3 pair` on the machine is the way in if the service fails.** It makes one owner device for 24 hours. If the service is gone for good, use that to move the work to a new commons.
+- **Older apps cannot join.** They say that the invitation could not be verified, and have to be updated. During the private beta, the apps also ask for the beta sign-in first. People outside the beta can use the browser.
+
+Run the service on another machine. Everyone in the commons can change what runs on this one. If someone cannot get in, look in the server's log: it says when an email is missing or not verified, without naming anyone.
+
 ### Set up its logins
 
 For Git, GitHub and everything else that is not a coding agent, one login serves everybody: every agent, terminal, commit and pull request here uses it. Take accounts made for this commons, not anyone's personal ones, and give them access to only what the work needs. You can also [limit what a tool does there](#limit-a-command-line-tool).
@@ -136,7 +183,7 @@ Before your first message, [sign in to your own coding agents](#coding-agent-acc
 
 ## Require a confirmed email
 
-By default, whoever you added stays until you remove them. If your organization runs [a sign-in service of its own](../../infra/relay/email-attester.md), you can let its list decide instead. As the owner, turn on **Require a confirmed email** in **Settings → Sharing & access → People** of the commons. The setting only appears where email sign-in is set up.
+By default, whoever you added stays until you remove them. If your organization runs [a sign-in service of its own](../../infra/relay/email-attester.md), you can let its list decide instead. As the owner, turn on **Require a confirmed email** in **Settings → Sharing & access → People** of the commons. The setting only appears where email sign-in is set up, and not in a commons that [uses your own sign-in service](#use-your-own-sign-in-service).
 
 While it is on:
 

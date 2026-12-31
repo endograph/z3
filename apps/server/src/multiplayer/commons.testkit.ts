@@ -27,6 +27,7 @@ import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as AnalyticsService from "../telemetry/AnalyticsService.ts";
+import * as CommonsSignIn from "./CommonsSignIn.ts";
 import * as EmailChecks from "./EmailChecks.ts";
 import * as Enrollment from "./Enrollment.ts";
 import * as MemberLinks from "./MemberLinks.ts";
@@ -83,6 +84,8 @@ export const layerWith = (
     ),
     Layer.provideMerge(CommandOutputHub.layer),
     Layer.provideMerge(AssetSigner.layer),
+    // In the order of `server.ts`.
+    Layer.provideMerge(CommonsSignIn.layer),
     Layer.provideMerge(EmailChecks.layer),
     Layer.provideMerge(MemberLinks.layerAuth),
     Layer.provideMerge(EnvironmentKeys.layer),

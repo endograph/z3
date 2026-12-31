@@ -32,6 +32,7 @@ import * as ProjectService from "../../project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../../project/RepositoryIdentityResolver.ts";
 import { branchNameFromHeadRef } from "../../vcs/gitRefs.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
+import { SIGN_IN_REQUIRED, signInAgain } from "../linkAdmission.ts";
 import * as PeerLinks from "../PeerLinks.ts";
 import { BridgeError, bridgeFailure, checkBranch, makeGit } from "./bridgeGit.ts";
 import { approvedRefs, commonsRefs, listRefs, notReachedBy, receivedRefs } from "./bridgeRefs.ts";
@@ -132,7 +133,10 @@ const make = Effect.gen(function* () {
         const code = Option.getOrUndefined(parsed)?.error;
         return yield* new BridgeError({
           ...(code ? { code } : {}),
-          message: hubErrorMessage(response.status, route, code),
+          message:
+            response.status === 401 && code === SIGN_IN_REQUIRED
+              ? signInAgain(peer.link.label)
+              : hubErrorMessage(response.status, route, code),
         });
       }
       return yield* response.json.pipe(

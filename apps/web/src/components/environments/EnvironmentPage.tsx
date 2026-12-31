@@ -1,5 +1,6 @@
 import type { EnvironmentPageRow } from "@t3tools/client-runtime/state/environment-page";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { signInToAgain } from "@t3tools/client-runtime/own-sign-in";
 import { memberOf } from "@t3tools/client-runtime/state/multiplayer";
 import { ACCESS_ENDED } from "@t3tools/client-runtime/state/thread-access";
 import { settledShelfFrontier } from "@t3tools/client-runtime/state/threads";
@@ -28,20 +29,21 @@ import { copyEnvironmentLink } from "~/lib/copyEnvironmentLink";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
 import { useProjects, useVisibleThreadShells } from "~/state/entities";
 import { useEnvironmentAvailability, useEnvironmentPageRows } from "~/state/environmentPage";
-import { useEnvironmentLabel, useEnvironmentMachine } from "~/state/environments";
+import { useEnvironment, useEnvironmentLabel, useEnvironmentMachine } from "~/state/environments";
 import { useIsInvited, useMultiplayer } from "~/state/multiplayer";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "~/state/olderSettledShelf";
 import { useThreadSearch } from "~/state/queries";
 import { useEnvironmentScope } from "~/state/session";
 import { useEnvironmentShellHasSnapshot } from "~/state/shell";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
+import { HeldButton } from "../multiplayer/EmailRule";
 import { MemberLinkSettings } from "../multiplayer/MemberLinkControls";
 import { shareCommonsDialog } from "../multiplayer/shareCommonsDialogState";
 import { SharedEnvironmentNote } from "../multiplayer/SharedEnvironmentNote";
 import { PageEmptyState } from "../PageEmptyState";
 import { PullRequestCompactFilterMenu } from "../pullRequest/PullRequestCompactFilterMenu";
 import { PullRequestSearchInput } from "../pullRequest/PullRequestListFilters";
-import { Alert, AlertDescription } from "../ui/alert";
+import { Alert, AlertAction, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -78,6 +80,7 @@ export function EnvironmentPage({
   const label = useEnvironmentLabel(environmentId);
   const machine = useEnvironmentMachine(environmentId);
   const availability = useEnvironmentAvailability(environmentId);
+  const signInRequired = useEnvironment(environmentId)?.connection.signInRequired === true;
   const hasSnapshot = useEnvironmentShellHasSnapshot(environmentId);
   const state = useMultiplayer(environmentId);
   const isInvited = useIsInvited(environmentId);
@@ -138,6 +141,17 @@ export function EnvironmentPage({
           title={m(ACCESS_ENDED)}
           description={<T>What was shared with you here is no longer open to you.</T>}
         />
+      );
+    }
+    if (!hasSnapshot && signInRequired) {
+      return (
+        <PageEmptyState
+          icon={<UnplugIcon />}
+          title={signInToAgain(label ?? "", m)}
+          description={<T>Its threads show here once this app has reached it.</T>}
+        >
+          <HeldButton environmentId={environmentId} />
+        </PageEmptyState>
       );
     }
     if (!hasSnapshot) {
@@ -332,7 +346,9 @@ export function EnvironmentPage({
               <Alert variant="warning" size="compact">
                 <UnplugIcon aria-hidden />
                 <AlertDescription>
-                  {availability === "offline" ? (
+                  {signInRequired ? (
+                    signInToAgain(label ?? "", m)
+                  ) : availability === "offline" ? (
                     <T>
                       <Var>{label}</Var> is offline. This is the list from when it was last in sync.
                     </T>
@@ -343,6 +359,11 @@ export function EnvironmentPage({
                     </T>
                   )}
                 </AlertDescription>
+                {signInRequired ? (
+                  <AlertAction>
+                    <HeldButton environmentId={environmentId} />
+                  </AlertAction>
+                ) : null}
               </Alert>
             ) : null}
             {content}

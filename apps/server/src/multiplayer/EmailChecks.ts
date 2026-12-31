@@ -41,7 +41,7 @@ import {
 } from "./emailRule.ts";
 import { AdmissionDenied } from "./grants.ts";
 import * as MultiplayerStore from "./MultiplayerStore.ts";
-import { emailAttesters } from "./signInService.ts";
+import { emailAttestersOf } from "./signInService.ts";
 import { invitedId, isInvited, isInvitedId, isPersonSubject } from "./threadInvites.ts";
 
 const CHECK_EVERY_MS = 3_600_000;
@@ -89,8 +89,9 @@ const make = Effect.gen(function* () {
   const store = yield* MultiplayerStore.MultiplayerStore;
   const http = yield* HttpClient.HttpClient;
   const scope = yield* Effect.scope;
-  // Wrong settings stop the server in `Enrollment`.
-  const attesters = yield* emailAttesters.pipe(Effect.orElseSucceed(() => []));
+  // Without one, nobody can turn the rule on, which is also how it stays off where the service that
+  // the owner chose signs people in. Wrong settings stop the server in `Enrollment`.
+  const attesters = yield* emailAttestersOf(store).pipe(Effect.orElseSucceed(() => []));
   const issuer = attesters[0]?.issuer;
   if (store.emailIssuer() !== undefined && store.emailIssuer() !== issuer) {
     yield* Effect.logWarning(

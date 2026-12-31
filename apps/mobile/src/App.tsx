@@ -1,3 +1,4 @@
+import { isSignInReturn } from "@t3tools/shared/signInCallback";
 import { installPermissionUpdateNotice } from "./features/connection/permissionUpdateNotice";
 import { installComposerAttachmentUploads } from "./state/composer-attachment-uploads";
 import { installThreadOutboxDelivery } from "./state/threadOutboxDelivery";
@@ -194,7 +195,7 @@ const appLinking = {
   filter: (url: string) => shouldHandleAppLink(url, hasCloudPublicConfig()),
   subscribe(listener: (url: string) => void) {
     const subscription = Linking.addEventListener("url", ({ url }) => {
-      if (betaSignIn.accept(url) !== undefined) return;
+      if (betaSignIn.accept(url) !== undefined || isSignInReturn(url)) return;
       if (Platform.OS === "android" && rootNavigationRef.isReady()) {
         takeCachedAndroidNotificationPath(Linking, url);
       }
@@ -211,7 +212,7 @@ const appLinking = {
       cloudConfigured: hasCloudPublicConfig(),
       isAndroid: Platform.OS === "android",
     });
-    return url == null
+    return url == null || isSignInReturn(url)
       ? launchWorkspaceURL()
       : (plainLinkNavigationUrl(url) ?? pairingNavigationUrl(url));
   },

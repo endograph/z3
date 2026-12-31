@@ -16,6 +16,7 @@ import {
   useMemberLinkSource,
   useMemberLinkStanding,
 } from "~/state/memberLinks";
+import { useOwnSignIn } from "~/state/multiplayer";
 import { accessConfig } from "../auth/ConnectAgentSurface";
 import { useForgetPeerLink } from "../settings/LinkedEnvironmentsSettings";
 import { Label } from "../ui/label";
@@ -102,7 +103,10 @@ function MemberLinkRow({
   const linkAsMember = useLinkAsMember();
   const [access, setAccess] = useState<MemberLinkAccess>(MEMBER_LINK_DEFAULT_ACCESS);
   const [busy, setBusy] = useState(false);
-  const [enrollDevices, setEnrollDevices] = useState(source.supportsEnrollment === true);
+  // Each device signs in for itself at a commons with its own sign-in service.
+  const ownSignIn = useOwnSignIn(sharedId);
+  const canEnroll = source.supportsEnrollment === true && !ownSignIn;
+  const [enrollDevices, setEnrollDevices] = useState(true);
   if (offerOnly && (standing.kind === "linked" || standing.kind === "unknown")) return null;
   if (standing.kind === "linked") {
     return (
@@ -127,7 +131,7 @@ function MemberLinkRow({
         </>
       }
     >
-      {source.supportsEnrollment ? (
+      {canEnroll ? (
         <Label>
           <Checkbox checked={enrollDevices} disabled={busy} onCheckedChange={setEnrollDevices} />
           {gt`Add other devices automatically`}
@@ -141,7 +145,12 @@ function MemberLinkRow({
         onClick={async () => {
           setBusy(true);
           await linkAsMember(
-            { source, access, enrollDevices, replaces: replacesLink(standing) },
+            {
+              source,
+              access,
+              enrollDevices: canEnroll && enrollDevices,
+              replaces: replacesLink(standing),
+            },
             sharedId,
           );
           setBusy(false);
@@ -172,6 +181,8 @@ function LinkedRow({
   const m = useMessages();
   const linkAsMember = useLinkAsMember();
   const failure = useMemberLinkFailure(sharedId);
+  const ownSignIn = useOwnSignIn(sharedId);
+  const canEnroll = source.supportsEnrollment === true && !ownSignIn;
   const [changing, setChanging] = useState(false);
   const { busy, forget } = useForgetPeerLink(source.environmentId, link);
   return (
@@ -205,7 +216,7 @@ function LinkedRow({
           setChanging(false);
         }}
       />
-      {source.supportsEnrollment ? (
+      {canEnroll ? (
         <Label>
           <Checkbox
             checked={link.enrollDevices === true}

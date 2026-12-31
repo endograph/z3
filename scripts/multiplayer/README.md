@@ -53,6 +53,10 @@ node scripts/multiplayer/sign-in-screens.ts --out ./sign-in-screens
 
 # A server to click through yourself: prints one link for each person.
 node scripts/multiplayer/demo.ts
+
+# A commons with its own sign-in, and a fake service that signs anyone in as any email, both over
+# HTTPS on localhost. Also runs on macOS. --check signs in by itself and exits 1 if a check fails.
+node scripts/multiplayer/own-sign-in.ts
 ```
 
 ## What a prompt can say

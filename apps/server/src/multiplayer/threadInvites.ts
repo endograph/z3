@@ -232,10 +232,10 @@ export const inviteEntries = (sql: SqlClient.SqlClient, withEmails: boolean) =>
 /** Everyone invited by email before, to a thread or to a commons. */
 export const inviteContacts = (sql: SqlClient.SqlClient) =>
   sql<ThreadInviteContact>`SELECT name, email FROM shared_thread_people
-    UNION SELECT m.name, COALESCE(g.require_email, g.verified_email) AS email FROM shared_grants g
+    UNION SELECT m.name, COALESCE(g.verified_email, g.require_email) AS email FROM shared_grants g
       JOIN shared_members m ON m.id = g.member_id
-      WHERE COALESCE(g.require_email, g.verified_email) IS NOT NULL AND m.removed = 0
-        AND COALESCE(g.require_email, g.verified_email) NOT IN (SELECT email FROM shared_thread_people)
+      WHERE COALESCE(g.verified_email, g.require_email) IS NOT NULL AND m.removed = 0
+        AND COALESCE(g.verified_email, g.require_email) NOT IN (SELECT email FROM shared_thread_people)
     ORDER BY name, email`;
 
 const FOLLOW_CODE_TTL_MS = 3 * 60_000;

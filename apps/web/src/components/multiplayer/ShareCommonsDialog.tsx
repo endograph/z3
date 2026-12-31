@@ -35,6 +35,7 @@ import { type ReactNode, useId, useRef, useState } from "react";
 
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useEnvironmentLabel } from "~/state/environments";
+import { useOwnSignIn } from "~/state/multiplayer";
 import { multiplayerEnvironment } from "~/state/threads";
 import { DialogWindow } from "../DialogWindow";
 import { Button } from "../ui/button";
@@ -142,6 +143,7 @@ function ShareCommons({
     refusal.current = reason;
   });
   const { copyToClipboard, isCopied } = useCopyToClipboard();
+  const ownSignIn = useOwnSignIn(environmentId);
   const byEmail = access?.canInvite === true;
   const [draft, setDraft] = useState(NO_INVITES);
   const [withoutEmail, setWithoutEmail] = useState(false);
@@ -290,22 +292,24 @@ function ShareCommons({
               ) : null}
               {isAdding ? (
                 <>
-                  <MoreOptions>
-                    {!usesEmail || draft.people.length === 1 || draft.keys !== "" ? (
-                      <TextField
-                        label={gt`Allowed public keys, separated by commas`}
-                        value={draft.keys}
-                        disabled={adding}
-                        onChange={(keys) => setDraft({ ...draft, keys })}
-                      />
-                    ) : null}
-                    {usesEmail || draft.keys.trim() !== "" ? (
-                      <Label>
-                        <Checkbox checked={oneTimeLink} onCheckedChange={setOneTimeLink} />
-                        <T>Also require a one-time invite link</T>
-                      </Label>
-                    ) : null}
-                  </MoreOptions>
+                  {ownSignIn ? null : (
+                    <MoreOptions>
+                      {!usesEmail || draft.people.length === 1 || draft.keys !== "" ? (
+                        <TextField
+                          label={gt`Allowed public keys, separated by commas`}
+                          value={draft.keys}
+                          disabled={adding}
+                          onChange={(keys) => setDraft({ ...draft, keys })}
+                        />
+                      ) : null}
+                      {usesEmail || draft.keys.trim() !== "" ? (
+                        <Label>
+                          <Checkbox checked={oneTimeLink} onCheckedChange={setOneTimeLink} />
+                          <T>Also require a one-time invite link</T>
+                        </Label>
+                      ) : null}
+                    </MoreOptions>
+                  )}
                   {hasKeysForOne(draft) ? (
                     <p role="alert" className="text-xs text-destructive">
                       {m(KEYS_FOR_ONE)}
@@ -318,7 +322,7 @@ function ShareCommons({
                   )}
                   <SharedEnvironmentNote />
                 </>
-              ) : byEmail && people.emailRule?.required !== true ? (
+              ) : byEmail && !ownSignIn && people.emailRule?.required !== true ? (
                 <div className="-ms-2">
                   <Button
                     size="xs"
@@ -339,7 +343,7 @@ function ShareCommons({
               {added === null ? null : (
                 <div className="flex flex-col gap-1">
                   <p className="text-sm text-foreground">{addedPeople(added, m)}</p>
-                  {added.byEmail ? (
+                  {added.byEmail && !ownSignIn ? (
                     <p className="text-xs text-muted-foreground">{m(SIGN_IN_LIST_NOTE)}</p>
                   ) : null}
                 </div>

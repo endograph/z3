@@ -4,13 +4,22 @@ import {
   JOIN_LINK_SPENT,
   JOIN_UNREACHABLE,
 } from "@t3tools/client-runtime/member-join";
+import { SIGN_IN_FAILURES, signInFailure } from "@t3tools/client-runtime/own-sign-in";
 import type { ClientOs } from "@t3tools/contracts/baseSchemas";
 import { destinationPath } from "@t3tools/shared/destinationLinks";
 import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import { T, useGT, useMessages, Var } from "gt-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
-import { browserEnroll, browserReturn, memberDevice } from "../../cloud/memberDevice";
+import {
+  browserEnroll,
+  browserReturn,
+  finishBrowserReturn,
+  forgetBrowserReturn,
+  isBackFromSignIn,
+  memberDevice,
+  SIGN_IN_ONLY,
+} from "../../cloud/memberDevice";
 import {
   type CommonsLink,
   isPairingCredentialRejected,
@@ -48,26 +57,29 @@ export function SharedPairing({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const [resume] = useState(browserReturn);
+  // Coming back from the owner's own sign-in service needs no further press.
+  const [isBack, setIsBack] = useState(isBackFromSignIn);
+  const [resume] = useState(() => (isBackFromSignIn() ? undefined : browserReturn()));
   const [os] = useState(readClientOs);
   const [help, setHelp] = useState<"get" | "stuck" | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const { copyToClipboard, isCopied } = useCopyToClipboard();
-  const code = resume?.code ?? commons.token;
-  const { destination } = commons;
+  const { destination, ownSignIn = false, signedOut = false } = commons;
+  const code = resume?.code ?? (signedOut && ownSignIn ? SIGN_IN_ONLY : commons.token);
+  const signsIn = isEnrollmentCode(code) || code === SIGN_IN_ONLY;
   const appLink = resume
     ? null
     : destination
       ? destinationAppLink(destination, os)
       : commonsAppLink(commons.url, os);
   // A plain link needs no joining first, so a signed-out visitor most likely wants this browser.
-  const browserFirst = appLink === null || destination !== undefined;
+  const browserFirst = appLink === null || destination !== undefined || signedOut;
   const showsQrCode =
     !resume && !isHandheld(os) && !isLocalLoopbackHost(new URL(commons.url).hostname);
 
   const joinHere = async () => {
-    if (isEnrollmentCode(code)) {
+    if (signsIn) {
       if (!(await browserEnroll(code, resume))) setBusy(false);
       return;
     }
@@ -75,16 +87,30 @@ export function SharedPairing({
     offerAnotherDevice();
     onJoined();
   };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- goes on with the sign-in that a page load brought back, which no event here starts
+  useEffect(() => {
+    if (!isBackFromSignIn()) return;
+    finishBrowserReturn()?.catch((error: unknown) => {
+      forgetBrowserReturn();
+      setIsBack(false);
+      setFailure(m(signInFailure(error) ?? SIGN_IN_FAILURES.invalid));
+    });
+  }, [m]);
+
   const joinInBrowser = () => {
     setBusy(true);
     setHelp(null);
     setFailure(null);
     void joinHere().catch((error: unknown) => {
-      const reason = isEnrollmentCode(code)
-        ? enrollmentRefusal(code)
-        : isPairingCredentialRejected(error)
-          ? JOIN_LINK_SPENT
-          : JOIN_UNREACHABLE;
+      const reason =
+        signInFailure(error) ??
+        (signsIn
+          ? ownSignIn
+            ? SIGN_IN_FAILURES.invalid
+            : enrollmentRefusal(code)
+          : isPairingCredentialRejected(error)
+            ? JOIN_LINK_SPENT
+            : JOIN_UNREACHABLE);
       if (commons.joined && reason === JOIN_LINK_SPENT) return onJoined();
       setBusy(false);
       setFailure(m(reason));
@@ -99,7 +125,7 @@ export function SharedPairing({
     >
       {resume ? (
         gt`Continue`
-      ) : destination ? (
+      ) : destination || signedOut ? (
         <T>Continue in browser</T>
       ) : appLink === null ? (
         <T>Use the browser</T>
@@ -109,6 +135,17 @@ export function SharedPairing({
     </Button>
   );
 
+  if (isBack) {
+    return (
+      <StandalonePage>
+        <StandalonePageHeader
+          appName={COMMONS_APP_NAME}
+          title={<T>You are signed in</T>}
+          description={<T>Opening the commons…</T>}
+        />
+      </StandalonePage>
+    );
+  }
   return (
     <StandalonePage>
       <StandalonePageHeader
@@ -128,6 +165,8 @@ export function SharedPairing({
             <T>Your email is confirmed. One more step and you're in.</T>
           ) : destination ? (
             <T>Sign in to open this link. It opens only for people who already have access.</T>
+          ) : signedOut ? (
+            <T>Sign in to go on. It opens only for people its owner invited.</T>
           ) : (
             <>
               <T>
@@ -215,7 +254,7 @@ export function SharedPairing({
       </div>
       <div className="mt-6 flex flex-col items-start gap-3 border-t border-border/70 pt-4">
         <SharedEnvironmentNote joining />
-        {isEnrollmentCode(code) && window.isSecureContext && !resume ? (
+        {signsIn && !ownSignIn && window.isSecureContext && !resume ? (
           <Button
             size="xs"
             variant="ghost-muted"

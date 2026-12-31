@@ -942,8 +942,8 @@ it.effect(
           }),
         ),
       );
-      expect(scope).toBeDefined();
-      const link = McpInvocationContext.threadLinkFor(scope!, ThreadId.make("thread-1"));
+      if (scope === undefined || scope === "sign-in-required") throw new Error("Not admitted.");
+      const link = McpInvocationContext.threadLinkFor(scope, ThreadId.make("thread-1"));
       expect(link.startsWith("https://app.t3.codes/")).toBe(false);
     }).pipe(
       Effect.provide(
