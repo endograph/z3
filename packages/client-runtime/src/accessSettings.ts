@@ -187,7 +187,10 @@ export function createAccessSettingsAtom(input: {
       const presentation = get(input.presentationsAtom).get(environmentId);
       if (!online || presentation === undefined) return [];
       const result =
-        input.cloudConfigured() && scopes?.includes(AuthRelayReadScope)
+        input.cloudConfigured() &&
+        scopes?.includes(AuthRelayReadScope) &&
+        // Its people sign in at its own address, so nothing there goes through T3 Connect.
+        !environment.ownSignIn
           ? get(input.linkStateAtom(environmentId))
           : null;
       return [

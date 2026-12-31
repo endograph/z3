@@ -10,6 +10,8 @@ type ConfirmDialogRequestOptions = ConfirmDialogOptions & {
   readonly title?: string;
   readonly confirmLabel?: string;
   readonly cancelLabel?: string;
+  /** Takes the question back, answered with false. */
+  readonly signal?: AbortSignal;
 };
 
 type Confirmation = Pick<ConfirmDialogRequestOptions, "title" | "confirmLabel" | "cancelLabel"> & {
@@ -58,15 +60,26 @@ function createConfirmDialogQueue() {
     },
     request(message: string, options?: ConfirmDialogRequestOptions) {
       if (listeners.size === 0) return undefined;
+      const { signal, ...shown } = options ?? {};
       return new Promise<boolean>((resolve) => {
-        pending.push({
-          ...options,
+        const confirmation = {
+          ...shown,
           message,
           variant: options?.variant ?? "default",
           initialFocus: options?.initialFocus,
           details: options?.details,
           resolve,
-        });
+        };
+        pending.push(confirmation);
+        signal?.addEventListener(
+          "abort",
+          () => {
+            const at = pending.indexOf(confirmation);
+            if (at === 0 && state.status === "confirming") this.respond(state, false);
+            else if (at >= 0) pending.splice(at, 1)[0]!.resolve(false);
+          },
+          { once: true },
+        );
         if (state.status === "idle") showNext();
       });
     },

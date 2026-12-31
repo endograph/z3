@@ -38,7 +38,7 @@ import * as EmailChecks from "./EmailChecks.ts";
 import { AdmissionDenied, admit, isAdmissionDenied, reserveNonce } from "./grants.ts";
 import { MEMBER_SCOPES } from "./Multiplayer.ts";
 import * as MultiplayerStore from "./MultiplayerStore.ts";
-import { emailAttesters, signInServiceName } from "./signInService.ts";
+import { emailAttestersOf, signInServiceName } from "./signInService.ts";
 import { admitInvited, anyoneInvited, isInvited } from "./threadInvites.ts";
 
 const ChallengeClaims = Schema.fromJsonString(
@@ -114,7 +114,7 @@ const make = Effect.gen(function* () {
     : undefined;
   // Per-process: a challenge never initializes a persistent signing key.
   const signer = yield* PayloadSigner.fromSecret(crypto.getRandomValues(new Uint8Array(32)));
-  const attesters = yield* emailAttesters;
+  const attesters = yield* emailAttestersOf(store);
   const attesterName = yield* signInServiceName;
   // All of them have the same one.
   const issuer = attesters[0]?.issuer;
@@ -136,6 +136,16 @@ const make = Effect.gen(function* () {
       nonce,
       exp: nowMs + 300000,
     }).pipe(Effect.orDie);
+    if (store.ownSignIn() !== undefined) {
+      return {
+        environmentId,
+        nonce,
+        challengeToken: payload + "." + (yield* signer.sign(payload)),
+        methods: [],
+        keyAlgorithms: [],
+        ownSignIn: true,
+      };
+    }
     let attesterRequest: string | undefined;
     if (
       issuer !== undefined &&
@@ -211,6 +221,7 @@ const make = Effect.gen(function* () {
   });
   const enroll = Effect.fn("Enrollment.enroll")(
     function* (body: MemberEnrollRequest, proof: Proof | undefined) {
+      if (store.ownSignIn() !== undefined) return yield* new AdmissionDenied();
       const invitation =
         body.inviteToken !== undefined && isThreadInviteToken(body.inviteToken)
           ? body.inviteToken

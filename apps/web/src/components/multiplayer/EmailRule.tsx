@@ -15,6 +15,11 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import {
+  SIGN_IN_AGAIN,
+  SIGN_IN_FAILURES,
+  signInFailure,
+} from "@t3tools/client-runtime/own-sign-in";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { MultiplayerPeople } from "@t3tools/contracts/multiplayer";
 import * as Atom from "effect/reactivity/Atom";
@@ -23,13 +28,16 @@ import { useEffect, useId, useState } from "react";
 
 import {
   browserConfirmEmail,
+  browserEnroll,
   finishBrowserConfirm,
   isConfirmingEmail,
+  SIGN_IN_ONLY,
 } from "../../cloud/memberDevice";
 import { requestConfirmDialog } from "../../confirmDialog";
-import { confirmEnvironmentEmail } from "../../connection/onboarding";
+import { confirmEnvironmentEmail, signInAgain } from "../../connection/onboarding";
 import { isElectron } from "../../env";
 import { fetchSessionState } from "../../environments/primary";
+import { holdSignInPage } from "../../signInDestination";
 import { useEnvironment, usePrimaryEnvironment } from "../../state/environments";
 import { multiplayerEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -44,16 +52,36 @@ import { COMMONS_APP_NAME } from "./z3App";
 
 const NOBODY = Atom.make((): MultiplayerPeople | null => null);
 
-/** Has this person confirm their email in the browser, and lets this app in again after it. */
-function useConfirmEmail(environmentId: EnvironmentId) {
+/** What each reason to be kept out asks of the person, on the environment's own page and elsewhere. */
+const ADMISSIONS = {
+  email: {
+    label: CONFIRM_EMAIL,
+    failure: EMAIL_NOT_CONFIRMED,
+    command: confirmEnvironmentEmail,
+    onPage: () => browserConfirmEmail(),
+  },
+  signIn: {
+    label: SIGN_IN_AGAIN,
+    failure: SIGN_IN_FAILURES.invalid,
+    command: signInAgain,
+    onPage: () => {
+      holdSignInPage(window.location.pathname);
+      return browserEnroll(SIGN_IN_ONLY, undefined);
+    },
+  },
+};
+
+/** Has this person do it in the browser, and lets this app in again after it. */
+function useAdmission(environmentId: EnvironmentId, kind: keyof typeof ADMISSIONS) {
   const m = useMessages();
+  const { label, failure, command, onPage } = ADMISSIONS[kind];
   const isPage =
     useEnvironment(environmentId)?.entry.target._tag === "PrimaryConnectionTarget" && !isElectron;
-  const confirm = useAtomCommand(confirmEnvironmentEmail, { reportFailure: false });
+  const confirm = useAtomCommand(command, { reportFailure: false });
   const [busy, setBusy] = useState(false);
   const run = async () => {
     if (isPage) {
-      await browserConfirmEmail();
+      await onPage();
       return;
     }
     const result = await confirm(environmentId);
@@ -62,38 +90,47 @@ function useConfirmEmail(environmentId: EnvironmentId) {
   };
   return {
     busy,
-    confirm: () => {
+    label: m(label),
+    start: () => {
       setBusy(true);
       void run()
-        .catch((error: unknown) =>
+        .catch((error: unknown) => {
+          const refusal = signInFailure(error);
           toastManager.add(
             stackedThreadToast({
               type: "error",
-              title: m(CONFIRM_EMAIL),
-              description: thrownErrorMessage(error, m) ?? m(EMAIL_NOT_CONFIRMED),
+              title: m(label),
+              description:
+                refusal === null ? (thrownErrorMessage(error, m) ?? m(failure)) : m(refusal),
             }),
-          ),
-        )
+          );
+        })
         .finally(() => setBusy(false));
     },
   };
 }
 
-export function ConfirmEmailButton({
-  environmentId,
-  variant = "outline",
-}: {
+interface AdmissionButtonProps {
   readonly environmentId: EnvironmentId;
   readonly variant?: "outline" | "ghost";
-}) {
-  const m = useMessages();
-  const { busy, confirm } = useConfirmEmail(environmentId);
+}
+
+function AdmissionButton({
+  environmentId,
+  variant = "outline",
+  kind,
+}: AdmissionButtonProps & { readonly kind: keyof typeof ADMISSIONS }) {
+  const { busy, label, start } = useAdmission(environmentId, kind);
   return (
-    <Button size="xs" variant={variant} disabled={busy} onClick={confirm}>
-      {m(CONFIRM_EMAIL)}
+    <Button size="xs" variant={variant} disabled={busy} onClick={start}>
+      {label}
     </Button>
   );
 }
+
+export const ConfirmEmailButton = (props: AdmissionButtonProps) => (
+  <AdmissionButton {...props} kind="email" />
+);
 
 /** When this person loses access unless they confirm their email. */
 export const useConfirmEmailBy = (environmentId: EnvironmentId | null) =>
@@ -102,11 +139,15 @@ export const useConfirmEmailBy = (environmentId: EnvironmentId | null) =>
     (people) => people?.emailRule?.confirmBy,
   );
 
-/** Only while the commons keeps this person out for it. */
-export function HeldEmailButton({ environmentId }: { readonly environmentId: EnvironmentId }) {
-  return useEnvironment(environmentId)?.connection.emailRequired === true ? (
-    <ConfirmEmailButton environmentId={environmentId} />
-  ) : null;
+/** What lets this person in again, while the commons keeps them out for an email or a sign-in. */
+export function HeldButton(props: AdmissionButtonProps) {
+  const connection = useEnvironment(props.environmentId)?.connection;
+  const kind = connection?.signInRequired
+    ? "signIn"
+    : connection?.emailRequired
+      ? "email"
+      : undefined;
+  return kind === undefined ? null : <AdmissionButton key={kind} {...props} kind={kind} />;
 }
 
 /** The owner's setting, and what someone else has to do because of it. */

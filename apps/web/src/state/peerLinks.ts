@@ -219,7 +219,11 @@ export function useLinkBackOffers(
         source: {
           environmentId: sourceId,
           connected: source.connected,
-          writable: writable.has(sourceId),
+          // A commons with its own sign-in service gives no pairing codes.
+          writable:
+            writable.has(sourceId) &&
+            !environments.find(({ environmentId }) => environmentId === sourceId)?.serverConfig
+              ?.environment.ownSignIn,
           urls: source.urls,
         },
         target: {

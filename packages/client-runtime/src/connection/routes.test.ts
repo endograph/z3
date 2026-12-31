@@ -24,6 +24,7 @@ import {
   routeKeepsItsHost,
   routesAfterRemoving,
   sendsTokenInClear,
+  signInAddresses,
   upsertRoute,
   usableRoutes,
 } from "./routes.ts";
@@ -67,6 +68,23 @@ function learned(id: string, httpBaseUrl: string): ConnectionRoute {
 }
 
 describe("connection routes", () => {
+  it("signs in again at addresses of its own only, https before any other", () => {
+    const borrowed = learned(
+      `learned:${ENVIRONMENT_ID}:https://found.example.com@lan`,
+      "https://found.example.com/",
+    );
+    const entry: ConnectionCatalogEntry = {
+      target: LAN.target,
+      profile: LAN.profile,
+      enabled: true,
+      alternateRoutes: [RELAY, borrowed, PUBLIC],
+    };
+    expect(signInAddresses(entry).map(({ connectionId }) => connectionId)).toEqual([
+      "public",
+      "lan",
+    ]);
+  });
+
   it("knows which addresses reach the same machine on every network", () => {
     const tailnetIp = direct("ts-ip", "http://100.101.102.103:3773/");
     const profile = Option.getOrThrow(tailnetIp.profile) as BearerConnectionProfile;

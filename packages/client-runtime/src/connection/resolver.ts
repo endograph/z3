@@ -7,11 +7,13 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 
 import {
   appendClientAnalyticsParams,
   currentClientAnalyticsParams,
+  fetchRemoteSessionState,
   rpcSocketUrl,
 } from "../authorization/remote.ts";
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
@@ -28,6 +30,7 @@ import {
   environmentMismatchError,
   mapRemoteEnvironmentError,
   profileMissingError,
+  signInRequired,
 } from "./errors.ts";
 import {
   PullRequestRoutingPermissions,
@@ -307,6 +310,21 @@ export const make = Effect.gen(function* () {
         expected: target.environmentId,
         actual: descriptor.environmentId,
       });
+    }
+    // A page cannot see why its socket is refused, and would go on trying after its sign-in ended.
+    if (
+      descriptor.ownSignIn === true &&
+      target._tag === "PrimaryConnectionTarget" &&
+      prepared.httpAuthorization === null
+    ) {
+      const { authenticated } = yield* fetchRemoteSessionState({
+        httpBaseUrl: prepared.httpBaseUrl,
+      }).pipe(
+        Effect.mapError(mapRemoteEnvironmentError),
+        Effect.provideService(FetchHttpClient.RequestInit, { credentials: "include" }),
+        Effect.provideService(HttpClient.HttpClient, httpClient),
+      );
+      if (!authenticated) return yield* signInRequired({ via: "direct" });
     }
     // The descriptor fetch takes time, and the user can turn telemetry off during it.
     const socketUrl = yield* currentClientAnalyticsParams(prepared.socketUrl);

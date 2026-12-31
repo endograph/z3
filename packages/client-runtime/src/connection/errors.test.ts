@@ -7,6 +7,7 @@ import {
   mapManagedRelayError,
   mapRemoteDpopEnvironmentError,
   mapRemoteEnvironmentError,
+  orSignInRequired,
 } from "./errors.ts";
 import { ManagedRelayRequestFailedError } from "../relay/managedRelay.ts";
 
@@ -139,5 +140,26 @@ describe("mapRemoteEnvironmentError / mapRemoteDpopEnvironmentError", () => {
       reason: "authentication",
       failureCause: "dpop_proof_rejected",
     });
+  });
+
+  it("asks for a new sign-in only where the owner's own service signs people in", () => {
+    const ended = mapRemoteDpopEnvironmentError(
+      new EnvironmentAuthInvalidError({
+        code: "auth_invalid",
+        reason: "invalid_credential",
+        credentialFailureReason: "session_expired",
+        traceId: "trace-ended",
+      }),
+      "direct",
+    );
+    expect(orSignInRequired({})(ended)).toBe(ended);
+    const signIn = orSignInRequired({ ownSignIn: true })(ended);
+    expect(signIn).toMatchObject({
+      _tag: "ConnectionBlockedError",
+      failureCause: "sign_in_required",
+      traceId: "trace-ended",
+    });
+    // Not a refusal that pairing this device anew would help with.
+    expect(isHostCredentialRefusal(signIn)).toBe(false);
   });
 });

@@ -1202,6 +1202,14 @@ export const make = Effect.gen(function* () {
               0,
               Math.floor((session.expiresAt.epochMilliseconds - now.epochMilliseconds) / 1000),
             ),
+            ...(session.endsAt
+              ? {
+                  session_expires_in: Math.max(
+                    0,
+                    Math.floor((session.endsAt.epochMilliseconds - now.epochMilliseconds) / 1000),
+                  ),
+                }
+              : {}),
             scope: encodeOAuthScope(session.scopes),
           }) satisfies AuthAccessTokenResult,
       ),

@@ -59,6 +59,8 @@ export interface AccessEnvironment extends MatrixEnvironment {
   readonly retrying: boolean;
   readonly canWrite: boolean;
   readonly canCreateLink: boolean;
+  /** A commons with its own sign-in service, which takes no pairing links. */
+  readonly ownSignIn?: boolean;
   readonly lists: EnvironmentAccessLists | null;
   /** The host's setting, undefined on older servers. */
   readonly approvalRequired: boolean | undefined;
@@ -142,7 +144,10 @@ export function createAccessEnvironmentsAtom(
         retrying: failed?.waiting ?? false,
         canWrite,
         canCreateLink:
-          canWrite && managedCapabilityDenial(config?.managedPolicy, "remoteClients") === undefined,
+          canWrite &&
+          config?.environment.ownSignIn !== true &&
+          managedCapabilityDenial(config?.managedPolicy, "remoteClients") === undefined,
+        ...(config?.environment.ownSignIn ? { ownSignIn: true } : {}),
         lists,
         approvalRequired: config?.settings.requireConnectDeviceApproval,
         scopes:
@@ -716,7 +721,8 @@ export function pairingLinksDeniedNote(
   environments: ReadonlyArray<AccessEnvironment>,
 ): string | Msg | null {
   const denied = environments.filter(
-    ({ online, canWrite, canCreateLink }) => online && canWrite && !canCreateLink,
+    ({ online, canWrite, canCreateLink, ownSignIn }) =>
+      online && canWrite && !canCreateLink && !ownSignIn,
   );
   return denied.length === 0
     ? null

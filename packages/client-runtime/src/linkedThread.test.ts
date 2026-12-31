@@ -25,6 +25,7 @@ import * as TestClock from "effect/testing/TestClock";
 import {
   connectLinkedEnvironment,
   followLinkedThread,
+  linkedThreadFailure,
   LINKED_THREAD_RETRY_MS,
   type LinkedThreadView,
 } from "./linkedThread.ts";
@@ -318,6 +319,37 @@ it.effect(
         "Hello fallback!",
       );
     }).pipe(Effect.scoped),
+);
+
+it.effect("a link that waits for its person's sign-in asks for that, and goes on after it", () =>
+  Effect.gen(function* () {
+    const paused = {
+      ...failure("rejected"),
+      label: "Work",
+      message: "refused",
+      signInRequired: true,
+    };
+    const shown = linkedThreadFailure(paused, { via: "Laptop", label: "saved name" });
+    expect(shown).toMatchObject({ title: "Sign in to Work again", retryable: true });
+    expect(
+      linkedThreadFailure({ ...paused, signInRequired: undefined }, { via: "Laptop", label: "" }),
+    ).toMatchObject({ title: "Work refused the read", retryable: false });
+
+    const attempts = [Stream.fail(paused), Stream.make(snapshot(1))];
+    let opened = 0;
+    const views = yield* Queue.unbounded<LinkedThreadView>();
+    yield* followLinkedThread({
+      items: () => Stream.suspend(() => attempts[opened++] ?? Stream.never),
+      historyPage: () => Effect.die("unused"),
+    }).pipe(
+      Stream.runForEach((view) => Queue.offer(views, view)),
+      Effect.forkScoped,
+    );
+    expect((yield* Queue.take(views)).error).toEqual(paused);
+    yield* TestClock.adjust(LINKED_THREAD_RETRY_MS);
+    const back = yield* Queue.take(views);
+    expect([titleOf(back), back.error]).toEqual([v2Projection.thread.title, null]);
+  }),
 );
 
 describe("connectLinkedEnvironment", () => {

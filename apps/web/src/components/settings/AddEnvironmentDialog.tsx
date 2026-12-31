@@ -555,6 +555,7 @@ export function AddEnvironmentDialog({
       {commonsInvite ? <SharedEnvironmentNote joining /> : null}
       {showSources ? (
         <JoinOptions
+          host={savedBackendHost}
           sources={sources}
           selected={linkSource}
           disabled={isAddingSavedBackend}

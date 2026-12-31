@@ -1,4 +1,5 @@
 import type { ClientConnectionMethod, EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
 import type { EnvironmentAuthInvalidError } from "@t3tools/contracts/environmentHttp";
 import type { RelayProtectedError } from "@t3tools/contracts/relay";
 import type { ManagedRelayClientError } from "../relay/managedRelay.ts";
@@ -6,6 +7,7 @@ import { msg } from "gt-i18n";
 import { dpopFailureText, relayProtectedErrorText } from "../relay/errorPresentation.ts";
 import type { RemoteEnvironmentAuthError } from "../authorization/remote.ts";
 import { EMAIL_REQUIRED } from "../emailRule.ts";
+import { SIGN_IN_REQUIRED } from "../ownSignIn.ts";
 import { NETWORK_BLOCKING_HINT } from "../errors/network.ts";
 import {
   detailFromError,
@@ -55,9 +57,33 @@ export function isHostCredentialRefusal(error: ConnectionAttemptError): boolean 
     error.hop === "server" &&
     (error.reason === "authentication" || error.reason === "permission") &&
     error.failureCause !== "clock_skew" &&
-    error.failureCause !== "email_required"
+    error.failureCause !== "email_required" &&
+    error.failureCause !== "sign_in_required"
   );
 }
+
+export const signInRequired = (from: Pick<ConnectionBlockedError, "traceId" | "via">) =>
+  new ConnectionBlockedError({
+    reason: "authentication",
+    ...translatableDetail(SIGN_IN_REQUIRED),
+    ...(from.traceId === undefined ? {} : { traceId: from.traceId }),
+    ...(from.via === undefined ? {} : { via: from.via }),
+    hop: "server",
+    failureCause: "sign_in_required",
+  });
+
+/** In a commons with its own sign-in service, a refused session only means signing in again. */
+export const orSignInRequired =
+  (host: Pick<ExecutionEnvironmentDescriptor, "ownSignIn"> | undefined) =>
+  <E extends ConnectionAttemptError>(error: E): E | ConnectionBlockedError =>
+    host?.ownSignIn === true &&
+    error._tag === "ConnectionBlockedError" &&
+    error.reason === "authentication" &&
+    isHostCredentialRefusal(error) &&
+    error.failureCause !== "missing_credential" &&
+    error.failureCause !== "dpop_proof_rejected"
+      ? signInRequired(error)
+      : error;
 
 export function environmentMismatchError(input: {
   readonly expected: EnvironmentId;

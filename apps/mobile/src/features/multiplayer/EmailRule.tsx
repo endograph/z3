@@ -13,6 +13,8 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentConnectionPresentation } from "@t3tools/client-runtime/connection";
+import { SIGN_IN_AGAIN, SIGN_IN_FAILURES } from "@t3tools/client-runtime/own-sign-in";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { MultiplayerPeople } from "@t3tools/contracts/multiplayer";
 import { useMessages } from "gt-react-native";
@@ -22,23 +24,61 @@ import * as Dialog from "../../components/ui/Dialog";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ListToggleRow } from "../../components/ui/ListToggleRow";
-import { confirmEnvironmentEmail } from "../../connection/onboarding";
+import { confirmEnvironmentEmail, signInAgain } from "../../connection/onboarding";
+import type { MessageResolver } from "../../i18n/messages";
 import { multiplayerEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { useMultiplayer, useMultiplayerAction } from "./useMultiplayer";
 
-/** Has this person confirm their email in the browser, and lets this app in again after it. */
-export function useConfirmEmail() {
+/** What each reason to be kept out of a commons asks of this person, in their browser. */
+const ADMISSIONS = {
+  email: {
+    label: CONFIRM_EMAIL,
+    failure: EMAIL_NOT_CONFIRMED,
+    command: confirmEnvironmentEmail,
+  },
+  signIn: { label: SIGN_IN_AGAIN, failure: SIGN_IN_FAILURES.invalid, command: signInAgain },
+};
+
+type Held = Pick<EnvironmentConnectionPresentation, "emailRequired" | "signInRequired">;
+const admissionFor = (connection: Held) =>
+  connection.signInRequired ? "signIn" : connection.emailRequired ? "email" : null;
+
+/** The button that lets this person in again, or null where a plain retry may help. */
+export function admissionLabel(connection: Held, m: MessageResolver): string | null {
+  const kind = admissionFor(connection);
+  return kind === null ? null : m(ADMISSIONS[kind].label);
+}
+
+function useAdmission(kind: keyof typeof ADMISSIONS) {
   const m = useMessages();
-  const confirm = useAtomCommand(confirmEnvironmentEmail, { reportFailure: false });
+  const { label, failure, command } = ADMISSIONS[kind];
+  const run = useAtomCommand(command, { reportFailure: false });
   return async (environmentId: EnvironmentId) => {
-    const result = await confirm(environmentId);
+    const result = await run(environmentId);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result))
       Dialog.alert(
-        m(CONFIRM_EMAIL),
-        errorDisplayMessage(squashAtomCommandFailure(result), m) ?? m(EMAIL_NOT_CONFIRMED),
+        m(label),
+        errorDisplayMessage(squashAtomCommandFailure(result), m) ?? m(failure),
       );
+  };
+}
+
+/** Has this person confirm their email in the browser, and lets this app in again after it. */
+export const useConfirmEmail = () => useAdmission("email");
+
+/** Lets this person in again where the commons keeps them out. Undefined where it does not. */
+export function useAdmit() {
+  const confirmEmail = useAdmission("email");
+  const signIn = useAdmission("signIn");
+  return (environmentId: EnvironmentId, connection: Held) => {
+    const kind = admissionFor(connection);
+    return kind === null
+      ? undefined
+      : kind === "email"
+        ? confirmEmail(environmentId)
+        : signIn(environmentId);
   };
 }
 
