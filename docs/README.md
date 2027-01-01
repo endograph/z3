@@ -1,12 +1,14 @@
 # T3 Code docs
 
-[Install and sign in](user/install.md) · [Connect a phone or another computer](user/remote-access.md) · [Share a thread](user/guest-links.md) · [All user guides](user/README.md#documentation-index) · [FAQ](user/faq.md)
+[Install and sign in](user/install.md) · [Connect a phone or another computer](user/remote-access.md) · [All user guides](user/README.md#documentation-index) · [FAQ](user/faq.md)
 
 ## Working on T3 Code
 
 [Development](operations/00_development.md) · [Dev container](operations/01_devcontainer.md) · [Contributing](../CONTRIBUTING.md) · [Documentation policy](../AGENTS.md#documentation)
 
 ### Internals
+
+See [Z3 internals](internals/z3.md) for sharing, peer links, telemetry, offline images and translations.
 
 - [Architecture](internals/01_architecture.md) · [Effect](internals/02_effect-services.md) · [Providers](internals/03_providers.md) · [Scripts](internals/17_scripts.md)
 - [Auth](internals/04_environment-auth.md) · [Remote](internals/05_remote.md) · [Connect](internals/06_t3-connect.md) · [Updates](internals/07_server-updates.md) · [Analytics](internals/08_product-analytics.md)

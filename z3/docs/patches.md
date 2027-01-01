@@ -255,7 +255,7 @@ number.
    - Translations: take upstream's catalogs (`src/i18n/translations`) exactly as they are, with
      `git checkout vV -- <folder>` in each app. Then run `vp run i18n:generate` in `apps/web` and
      `apps/mobile`, resolve what it reports in `translations-z3`, and run `vp run i18n:check`. See
-     [Z3's own texts](../../docs/internals/14_i18n.md#z3s-own-texts).
+     [Z3's own texts](../../docs/internals/z3.md#z3s-own-texts).
    - `pnpm-lock.yaml` with `pnpm install`, and `agentContextBudget.json` as described below.
 6. Check. With the release's Node version, run `corepack pnpm install --frozen-lockfile`, then
    `node_modules/.bin/effect-tsgo tsc -p apps/<server|web|mobile|mobile-nitro>/tsconfig.json --noEmit`
@@ -306,8 +306,8 @@ upstream's diff (`git diff <old release> vV`) for:
   adapter. Use `effect` for effects and `stream` for streams so the person is chosen
   when the work runs. Decide separately which state everyone must see alike.
 - **New provider drivers and options.** A driver stays unavailable in a
-  commons until `SEPARATE_ACCOUNTS` lists it; `docs/internals/04_environment-auth.md`
-  says when it may. A new option of a listed driver has no effect there until it is
+  commons until `SEPARATE_ACCOUNTS` lists it; [the membership rules](../../docs/internals/z3.md#members-of-a-commons)
+  say when it may. A new option of a listed driver has no effect there until it is
   listed. List it unless it names or holds an account. Add variables a CLI signs in
   with to `SIGN_IN_VARIABLES`.
 
