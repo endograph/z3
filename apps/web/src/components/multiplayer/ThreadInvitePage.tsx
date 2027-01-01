@@ -1,9 +1,15 @@
 import { enrollmentRefusal } from "@t3tools/client-runtime/member-join";
+import { signInFailure } from "@t3tools/client-runtime/own-sign-in";
 import { ACCESS_ENDED, ACCESS_ENDED_DETAIL } from "@t3tools/client-runtime/state/thread-access";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { useEffect, useState } from "react";
 
-import { browserEnroll, browserReturn, finishBrowserReturn } from "../../cloud/memberDevice";
+import {
+  browserEnroll,
+  finishBrowserReturn,
+  forgetBrowserReturn,
+  isBackFromSignIn,
+} from "../../cloud/memberDevice";
 import type { CommonsLink } from "../../environments/primary";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
@@ -22,7 +28,7 @@ export function ThreadInvitePage({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const [opening, setOpening] = useState(() => browserReturn() !== undefined);
+  const [opening, setOpening] = useState(isBackFromSignIn);
   const [os] = useState(readClientOs);
   const [help, setHelp] = useState<"get" | "stuck" | null>(null);
   const [busy, setBusy] = useState(false);
@@ -32,10 +38,15 @@ export function ThreadInvitePage({
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- goes on with the sign-in that a page load brought back, which no event here starts
   useEffect(() => {
-    finishBrowserReturn()?.catch(() => {
+    const stay = (reason: string | null) => {
+      forgetBrowserReturn();
       setOpening(false);
-      setFailure(m(enrollmentRefusal(invite.token)));
-    });
+      setFailure(reason);
+    };
+    finishBrowserReturn()?.then(
+      (leaves) => leaves || stay(null),
+      (error: unknown) => stay(m(signInFailure(error) ?? enrollmentRefusal(invite.token))),
+    );
   }, [invite.token, m]);
 
   const signIn = () => {
@@ -48,11 +59,11 @@ export function ThreadInvitePage({
     }
     setBusy(true);
     setFailure(null);
-    void browserEnroll(invite.token, undefined).then(
+    void browserEnroll(invite.token).then(
       (left) => setBusy(left),
-      () => {
+      (error: unknown) => {
         setBusy(false);
-        setFailure(m(enrollmentRefusal(invite.token)));
+        setFailure(m(signInFailure(error) ?? enrollmentRefusal(invite.token)));
       },
     );
   };

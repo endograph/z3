@@ -45,8 +45,8 @@ export const mayNeedOwnerJoin = (
   people: MultiplayerPeople,
   connection: Pick<PreparedConnection, "descriptor">,
 ) =>
-  // Newer servers ask nobody for a pass, and always send this unless people sign in another way.
-  people.emailRule === undefined &&
+  // Newer servers ask nobody for a pass, and always send this.
+  connection.descriptor?.emailSignIn === undefined &&
   connection.descriptor?.ownSignIn !== true &&
   status === "signed-in" &&
   people.shared &&

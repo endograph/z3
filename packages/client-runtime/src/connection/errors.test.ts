@@ -90,22 +90,6 @@ describe("mapRemoteEnvironmentError / mapRemoteDpopEnvironmentError", () => {
       detail: "The environment session was revoked.",
     });
     expect(isHostCredentialRefusal(revoked)).toBe(true);
-
-    const held = mapRemoteDpopEnvironmentError(
-      new EnvironmentAuthInvalidError({
-        code: "auth_invalid",
-        reason: "invalid_credential",
-        credentialFailureReason: "email_confirmation_required",
-        traceId: "trace-held",
-      }),
-      "direct",
-    );
-    expect(held).toMatchObject({
-      _tag: "ConnectionBlockedError",
-      failureCause: "email_required",
-    });
-    // Pairing again would not help, so this must not offer it.
-    expect(isHostCredentialRefusal(held)).toBe(false);
   });
 
   it("maps missing credentials and non-clock DPoP proof failures to distinct causes", () => {
@@ -142,7 +126,7 @@ describe("mapRemoteEnvironmentError / mapRemoteDpopEnvironmentError", () => {
     });
   });
 
-  it("asks for a new sign-in only where the owner's own service signs people in", () => {
+  it("asks for a new sign-in only where people can sign in with an email", () => {
     const ended = mapRemoteDpopEnvironmentError(
       new EnvironmentAuthInvalidError({
         code: "auth_invalid",
@@ -152,7 +136,9 @@ describe("mapRemoteEnvironmentError / mapRemoteDpopEnvironmentError", () => {
       }),
       "direct",
     );
+    // Also what an older commons gets.
     expect(orSignInRequired({})(ended)).toBe(ended);
+    expect(orSignInRequired({ emailSignIn: false })(ended)).toBe(ended);
     const signIn = orSignInRequired({ ownSignIn: true })(ended);
     expect(signIn).toMatchObject({
       _tag: "ConnectionBlockedError",
@@ -161,5 +147,8 @@ describe("mapRemoteEnvironmentError / mapRemoteDpopEnvironmentError", () => {
     });
     // Not a refusal that pairing this device anew would help with.
     expect(isHostCredentialRefusal(signIn)).toBe(false);
+    const either = orSignInRequired({ emailSignIn: true })(ended);
+    expect(either).toMatchObject({ failureCause: "sign_in_or_link_required" });
+    expect(isHostCredentialRefusal(either)).toBe(true);
   });
 });

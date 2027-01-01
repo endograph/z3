@@ -1,8 +1,9 @@
 /**
- * The OpenID Connect service that a commons's owner chose to sign people in. It is trusted for who
+ * The OpenID Connect service that signs people in, Z3's or one the owner chose. It is trusted for who
  * someone is and for nothing else. What it answers is never logged, since it can hold tokens.
  */
-import { MemberSignInRefusalReason, NormalizedEmail } from "@t3tools/contracts/multiplayer";
+import { MemberSignInRefusalReason } from "@t3tools/contracts/multiplayer";
+import { normalizeEmail } from "@t3tools/shared/normalizeEmail";
 import * as Cache from "effect/Cache";
 import * as Clock from "effect/Clock";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -20,8 +21,6 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-
-import type { OwnSignIn } from "./signInRecords.ts";
 
 const REQUEST_TIMEOUT = "10 seconds";
 const MAX_RESPONSE_BYTES = 256 * 1024;
@@ -103,19 +102,6 @@ export const issuerProblem = (issuer: string) =>
 /** For text from someone else in a terminal or log, where a line break or escape code could fake a line. */
 export const printable = (text: string) => text.replace(/[\p{C}\p{Zl}\p{Zp}]/gu, "\uFFFD");
 
-const isEmail = Schema.is(NormalizedEmail);
-const asciiOf = (text: string) => text.replace(/\P{ASCII}/gu, "");
-/**
- * In lower case, or undefined where it is none that anyone can be invited with. Some other letters
- * have an ASCII one as their lower case, such as the Kelvin sign, and would be someone else. Control
- * and format characters do not show, so an address with one looks like another.
- */
-export const normalizeEmail = (raw: string) => {
-  if (/\p{C}/u.test(raw)) return undefined;
-  const email = raw.trim().toLowerCase();
-  return isEmail(email) && asciiOf(email) === asciiOf(raw.trim()).toLowerCase() ? email : undefined;
-};
-
 const emailOf = ({ email, email_verified }: typeof IdClaims.Type): Account["email"] => {
   const verified = typeof email === "string" ? normalizeEmail(email) : undefined;
   if (verified === undefined) return { problem: "email_missing" };
@@ -128,7 +114,7 @@ const emailOf = ({ email, email_verified }: typeof IdClaims.Type): Account["emai
 const formEncode = (value: string) => new URLSearchParams([["", value]]).toString().slice(1);
 
 export const makeAuthorizer = Effect.fn("Authorizer.make")(function* (
-  signIn: Pick<OwnSignIn, "issuer" | "clientId">,
+  signIn: { readonly issuer: string; readonly clientId: string },
   secret: string | undefined,
 ) {
   const { issuer, clientId } = signIn;

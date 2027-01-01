@@ -7,7 +7,7 @@ import {
   type EnvironmentConnectionPhase,
   type EnvironmentConnectionPresentation,
 } from "@t3tools/client-runtime/connection";
-import { admissionLabel } from "../multiplayer/EmailRule";
+import { signInAgainLabel } from "../multiplayer/signInAgain";
 import { signInToAgain } from "@t3tools/client-runtime/own-sign-in";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { View } from "react-native";
@@ -147,7 +147,7 @@ export function EnvironmentConnectionNotice(props: {
         {props.connection.phase !== "offline" && props.connection.phase !== "unsupported" ? (
           <View className="mt-1">
             <Button
-              label={admissionLabel(props.connection, m) ?? gt`Retry now`}
+              label={signInAgainLabel(props.connection, m) ?? gt`Retry now`}
               tone="secondary"
               onPress={props.onRetry}
             />

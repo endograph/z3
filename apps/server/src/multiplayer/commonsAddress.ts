@@ -19,7 +19,10 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
+import * as Base64 from "effect/encoding/Base64";
+import * as Base64Url from "effect/encoding/Base64Url";
 import * as HttpBody from "effect/http/HttpBody";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpServer from "effect/http/HttpServer";
@@ -31,7 +34,6 @@ import * as ManagedEndpointRuntime from "../cloud/ManagedEndpointRuntime.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerActivation from "../serverActivation.ts";
 import { loopbackUrlHostForAddress } from "../startupAccess.ts";
-import { pemToBase64UrlSpki } from "./Enrollment.ts";
 import * as MultiplayerStore from "./MultiplayerStore.ts";
 
 const SECRET = "commons-address";
@@ -63,6 +65,16 @@ const machineName = Effect.map(HostProcess.Hostname, (hostname) => {
     .slice(0, 64);
   return MACHINE_NAME.test(name) ? name : "commons";
 });
+
+const pemToBase64UrlSpki = (pem: string): string | undefined => {
+  const body = pem
+    .replace(/\\n/gu, "\n")
+    .replace(/-----(BEGIN|END) PUBLIC KEY-----/gu, "")
+    .replace(/\s+/gu, "");
+  if (body.length === 0) return undefined;
+  const der = Base64.decode(body);
+  return Result.isSuccess(der) ? Base64Url.encode(der.success) : undefined;
+};
 
 /** Asks for an address, or for a new key to the one this environment has, and waits for approval. */
 const claim = Effect.fn("commonsAddress.claim")(function* (isRenewal: boolean) {

@@ -148,7 +148,7 @@ function AccessPage({ route }: Page<"Access">) {
                   onPress={() => add(false)}
                 />
               ) : null}
-              {people.emailRule?.required || ownSignIn ? null : (
+              {ownSignIn ? null : (
                 <ListRow
                   icon="link"
                   label={gt`Invite someone without an email`}

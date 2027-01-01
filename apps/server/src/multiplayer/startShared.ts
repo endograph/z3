@@ -16,7 +16,6 @@ import { hasOwnerGrant, readUse } from "./isCommons.ts";
 import * as MultiplayerStore from "./MultiplayerStore.ts";
 import { alreadyUsed, NEEDS_PUBLIC_URL } from "./publicUrl.ts";
 import { changeLasts, clientSecretName } from "./signInRecords.ts";
-import { checkSignInSettings } from "./signInService.ts";
 import type { SignInChange } from "./startSignIn.ts";
 
 const NOTICE =
@@ -32,10 +31,6 @@ export const checkCanShare = Effect.fn("checkCanShare")(function* (
   // The store decides again, under the lock.
   const use = yield* Effect.sync(() => readUse(config.dbPath));
   if (use === "used") return yield* new CliError.UserError({ cause: alreadyUsed(config.baseDir) });
-  // The server stops on these too, but by then this would be a commons for good.
-  yield* checkSignInSettings.pipe(
-    Effect.mapError((problem) => new CliError.UserError({ cause: problem })),
-  );
   return use;
 });
 

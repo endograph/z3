@@ -30,7 +30,6 @@ import { SettingsSection } from "../settings/settingsLayout";
 import { Button } from "../ui/button";
 import { Textarea } from "../ui/textarea";
 import { OwnerJoinRow } from "./BetaGate";
-import { EmailRuleRows } from "./EmailRule";
 import { CommonsPeople } from "./CommonsPeople";
 import { shareCommonsDialog } from "./shareCommonsDialogState";
 import { MemberLinkSettings } from "./MemberLinkControls";
@@ -133,11 +132,6 @@ export function PeopleSettings({
               ) : null}
             </MultiplayerItemRow>
           ))}
-          <EmailRuleRows
-            environmentId={environmentId}
-            people={people}
-            canCheckEmails={access?.canInvite === true}
-          />
           {people.purpose === undefined ? null : (
             <PurposeRow
               key={`purpose:${people.purpose}`}

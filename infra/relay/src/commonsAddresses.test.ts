@@ -7,8 +7,6 @@ import {
   ADDRESS_POLL_TYP,
   isServiceAddress,
 } from "@t3tools/shared/commonsAddress";
-import { EMAIL_ATTESTATION_TYP } from "@t3tools/shared/emailAttestation";
-import { memberPqcSigner } from "@t3tools/shared/memberPqc";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 import worker, { type Bindings } from "./commonsAddresses.ts";
@@ -17,12 +15,34 @@ const SERVICE = "https://addresses.example";
 const ATTESTER = "https://auth.example.com";
 const now = 1_800_000_000;
 const encoded = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
-const decoded = (part: string) => JSON.parse(Buffer.from(part, "base64url").toString());
+const sha256 = async (value: string) =>
+  Buffer.from(await crypto.subtle.digest("SHA-256", Buffer.from(value))).toString("base64url");
 
-const attester = memberPqcSigner(Buffer.alloc(32, 3).toString("base64url"));
-const kid = Buffer.from(
-  await crypto.subtle.digest("SHA-256", Buffer.from(JSON.stringify(attester.jwk))),
-).toString("base64url");
+const ES256 = { name: "ECDSA", namedCurve: "P-256", hash: "SHA-256" };
+const newSigner = () => crypto.subtle.generateKey(ES256, true, ["sign", "verify"]);
+const signer = await newSigner();
+/** The sign-in service, emailAttester.ts: what its next token says, and what it was sent. */
+const service = {
+  claims: {} as Record<string, unknown>,
+  key: signer.privateKey,
+  answer: undefined as (() => Response | Promise<Response>) | undefined,
+  exchanges: [] as URLSearchParams[],
+};
+const signIn = async (path: string, init?: RequestInit) => {
+  // As the Workers runtime does. Node allows it.
+  if (init?.redirect !== "manual") throw new TypeError("Invalid redirect value");
+  expect(init.signal).toBeInstanceOf(AbortSignal);
+  if (path === "/jwks")
+    return Response.json({
+      keys: [{ ...(await crypto.subtle.exportKey("jwk", signer.publicKey)), kid: "key" }],
+    });
+  expect([path, init.method]).toEqual(["/token", "POST"]);
+  service.exchanges.push(init.body as URLSearchParams);
+  if (service.answer) return service.answer();
+  const data = `${encoded({ alg: "ES256", kid: "key" })}.${encoded(service.claims)}`;
+  const signature = await crypto.subtle.sign(ES256, service.key, Buffer.from(data));
+  return Response.json({ id_token: `${data}.${Buffer.from(signature).toString("base64url")}` });
+};
 
 const newKeys = () =>
   crypto.subtle.generateKey({ name: "Ed25519" }, true, [
@@ -51,6 +71,7 @@ beforeEach(async () => {
   cloudflare.beforeRecord = async () => {};
   cloudflare.beforeToken = async () => {};
   cloudflare.beforeDisconnect = async () => {};
+  service.exchanges = [];
   const db = new NodeSqlite.DatabaseSync(":memory:");
   db.exec(
     NodeFS.readFileSync(
@@ -70,7 +91,6 @@ beforeEach(async () => {
     };
     return statement;
   };
-  const own = await newKeys();
   env = {
     DB: {
       prepare,
@@ -81,10 +101,6 @@ beforeEach(async () => {
     POLL_LIMIT: { limit: async () => ({ success: true }) },
     SERVICE_ORIGIN: SERVICE,
     ATTESTER_ORIGIN: ATTESTER,
-    ATTESTER_PUBLIC_KEY: `-----BEGIN PUBLIC KEY-----\n${Buffer.from(attester.spki).toString("base64")}\n-----END PUBLIC KEY-----`,
-    REQUEST_KEY: Buffer.from(await crypto.subtle.exportKey("pkcs8", own.privateKey)).toString(
-      "base64url",
-    ),
     ABUSE_EMAIL: "abuse@example.com",
     CLOUDFLARE_ACCOUNT_ID: "account",
     CLOUDFLARE_ZONE_ID: "zone",
@@ -93,6 +109,7 @@ beforeEach(async () => {
   };
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = new URL(String(input));
+    if (url.origin === ATTESTER) return signIn(url.pathname, init);
     const method = init?.method ?? "GET";
     const body = init?.body === undefined ? undefined : JSON.parse(String(init.body));
     const [kind, id, part] = url.pathname
@@ -162,42 +179,43 @@ async function poll(keys: CryptoKeyPair, claim: string) {
     token: string;
   };
 }
-/** The browser's way to the sign-in service. */
+/** The browser's way to the sign-in service, and what it is asked there. */
 async function visit(claim: string) {
   const response = await call(`/claim/${claim}`, { method: "POST", headers: { origin: SERVICE } });
-  const request = decoded(
-    new URL(response.headers.get("location")!).searchParams.get("req")!.split(".")[1]!,
-  );
-  return { request, cookie: response.headers.get("set-cookie")!.split(";")[0]! };
+  const url = new URL(response.headers.get("location")!);
+  expect(url.origin + url.pathname).toBe(`${ATTESTER}/authorize`);
+  return {
+    request: Object.fromEntries(url.searchParams),
+    cookie: response.headers.get("set-cookie")!.split(";")[0]!,
+  };
 }
-/** What the sign-in service answers for a request, as emailAttester.ts does. */
-async function attest(request: Record<string, string>, email: string, changes: object = {}) {
-  const envKey = Buffer.from(request.envKey!, "base64url");
-  const data =
-    encoded({ alg: "ML-DSA-65", typ: EMAIL_ATTESTATION_TYP, kid }) +
-    "." +
-    encoded({
-      iss: ATTESTER,
-      aud: `env:${request.envId}`,
-      env_key: Buffer.from(await crypto.subtle.digest("SHA-256", envKey)).toString("base64url"),
-      email,
-      nonce: request.nonce,
-      cnf: { jkt: request.jkt },
-      iat: now,
-      exp: now + 300,
-      ...changes,
-    });
-  return `${data}.${attester.sign(Buffer.from(data))}`;
-}
-const finish = (cookie: string, token: string, origin = SERVICE) =>
-  call("/pair", {
+const claimsFor = (request: Record<string, string>, email: string) => ({
+  iss: ATTESTER,
+  aud: request.client_id,
+  sub: "email:x",
+  nonce: request.nonce,
+  email,
+  email_verified: true,
+  iat: now,
+  exp: now + 300,
+});
+/** Comes back with a code that the service swaps for these claims. */
+const finish = (
+  cookie: string,
+  claims: Record<string, unknown>,
+  returned: Record<string, string | undefined>,
+  origin = SERVICE,
+) => {
+  service.claims = claims;
+  return call("/sign-in", {
     method: "POST",
-    headers: { origin, cookie },
-    body: new URLSearchParams({ emailJwt: token }),
+    headers: { origin, ...(cookie === "" ? {} : { cookie }) },
+    body: new URLSearchParams({ state: returned.state ?? "", code: "code" }),
   });
+};
 async function approve(claim: string, email = "a@example.com") {
   const { request, cookie } = await visit(claim);
-  return finish(cookie, await attest(request, email));
+  return finish(cookie, claimsFor(request, email), request);
 }
 
 it("gives an approved commons an address, and a renewed key that ends the old one", async () => {
@@ -293,23 +311,97 @@ it("refuses a claim or an approval that someone else could have made", async () 
 
   const { claim } = await open(keys);
   const { request, cookie } = await visit(claim);
-  const good = await attest(request, "a@example.com");
+  const good = claimsFor(request, "a@example.com");
   // A page of another commons is the same site, so only the origin tells them apart.
-  expect((await finish(cookie, good, "https://calm-otter-100.addresses.example")).status).toBe(403);
-  // Another browser, which did not start this.
+  const sibling = "https://calm-otter-100.addresses.example";
+  expect((await finish(cookie, good, request, sibling)).status).toBe(403);
+  // Another browser, which did not start this, or one that lost its cookie.
   const other = await visit(claim);
-  expect((await finish(other.cookie, good)).status).toBe(403);
-  // A commons that names itself like this service gets a proof with its own key in it.
-  const theirs = { ...request, envKey: await spkiOf(await newKeys()) };
-  for (const token of [
-    await attest(theirs, "a@example.com"),
-    await attest(request, "a@example.com", { exp: now }),
-    await attest(request, "a@example.com", { aud: "env:other" }),
-    `${good.slice(0, -8)}AAAAAAAA`,
+  expect((await finish(other.cookie, good, request)).status).toBe(403);
+  expect((await finish("", good, request)).status).toBe(410);
+  for (const state of ["", "x", request.nonce]) {
+    expect((await finish(cookie, good, { state })).status).toBe(403);
+  }
+  // None of them got as far as the sign-in service.
+  expect(service.exchanges).toEqual([]);
+
+  for (const change of [
+    { iss: "https://other.example.com" },
+    // A token that a commons got for itself.
+    { aud: "https://commons.example.com" },
+    { aud: [SERVICE, "https://commons.example.com"] },
+    { nonce: other.request.nonce },
+    { nonce: undefined },
+    { exp: now },
+    { iat: now + 61 },
+    { email_verified: false },
+    { email_verified: undefined },
+    { email: "A@example.com" },
+    { email: undefined },
   ])
-    expect((await finish(cookie, token)).status).toBe(403);
+    expect((await finish(cookie, { ...good, ...change }, request)).status).toBe(403);
+  service.key = (await newSigner()).privateKey;
+  expect((await finish(cookie, good, request)).status).toBe(403);
+  service.key = signer.privateKey;
+  for (const answer of [
+    () => Response.json({ error: "invalid_grant" }, { status: 400 }),
+    () => new Response(null, { status: 302, headers: { location: SERVICE } }),
+    () => Response.json({ id_token: "a.b" }),
+    () => new Response("a".repeat(65_537)),
+    () => Promise.reject(new Error("down")),
+  ]) {
+    service.answer = answer;
+    expect((await finish(cookie, good, request)).status).toBe(403);
+  }
+  service.answer = undefined;
   expect(cloudflare.tunnels.size).toBe(0);
-  expect((await finish(cookie, good)).status).toBe(200);
+  const edge = { ...good, exp: now + 1, iat: now + 60 };
+  expect((await finish(cookie, edge, request)).status).toBe(200);
+});
+
+it("asks the sign-in service as an ordinary client, and can be cancelled there", async () => {
+  const keys = await newKeys();
+  const { claim } = await open(keys);
+  const { request, cookie } = await visit(claim);
+  const redirect_uri = `${SERVICE}/sign-in`;
+  expect(request).toMatchObject({
+    response_type: "code",
+    client_id: SERVICE,
+    redirect_uri,
+    scope: "openid email",
+    code_challenge_method: "S256",
+  });
+  const secret = cookie.split(".")[1]!;
+  for (const shown of Object.values(request)) expect(shown).not.toContain(secret);
+
+  // The strict cookie is missing here, so the page only passes on what it was given.
+  const back = await call(`/sign-in?${new URLSearchParams({ state: `"><b>`, code: "a&b" })}`);
+  const html = await back.text();
+  expect(html).toContain(`name="state" value="&quot;&gt;&lt;b&gt;"`);
+  expect(html).toContain(`name="code" value="a&amp;b"`);
+  expect(html).toContain(`<form method="post" action="/sign-in">`);
+
+  const cancelled = await call("/sign-in", {
+    method: "POST",
+    headers: { origin: SERVICE, cookie },
+    body: new URLSearchParams({ state: request.state!, error: "access_denied", code: "" }),
+  });
+  expect(cancelled.status).toBe(403);
+  expect(await cancelled.text()).toContain("You cancelled the sign-in");
+  expect(service.exchanges).toEqual([]);
+  expect((await poll(keys, claim)).state).toBe("waiting");
+
+  expect((await finish(cookie, claimsFor(request, "a@example.com"), request)).status).toBe(200);
+  const [exchange] = service.exchanges.map((form) => Object.fromEntries(form));
+  expect(exchange).toMatchObject({
+    grant_type: "authorization_code",
+    code: "code",
+    client_id: SERVICE,
+    redirect_uri,
+  });
+  const verifier = exchange!.code_verifier!;
+  expect(await sha256(verifier)).toBe(request.code_challenge);
+  expect(new Set([verifier, request.state, request.nonce, secret]).size).toBe(4);
 });
 
 it("keeps to the number of addresses, and goes on after Cloudflare failed", async () => {

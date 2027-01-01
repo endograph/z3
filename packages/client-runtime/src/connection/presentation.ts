@@ -31,10 +31,10 @@ export interface EnvironmentConnectionPresentation {
    */
   readonly awaitingApproval?: true;
   readonly signInMissing?: true;
-  /** Set while this commons lets the person in again only once they confirm their email. */
-  readonly emailRequired?: true;
-  /** Set once the person's sign-in to a commons with its own service has ended. */
+  /** Set once the person's session has ended, where they can sign in with their email again. */
   readonly signInRequired?: true;
+  /** Set along with it where a new link or code works too. Not everyone there has an email. */
+  readonly linksWork?: true;
 }
 
 /**
@@ -60,8 +60,10 @@ function failureError(
     ...(failure?.i18nMessage !== undefined ? { i18nError: failure.i18nMessage } : {}),
     traceId: failure?.traceId ?? null,
     ...(failure?.failureCause === "sign_in_missing" ? { signInMissing: true } : {}),
-    ...(failure?.failureCause === "email_required" ? { emailRequired: true } : {}),
     ...(failure?.failureCause === "sign_in_required" ? { signInRequired: true } : {}),
+    ...(failure?.failureCause === "sign_in_or_link_required"
+      ? { signInRequired: true, linksWork: true }
+      : {}),
   };
 }
 

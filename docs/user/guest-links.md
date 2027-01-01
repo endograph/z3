@@ -13,7 +13,7 @@ Choose **Sharing** in thread details or, on a phone, in the thread’s header me
 
 A fuchsia dot appears on the send button. A two-person icon in the same color appears in the title bar on a computer or tablet, where it opens the sharing window, and, among your own threads, beside the time in the list. Both appear as soon as you invite someone, before they open the thread.
 
-To invite a person, enter their email and name and choose **Invite**. People you invited before are suggested as you type. T3 Code sends no email: choose **Copy invitation link** and send it yourself. Only that person can use it, and it keeps working for them, so there is no harm in sending it again. Inviting needs [email sign-in](../../infra/relay/email-attester.md) on the machine.
+To invite a person, enter their email and name and choose **Invite**. People you invited before are suggested as you type. T3 Code sends no email: choose **Copy invitation link** and send it yourself. Only that person can use it, and it keeps working for them, so there is no harm in sending it again. Inviting needs a [sign-in service](./share-with-people.md#choose-how-people-sign-in), which Z3 builds name, and an `https://` address of the machine, given to `t3 serve` as `--public-url`.
 
 For a link without a name, choose **Create anonymous link**. You can make several; they are listed as anon1, anon2 and so on. The name a visitor types is not checked. These links need two things:
 

@@ -8,6 +8,7 @@
     "./memberIdentity": "./src/memberIdentity.ts",
     "./memberPqc": "./src/memberPqc.ts",
     "./emailAttestation": "./src/emailAttestation.ts",
+    "./normalizeEmail": "./src/normalizeEmail.ts",
     "./betaPass": "./src/betaPass.ts",
     "./signInCallback": "./src/signInCallback.ts",
     "./commonsAddress": "./src/commonsAddress.ts",

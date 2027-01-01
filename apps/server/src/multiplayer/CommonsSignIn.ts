@@ -1,8 +1,13 @@
 /**
- * Signing in to a commons at the OpenID Connect service its owner chose. `layer` also closes such a
- * commons: it refuses every session and pairing code that `signInRecords` does not list.
+ * Signing in with an email, at Z3's OpenID Connect service or one the owner chose. Where that is the
+ * only way into a commons, `layer` also closes it: it refuses every session and pairing code that
+ * `signInRecords` does not list.
  */
-import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
+import {
+  type AuthEnvironmentScope,
+  AuthStandardClientScopes,
+  AuthThreadWatchScope,
+} from "@t3tools/contracts/auth";
 import type { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import {
   COMMONS_SIGN_IN_PATH,
@@ -16,6 +21,8 @@ import {
   MemberSignInStartRequest,
   OWNER_MEMBER_ID,
 } from "@t3tools/contracts/multiplayer";
+import { verifyMemberChallenge } from "@t3tools/shared/memberIdentity";
+import { isThreadInviteToken } from "@t3tools/shared/remote";
 import { isAppSignInCallback } from "@t3tools/shared/signInCallback";
 import * as ByteSize from "effect/ByteSize";
 import * as Clock from "effect/Clock";
@@ -33,6 +40,7 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
+import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
@@ -44,11 +52,19 @@ import * as PairingGrantStore from "../auth/PairingGrantStore.ts";
 import * as PayloadSigner from "../auth/PayloadSigner.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
+import * as ServerConfig from "../config.ts";
+import { ServerEnvironmentIdentity } from "../environment/ServerEnvironment.ts";
 import * as ManagedLimits from "../policy/managedLimits.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
-import { makeAuthorizer, SignInRefused } from "./Authorizer.ts";
-import { admitAccount, bindActiveGrantPairing, reserveNonce } from "./grants.ts";
-import { MEMBER_SCOPES } from "./Multiplayer.ts";
+import { requestUrl } from "../requestUrl.ts";
+import { type Account, makeAuthorizer, SignInRefused } from "./Authorizer.ts";
+import {
+  admit,
+  type AdmissionDenied,
+  bindActiveGrantPairing,
+  MEMBER_SCOPES,
+  reserveNonce,
+} from "./grants.ts";
 import * as MultiplayerStore from "./MultiplayerStore.ts";
 import {
   admitPairing,
@@ -56,8 +72,11 @@ import {
   isCodeAdmitted,
   isSessionAdmitted,
   lastSignInEnd,
-  type OwnSignIn,
+  type SignInLength,
+  type SignInService,
 } from "./signInRecords.ts";
+import { httpsOrigins, serviceOf, type SignInDefaults, signInDefaults } from "./signInService.ts";
+import { admitInvited, anyoneInvited } from "./threadInvites.ts";
 
 const ATTEMPT_TTL_MS = 5 * 60_000;
 /** How many sign-ins may ask the service about a code at once, and how long others wait for that. */
@@ -104,6 +123,8 @@ interface Proof {
 }
 
 interface Flow {
+  /** The addresses where people sign in. */
+  readonly origins: ReadonlyArray<string>;
   readonly start: (input: {
     readonly callback: string;
     readonly thumbprint: string;
@@ -119,27 +140,41 @@ interface Flow {
 export class CommonsSignIn extends Context.Service<
   CommonsSignIn,
   {
-    /** Undefined where Z3 signs people in itself. */
+    /** Undefined without a service, or an https address that it could send people back to. */
     readonly flow: Flow | undefined;
+    /** All that is missing for it is such an address, which the owner may not know. */
+    readonly needsAddress: boolean;
   }
 >()("t3/multiplayer/CommonsSignIn") {}
 
-const makeFlow = Effect.fnUntraced(function* (signIn: OwnSignIn) {
+const makeFlow = Effect.fnUntraced(function* (options: {
+  readonly service: SignInService;
+  /** For `service`, where this environment keeps none of its own. */
+  readonly secret: Redacted.Redacted | undefined;
+  /** Every https address of this environment, the one that the service returns to first. */
+  readonly origins: readonly [string, ...Array<string>];
+  /** Set where this is the only way in. */
+  readonly lasts: SignInLength | undefined;
+}) {
+  const { service, origins, lasts } = options;
+  const [origin] = origins;
   const store = yield* MultiplayerStore.MultiplayerStore;
   const sql = yield* SqlClient.SqlClient;
   const pairings = yield* PairingGrantStore.PairingGrantStore;
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const digest = yield* Digest.Digest;
   const policy = yield* ManagedPolicy.ManagedPolicy;
-  const secret = Option.map(yield* secrets.get(clientSecretName(signIn)), (bytes) =>
+  const environmentId = yield* (yield* ServerEnvironmentIdentity).getEnvironmentId;
+  const stored = Option.map(yield* secrets.get(clientSecretName(service)), (bytes) =>
     new TextDecoder().decode(bytes),
   );
-  const authorizer = yield* makeAuthorizer(signIn, Option.getOrUndefined(secret));
+  const authorizer = yield* makeAuthorizer(
+    { issuer: service.issuer, clientId: service.clientId ?? origin },
+    options.secret ? Redacted.value(options.secret) : Option.getOrUndefined(stored),
+  );
   // Both live as long as this process, so a restart only means starting a sign-in again.
   const signer = yield* PayloadSigner.fromSecret(crypto.getRandomValues(new Uint8Array(32)));
   const derive = yield* PayloadSigner.fromSecret(crypto.getRandomValues(new Uint8Array(32)));
-  // `startShared` lets nobody start such a commons without exactly one.
-  const origin = store.publicOrigins()?.[0] ?? "";
   const redirectUri = origin + COMMONS_SIGN_IN_PATH;
   // The service sees the nonce, so it must say nothing about the verifier.
   const verifierOf = (id: string) => derive.sign(`verifier:${id}`);
@@ -171,6 +206,9 @@ const makeFlow = Effect.fnUntraced(function* (signIn: OwnSignIn) {
     return Option.getOrUndefined(decodeAttempt(text));
   });
 
+  /** In a personal environment there is nobody to sign in until someone is invited to a thread. */
+  const expectsAnyone = store.isShared() ? Effect.succeed(true) : Effect.orDie(anyoneInvited(sql));
+
   const start: Flow["start"] = Effect.fn("CommonsSignIn.start")(function* (input) {
     if (!ManagedLimits.allowsRemoteClients(policy)) {
       return yield* new SignInRefused({
@@ -179,9 +217,13 @@ const makeFlow = Effect.fnUntraced(function* (signIn: OwnSignIn) {
       });
     }
     // Whoever sent someone the link that this makes would get the code at any other address.
-    if (!isAppSignInCallback(input.callback) && input.callback !== `${origin}/pair`) {
+    if (
+      !isAppSignInCallback(input.callback) &&
+      !origins.some((own) => input.callback === `${own}/pair`)
+    ) {
       return yield* new SignInRefused({ reason: "wrong_address" });
     }
+    if (!(yield* expectsAnyone)) return yield* new SignInRefused({ reason: "not_invited" });
     const id = Base64Url.encode(crypto.getRandomValues(new Uint8Array(32)));
     const payload = Base64Url.encode(
       yield* encodeAttempt({
@@ -197,6 +239,7 @@ const makeFlow = Effect.fnUntraced(function* (signIn: OwnSignIn) {
       .pipe(Effect.orDie);
     return {
       state,
+      attempt: id,
       url: yield* authorizer.authorizationUrl({
         redirectUri,
         state,
@@ -231,6 +274,22 @@ const makeFlow = Effect.fnUntraced(function* (signIn: OwnSignIn) {
     if (attempt.exp <= (yield* Clock.currentTimeMillis) || attempted.has(attempt.id)) {
       return yield* new SignInRefused({ reason: "expired" });
     }
+    const { inviteToken, keyProof } = body;
+    const invitation =
+      inviteToken !== undefined && isThreadInviteToken(inviteToken) ? inviteToken : undefined;
+    // Nobody is invited to single threads where signing in is the only way in, and a personal
+    // environment has no other people.
+    if (invitation === undefined ? !store.isShared() : lasts !== undefined) {
+      return yield* new SignInRefused({ reason: "link_invalid" });
+    }
+    const binding = { environmentId, nonce: attempt.id, dpopJkt: proof.thumbprint };
+    const key =
+      keyProof === undefined
+        ? undefined
+        : yield* Effect.tryPromise({
+            try: () => verifyMemberChallenge(keyProof, binding),
+            catch: () => new SignInRefused({ reason: "invalid" }),
+          });
     const account = yield* Effect.scoped(
       Effect.gen(function* () {
         yield* redeeming.takeScoped(1).pipe(
@@ -255,17 +314,41 @@ const makeFlow = Effect.fnUntraced(function* (signIn: OwnSignIn) {
         });
       }),
     );
-    const { email } = account;
     const now = yield* Clock.currentTimeMillis;
     const signInEnd =
-      signIn.lasts === "token" ? account.tokenEndsAt : now + Duration.toMillis(signIn.lasts);
-    if (signInEnd <= now) {
+      lasts === undefined
+        ? undefined
+        : lasts === "token"
+          ? account.tokenEndsAt
+          : now + Duration.toMillis(lasts);
+    if (signInEnd !== undefined && signInEnd <= now) {
       return yield* new SignInRefused({
         reason: "expired",
         detail: "The ID token had already ended, and with --sign-in-lasts token so does a sign-in.",
       });
     }
-    return yield* sql
+    const named = {
+      issuer: account.issuer,
+      subject: account.subject,
+      email: "verified" in account.email ? account.email.verified : undefined,
+    };
+    // Not `EnvironmentAuth.createPairingLink`: it waits for a lock that a waiting device holds while
+    // it needs the database, which the transaction holds.
+    const issue = (subject: string, label: string, scopes: ReadonlyArray<AuthEnvironmentScope>) =>
+      pairings.issueOneTimeToken({
+        subject,
+        scopes,
+        ttl: PAIRING_TTL,
+        label,
+        proofKeyThumbprint: proof.thumbprint,
+      });
+    // Not before someone is let in, since it writes a file and anyone can start a sign-in.
+    const consumeProof = proof.consume.pipe(
+      // oxlint-disable-next-line t3code/require-error-cause -- A replayed proof has nothing to explain.
+      Effect.mapError(() => new SignInRefused({ reason: "invalid" })),
+    );
+
+    const admitted = yield* sql
       .withTransaction(
         Effect.gen(function* () {
           yield* reserveNonce(sql, { nonce: `sign-in:${attempt.id}`, exp: attempt.exp }).pipe(
@@ -273,41 +356,37 @@ const makeFlow = Effect.fnUntraced(function* (signIn: OwnSignIn) {
               AdmissionDenied: () => Effect.fail(new SignInRefused({ reason: "expired" })),
             }),
           );
-          const person = yield* admitAccount(sql, {
-            issuer: account.issuer,
-            subject: account.subject,
-            email: "verified" in email ? email.verified : undefined,
-          });
-          if (person === undefined) {
-            return yield* "problem" in email
-              ? new SignInRefused({ reason: email.problem, detail: EMAIL_PROBLEM[email.problem] })
-              : new SignInRefused({ reason: "not_invited" });
+          if (invitation !== undefined) {
+            const person = yield* admitInvited(sql, invitation, named);
+            yield* consumeProof;
+            const issued = yield* issue(person.id, person.name, [AuthThreadWatchScope]);
+            return {
+              pairingCredential: issued.credential,
+              memberId: person.id,
+              memberName: person.name,
+              threadId: person.threadId,
+            };
           }
-          // Not before, since it writes a file and anyone can start a sign-in.
-          yield* proof.consume.pipe(
-            // oxlint-disable-next-line t3code/require-error-cause -- A replayed proof has nothing to explain.
-            Effect.mapError(() => new SignInRefused({ reason: "invalid" })),
+          const person = yield* admit(sql, { token: inviteToken, key, account: named });
+          yield* consumeProof;
+          const issued = yield* issue(
+            MultiplayerStore.memberSubject(person.memberId),
+            person.memberName,
+            person.memberId === OWNER_MEMBER_ID ? AuthStandardClientScopes : MEMBER_SCOPES,
           );
-          const subject = MultiplayerStore.memberSubject(person.memberId);
-          // Not `EnvironmentAuth.createPairingLink`: it waits for a lock that a waiting device holds
-          // while it needs the database, which this transaction holds.
-          const issued = yield* pairings.issueOneTimeToken({
-            subject,
-            scopes: person.memberId === OWNER_MEMBER_ID ? AuthStandardClientScopes : MEMBER_SCOPES,
-            ttl: PAIRING_TTL,
-            label: person.memberName,
-            proofKeyThumbprint: proof.thumbprint,
-          });
           yield* bindActiveGrantPairing(
             sql,
             person.memberId,
             issued.id,
             DateTime.formatIso(issued.expiresAt),
+            key,
           );
-          yield* admitPairing(sql, issued.id, {
-            kind: "person",
-            endsAt: Math.min(signInEnd, person.endsAt, LATEST_END),
-          });
+          if (signInEnd !== undefined) {
+            yield* admitPairing(sql, issued.id, {
+              kind: "person",
+              endsAt: Math.min(signInEnd, person.endsAt, LATEST_END),
+            });
+          }
           return {
             pairingCredential: issued.credential,
             memberId: person.memberId,
@@ -316,6 +395,9 @@ const makeFlow = Effect.fnUntraced(function* (signIn: OwnSignIn) {
         }),
       )
       .pipe(
+        Effect.catchTags({
+          AdmissionDenied: (denied) => Effect.fail(refusalOf(denied, account.email)),
+        }),
         Effect.catchIf(
           (error) => error._tag !== "SignInRefused",
           (cause) =>
@@ -325,9 +407,11 @@ const makeFlow = Effect.fnUntraced(function* (signIn: OwnSignIn) {
             ),
         ),
       );
+    if (invitation !== undefined) yield* store.accessChanged;
+    return admitted;
   });
 
-  return { start, returnTo, finish } satisfies Flow;
+  return { origins, start, returnTo, finish } satisfies Flow;
 });
 
 const EMAIL_PROBLEM = {
@@ -336,6 +420,14 @@ const EMAIL_PROBLEM = {
   email_unverified:
     "The ID token of someone new does not say email_verified: true, so its email proves nothing. Mark the address as verified at the sign-in service.",
 } as const;
+
+/** What someone who signed in is told when that lets them in as nobody. */
+const refusalOf = ({ problem, required }: AdmissionDenied, email: Account["email"]) =>
+  required === "key"
+    ? new SignInRefused({ reason: "key_required" })
+    : "problem" in email && problem !== "link_invalid"
+      ? new SignInRefused({ reason: email.problem, detail: EMAIL_PROBLEM[email.problem] })
+      : new SignInRefused({ reason: problem ?? "invalid" });
 
 const refusal = (diagnostic: string) =>
   new EnvironmentAuth.ServerAuthInvalidCredentialError({ diagnostic });
@@ -350,15 +442,69 @@ const refuseCodes = (action: string) =>
 const internal = (cause: unknown) =>
   new EnvironmentAuth.ServerAuthSessionCredentialValidationError({ cause });
 
+/** Says what became of settings that no longer do anything, and who now checks emails. */
+const warn = Effect.fnUntraced(function* (
+  { isInvalid, leftovers }: SignInDefaults,
+  { isShared, mustChoose }: { readonly isShared: boolean; readonly mustChoose: boolean },
+) {
+  if (isInvalid) {
+    yield* Effect.logWarning(
+      "This build names no usable service for signing in with an email. T3CODE_BETA_PASS_ISSUER has to be an https address without a path.",
+    );
+  }
+  const how = isShared
+    ? "Stop the server and choose one with t3 commons-sign-in --to"
+    : "Start the server with --sign-in";
+  if (leftovers.length > 0) {
+    yield* Effect.logWarning(
+      `${leftovers.join(", ")} no longer ${leftovers.length === 1 ? "does" : "do"} anything and can be removed. Signing in with an email goes through an OpenID Connect service, Z3's or one of your own, and works at the https addresses in --public-url.`,
+    );
+  }
+  if (mustChoose) {
+    yield* Effect.logWarning(
+      `Signing in with an email is off until you choose who checks the emails, because T3CODE_EMAIL_ATTESTER_URL named another service than Z3's. ${how}, and z3 or the address of an OpenID Connect service. Links and keys go on working.`,
+    );
+  }
+});
+
 export const layer = Layer.effectContext(
   Effect.gen(function* () {
     const auth = yield* EnvironmentAuth.EnvironmentAuth;
     const sessions = yield* SessionStore.SessionStore;
     const store = yield* MultiplayerStore.MultiplayerStore;
     const sql = yield* SqlClient.SqlClient;
-    const signIn = store.ownSignIn();
-    if (signIn === undefined) {
-      return Context.make(CommonsSignIn, { flow: undefined }).pipe(
+    const config = yield* ServerConfig.ServerConfig;
+    const defaults = yield* signInDefaults;
+    const chosen = store.isShared() ? store.signIn() : config.signIn;
+    const mustChoose = store.isShared() ? store.mustChooseSignIn() : defaults.namedAnother;
+    const service = serviceOf(chosen, mustChoose, defaults);
+    const named = store.isShared() ? store.publicOrigins() : config.publicUrl?.origins;
+    const [origin, ...others] = httpsOrigins(named ?? []);
+    yield* warn(defaults, {
+      isShared: store.isShared(),
+      mustChoose: chosen === undefined && mustChoose,
+    });
+    const needsAddress =
+      store.isShared() && service !== undefined && origin === undefined && named?.length !== 0;
+    if (needsAddress) {
+      yield* Effect.logWarning(
+        "Nobody can sign in to this commons with an email, as that needs an https address. Start it with --public-url https://commons.example.com, using its own, or with none if it has none.",
+      );
+    }
+    const signIn: typeof CommonsSignIn.Service = {
+      flow:
+        service === undefined || origin === undefined
+          ? undefined
+          : yield* makeFlow({
+              service,
+              secret: config.signIn?.secret,
+              origins: [origin, ...others],
+              lasts: store.signIn()?.lasts,
+            }),
+      needsAddress,
+    };
+    if (!store.isClosed()) {
+      return Context.make(CommonsSignIn, signIn).pipe(
         Context.add(EnvironmentAuth.EnvironmentAuth, auth),
         Context.add(SessionStore.SessionStore, sessions),
       );
@@ -467,7 +613,7 @@ export const layer = Layer.effectContext(
       }),
     });
 
-    return Context.make(CommonsSignIn, { flow: yield* makeFlow(signIn) }).pipe(
+    return Context.make(CommonsSignIn, signIn).pipe(
       Context.add(EnvironmentAuth.EnvironmentAuth, closedAuth),
       Context.add(
         SessionStore.SessionStore,
@@ -525,7 +671,7 @@ const respond = <A, R>(
             : { reason: "invalid" as const, detail: undefined };
         // Never who it was: the service's own log says that.
         yield* Effect.logWarning(
-          "A sign-in to this commons was refused.",
+          "A sign-in was refused.",
           detail === undefined ? { reason } : { reason, detail },
         );
         return HttpServerResponse.jsonUnsafe({ reason } satisfies MemberSignInRefusal, {
@@ -547,6 +693,17 @@ const readBody = Effect.fn("CommonsSignIn.readBody")(function* <S extends Schema
     // oxlint-disable-next-line t3code/require-error-cause -- It quotes the body, and spans keep it.
     Effect.mapError(() => new SignInRefused({ reason: "invalid" })),
   );
+});
+
+/**
+ * A proof is for the address that its sender opened. Another commons can pass it on with everything
+ * else, but then it names that one.
+ */
+const checkOwnAddress = Effect.fnUntraced(function* (flow: Flow) {
+  const url = requestUrl(yield* HttpServerRequest.HttpServerRequest);
+  if (Option.isNone(url) || !flow.origins.includes(url.value.origin)) {
+    return yield* new SignInRefused({ reason: "wrong_address" });
+  }
 });
 
 const routesOf = (flow: Flow) =>
@@ -575,6 +732,7 @@ const routesOf = (flow: Flow) =>
       MEMBER_SIGN_IN_START_PATH,
       Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest;
+        yield* checkOwnAddress(flow);
         const { callback } = yield* readBody(MemberSignInStartRequest, 1024);
         const { thumbprint } = yield* checkRequestDpopProof({ request });
         return yield* flow.start({ callback, thumbprint });
@@ -585,7 +743,8 @@ const routesOf = (flow: Flow) =>
       MEMBER_SIGN_IN_FINISH_PATH,
       Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest;
-        const body = yield* readBody(FinishRequest, 16 * 1024);
+        yield* checkOwnAddress(flow);
+        const body = yield* readBody(FinishRequest, 24 * 1024);
         return yield* flow.finish(body, yield* checkRequestDpopProof({ request }));
       }).pipe(respond),
     ),

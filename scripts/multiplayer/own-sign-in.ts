@@ -1,9 +1,8 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console, effecttsgo/global-date, effecttsgo/global-fetch -- A lab script drives real processes and sockets.
 /**
- * A commons with its own sign-in, and a fake service that signs anyone in as any email:
- *   node scripts/multiplayer/own-sign-in.ts [--port 4330] [--lasts 7d] [--check]
- * Serves both over HTTPS on localhost until Ctrl+C, on three ports from --port. With --check it
- * signs in by itself, restarts the server, and exits 1 if something is wrong.
+ * A commons and a fake sign-in service, over HTTPS on localhost at three ports from --port:
+ *   node scripts/multiplayer/own-sign-in.ts [--port 4330] [--lasts 7d | --with-links] [--check]
+ * With --with-links the fake behaves like Z3's service. --check signs in and exits 1 on a failure.
  */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
@@ -25,14 +24,16 @@ const { values: options } = NodeUtil.parseArgs({
   options: {
     port: { type: "string", default: "4330" },
     lasts: { type: "string", default: "7d" },
+    "with-links": { type: "boolean", default: false },
     check: { type: "boolean", default: false },
   },
 });
 const port = Number(options.port);
+const withLinks = options["with-links"];
 const commons = `https://localhost:${port + 1}`;
 const service = makeFakeAuthorizer({
   issuer: `https://localhost:${port + 2}`,
-  clientId: "commons",
+  ...(withLinks ? {} : { clientId: "commons" }),
   now: Date.now,
 });
 
@@ -50,6 +51,15 @@ NodeChildProcess.execFileSync(
   { stdio: "ignore" },
 );
 const tls = { key: NodeFS.readFileSync(keyFile), cert: NodeFS.readFileSync(certFile) };
+
+/** At Z3's service the email is the account. */
+const signInAs = (email: string) => {
+  service.account = {
+    ...(withLinks ? {} : { sub: `account of ${email}` }),
+    email,
+    email_verified: true,
+  };
+};
 
 /** Asks who to be, which the real service would find out. */
 const signInPage = (query: URLSearchParams) => {
@@ -78,7 +88,7 @@ const authorizer = NodeHttps.createServer(tls, (request, response) => {
         response.writeHead(302, { location: back.href }).end();
         return;
       }
-      service.account = { sub: `account of ${email}`, email, email_verified: true };
+      signInAs(email);
     }
     const body =
       request.method === "POST"
@@ -146,6 +156,7 @@ const env = {
   T3CODE_DEV_SEED: "0",
   T3CODE_TELEMETRY_ENABLED: "0",
   NODE_EXTRA_CA_CERTS: certFile,
+  ...(withLinks ? { T3CODE_BETA_PASS_ISSUER: service.issuer } : {}),
 };
 const command = (...args: ReadonlyArray<string>) => [
   "apps/server/src/bin.ts",
@@ -177,9 +188,13 @@ async function stop() {
 
 await start(
   `--public-url=${commons}`,
-  `--sign-in=${service.issuer}`,
-  "--sign-in-client=commons",
-  `--sign-in-lasts=${options.lasts}`,
+  ...(withLinks
+    ? []
+    : [
+        `--sign-in=${service.issuer}`,
+        "--sign-in-client=commons",
+        `--sign-in-lasts=${options.lasts}`,
+      ]),
   "--owner=email:owner@example.com",
   "--allow=Alice=email:alice@example.com",
 );
@@ -257,7 +272,7 @@ async function check() {
   const ACCESS = "urn:ietf:params:oauth:token-type:access_token";
   const signIn = async (key: ReturnType<typeof makeDpopKey>, email: string) => {
     const start = await post(key, "/api/auth/member/sign-in/start", { callback: SIGN_IN_CALLBACK });
-    service.account = { sub: `account of ${email}`, email, email_verified: true };
+    signInAs(email);
     const answer = await service.fetch(new Request(start.url));
     const back = await ask("GET", answer.headers.get("location") ?? "", {});
     const returned = new URL(back.location ?? "");
@@ -299,12 +314,21 @@ async function check() {
   };
 
   const descriptor = JSON.parse((await ask("GET", "/.well-known/t3/environment", {})).text);
-  expect("the commons says it has its own sign-in", descriptor.ownSignIn === true, descriptor);
+  expect("the commons says that people can sign in", descriptor.emailSignIn === true, descriptor);
+  expect(
+    "it says whether that is the only way in",
+    descriptor.ownSignIn === (withLinks ? undefined : true),
+    descriptor,
+  );
   const key = makeDpopKey();
   const person = await signIn(key, "owner@example.com");
   expect("the owner is let in", person.memberId === "owner", person);
   const token = await exchange(key, person.pairingCredential, PAIRING);
-  expect("the device gets a token with a fixed end", token.session_expires_in > 0, token);
+  expect(
+    withLinks ? "the device stays until it is signed out" : "the device gets a fixed end",
+    withLinks ? token.session_expires_in === undefined : token.session_expires_in > 0,
+    token,
+  );
   expect("the token works", await isIn(key, token.access_token));
   expect("a WebSocket opens", await connects(key, token.access_token));
   const stranger = await signIn(makeDpopKey(), "eve@example.com");
@@ -318,25 +342,45 @@ async function check() {
     });
   const recovery = /#token=([A-Z2-9]+)/u.exec(pair())?.[1] ?? "";
   const recovered = await exchange(makeDpopKey(), recovery, PAIRING);
-  expect("t3 pair lets the owner in for a day", recovered.session_expires_in <= 86400, recovered);
+  expect(
+    withLinks ? "t3 pair lets the owner in" : "t3 pair lets the owner in for a day",
+    recovered.status === 200 && (withLinks || recovered.session_expires_in <= 86400),
+    recovered,
+  );
 
   await stop();
   service.isDown = true;
   await start();
   expect("a restart needs no options and no service", await isIn(key, token.access_token));
   const renewed = await exchange(key, token.access_token, ACCESS);
-  expect("the device renews its token", renewed.session_expires_in > 0, renewed);
+  expect("the device renews its token", renewed.status === 200, renewed);
   expect(
     "the end stays where it was",
-    renewed.session_expires_in <= token.session_expires_in,
+    withLinks || renewed.session_expires_in <= token.session_expires_in,
     renewed,
   );
   const out = await post(makeDpopKey(), "/api/auth/member/sign-in/start", {
     callback: SIGN_IN_CALLBACK,
   });
   expect("a sign-in says that the service is out", out.reason === "unavailable", out);
+  if (withLinks) {
+    service.isDown = false;
+    await stop();
+    const close = command("commons-sign-in", "--lasts", options.lasts, "--confirm");
+    // Not in the foreground, as it asks the service that runs here.
+    await NodeUtil.promisify(NodeChildProcess.execFile)(process.execPath, close, {
+      cwd: REPO,
+      env,
+    });
+    await start();
+    expect("closing the commons signs everyone out", !(await isIn(key, token.access_token)));
+    const again = await signIn(key, "owner@example.com");
+    const closed = await exchange(key, again.pairingCredential, PAIRING);
+    expect("the owner signs in again, with a fixed end", closed.session_expires_in > 0, closed);
+  }
   const log = NodeFS.readFileSync(logFile, "utf8");
-  expect("the server printed no pairing link", !log.includes("#token="));
+  // An ordinary commons prints one at a start without --owner.
+  expect("the server printed no pairing link", withLinks || !log.includes("#token="));
   expect(
     "the log names nobody and holds no secret",
     ![/@example\.com/u, /code=/u, /state=/u].some((secret) => secret.test(log)),
