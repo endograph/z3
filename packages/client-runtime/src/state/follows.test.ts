@@ -472,6 +472,55 @@ describe("follows across environments", () => {
     });
   });
 
+  it("keeps direct peer links beyond the outer limit and counts each remote thread once per neighbor", () => {
+    const edge = (
+      threadId: ThreadId,
+      sourceThreadId: ThreadId,
+      sourceEnvironmentId?: EnvironmentId,
+    ) => ({
+      threadId,
+      sourceThreadId,
+      act: false,
+      status: "active" as const,
+      ...(sourceEnvironmentId ? { sourceEnvironmentId } : {}),
+    });
+    const local = applyThreadFollowsEvent(null, {
+      type: "graph",
+      follows: [
+        edge(mine, root),
+        edge(mine, bobs),
+        edge(root, root, environmentId),
+        ...Array.from({ length: 6 }, (_, i) => edge(root, ThreadId.make(`outer${i}`))),
+        edge(root, bobs),
+        edge(bobs, root),
+        edge(bobs, ThreadId.make("extra")),
+        { ...edge(bobs, ThreadId.make("deleted")), status: "deleted" as const },
+      ],
+    })!;
+    const remote = applyThreadFollowsEvent(null, {
+      type: "graph",
+      follows: [edge(root, root, laptop)],
+    })!;
+    const registry = AtomRegistry.make();
+    const reach = createFollowReachAtoms({
+      connectedEnvironmentIdsAtom: Atom.make([laptop, environmentId]),
+      graphAtom: (id) => Atom.make(id === laptop ? local : remote),
+      linksAtom: () => Atom.make([]),
+    });
+    const ref = { environmentId: laptop, threadId: mine };
+    const rows = registry.get(reach.rowsAtom(ref))!;
+    const nearby = registry.get(reach.neighborhoodAtom(ref));
+    for (const compact of [false, true]) {
+      const { bridges, satellites } = connectionLayout(groupConnections(rows), compact, nearby);
+      expect(bridges).toMatchObject([{ kind: "joined" }]);
+      expect(satellites).toHaveLength(6);
+      expect(satellites[0]).toMatchObject({ ref: { environmentId, threadId: root } });
+      expect(satellites[0]?.arrows).toHaveLength(2);
+      expect(satellites.at(-1)?.ref.threadId).toEqual(ThreadId.make("extra"));
+    }
+    registry.dispose();
+  });
+
   it("keeps connection targets separate from the current thread and each other as the graph grows", () => {
     const row = followRows({ environmentId: laptop, threadId: mine }, graphs).follows[0]!;
     for (const compact of [true, false]) {

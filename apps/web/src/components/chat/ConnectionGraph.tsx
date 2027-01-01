@@ -1,3 +1,6 @@
+import { useAtomValue } from "@effect/atom-react";
+import { neighborhoodAtom } from "~/state/threadFollows";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import {
   connectionLayout,
   type ConnectionKind,
@@ -8,7 +11,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { Link } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
-import { useThreadShell } from "~/state/entities";
+import { useThreadShell, useQuietThreadShell } from "~/state/entities";
 import { useEnvironmentLabel } from "~/state/environments";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { cn } from "~/lib/utils";
@@ -41,17 +44,25 @@ function Neighbor({
         : gt({ context: "heading above the threads that follow this one" })`Followed by`;
   const content = (
     <>
-      <span className={cn("truncate text-xs font-medium", tones[kind])}>
-        {label}
-        {here.environmentId !== row.other.environmentId && environment ? ` · ${environment}` : null}
-      </span>
-      <span dir="auto" className="line-clamp-2 text-sm font-medium leading-4 wrap-anywhere">
+      <span className="sr-only">{label} </span>
+      {here.environmentId !== row.other.environmentId && environment ? (
+        <span className="truncate text-xs text-muted-foreground">{environment}</span>
+      ) : null}
+      <span
+        dir="auto"
+        className={cn(
+          "text-sm font-medium leading-4 wrap-anywhere",
+          here.environmentId !== row.other.environmentId && environment
+            ? "truncate"
+            : "line-clamp-2",
+        )}
+      >
         {shell?.title || row.title || gt`Untitled thread`}
       </span>
     </>
   );
   const base =
-    "flex h-full flex-col justify-center gap-1 rounded-xl border bg-popover px-3 shadow-xs";
+    "flex h-full flex-col justify-center text-center rounded-xl border bg-popover px-3 shadow-xs";
   return shell ? (
     <Link
       to="/$environmentId/$threadId"
@@ -69,6 +80,32 @@ function Neighbor({
   );
 }
 
+function Satellite({ target, close }: { target: ScopedThreadRef; close: () => void }) {
+  const shell = useQuietThreadShell(target);
+  const gt = useGT();
+  const dot = (
+    <span className="block size-2 rounded-full bg-muted-foreground group-hover:size-2.5 group-hover:bg-foreground" />
+  );
+  if (!shell) return dot;
+  const title = shell.title || gt`Untitled thread`;
+  return (
+    <SharedTooltipTrigger
+      label={title}
+      render={
+        <Link
+          aria-label={title}
+          to="/$environmentId/$threadId"
+          params={buildThreadRouteParams(target)}
+          onClick={close}
+          className="group grid size-6 place-items-center rounded-full"
+        />
+      }
+    >
+      {dot}
+    </SharedTooltipTrigger>
+  );
+}
+
 export function ConnectionGraph({
   threadRef,
   groups,
@@ -79,15 +116,16 @@ export function ConnectionGraph({
   close: () => void;
 }) {
   const gt = useGT();
+  const nearby = useAtomValue(neighborhoodAtom(threadRef));
   const title = useThreadShell(threadRef)?.title || gt`Untitled thread`;
   const compact = useMediaQuery("(max-width: 620px)");
-  const layout = connectionLayout(groups, compact);
-  const { width, height, nodeWidth, centerX, centerY, nodes } = layout;
+  const layout = connectionLayout(groups, compact, nearby);
+  const { width, height, nodeWidth, centerX, centerY, nodes, bridges, satellites } = layout;
   const position = (x: number, y: number) => ({
     width: `${(100 * nodeWidth) / width}%`,
     left: `${(100 * (x - nodeWidth / 2)) / width}%`,
-    top: y - 34,
-    height: 68,
+    top: y - 26,
+    height: 52,
   });
   return (
     <div
@@ -110,7 +148,17 @@ export function ConnectionGraph({
         strokeLinecap="round"
         strokeLinejoin="round"
       >
-        {nodes.map((node) => (
+        <g className="text-muted-foreground" strokeWidth="1.2">
+          {satellites.map((dot) => (
+            <g key={dot.key}>
+              <path d={dot.path} opacity={0.55} />
+              {dot.arrows.map((transform) => (
+                <path key={transform} transform={transform} d="M-2 -2.5 0 0 -2 2.5" />
+              ))}
+            </g>
+          ))}
+        </g>
+        {[...bridges, ...nodes].map((node) => (
           <g key={node.key} className={tones[node.kind]}>
             <path d={node.path} opacity={0.58} />
             {node.arrows.map((transform) => (
@@ -119,11 +167,20 @@ export function ConnectionGraph({
           </g>
         ))}
       </svg>
+      {satellites.map((dot) => (
+        <div
+          key={dot.key}
+          className="absolute grid size-6 -translate-x-1/2 -translate-y-1/2 place-items-center"
+          style={{ left: `${(100 * dot.x) / width}%`, top: dot.y }}
+        >
+          <Satellite target={dot.ref} close={close} />
+        </div>
+      ))}
       <div
         className="absolute flex items-center justify-center rounded-xl bg-foreground px-3 text-center text-sm font-semibold text-background shadow-sm"
         style={position(centerX, centerY)}
       >
-        <span dir="auto" className="line-clamp-3 leading-4 wrap-anywhere">
+        <span dir="auto" className="line-clamp-2 leading-4 wrap-anywhere">
           {title}
         </span>
       </div>
