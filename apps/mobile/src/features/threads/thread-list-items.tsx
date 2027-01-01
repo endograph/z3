@@ -7,7 +7,7 @@ import { writeCopyLink } from "../../state/copyLinks";
 import { useViewEnvironment } from "../home/useViewEnvironment";
 import { useBotMenu } from "./use-bot-menu";
 import { useQuickSnooze } from "../home/quick-snooze";
-import { useThreadRowSharing, followedThreadRows, withBeforeTitle } from "./ThreadRowSharing";
+import { useThreadRowSharing, withBeforeTitle } from "./ThreadRowSharing";
 export { browseThreadRowProps } from "./ThreadRowSharing";
 import * as Atom from "effect/reactivity/Atom";
 import {
@@ -1737,7 +1737,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   const {
     readOnly,
     watching,
-    links,
+    connections,
     titleText,
     sharedMark,
     ownerPill,
@@ -2554,6 +2554,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     environmentLabel: props.environmentLabel,
     environmentMachine: props.environmentMachine,
     sharedMark,
+    connections,
     watching,
     agents: providerInstance
       ? {
@@ -2891,7 +2892,6 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
           <View>
             <View className={THREAD_LIST_ROW_CONTENT_CLASS_NAME}>{selectableCardContent}</View>
             {THREAD_LIST_ROW_DIVIDERS &&
-            links.length === 0 &&
             props.showTrailingDivider !== false &&
             (!grouped || props.groupEnd) ? (
               <View className="ml-5 h-px bg-border-subtle" />
@@ -3035,6 +3035,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
             ? threadRowItemNode({ id: "issues", form: null, key: "issues" }, rowItemContent, m)
             : null}
           {props.hasQueuedMessages ? <QueuedMessageIcon selected={selected} /> : null}
+          {connections}
           {sharedMark}
           {watching ? (
             <SymbolView name="eye" size={14} tintColorClassName={rowItemContent.tone.icon} />
@@ -3084,29 +3085,10 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       </RowPressable>
     );
 
-  const withLinks = (row: ReactNode) =>
-    isCompact ? (
-      <View style={{ height: botRowHeight(metrics) }}>{row}</View>
-    ) : links.length === 0 ? (
-      row
-    ) : (
-      <View>
-        {row}
-        {followedThreadRows(
-          links,
-          sidebarPane,
-          rowAppearance,
-          onSelectThread,
-          !sidebarPane &&
-            THREAD_LIST_ROW_DIVIDERS &&
-            props.showTrailingDivider !== false &&
-            (!grouped || props.groupEnd === true),
-          gt,
-        )}
-      </View>
-    );
+  const withCompactHeight = (row: ReactNode) =>
+    isCompact ? <View style={{ height: botRowHeight(metrics) }}>{row}</View> : row;
   if (props.preview || selectionMode || !canUseMenu)
-    return withLinks(
+    return withCompactHeight(
       <View style={swipeContainerStyle}>
         {rowContent(() => {}, selectionMode ? undefined : rowAccessibility())}
       </View>,
@@ -3130,7 +3112,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       </Menu>
     );
   };
-  return withLinks(
+  return withCompactHeight(
     <View collapsable={false} onTouchStart={refreshSnoozeMinute}>
       {customSnoozeOpen && (
         <CustomSnoozeSheet onClose={() => setCustomSnoozeOpen(false)} onSnooze={handleSnooze} />
@@ -3229,6 +3211,7 @@ export interface ThreadRowItemContent {
   readonly pullRequestAction?: { readonly label: string; readonly onPress: () => void } | null;
   readonly environmentLabel: string | null;
   readonly environmentMachine?: EnvironmentMachineKind | undefined;
+  readonly connections?: ReactNode;
   /** Marks a thread other people can see, at the end of its last line. */
   readonly sharedMark?: ReactNode;
   readonly watching?: boolean;
@@ -3570,7 +3553,10 @@ export function ThreadRowLines(props: {
   );
   const trailing = slotTime ? itemNode(slotTime) : timeShown ? null : withWatch(status);
   const showsTopTrailing =
-    trailing !== null || Boolean(props.topTrailing) || Boolean(content.sharedMark);
+    trailing !== null ||
+    Boolean(props.topTrailing) ||
+    Boolean(content.sharedMark) ||
+    Boolean(content.connections);
   // Lines under the title start where the title text does.
   const titleTextInset = layout[titleLine]
     .slice(
@@ -3647,6 +3633,7 @@ export function ThreadRowLines(props: {
                   }}
                 >
                   {props.topTrailing}
+                  {content.connections}
                   {content.sharedMark}
                   {trailing}
                 </View>

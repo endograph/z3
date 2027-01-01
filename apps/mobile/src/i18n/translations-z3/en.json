@@ -384,6 +384,7 @@
     "f6fdf889ff55eab2": ["Other people can write in ", ["source"], ". Their messages can start work automatically and could trick your agent into misusing its access to ", ["machine"], ". Only allow this if you trust everyone there."],
     "f7f472d74614bb7c": ["Other people can write in ", ["source"], ". Your agent will read their messages on its next turn and could be tricked into misusing its access to ", ["machine"], ". Only follow if you trust everyone there."],
     "f866ba54c717850a": "Random",
+    "f86a4937b2777591": "Joined",
     "f987b39b36857277": "Send the link yourself. No email is sent.",
     "fb14c6f48f344823": ["Joined, but could not link ", ["source"]],
     "fb5da2e7b41533ea": ["Set up ", ["provider"]],

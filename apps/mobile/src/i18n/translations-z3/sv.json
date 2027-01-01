@@ -384,6 +384,7 @@
     "f6fdf889ff55eab2": ["Andra kan skriva i ", ["source"], ". Deras meddelanden kan starta arbete automatiskt och lura agenten att missbruka sin åtkomst till ", ["machine"], ". Tillåt det bara om du litar på alla där."],
     "f7f472d74614bb7c": ["Andra kan skriva i ", ["source"], ". Agenten läser deras meddelanden nästa tur och kan luras att missbruka sin åtkomst till ", ["machine"], ". Följ bara om du litar på alla där."],
     "f866ba54c717850a": "Slumpmässigt",
+    "f86a4937b2777591": "Följer varandra",
     "f987b39b36857277": "Skicka länken själv. Inget mejl skickas.",
     "fb14c6f48f344823": ["Du gick med men det gick inte att länka ", ["source"]],
     "fb5da2e7b41533ea": ["Konfigurera ", ["provider"]],
