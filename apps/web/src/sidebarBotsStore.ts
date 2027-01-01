@@ -17,6 +17,7 @@ import * as Atom from "effect/reactivity/Atom";
 import { useEffect, useSyncExternalStore } from "react";
 
 import { subscribeLocalStorageKey, writeLocalStorageValue } from "./hooks/useLocalStorage";
+import { getClientSettings, useClientSettings } from "./hooks/useSettings";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import {
   decodeLocalSidebarBotsState,
@@ -240,7 +241,9 @@ export function setSidebarThreadBot(threadKey: string, isBot: boolean): void {
   setSidebarThreadsBot([threadKey], isBot);
 }
 
-export function readIsBotThreadKey(threadKey: string): boolean {
+/** Undefined while bots are off in Settings, so menus offer nothing about them. */
+export function readIsBotThreadKey(threadKey: string): boolean | undefined {
+  if (!getClientSettings().botsEnabled) return undefined;
   return botKeysOf(readLocalSidebarBotsState(), readThreads()).has(threadKey);
 }
 
@@ -348,11 +351,16 @@ export function SidebarBotsSyncHost() {
   return null;
 }
 
+const NO_BOT_KEYS: ReadonlySet<string> = new Set();
+
+/** Off in Settings, no thread counts as a bot here, which leaves them all to T3's own list. */
 export function useSidebarBots() {
+  const enabled = useClientSettings((settings) => settings.botsEnabled);
   const local = useLocalSidebarBotsState();
   const threads = useQuietThreadShells();
-  const botThreadKeys = botKeysOf(local, threads);
+  const botThreadKeys = enabled ? botKeysOf(local, threads) : NO_BOT_KEYS;
   return {
+    enabled,
     collapsed: local.collapsed,
     botThreadKeys,
     toggleCollapsed: toggleSidebarBotsCollapsed,

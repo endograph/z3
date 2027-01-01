@@ -508,6 +508,8 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.htmlPreviewWidth !== DEFAULT_UNIFIED_SETTINGS.htmlPreviewWidth
       ? [gt`HTML preview width`]
       : []),
+    ...(settings.botsEnabled ? [] : [gt`Bots`]),
+    ...(settings.tideEnabled ? [] : [gt`Tide`]),
     ...(settings.effortDisplay !== DEFAULT_UNIFIED_SETTINGS.effortDisplay
       ? [gt`Effort display`]
       : []),
@@ -739,6 +741,8 @@ export function useSettingsRestore(onRestored?: () => void) {
       diffColorScheme: DEFAULT_UNIFIED_SETTINGS.diffColorScheme,
       chatWidth: DEFAULT_UNIFIED_SETTINGS.chatWidth,
       htmlPreviewWidth: DEFAULT_UNIFIED_SETTINGS.htmlPreviewWidth,
+      botsEnabled: DEFAULT_UNIFIED_SETTINGS.botsEnabled,
+      tideEnabled: DEFAULT_UNIFIED_SETTINGS.tideEnabled,
       effortDisplay: DEFAULT_UNIFIED_SETTINGS.effortDisplay,
       mathRenderingEnabled: DEFAULT_UNIFIED_SETTINGS.mathRenderingEnabled,
       language: DEFAULT_UNIFIED_SETTINGS.language,

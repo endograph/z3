@@ -3,7 +3,8 @@
  * store (and app atoms) into pure menu test graphs. `sidebarBotsStore.ts` registers itself on load.
  */
 export interface SidebarBotsActions {
-  readonly isBot: (threadKey: string) => boolean;
+  /** Undefined while bots are off in Settings. */
+  readonly isBot: (threadKey: string) => boolean | undefined;
   readonly setThreadBot: (threadKey: string, isBot: boolean) => void;
 }
 
@@ -13,8 +14,8 @@ export function registerSidebarBotsActions(actions: SidebarBotsActions): void {
   registered = actions;
 }
 
-export function readIsBotThread(threadKey: string): boolean {
-  return registered?.isBot(threadKey) ?? false;
+export function readIsBotThread(threadKey: string): boolean | undefined {
+  return registered?.isBot(threadKey);
 }
 
 export function setSidebarThreadBot(threadKey: string, isBot: boolean): void {

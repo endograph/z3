@@ -54,6 +54,8 @@ const SETTINGS_SEARCH_TERMS = {
     msg({
       context: "settings row for the typeface of code, diffs, and the terminal",
     })`Monospace font`,
+    msg("Bots"),
+    msg("Tide"),
     msg("Color scheme"),
     msg("Themes"),
     msg({ context: "settings search keyword" })`show usage consumed`,

@@ -42,6 +42,7 @@ import {
 } from "react";
 
 import { useNowMinute } from "~/hooks/useNowMinute";
+import { useClientSettings } from "~/hooks/useSettings";
 import { useThreadRouteRef } from "~/hooks/useThreadRouteTarget";
 import { cn, isMacPlatform } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
@@ -204,6 +205,35 @@ function resolveStatusBadge(
 }
 
 export function SidebarStatusDialogs({ children }: { children: ReactNode }) {
+  const [botsHandle] = useState(() => DialogPrimitive.createHandle());
+  const tideEnabled = useClientSettings((settings) => settings.tideEnabled);
+  const botsEnabled = useClientSettings((settings) => settings.botsEnabled);
+  return (
+    <BotsDialogContext value={botsHandle}>
+      {children}
+      {tideEnabled || botsEnabled ? (
+        <StatusDialogs
+          botsHandle={botsHandle}
+          tideEnabled={tideEnabled}
+          botsEnabled={botsEnabled}
+        />
+      ) : null}
+    </BotsDialogContext>
+  );
+}
+
+const NO_THREADS: readonly EnvironmentThreadShell[] = [];
+
+/** Tide with the Attention dialog, and the dialog of all bots. Either can be off in Settings. */
+function StatusDialogs({
+  botsHandle,
+  tideEnabled,
+  botsEnabled,
+}: {
+  botsHandle: DialogPrimitive.Handle<unknown>;
+  tideEnabled: boolean;
+  botsEnabled: boolean;
+}) {
   const gt = useGT();
   const allThreads = useMyThreads(useQuietThreadShells());
   const serverConfigs = useServerConfigEnvironmentIds();
@@ -226,10 +256,15 @@ export function SidebarStatusDialogs({ children }: { children: ReactNode }) {
   const minute = useNowMinute();
   const now = new Date(Math.max(wakeClock, Date.parse(`${minute}:00.000Z`))).toISOString();
   const selection = { threads, serverConfigs, now, delegatedUnderParent };
-  const { threads: activeThreads, groups, ticks, available } = selectDesktopActivity(selection);
+  const {
+    threads: activeThreads,
+    groups,
+    ticks,
+    available,
+  } = selectDesktopActivity(tideEnabled ? selection : { ...selection, threads: NO_THREADS });
   const orderKeyOf = useBotOrderKeyOf();
+  // Without bots there are no keys to match, so this is empty.
   const botThreads = selectDesktopBotThreads({ ...selection, botThreadKeys, orderKeyOf });
-  const [botsHandle] = useState(() => DialogPrimitive.createHandle());
   const [attentionHandle] = useState(() => DialogPrimitive.createHandle());
   const [dialog, setDialog] = useState<"bots" | "attention" | null>(null);
   const [latchedActiveKeys, setLatchedActiveKeys] = useState<readonly string[]>([]);
@@ -269,6 +304,7 @@ export function SidebarStatusDialogs({ children }: { children: ReactNode }) {
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- global Cmd+/ (Ctrl+/) shortcut toggling the Attention modal
   useEffect(() => {
+    if (!tideEnabled) return;
     const isMac = isMacPlatform(navigator.platform);
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
@@ -288,7 +324,7 @@ export function SidebarStatusDialogs({ children }: { children: ReactNode }) {
     return () => {
       window.removeEventListener("keydown", onKeyDown, true);
     };
-  }, []);
+  }, [tideEnabled]);
 
   const breakdown = [
     groups.input.length && gt`${{ count: groups.input.length }} need input`,
@@ -342,35 +378,38 @@ export function SidebarStatusDialogs({ children }: { children: ReactNode }) {
   );
 
   return (
-    <BotsDialogContext value={botsHandle}>
-      {children}
-      {tide}
-      <Dialog handle={botsHandle} open={botsOpen} onOpenChange={handleBotsChange}>
-        <DialogPortal>
-          <StatusDialogBody
-            open={botsOpen}
-            rows={botThreads}
-            closeModal={() => handleBotsChange(false)}
-          />
-        </DialogPortal>
-      </Dialog>
-      <Dialog handle={attentionHandle} open={attentionOpen} onOpenChange={handleAttentionChange}>
-        <DialogPortal>
-          <StatusDialogBody
-            open={attentionOpen}
-            rows={latchedActiveRows}
-            closeModal={() => handleAttentionChange(false)}
-            attention={{
-              shells: threads,
-              latchedActiveKeys,
-              botThreadKeys,
-              shortcutLabel,
-              running: groups.working.length > 0,
-            }}
-          />
-        </DialogPortal>
-      </Dialog>
-    </BotsDialogContext>
+    <>
+      {tideEnabled ? tide : null}
+      {botsEnabled ? (
+        <Dialog handle={botsHandle} open={botsOpen} onOpenChange={handleBotsChange}>
+          <DialogPortal>
+            <StatusDialogBody
+              open={botsOpen}
+              rows={botThreads}
+              closeModal={() => handleBotsChange(false)}
+            />
+          </DialogPortal>
+        </Dialog>
+      ) : null}
+      {tideEnabled ? (
+        <Dialog handle={attentionHandle} open={attentionOpen} onOpenChange={handleAttentionChange}>
+          <DialogPortal>
+            <StatusDialogBody
+              open={attentionOpen}
+              rows={latchedActiveRows}
+              closeModal={() => handleAttentionChange(false)}
+              attention={{
+                shells: threads,
+                latchedActiveKeys,
+                botThreadKeys,
+                shortcutLabel,
+                running: groups.working.length > 0,
+              }}
+            />
+          </DialogPortal>
+        </Dialog>
+      ) : null}
+    </>
   );
 }
 

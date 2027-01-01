@@ -162,6 +162,7 @@ import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import { useSidebarBotStatus } from "./sidebar/useSidebarBotStatus";
 import { moveSidebarBot, useSidebarBots } from "../sidebarBotsStore";
+import { SidebarAddBot } from "./sidebar/SidebarAddBot";
 import { SidebarBotsHeader } from "./sidebar/SidebarBotsHeader";
 import type { ThreadMoveDestination } from "@t3tools/client-runtime/state/thread-order";
 import { type MoveBot, SidebarBotList, SortableBotRow } from "./sidebar/SidebarBotSorting";
@@ -1256,11 +1257,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // Hold dropped rows until server placement is confirmed; block another pickup from replacing the hold.
   const [optimisticDrop, setOptimisticDrop] = useState<SidebarOptimisticDrop | null>(null);
   const {
+    enabled: botsEnabled,
     collapsed: botsCollapsed,
     botThreadKeys,
     toggleCollapsed: toggleBotsCollapsed,
     setThreadsBot,
   } = useSidebarBots();
+  const [addingBot, setAddingBot] = useState(false);
   const threadSearchInputRef = useRef<HTMLInputElement>(null);
   const clearSearchHistoryRef = useRef<HTMLButtonElement>(null);
   const projectScopeTriggerRef = useRef<HTMLButtonElement>(null);
@@ -3435,12 +3438,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     messages,
                   )
                 : []),
-              {
-                id: "bot:toggle",
-                label: allSelectedBots
-                  ? gt`Unmark as bot (${{ count }})`
-                  : gt`Mark as bot (${{ count }})`,
-              },
+              ...(botsEnabled
+                ? [
+                    {
+                      id: "bot:toggle" as const,
+                      label: allSelectedBots
+                        ? gt`Unmark as bot (${{ count }})`
+                        : gt`Mark as bot (${{ count }})`,
+                    },
+                  ]
+                : []),
             ],
             [
               {
@@ -3772,6 +3779,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 id: "toggle-collapse",
                 label: botsCollapsed ? gt`Expand Bots` : gt`Collapse Bots`,
               },
+              { id: "add-bot", label: gt`Add a new bot` },
             ],
             position,
             source,
@@ -3779,6 +3787,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         );
         if (clicked._tag === "Failure" || clicked.value === null) return;
         if (clicked.value === "toggle-collapse") handleToggleBotsCollapsed();
+        else setAddingBot(true);
       })();
     },
   );
@@ -3852,7 +3861,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 isSettled,
                 isSnoozed,
                 canSnoozeNow: canSnooze(thread, { now: new Date().toISOString() }),
-                isBot,
+                ...(botsEnabled ? { isBot } : {}),
                 ...(botIndex >= 0
                   ? {
                       botPlace: { first: botIndex === 0, last: botIndex === botThreads.length - 1 },
@@ -4523,6 +4532,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 <T>No threads yet</T>
               )}
             </div>
+          ) : null}
+          {botsEnabled ? (
+            <SidebarAddBot
+              botThreadKeys={botThreadKeys}
+              showsButton={showThreadList}
+              open={addingBot}
+              onOpenChange={setAddingBot}
+              onAdd={(thread) => markThreadsBotWithSideEffects([thread], true)}
+            />
           ) : null}
           {showThreadList && botThreads.length > 0 ? (
             <SidebarBotList

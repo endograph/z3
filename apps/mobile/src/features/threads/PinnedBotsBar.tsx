@@ -83,6 +83,7 @@ import {
   extractInstantThreadPreview,
   type ThreadStatusSummaryEntry,
 } from "../../state/threadStatusSummary";
+import { botsEnabledAtom } from "../../state/botsAndTide";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
 import { useSavedEnvironmentLabels } from "../../state/use-remote-environment-registry";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
@@ -417,7 +418,7 @@ const StatusModalThreadRow = memo(function StatusModalThreadRow(props: StatusMod
   const resolve = useMessages();
   const { thread, project, summaryEntry, wasLatchedRunning } = props;
   const title = thread.title.trim() || gt`Untitled`;
-  const isBot = isBotThread(thread.source.tags);
+  const isBot = useAtomValue(botsEnabledAtom) && isBotThread(thread.source.tags);
   const working = isThreadWorking(thread);
   const dot = resolveBotStatusDot(thread);
   const waiting = dot === "waiting";

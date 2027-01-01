@@ -45,6 +45,13 @@ describe("Attention swipes", () => {
 });
 
 describe("resolveEdgeTarget", () => {
+  it("leaves a pull up on Attention while bots are off", () => {
+    const up = { current: "attention", dx: -60, dy: -90, roomAbove: 375, roomBelow: 400 } as const;
+    expect(resolveEdgeTarget(up)).toBe("bots");
+    expect(resolveEdgeTarget({ ...up, bots: false })).toBe("attention");
+    expect(resolveEdgeTarget({ ...up, dy: 90, bots: false })).toBe("workspaces");
+  });
+
   /** The target after each point of a pull, given as travel since it began. */
   function pull(
     points: ReadonlyArray<readonly [dx: number, dy: number]>,

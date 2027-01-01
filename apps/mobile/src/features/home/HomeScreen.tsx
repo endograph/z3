@@ -151,6 +151,7 @@ import {
   useWorkspaceTabsSelector,
 } from "../layout/workspace/WorkspaceTabsContext";
 import { CommonsEmptyState, useEmptyCommons } from "../multiplayer/CommonsEmptyState";
+import { AddBotRow } from "../threads/AddBot";
 import { SharedWithYou, useNothingShared } from "../multiplayer/Watching";
 import { sharedWithYouAtom, useHasOnlyInvitations } from "../../state/invitations";
 import { deriveHomeEmptyState } from "./home-empty-state";
@@ -1134,15 +1135,15 @@ function WorkspaceThreadList(props: HomeScreenProps) {
       </>
     );
 
-  const listHeader =
-    hasSharedWithYou && !hasSearchQuery ? (
-      <>
-        {topSpacer}
-        <SharedWithYou onSelectThread={selectThread} />
-      </>
-    ) : (
-      topSpacer
-    );
+  const listHeader = hasSearchQuery ? (
+    topSpacer
+  ) : (
+    <>
+      {topSpacer}
+      <AddBotRow pane={sidebarSurface ? "sidebar" : "screen"} />
+      {hasSharedWithYou ? <SharedWithYou onSelectThread={selectThread} /> : null}
+    </>
+  );
 
   const listEmpty =
     hasSearchQuery && threadSearch.isPending ? (

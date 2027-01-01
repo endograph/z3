@@ -1,4 +1,6 @@
 import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { use } from "react";
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -41,8 +43,10 @@ vi.mock(import("../state/threadStatusSummary"), async (original) => ({
 }));
 import { useQuietThreadShells } from "../state/entities";
 import { requestThreadStatusSummaries } from "../state/threadStatusSummary";
+import { sidebarBotsThreadKey } from "../sidebarBots";
+import { readIsBotThreadKey } from "../sidebarBotsStore";
 import { AppSidebarLayout } from "./AppSidebarLayout";
-import { SidebarStatusDialogs } from "./sidebar/StatusRailPopover";
+import { BotsDialogContext, SidebarStatusDialogs } from "./sidebar/StatusRailPopover";
 import { SidebarBotsHeader } from "./sidebar/SidebarBotsHeader";
 
 it.each([true, false])("keeps Bots separate from Attention (collapsed: %s)", async (collapsed) => {
@@ -124,6 +128,51 @@ it.each([true, false])("keeps Bots separate from Attention (collapsed: %s)", asy
   await vi.waitFor(() => expect(dialog()?.textContent).toContain("Attention"));
   await userEvent.keyboard("{Escape}");
   await vi.waitFor(() => expect(dialog()).toBeNull());
+});
+
+it("turns Tide off without the bots' dialog, and the other way round", async () => {
+  await page.viewport(1280, 800);
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+  const bot = makeThreadFixture({
+    id: ThreadId.make("bot"),
+    title: "Garden bot",
+    source: { ...makeThreadFixture({}).source, tags: ["bot" as never] },
+  });
+  vi.mocked(useQuietThreadShells).mockReturnValue([bot]);
+  const OpenBots = () => {
+    const handle = use(BotsDialogContext);
+    return <button onClick={() => handle?.open(null)}>Open bots</button>;
+  };
+  const renderDialogs = () =>
+    render(
+      <SidebarProvider>
+        <SidebarStatusDialogs>
+          <OpenBots />
+        </SidebarStatusDialogs>
+      </SidebarProvider>,
+    );
+  const dialog = () => document.querySelector('[role="dialog"]');
+  try {
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, tideEnabled: false });
+    {
+      await using screen = await renderDialogs();
+      expect(document.querySelector('[data-testid="tide"]')).toBeNull();
+      await userEvent.keyboard("{Control>}/{/Control}");
+      expect(dialog()).toBeNull();
+      await userEvent.click(screen.getByRole("button", { name: "Open bots" }));
+      await vi.waitFor(() => expect(dialog()?.textContent).toContain("Garden bot"));
+    }
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, botsEnabled: false });
+    {
+      await using screen = await renderDialogs();
+      expect(readIsBotThreadKey(sidebarBotsThreadKey(bot))).toBeUndefined();
+      await userEvent.click(screen.getByTestId("tide"));
+      await vi.waitFor(() => expect(dialog()?.textContent).toContain("Attention"));
+    }
+  } finally {
+    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+    vi.mocked(useQuietThreadShells).mockReturnValue([]);
+  }
 });
 
 it("requests subagent summaries only while their Attention branch is open", async () => {

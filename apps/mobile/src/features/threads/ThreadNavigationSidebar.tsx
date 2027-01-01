@@ -13,6 +13,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-list";
 import { useGT, useMessages } from "gt-react-native";
 import { useActiveNewTask } from "../../state/active-new-task";
+import { AddBotRow } from "./AddBot";
 import { ThreadUndoNotice } from "../home/ThreadUndoNotice";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
 
@@ -549,6 +550,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const listHeader = (
     <>
       {Platform.OS === "ios" ? null : <BotsAreaListSpacer />}
+      {searching ? null : <AddBotRow pane="sidebar" />}
       {!searching && showInvitations(filter) ? (
         <SharedWithYou onSelectThread={handleSelectThread} />
       ) : null}

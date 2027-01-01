@@ -445,6 +445,18 @@ const SETTINGS_ROWS = [
     ],
   },
   {
+    id: "bots",
+    title: msg("Bots"),
+    to: "/settings/appearance",
+    searchTerms: [msg("bot threads section sidebar hide turn off")],
+  },
+  {
+    id: "tide",
+    title: msg("Tide"),
+    to: "/settings/appearance",
+    searchTerms: [msg("attention strip right edge running threads hide turn off")],
+  },
+  {
     id: "effort-display",
     title: msg("Effort display"),
     to: "/settings/appearance",
@@ -1998,6 +2010,8 @@ const SETTINGS_SUBSECTIONS = {
       "html-preview-width",
       "thread-details-items",
       "sidebar-row-layout",
+      "bots",
+      "tide",
       "effort-display",
       "math-rendering",
       "panel-animations",
