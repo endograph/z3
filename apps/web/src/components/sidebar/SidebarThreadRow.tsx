@@ -1,23 +1,20 @@
+import { useRowIdentity, useFollowedRows, WatchIndicator } from "./SidebarRowSharing";
 import {
-  followedThreadLabel,
-  type FollowedThreadLine,
-} from "@t3tools/client-runtime/state/follows";
+  NamedIconTarget,
+  RowPageTarget,
+  rowProviderNames,
+  sidebarBadgeLayout,
+  type SidebarRowPage,
+} from "./SidebarRowTargets";
+import { readCanOperateThread, useCanOperateThread } from "~/state/multiplayer";
+import { ThreadAvatar } from "../ThreadAvatar";
+import type { ProjectIconColor } from "@t3tools/contracts/project";
+import { projectIconColorClassName } from "../../projectIconColors";
+export { FollowedThreadLines } from "./SidebarRowSharing";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
-import { SHARED_THREAD } from "@t3tools/client-runtime/state/thread-access";
-import { watchingLabel, threadByline } from "@t3tools/client-runtime/state/thread-watches";
-import {
-  readCanOperateThread,
-  useIsInvited,
-  useOtherPersonsThread,
-  useCanOperateThread,
-} from "~/state/multiplayer";
-import { threadWatches } from "~/state/threadWatches";
-import { useIsMarkedShared } from "~/state/threadSharing";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
-import { MemberPill } from "../multiplayer/MemberProfile";
-import { SharedThreadMark } from "../multiplayer/SharedThreadMark";
 import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
 import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
 import { discardComposerDraft } from "../../lib/discardComposerDraft";
@@ -54,8 +51,6 @@ import type { ContextMenuSource } from "@t3tools/contracts/ipc";
 
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import {
-  EyeIcon,
-  Link2Icon,
   AlarmClockIcon,
   AlarmClockOffIcon,
   ArrowRightLeftIcon,
@@ -82,7 +77,6 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-  type ComponentProps,
   type CSSProperties,
   type FocusEvent as ReactFocusEvent,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -101,15 +95,13 @@ import { useThreadSelectionStore } from "../../threadSelectionStore";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { vcsEnvironment, vcsBranchRevalidation } from "../../state/vcs";
 import { useEnvironmentQuery } from "../../state/query";
-import { followedThreadLines, threadEnvironment } from "../../state/threads";
+import { threadEnvironment } from "../../state/threads";
 import { useEnvironmentScope, useEnvironmentScopeDenied } from "../../state/session";
 import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
 import { parseTimestampDate } from "../../timestampFormat";
 import type { SidebarThreadSummary } from "../../types";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { cn } from "~/lib/utils";
-import { hasModKey, useModKeyHeld } from "~/shortcutModifierState";
-import { SidebarGroup } from "../ui/sidebar";
 import { textDirection } from "~/textDirection";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import {
@@ -159,8 +151,6 @@ import {
 } from "../Sidebar.snooze";
 import { useQuietThreadShell } from "../../state/entities";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
-import { ThreadAvatar } from "../ThreadAvatar";
-import { useThreadAvatar } from "../../threadAvatars";
 import { ThreadSearchMatchExcerpt } from "../ThreadSearchMatch";
 import { makeWorkspaceFileDropHandlers } from "../chat/workspaceFileDrop";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
@@ -171,8 +161,6 @@ import { InlineButton } from "../ui/button";
 import { Kbd } from "../ui/kbd";
 import { Menu, MenuItem, MenuItemDetail, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import type { ProjectIconColor } from "@t3tools/contracts/project";
-import { projectIconColorClassName } from "../../projectIconColors";
 import {
   SidebarThreadHostPressureIcon,
   SidebarThreadHostPressureLine,
@@ -288,30 +276,6 @@ function terminalProcessLabel(count: number, resolve: MessageResolver): string {
 const LINE_BADGE_ROOM_CLASS_NAME = "-mr-0.75 pr-0.75";
 const DIMMED_PROJECT_ICON_CLASS_NAME =
   "opacity-40 grayscale group-focus-within/sidebar-row:opacity-100 group-focus-within/sidebar-row:grayscale-0 group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0";
-
-function WatchIndicator() {
-  return <EyeIcon aria-hidden className="size-3.5 shrink-0 text-secondary-label" />;
-}
-
-function useThreadByline(threadRef: ScopedThreadRef) {
-  const messages = useMessages();
-  const watch = useAtomValue(threadWatches.indicator(threadRef));
-  const owner = useOtherPersonsThread(threadRef);
-  const byline = threadByline(
-    owner,
-    useIsInvited(threadRef.environmentId),
-    watch,
-    messages(msg("Read only")),
-  );
-  const pill = owner?.name.trim() ? (
-    <MemberPill
-      member={{ environmentId: threadRef.environmentId, memberId: owner.id }}
-      name={owner.name}
-      unread={watch === "unread"}
-    />
-  ) : null;
-  return { ...byline, pill };
-}
 
 export function SidebarProviderStack(props: {
   thread: SidebarThreadSummary;
@@ -964,8 +928,6 @@ export function ThreadTopStatusLabel(props: {
   );
 }
 
-export type SidebarRowPage = "project" | "provider" | "environment";
-
 type SidebarThreadRowProps = {
   thread: SidebarThreadSummary;
   // "compact" is a one-line row with full-contrast title and live status for Bots rows;
@@ -990,8 +952,6 @@ type SidebarThreadRowProps = {
   snoozeSupported: boolean;
   pinningSupported: boolean;
   multiplePullRequestsSupported: boolean;
-  /** Status-mode contrast override: true dims quiet/cooldown bots, false keeps active bots crisp. */
-  statusDimmed?: boolean | undefined;
   isPinned: boolean;
   sortable?: SortableThreadRowBag | undefined;
   dropVerb: SidebarDropVerb | null;
@@ -1010,8 +970,6 @@ type SidebarThreadRowProps = {
   jumpLabel: string | null;
   environmentLabel: string | null;
   environmentMachine: EnvironmentMachineKind;
-  /** Tells environments apart where only the icon shows. */
-  environmentColor?: ProjectIconColor | undefined;
   project: EnvironmentProject | null;
   /** Projects whose icons the row tries, in order, when its own checkout has none. */
   projectIconFallbacks?: ReadonlyArray<EnvironmentProject> | undefined;
@@ -1042,6 +1000,10 @@ type SidebarThreadRowProps = {
   onUnsnooze: (threadRef: ScopedThreadRef) => void;
   onUnpin: (threadRef: ScopedThreadRef) => void;
   onAcknowledgeWoke: (threadRef: ScopedThreadRef, visitedAt: string) => void;
+  /** Status-mode contrast override: true dims quiet/cooldown bots, false keeps active bots crisp. */
+  statusDimmed?: boolean | undefined;
+  /** Tells environments apart where only the icon shows. */
+  environmentColor?: ProjectIconColor | undefined;
   /** Opens the page of a part of the row on ⌘/Ctrl-click. Left out, the parts are only shown. */
   onOpenRowPage?: ((thread: SidebarThreadSummary, page: SidebarRowPage) => void) | undefined;
   onFileDropThreads?: ((threadRef: ScopedThreadRef, files: File[]) => void) | undefined;
@@ -1113,99 +1075,6 @@ const NO_INTENT_PREFETCH = {
   onPointerDown: undefined,
 } as const;
 
-export function FollowedThreadLines({
-  lines,
-  open,
-}: {
-  lines: readonly FollowedThreadLine[];
-  open: (ref: ScopedThreadRef) => void;
-}) {
-  const gt = useGT();
-  return (
-    <div role="group" aria-label={gt`Followed threads`}>
-      {lines.map((line) => {
-        const target = line.thread;
-        return (
-          <button
-            key={line.key}
-            type="button"
-            disabled={!target}
-            className="flex h-6 w-full items-center gap-1.5 rounded-md ps-7 pe-2 text-start text-xs text-muted-foreground enabled:hover:bg-accent enabled:hover:text-foreground disabled:opacity-60"
-            onClick={() => target && open(scopeThreadRef(target.environmentId, target.id))}
-          >
-            <Link2Icon className="size-3.5 shrink-0" aria-hidden />
-            <span dir="auto" className="truncate">
-              {followedThreadLabel(line, gt`Untitled thread`)}
-            </span>
-            {target ? (
-              <FollowedThreadSharedMark
-                threadRef={scopeThreadRef(target.environmentId, target.id)}
-              />
-            ) : null}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-function FollowedThreadSharedMark({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
-  return useIsMarkedShared(threadRef) ? <SharedThreadMark className="ms-auto" /> : null;
-}
-
-/** Holds the rows, whose parts show that they are clickable while ⌘/Ctrl is held. */
-export function SidebarRowTargetsGroup(props: ComponentProps<typeof SidebarGroup>) {
-  return <SidebarGroup {...props} data-row-targets={useModKeyHeld() || undefined} />;
-}
-
-/** A part of a row that opens its own page on ⌘/Ctrl-click. Any other click is the row's. */
-function RowPageTarget({
-  onOpen,
-  className,
-  onClick,
-  ...props
-}: ComponentProps<"span"> & { readonly onOpen: (() => void) | undefined }) {
-  return (
-    <span
-      {...props}
-      className={cn(
-        onOpen &&
-          // The hit area reaches the neighboring items without moving them.
-          "relative after:absolute after:-inset-x-1 after:-inset-y-0.5 after:rounded-sm empty:after:hidden in-data-row-targets:cursor-pointer in-data-row-targets:hover:text-foreground in-data-row-targets:hover:after:bg-foreground/10",
-        className,
-      )}
-      onClick={(event) => {
-        if (onOpen && hasModKey(event)) {
-          event.preventDefault();
-          event.stopPropagation();
-          onOpen();
-          return;
-        }
-        onClick?.(event);
-      }}
-    />
-  );
-}
-
-/** An icon that opens its page. With a label, it names what the row does not write out. */
-function NamedIconTarget({
-  label,
-  children,
-  ...target
-}: ComponentProps<typeof RowPageTarget> & { readonly label: string | null }) {
-  return label === null ? (
-    <RowPageTarget {...target}>{children}</RowPageTarget>
-  ) : (
-    <SharedTooltipTrigger
-      render={<RowPageTarget {...target} role="img" aria-label={label} />}
-      side="top"
-      label={label}
-    >
-      {children}
-    </SharedTooltipTrigger>
-  );
-}
-
 export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowProps) {
   const gt = useGT();
   const messages = useMessages();
@@ -1226,7 +1095,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     onUnsnooze,
     onUnpin,
     onAcknowledgeWoke,
-    onOpenRowPage,
     readOpensPullRequestsInRightPanel,
     renamingTitle,
     thread,
@@ -1234,12 +1102,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     variantAction,
   } = props;
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
-  const { readOnly, watching, prefix, pill } = useThreadByline(threadRef);
-  const isShared = useIsMarkedShared(props.preview ? null : threadRef);
-  const links = useAtomValue(followedThreadLines(props.preview ? null : threadRef));
-  const linkedRows = links.length ? (
-    <FollowedThreadLines lines={links} open={onThreadActivate} />
-  ) : null;
+  const { readOnly, watching, pill, sharedMark, resolvedAvatar, displayTitle, accessibleTitle } =
+    useRowIdentity(thread, threadRef, props.preview);
+  const { linkedRows, linkCount } = useFollowedRows(
+    props.preview ? null : threadRef,
+    onThreadActivate,
+  );
   const threadKey = scopedThreadKey(threadRef);
 
   const canOperateThread =
@@ -1574,11 +1442,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     ) : null;
 
   const accessibility = resolveSidebarRowAccessibility({
-    title:
-      (watching ? messages(watchingLabel) + ", " : "") +
-      (isShared ? messages(SHARED_THREAD) + ", " : "") +
-      prefix +
-      thread.title,
+    title: accessibleTitle,
     statusLabel: pendingSync ? gt`Pending` : (topStatus?.label ?? null),
     projectDisplayName: props.projectDisplayName,
     isActive: props.isActive,
@@ -1598,9 +1462,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     (["top", "middle", "bottom"] as const).some((line) =>
       props.layout[line].some((token) => token.id === "title" && token.form === "wrap"),
     );
-  const resolvedAvatar = useThreadAvatar(threadKey, thread.title, thread.source?.tags);
-  const displayTitle =
-    (pill ? "" : prefix) + (resolvedAvatar ? resolvedAvatar.displayTitle : thread.title);
   const effectiveRecede = props.statusDimmed !== undefined ? props.statusDimmed : shouldRecede;
   const title = isRenaming ? (
     <ThreadRenameInput
@@ -1616,52 +1477,50 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       )}
     />
   ) : (
-    <>
-      {pill}
-      <span
-        ref={isRegeneratingTitle ? observeVisibleAnimation : undefined}
-        className={cn(
-          "min-w-0 text-start text-sm transition-opacity motion-reduce:transition-none",
-          sidebarRowItemFlexClassName({ id: "title", form: null, key: "title" }, titleStretches),
-          effectiveRecede || titleWraps ? "font-normal" : "font-medium",
-          isRegeneratingTitle
-            ? "relative truncate text-muted-foreground"
-            : variant !== "slim"
-              ? cn(
-                  titleWraps ? "line-clamp-2 break-words whitespace-normal" : "truncate",
-                  props.statusDimmed === true
-                    ? "text-sidebar-foreground/60 group-hover/sidebar-row:text-sidebar-foreground group-focus-visible/sidebar-row:text-sidebar-foreground"
-                    : props.statusDimmed === false
-                      ? "text-sidebar-foreground"
-                      : shouldRecede
-                        ? "text-sidebar-foreground/75 group-hover/sidebar-row:text-sidebar-foreground group-focus-visible/sidebar-row:text-sidebar-foreground"
-                        : status === "failed" && !isUnread && !isWoke
-                          ? "text-sidebar-foreground/95"
-                          : "text-sidebar-foreground",
-                )
-              : cn(
-                  "truncate group-focus-within/sidebar-row:text-foreground group-hover/sidebar-row:text-foreground",
-                  shouldRecede
-                    ? "text-secondary-label"
-                    : props.isActive ||
-                        isWoke ||
-                        status === "input" ||
-                        status === "action" ||
-                        status === "request"
-                      ? "text-foreground"
-                      : isUnread
-                        ? "text-muted-foreground"
-                        : "text-secondary-label/70",
-                ),
-        )}
-        dir={textDirection(displayTitle)}
-      >
-        {displayTitle}
-        {isRegeneratingTitle ? (
-          <ActivityShimmerOverlay className="truncate">{displayTitle}</ActivityShimmerOverlay>
-        ) : null}
-      </span>
-    </>
+    <span
+      ref={isRegeneratingTitle ? observeVisibleAnimation : undefined}
+      className={cn(
+        "min-w-0 text-start text-sm transition-opacity motion-reduce:transition-none",
+        sidebarRowItemFlexClassName({ id: "title", form: null, key: "title" }, titleStretches),
+        // A wrapped title keeps one weight: a heavier selected one can take a second line.
+        effectiveRecede || titleWraps ? "font-normal" : "font-medium",
+        isRegeneratingTitle
+          ? "relative truncate text-muted-foreground"
+          : variant !== "slim"
+            ? cn(
+                titleWraps ? "line-clamp-2 break-words whitespace-normal" : "truncate",
+                props.statusDimmed === true
+                  ? "text-sidebar-foreground/60 group-hover/sidebar-row:text-sidebar-foreground group-focus-visible/sidebar-row:text-sidebar-foreground"
+                  : props.statusDimmed === false
+                    ? "text-sidebar-foreground"
+                    : shouldRecede
+                      ? "text-sidebar-foreground/75 group-hover/sidebar-row:text-sidebar-foreground group-focus-visible/sidebar-row:text-sidebar-foreground"
+                      : status === "failed" && !isUnread && !isWoke
+                        ? "text-sidebar-foreground/95"
+                        : "text-sidebar-foreground",
+              )
+            : cn(
+                "truncate group-focus-within/sidebar-row:text-foreground group-hover/sidebar-row:text-foreground",
+                shouldRecede
+                  ? "text-secondary-label"
+                  : props.isActive ||
+                      isWoke ||
+                      status === "input" ||
+                      status === "action" ||
+                      status === "request"
+                    ? "text-foreground"
+                    : isUnread
+                      ? "text-muted-foreground"
+                      : "text-secondary-label/70",
+              ),
+      )}
+      dir={textDirection(displayTitle)}
+    >
+      {displayTitle}
+      {isRegeneratingTitle ? (
+        <ActivityShimmerOverlay className="truncate">{displayTitle}</ActivityShimmerOverlay>
+      ) : null}
+    </span>
   );
 
   const prBadgeShape = useSharedThreadPullRequestBadge(
@@ -1673,32 +1532,16 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     useRightPanelStore.getState().open(threadRef, "pull-requests");
     if (!props.isRouteThread) onThreadActivate(threadRef);
   };
-  // On a card's top line without text to shorten, badges give way when crowded, dropping whole
-  // parts by wrapping: the issue (its key shortens first), a pull request with its number, then the
-  // subagents. The shrink factors are far apart because losing even a fraction of a pixel wraps a
-  // badge that still fits.
-  const topLineShortens = props.layout.top.some(
-    (token) =>
-      token.id === "title" ||
-      token.id === "projectName" ||
-      ((token.id === "environment" || token.id === "branch") && token.form !== "compact"),
+  const { givesWay, reservesControls, badgesTrailTopLine } = sidebarBadgeLayout(
+    props.layout,
+    variant === "card",
+    hasStatusSlotControls,
   );
-  const givesWay = (id: SidebarRowItemId) =>
-    variant === "card" && !topLineShortens && props.layout.top.some((token) => token.id === id);
-  const topSpacerIndex = props.layout.top.findIndex((token) => token.id === "spacer");
-  const badgesTrailTopLine =
-    topSpacerIndex !== -1 &&
-    props.layout.top
-      .slice(topSpacerIndex)
-      .some(({ id }) => id === "subagents" || id === "pullRequest" || id === "issues");
-  // Such badges must not move or give way under the pointer, so the row controls always have their
-  // room. Badges a custom layout puts right of a spacer would show that room as a hole.
-  const reservesControls =
-    hasStatusSlotControls && variant === "card" && !topLineShortens && !badgesTrailTopLine;
   const wrapAwayClassName = cn(
     "h-4 min-w-0 flex-wrap content-start overflow-hidden before:h-4",
     badgesTrailTopLine && "justify-end",
   );
+
   const prBadge = (iconOnly: boolean) =>
     prBadgeShape?.kind === "stack" || pr || currentLinkedPr ? (
       <ThreadPullRequestBadgeControl
@@ -1832,10 +1675,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       className="size-3.5 shrink-0 text-icon-muted"
     />
   );
+  const { onOpenRowPage } = props;
   const pageOpener = (page: SidebarRowPage) => onOpenRowPage && (() => onOpenRowPage(thread, page));
   // Components are created here rather than in itemNode, where the compiler cannot cache them:
   // a fresh element would re-render each one whenever the row does.
-  const projectFaviconImage = resolvedAvatar ? (
+  const avatar = resolvedAvatar ? (
     <ThreadAvatar
       avatar={resolvedAvatar.avatar}
       environmentId={thread.environmentId}
@@ -1844,18 +1688,21 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       showProjectBadge
       badgeClassName="group-hover/sidebar-row:bg-sidebar-row-hover group-hover/sidebar-row:ring-sidebar-row-hover"
     />
-  ) : props.project ? (
-    <ProjectFavicon
-      project={props.project}
-      fallbackProjects={projectIconFallbacks}
-      className={cn(
-        "size-4 shrink-0",
-        variant === "outline" &&
-          variantAction === "unsettle" &&
-          `transition-opacity ${DIMMED_PROJECT_ICON_CLASS_NAME}`,
-      )}
-    />
   ) : null;
+  const projectFaviconImage =
+    avatar ??
+    (props.project ? (
+      <ProjectFavicon
+        project={props.project}
+        fallbackProjects={projectIconFallbacks}
+        className={cn(
+          "size-4 shrink-0",
+          variant === "outline" &&
+            variantAction === "unsettle" &&
+            `transition-opacity ${DIMMED_PROJECT_ICON_CLASS_NAME}`,
+        )}
+      />
+    ) : null);
   // Only cards write the project's name out. Elsewhere, or with the name hidden, the icon says it.
   const projectIconLabel =
     variant === "card" && !props.layout.hidden.some((token) => token.id === "projectName")
@@ -1946,13 +1793,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       small
     />
   );
-  const [providerName, ...earlierProviderNames] = resolveThreadProviderStack(thread)
-    .map((instanceId) => props.providerEntryByInstanceId.get(instanceId)?.displayName)
-    .toReversed();
-  const handedOffFrom = earlierProviderNames
-    .filter((name) => name !== undefined && name !== providerName)
-    .toReversed()
-    .join(", ");
+  const { providerName, handedOffFrom } = rowProviderNames(thread, props.providerEntryByInstanceId);
   // Without its current provider, the stack draws nothing.
   const providerLabel =
     providerName === undefined
@@ -2081,6 +1922,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       case "title":
         return (
           <>
+            {isRenaming ? null : pill}
             {title}
             {isRegeneratingTitle ? (
               <span role="status" className="sr-only">
@@ -2204,8 +2046,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const topTokens = tokensFor("top").filter((token) => token !== slotTime);
   // The pin sits after a leading project icon, where it sat before the line could be arranged.
   const leadingTopTokens = topTokens[0]?.id === "projectIcon" ? 1 : 0;
-  // Beside the time on every row, however many lines it has.
-  const sharedMark = isShared ? <SharedThreadMark /> : null;
+
   const metaLine = bottomFolds ? null : (
     <div
       className={cn(
@@ -2340,8 +2181,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         >
           {/* `contents` keeps one-line rows a single flex row. */}
           <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
-            {/* foxnet thread-avatars: in a folder, or with the project icon hidden, a
-                custom avatar shows without its project badge. */}
+            {/* Without a project icon, show the avatar without its project badge. */}
             {inFolder || !shows("projectIcon") ? (
               resolvedAvatar ? (
                 <span className="flex shrink-0 items-center">
@@ -2369,26 +2209,19 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                         DIMMED_PROJECT_ICON_CLASS_NAME,
                 )}
               >
-                {resolvedAvatar ? (
-                  <ThreadAvatar
-                    avatar={resolvedAvatar.avatar}
-                    environmentId={thread.environmentId}
-                    threadId={thread.id}
-                    project={props.project}
-                    showProjectBadge
-                    badgeClassName="group-hover/sidebar-row:bg-sidebar-row-hover group-hover/sidebar-row:ring-sidebar-row-hover"
-                  />
-                ) : props.project ? (
-                  <ProjectFavicon
-                    project={props.project}
-                    fallbackProjects={projectIconFallbacks}
-                    className="size-4"
-                  />
-                ) : null}
+                {avatar ??
+                  (props.project ? (
+                    <ProjectFavicon
+                      project={props.project}
+                      fallbackProjects={projectIconFallbacks}
+                      className="size-4"
+                    />
+                  ) : null)}
               </NamedIconTarget>
             )}
             {outline && shows("projectIcon") ? projectFavicon : null}
             {draftIndicator}
+            {isRenaming ? null : pill}
             {title}
             {outline ? (
               // The title keeps most of the line: a long machine name truncates first.
@@ -2575,7 +2408,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       style={{
         ...sortableRootProps.style,
         containIntrinsicSize: linkedRows
-          ? `auto calc(${cardHeight} + ${links.length * 1.5}rem)`
+          ? `auto calc(${cardHeight} + ${linkCount * 1.5}rem)`
           : `auto ${cardHeight}`,
       }}
     >
@@ -2804,14 +2637,16 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
     useQuietThreadShell(scopeThreadRef(props.thread.environmentId, props.thread.id)) ??
     props.thread;
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
-  const { watching, prefix, pill } = useThreadByline(threadRef);
-  const isShared = useIsMarkedShared(threadRef);
+  const {
+    watching,
+    pill,
+    sharedMark,
+    resolvedAvatar,
+    displayTitle: searchDisplayTitle,
+    accessibleTitle,
+  } = useRowIdentity(thread, threadRef);
   const accessibility = resolveSidebarRowAccessibility({
-    title:
-      (watching ? messages(watchingLabel) + ", " : "") +
-      (isShared ? messages(SHARED_THREAD) + ", " : "") +
-      prefix +
-      thread.title,
+    title: accessibleTitle,
     statusLabel: null,
     projectDisplayName: props.projectDisplayName,
     isActive: props.isRouteActive,
@@ -2870,13 +2705,6 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
     threadId: thread.id,
   });
   const terminalStatus = terminalStatusFromRunningIds(runningTerminalIds, messages);
-  const resolvedAvatar = useThreadAvatar(
-    scopedThreadKey(threadRef),
-    thread.title,
-    thread.source?.tags,
-  );
-  const searchDisplayTitle =
-    (pill ? "" : prefix) + (resolvedAvatar ? resolvedAvatar.displayTitle : thread.title);
   const [isFileDragOver, setIsFileDragOver] = useState(false);
   const onFileDropThreads = props.onFileDropThreads;
   const fileDropHandlers = makeWorkspaceFileDropHandlers({
@@ -3025,7 +2853,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
               />
             </span>
             <span className="inline-flex min-w-8 shrink-0 items-center justify-end gap-1.5 text-xs text-muted-foreground/55 tabular-nums">
-              {isShared ? <SharedThreadMark /> : null}
+              {sharedMark}
               {watching ? <WatchIndicator /> : null}
               <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />
             </span>

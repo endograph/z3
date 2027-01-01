@@ -1,4 +1,10 @@
-import { watchLabel } from "@t3tools/client-runtime/state/thread-watches";
+import {
+  avatarAction,
+  botActions,
+  sidebarSharingActions,
+  sharingActions,
+  readerActions,
+} from "./threadSharingMenu";
 import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
@@ -24,14 +30,14 @@ export type ThreadActionMenuId =
   | `snooze:${string}`
   | "unsnooze"
   | GroupMenuId
-  | "bot:toggle"
-  | "bot:up"
-  | "bot:down"
   | "rename"
-  | "avatar:set"
   | "regenerate-title"
   | "mark-unread"
   | "organize"
+  | "bot:toggle"
+  | "bot:up"
+  | "bot:down"
+  | "avatar:set"
   | "watch"
   | "unwatch"
   | "follow"
@@ -130,8 +136,6 @@ export interface ThreadActionMenuState {
   readonly autoSettleEnabled: boolean;
   readonly isSnoozed: boolean;
   readonly canSnoozeNow: boolean;
-  /** Whether this thread is marked as a first-class bot. Omit on surfaces that don't offer it. */
-  readonly isBot?: boolean;
   readonly isRegeneratingTitle: boolean;
   /** Archive rejects attached providers, so disable it while running. */
   readonly isRunning: boolean;
@@ -147,6 +151,8 @@ export interface ThreadActionMenuState {
     readonly titleRegeneration: boolean;
   };
   readonly snoozePresets: ReadonlyArray<SnoozePreset>;
+  readonly hasCustomAvatar?: boolean;
+  readonly isBot?: boolean;
   readonly watching?: boolean | null;
   /** Threads of this environment can follow each other. */
   readonly canFollow?: boolean;
@@ -163,8 +169,6 @@ export interface ThreadActionMenuState {
   readonly canTurnIntoProject?: boolean;
   /** Only for the open thread's menu: elsewhere these shortcuts would act on another thread. */
   readonly shortcutLabel?: (command: KeybindingCommand) => string | null;
-  /** Whether the thread currently has an explicit per-thread avatar override. */
-  readonly hasCustomAvatar?: boolean;
 }
 
 /**
@@ -493,16 +497,7 @@ export function buildSidebarThreadMenuItems(
         label: resolve(msg("Rename…")),
         disabled: state.canRename === false,
       },
-      ...(state.hasCustomAvatar !== undefined
-        ? [
-            {
-              id: "avatar:set" as const,
-              label: state.hasCustomAvatar
-                ? resolve(msg("Change avatar…"))
-                : resolve(msg("Set avatar…")),
-            },
-          ]
-        : []),
+      ...avatarAction(state.hasCustomAvatar, resolve),
       ...(state.supports.titleRegeneration
         ? [
             {
@@ -521,28 +516,7 @@ export function buildSidebarThreadMenuItems(
         },
         organize,
       ),
-      ...(state.isBot !== undefined
-        ? [
-            {
-              id: "bot:toggle" as const,
-              label: state.isBot ? resolve(msg("Unmark as bot")) : resolve(msg("Mark as bot")),
-            },
-          ]
-        : []),
-      ...(state.botPlace && !(state.botPlace.first && state.botPlace.last)
-        ? [
-            {
-              id: "bot:up" as const,
-              label: resolve(msg("Move up")),
-              disabled: state.botPlace.first,
-            },
-            {
-              id: "bot:down" as const,
-              label: resolve(msg("Move down")),
-              disabled: state.botPlace.last,
-            },
-          ]
-        : []),
+      ...botActions(state.isBot, resolve, state.botPlace),
     ],
     [
       ...(state.branch ? [newThreadOnBranchItem(state.branch, resolve)] : []),
@@ -556,22 +530,7 @@ export function buildSidebarThreadMenuItems(
             },
           ]
         : []),
-      ...(state.canShare ? [{ id: "share" as const, label: resolve(msg("Share…")) }] : []),
-      ...(state.canContinueElsewhere
-        ? [
-            {
-              id: "continue-elsewhere" as const,
-              label: resolve(msg("Continue on another machine…")),
-              // A move waits for nothing: the server refuses one while a turn runs.
-              disabled: state.isRunning,
-            },
-          ]
-        : []),
-      ...watchAction(state.watching, resolve),
-      ...(state.canFollow
-        ? [{ id: "follow" as const, label: resolve(msg("Follow a thread…")) }]
-        : []),
-      { id: "view-environment", label: resolve(msg("View environment")) },
+      ...sidebarSharingActions(state, resolve),
       { id: "copy-thread", label: resolve(msg("Copy link")) },
       {
         id: "copy",
@@ -601,37 +560,6 @@ export function buildSidebarThreadMenuItems(
   );
   return state.canOperate ? items : lockForReadOnly(items, state.canTriage === true);
 }
-
-function watchAction(
-  watching: boolean | null | undefined,
-  resolve: MessageResolver,
-): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
-  return watching == null
-    ? []
-    : [{ id: watching ? "unwatch" : "watch", label: resolve(watchLabel(watching)) }];
-}
-
-const INVITED_ACTIONS: ReadonlySet<ThreadActionMenuId> = new Set([
-  "find",
-  "popout",
-  "watch",
-  "unwatch",
-  "view-environment",
-  "copy-thread",
-]);
-
-const READER_ACTIONS: ReadonlySet<ThreadActionMenuId> = new Set([
-  "find",
-  "popout",
-  "new-thread-on-branch",
-  "watch",
-  "unwatch",
-  "follow",
-  "view-environment",
-  "copy-thread",
-  "copy",
-  "project-settings",
-]);
 
 export function buildThreadActionMenuItems(
   state: ThreadActionMenuState,
@@ -697,14 +625,7 @@ export function buildThreadActionMenuItems(
     ...(state.grouped !== undefined
       ? buildGroupMenuItems({ grouped: state.grouped, groups: state.groups ?? [] }, resolve)
       : []),
-    ...(state.isBot !== undefined
-      ? [
-          {
-            id: "bot:toggle" as const,
-            label: state.isBot ? resolve(msg("Unmark as bot")) : resolve(msg("Mark as bot")),
-          },
-        ]
-      : []),
+    ...botActions(state.isBot, resolve),
     {
       id: "rename",
       label: resolve(msg("Rename thread")),
@@ -712,16 +633,7 @@ export function buildThreadActionMenuItems(
       disabled: state.canRename === false,
       separatorBefore: true,
     },
-    ...(state.hasCustomAvatar !== undefined
-      ? [
-          {
-            id: "avatar:set" as const,
-            label: state.hasCustomAvatar
-              ? resolve(msg("Change avatar…"))
-              : resolve(msg("Set avatar…")),
-          },
-        ]
-      : []),
+    ...avatarAction(state.hasCustomAvatar, resolve),
     ...(state.supports.titleRegeneration
       ? [
           {
@@ -737,13 +649,7 @@ export function buildThreadActionMenuItems(
     ...(state.hasCompletedRun && !state.isRunning
       ? [{ id: "mark-unread" as const, label: resolve(msg("Mark unread")), icon: "mail-open" }]
       : []),
-    ...watchAction(state.watching, resolve),
-    ...(state.canFollow
-      ? [{ id: "follow" as const, label: resolve(msg("Follow a thread…")), icon: "link" }]
-      : []),
-    ...(state.canShare
-      ? [{ id: "share" as const, label: resolve(msg("Share…")), icon: "user-plus" }]
-      : []),
+    ...sharingActions(state, resolve),
     ...(state.canMoveWorkspace
       ? [
           {
@@ -824,9 +730,8 @@ export function buildThreadActionMenuItems(
       icon: "trash",
     },
   ];
-  const offered = state.isInvited ? INVITED_ACTIONS : state.isSomeoneElses ? READER_ACTIONS : null;
   const items = withShortcutDetails(
-    offered === null ? menuItems : menuItems.filter(({ id }) => offered.has(id)),
+    readerActions(menuItems, state),
     state.shortcutLabel,
     state.canToggleUnread !== false,
   );

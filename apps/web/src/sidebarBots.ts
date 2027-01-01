@@ -18,6 +18,8 @@ import {
 } from "@t3tools/client-runtime/state/thread-inbox";
 import {
   filterVisibleThreadListThreads,
+  partitionThreadList,
+  type PartitionThreadListInput,
   resolveThreadListSection,
 } from "@t3tools/client-runtime/state/thread-list";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
@@ -398,4 +400,74 @@ export function selectDesktopBotThreads<T extends EnvironmentThreadShell>(input:
     bots.push(thread);
   }
   return sortBotThreads(bots, Date.parse(input.now), input.orderKeyOf);
+}
+
+/** Pinned and settled rows keep their place. Bots can come from outside the active workspace. */
+export function partitionWithSidebarBots(
+  input: PartitionThreadListInput<EnvironmentThreadShell> & {
+    readonly globalBots: readonly EnvironmentThreadShell[];
+    readonly serverConfigs: ReadonlySet<EnvironmentId>;
+    readonly optimisticDrop: { readonly key: string } | null;
+  },
+) {
+  const {
+    threads,
+    globalBots,
+    delegatedUnderParent,
+    serverConfigs,
+    optimisticDrop,
+    now: preciseNow,
+  } = input;
+  const botBucket: EnvironmentThreadShell[] = [];
+  const botLifecycle = new Map<string, ReturnType<typeof resolveThreadListSection>>();
+  for (const thread of filterVisibleThreadListThreads(globalBots, {
+    scopedProjectKeys: null,
+    delegatedUnderParent,
+  })) {
+    const threadKey = sidebarBotsThreadKey(thread);
+    if (optimisticDrop?.key === threadKey) continue;
+
+    const configLoaded = serverConfigs.has(thread.environmentId);
+    const lifecycleSection = resolveThreadListSection({
+      snoozed: configLoaded && effectiveSnoozed(thread, { now: preciseNow }),
+      settled: configLoaded && thread.settledOverride === "settled",
+      pinned: thread.pinnedAt != null,
+    });
+    // Settled and live Pinned threads win over Bots; otherwise Bots beats Active/Working/Snoozed.
+    if (lifecycleSection === "pinned" || lifecycleSection === "settled") continue;
+    botBucket.push(thread);
+    botLifecycle.set(threadKey, lifecycleSection);
+  }
+
+  // With no bots to separate, use the upstream partition's visibility pass.
+  if (!botLifecycle.size)
+    return {
+      ...partitionThreadList(input),
+      unsortedBotThreads: botBucket,
+      botLifecycleByKey: botLifecycle,
+    };
+  const visibleThreads = filterVisibleThreadListThreads(threads, input);
+  const partition = partitionThreadList({
+    ...input,
+    threads: visibleThreads.filter((thread) => !botLifecycle.has(sidebarBotsThreadKey(thread))),
+  });
+  return {
+    ...partition,
+    visibleThreads,
+    unsortedBotThreads: botBucket,
+    botLifecycleByKey: botLifecycle,
+  };
+}
+
+export function scopedBotSearch(
+  searchable: readonly EnvironmentThreadShell[],
+  visible: readonly EnvironmentThreadShell[],
+  lifecycle: ReadonlyMap<string, unknown>,
+) {
+  if (!lifecycle.size) return searchable;
+  const keys = new Set(visible.map(sidebarBotsThreadKey));
+  return searchable.filter(
+    (thread) =>
+      !lifecycle.has(sidebarBotsThreadKey(thread)) || keys.has(sidebarBotsThreadKey(thread)),
+  );
 }
