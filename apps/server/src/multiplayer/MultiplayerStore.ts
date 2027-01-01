@@ -49,7 +49,7 @@ export const NOBODY = MemberId.make("nobody");
 // Only environment sessions carry this grant. A guest share or a person's ID cannot select
 // an account. Someone invited to single threads is nobody else here, and owns nothing. Ordinary
 // paired devices and custom CLI subjects belong to the owner.
-export const memberOfSession = ({ subject }: Pick<AuthenticatedSession, "sessionId" | "subject">) =>
+export const memberOfSession = ({ subject }: Pick<AuthenticatedSession, "subject">) =>
   subject.startsWith(MEMBER_SUBJECT_PREFIX)
     ? MemberId.make(subject.slice(MEMBER_SUBJECT_PREFIX.length))
     : isInvitedId(subject)
@@ -114,7 +114,7 @@ export const hashLinkCode = (code: string) =>
 // Own tables, outside the numbered migrations, so upstream can add migrations without a clash.
 // The first builds with sharing left `multiplayer_*` tables of another layout behind. Do not reuse
 // those names.
-const createTables = Effect.fn("MultiplayerStore.createTables")(function* (
+export const createTables = Effect.fn("MultiplayerStore.createTables")(function* (
   sql: SqlClient.SqlClient,
 ) {
   yield* Effect.forEach(
@@ -128,7 +128,8 @@ const createTables = Effect.fn("MultiplayerStore.createTables")(function* (
         PRIMARY KEY (member_id, thread_id))`,
       `CREATE TABLE IF NOT EXISTS shared_environment (
         id INTEGER PRIMARY KEY CHECK (id = 1), instructions TEXT NOT NULL DEFAULT '',
-        purpose TEXT NOT NULL DEFAULT '', public_url TEXT, email_issuer TEXT)`,
+        purpose TEXT NOT NULL DEFAULT '', public_url TEXT, email_issuer TEXT,
+        guest_links_ended_at INTEGER)`,
       `CREATE TABLE IF NOT EXISTS shared_members (
         id TEXT PRIMARY KEY, name TEXT NOT NULL, removed INTEGER NOT NULL DEFAULT 0)`,
       `CREATE TABLE IF NOT EXISTS shared_threads (thread_id TEXT PRIMARY KEY, member_id TEXT NOT NULL)`,
@@ -170,6 +171,9 @@ const createTables = Effect.fn("MultiplayerStore.createTables")(function* (
   }
   if (!columns.some(({ name }) => name === "email_issuer")) {
     yield* sql`ALTER TABLE shared_environment ADD COLUMN email_issuer TEXT`;
+  }
+  if (!columns.some(({ name }) => name === "guest_links_ended_at")) {
+    yield* sql`ALTER TABLE shared_environment ADD COLUMN guest_links_ended_at INTEGER`;
   }
 });
 
@@ -221,7 +225,8 @@ const make = Effect.gen(function* () {
     purpose: string;
     public_url: string | null;
     email_issuer: string | null;
-  }>`SELECT instructions, purpose, public_url, email_issuer FROM shared_environment`;
+    guest_links_ended_at: number | null;
+  }>`SELECT instructions, purpose, public_url, email_issuer, guest_links_ended_at FROM shared_environment`;
   const isShared = environment !== undefined;
   let instructions = environment?.instructions ?? "";
   let purpose = environment?.purpose ?? "";
@@ -454,6 +459,7 @@ const make = Effect.gen(function* () {
     }, Effect.orDie),
     publicOrigins: () => publicOrigins,
     ownSignIn: () => ownSignIn,
+    guestLinksEndedAt: () => environment?.guest_links_ended_at ?? undefined,
     purpose: () => purpose,
     setPurpose: Effect.fn("MultiplayerStore.setPurpose")(function* (text) {
       purpose = text;
@@ -559,6 +565,8 @@ export class MultiplayerStore extends Context.Service<
     readonly publicOrigins: () => ReadonlyArray<string> | undefined;
     /** The service this commons's owner chose to sign people in. Undefined where Z3 does it. */
     readonly ownSignIn: () => OwnSignIn | undefined;
+    /** When the commons last changed its sign-in. Guest links from before then let nobody in. */
+    readonly guestLinksEndedAt: () => number | undefined;
     /** What the commons is for. No agent session gets it; empty when the owner wrote none. */
     readonly purpose: () => string;
     readonly setPurpose: (text: string) => Effect.Effect<void>;

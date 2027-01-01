@@ -19,8 +19,8 @@ import { makeFakeAuthorizer } from "./fakeAuthorizer.testkit.ts";
 import { isCommons } from "./isCommons.ts";
 import * as MultiplayerStore from "./MultiplayerStore.ts";
 import { parsePublicUrl } from "./publicUrl.ts";
-import { CLIENT_SECRET_NAME, readSignIn } from "./signInRecords.ts";
-import { replaceClientSecret, startShared } from "./startShared.ts";
+import { clientSecretName, readSignIn } from "./signInRecords.ts";
+import { startShared } from "./startShared.ts";
 import { checkSignIn, type SignInOptions } from "./startSignIn.ts";
 
 const origin = "https://commons.example.com";
@@ -108,6 +108,7 @@ it.effect("a commons with its own sign-in is checked first, and remembers all of
       now: () => 0,
     });
     const publicUrl = { origins: [origin], replacesRecorded: true };
+    const settings = { issuer: service.issuer, clientId: "commons", lasts: Duration.days(7) };
     const options = {
       signIn: service.issuer,
       signInClient: "commons",
@@ -126,7 +127,7 @@ it.effect("a commons with its own sign-in is checked first, and remembers all of
         yield* startShared(started, { ...given, signIn });
         return yield* Effect.gen(function* () {
           const secret = yield* (yield* ServerSecretStore.ServerSecretStore).get(
-            CLIENT_SECRET_NAME,
+            clientSecretName(settings),
           );
           return {
             signIn: yield* readSignIn(yield* SqlClient.SqlClient),
@@ -143,9 +144,11 @@ it.effect("a commons with its own sign-in is checked first, and remembers all of
           ),
         );
       },
-      Effect.provideService(FetchHttpClient.Fetch, (input, init) =>
-        service.fetch(new Request(input, init)),
-      ),
+      Effect.provideService(FetchHttpClient.Fetch, async (input, init) => {
+        const request = new Request(input, init);
+        // The library checks where an answer came from, which a made-up one does not know.
+        return Object.defineProperty(await service.fetch(request), "url", { value: request.url });
+      }),
     );
     const refusal = (...input: Parameters<typeof start>) =>
       start(...input).pipe(
@@ -198,27 +201,30 @@ it.effect("a commons with its own sign-in is checked first, and remembers all of
     expect(yield* fs.exists(config.dbPath)).toBe(false);
 
     service.isDown = false;
-    const saveSecret = (value: string) => replaceClientSecret(config, value);
-    yield* saveSecret("of an earlier setup, for another service");
-    const settings = { issuer: service.issuer, clientId: "commons", lasts: Duration.days(7) };
     expect(yield* start(options)).toEqual({ signIn: settings, secret: undefined });
 
     // Later starts need none of it and ask nobody, and may only change these two.
     service.isDown = true;
+    const secret = (value: string) => ({ signInSecret: Redacted.make(value) });
     expect(yield* start({}, null)).toEqual({ signIn: settings, secret: undefined });
-    expect(yield* start({ signInLasts: "token", signInSecret: Redacted.make("s\n") })).toEqual({
+    expect(
+      yield* start({ ...options, signInLasts: "token", owner: "k".repeat(43), ...secret("s\n") }),
+    ).toEqual({ signIn: { ...settings, lasts: "token" }, secret: "s" });
+    // One left over from another service changes nothing, so either counts only with this one.
+    const { signIn: issuer, signInClient } = options;
+    for (const given of [{}, { signIn: issuer }, { signInClient }]) {
+      expect(yield* start({ ...given, ...secret("old") }, null)).toMatchObject({ secret: "s" });
+      expect(yield* start({ ...given, signInLasts: Duration.days(1) }, null)).toMatchObject({
+        signIn: { lasts: "token" },
+      });
+      yield* start({ ...given, signInSecretFile: "/nowhere" }, null);
+    }
+    expect(yield* start({ signIn: issuer, signInClient, ...secret("new") }, null)).toEqual({
       signIn: { ...settings, lasts: "token" },
-      secret: "s",
+      secret: "new",
     });
-    expect(yield* start({ ...options, signInLasts: undefined }, null)).toEqual({
-      signIn: { ...settings, lasts: "token" },
-      secret: "s",
-    });
-    // Also a start without --commons takes the one from the environment.
-    yield* saveSecret("new");
-    expect(yield* start({}, null)).toMatchObject({ secret: "new" });
     for (const change of [{ signIn: "https://other.example.com" }, { signInClient: "other" }])
-      expect(yield* refusal(change)).toContain("cannot change");
+      expect(yield* refusal(change)).toContain("t3 commons-sign-in");
     expect(yield* refusal({}, { ...publicUrl, origins })).toContain("exactly one address");
     const people = Effect.flatMap(
       SqlClient.SqlClient,
@@ -244,7 +250,7 @@ it.effect("a commons that Z3 signs people in to cannot get a sign-in of its own"
     yield* startShared(started);
     const asked = { signIn: "https://id.example.com", signInClient: "commons" };
     const { cause } = yield* Effect.flip(checkSignIn(started, asked));
-    expect(cause).toContain("Only a new commons");
+    expect(cause).toContain("t3 commons-sign-in");
     expect(yield* checkSignIn(started, {})).toBeUndefined();
   }).pipe(
     Effect.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-start-plain-" })),

@@ -12,10 +12,10 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerOwnership from "../serverOwnership.ts";
-import { readUse } from "./isCommons.ts";
+import { hasOwnerGrant, readUse } from "./isCommons.ts";
 import * as MultiplayerStore from "./MultiplayerStore.ts";
 import { alreadyUsed, NEEDS_PUBLIC_URL } from "./publicUrl.ts";
-import { changeLasts, CLIENT_SECRET_NAME } from "./signInRecords.ts";
+import { changeLasts, clientSecretName } from "./signInRecords.ts";
 import { checkSignInSettings } from "./signInService.ts";
 import type { SignInChange } from "./startSignIn.ts";
 
@@ -39,22 +39,6 @@ export const checkCanShare = Effect.fn("checkCanShare")(function* (
   return use;
 });
 
-const saveClientSecret = Effect.fn("startShared.saveClientSecret")(function* (secret: string) {
-  const secrets = yield* ServerSecretStore.ServerSecretStore;
-  yield* secrets.set(CLIENT_SECRET_NAME, new TextEncoder().encode(secret));
-});
-
-/** For a start without `--commons`, which takes this one setting from the environment. */
-export const replaceClientSecret = Effect.fn("replaceClientSecret")(function* (
-  config: ServerConfig.ServerConfig["Service"],
-  secret: string,
-) {
-  yield* ServerOwnership.holdServerOwnershipLock(config.serverRuntimeStatePath);
-  yield* saveClientSecret(secret).pipe(
-    Effect.provide(ServerSecretStore.layer.pipe(Layer.provide(ServerConfig.layer(config)))),
-  );
-}, Effect.scoped);
-
 /** For `t3 serve --commons`, before the server starts: a refusal ends the command with its reason. */
 export const startShared = Effect.fn("startShared")(function* (
   config: ServerConfig.ServerConfig["Service"],
@@ -75,7 +59,10 @@ export const startShared = Effect.fn("startShared")(function* (
   const { owner, allowed } = yield* Effect.try({
     try: () => ({
       owner:
-        options.owner === undefined || options.signIn?.ownerEmail !== undefined
+        // Once the owner is known, one left over from an earlier start means nothing.
+        options.owner === undefined ||
+        options.signIn?.ownerEmail !== undefined ||
+        hasOwnerGrant(config.dbPath)
           ? []
           : parseMemberKeys(options.owner),
       allowed: [...(options.allow ?? []), ...(file === undefined ? [] : decodeAllowFile(file))].map(
@@ -105,11 +92,12 @@ export const startShared = Effect.fn("startShared")(function* (
         if (reason !== null) return reason;
         yield* provision(sql, owner, allowed, signIn?.ownerEmail);
         if (signIn?.lasts !== undefined) yield* changeLasts(sql, signIn.lasts);
+        const secrets = yield* ServerSecretStore.ServerSecretStore;
         if (signIn?.secret !== undefined) {
-          yield* saveClientSecret(signIn.secret);
+          yield* secrets.set(signIn.secret.name, new TextEncoder().encode(signIn.secret.value));
         } else if (signIn?.settings !== undefined) {
-          // One that an earlier setup left here belongs to another service.
-          yield* (yield* ServerSecretStore.ServerSecretStore).remove(CLIENT_SECRET_NAME);
+          // One that an earlier setup left here.
+          yield* secrets.remove(clientSecretName(signIn.settings));
         }
         return null;
       }),
