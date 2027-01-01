@@ -69,7 +69,7 @@ Two settings decide this. You can leave both alone.
 
 **Is that the only way in?**
 
-- **With links**, `--sign-in-with-links`, is how a commons at Z3's service starts. Links, keys, T3 Connect and adding a device from a signed-in one let people in too, and whoever is in stays until you remove them. A device that was signed out offers **Sign in again**, for those with an email here, and **Use a link or code**.
+- **With links**, `--sign-in-with-links`, is how a commons at Z3's service starts. Links, keys, T3 Connect and adding a device from a signed-in one let people in too, and whoever is in stays until you remove them. A device that was signed out says **Signed out** and offers **Sign in again**, for those with an email here, and **Use a link or code**.
 - **Only by signing in**, `--sign-in-lasts 7d`. Each device signs in for itself, and again after that time. Someone who can no longer sign in at the service is out when their last sign-in ends. Choose this if people come and go.
 
 For example, a commons at Z3's service where signing in is the only way in:
@@ -89,7 +89,7 @@ At Z3's service, whoever has the mailbox is the person. If an address goes to so
 
 - **The owner needs an email too**, from `--owner email:me@example.com`, and so does everyone in `--allow`.
 - **People join with the plain `/join` link**, in a browser or in the app. Another web app, such as one you host elsewhere, cannot add the commons: open its own address instead.
-- **When a sign-in ends, its device shows Sign in again** on the environment, in open threads and above the composer. Drafts and settings stay, and a browser returns to the page it was on.
+- **When a sign-in ends, its device says Signed out and offers Sign in again** on the environment, in open threads and above the composer. Drafts and settings stay, and a browser returns to the page it was on.
 - **Pairing codes, one-time links, public keys alone, T3 Connect, guest links and invitations to single threads let nobody in.**
 - **A linked computer works while its person is signed in on any device.** After that it says **Sign in to … again**, and goes on by itself once they do, unless the link was unused for 30 days.
 - **Agents, schedules and terminals go on** when a sign-in ends.
@@ -194,7 +194,7 @@ For Git, GitHub and everything else that is not a coding agent, one login serves
 
 For GitHub you can also do without an account: ask an agent there to connect the commons to your organization's repositories. Claude, Codex and Antigravity come with a `github-commons` skill for this in a commons. It has them set up a private GitHub App that your organization owns, and you confirm it on GitHub. To change how it works, install your own skill with that name; yours is then used instead.
 
-To provision the owner without printing an administrative pairing secret, use **Copy my public key** on each owner device and pass the comma-separated identifiers to `--owner` on every start. On the web, copy the key from the bottom of the sign-in page of the commons, using the browser profile you will keep. On phones, use **Add environment**, or open a key or email invitation. To preauthorize people, repeat `--allow` or supply a JSON array of the same strings with `--allow-file`.
+To provision the owner without printing an administrative pairing secret, use **Copy my public key** on each owner device and pass the comma-separated identifiers to `--owner` on every start. On the web, open the `/join` page of the commons in the browser profile you will keep. The button is at the bottom while email sign-in is off; where it is on, it shows after an attempt to sign in did not work. On phones, use **Add environment**. To preauthorize people, repeat `--allow` or supply a JSON array of the same strings with `--allow-file`.
 
 ```sh
 t3 serve --commons --public-url https://commons.example.com \
@@ -222,7 +222,7 @@ Then choose **Share**. It is at the top of the commons's page, in **People** and
 
 1. Type or paste the email addresses, one or a whole list. Commas, spaces and new lines all separate them, and `Sam Lee <sam@example.com>` works too. People who are already here are left out, and anything that is not an address stays in the field for you to correct.
 2. Check the suggested names, which everyone here sees, and add them. If someone could not be added, they stay in the list with the reason.
-3. Choose **Copy join link** and send it to them. No email is sent. The link is the commons's `/join` URL: it is the same for everyone, keeps working, and lets in only people you added, so you can post it in a group chat.
+3. Choose **Copy join link** and send it to them. Z3 doesn’t email them. The link is the commons's `/join` URL: it is the same for everyone, keeps working, and lets in only people you added, so you can post it in a group chat.
 
 To add someone without an email address, choose **Invite someone without an email**. They get a link of their own, which works once for a day; send it privately. If email sign-in is not set up on the commons, this is the way to add everyone. If the app says that email invitations need the address people open, start the server once with its `https://` address as [`--public-url`](#set-up-the-machine), or set `T3CODE_PUBLIC_URL` for its service. A restart interrupts everyone who is working there. Under **More options** you can also require such a link in addition to the email, or pin the public keys of one person.
 
@@ -232,15 +232,17 @@ Everyone in the commons can open **Share** to see who is there and copy the join
 
 To point people who are already here to the commons or to one of its threads, choose [**Copy link**](./prompt-links.md#thread-and-environment-links) on its page or in the thread's menu instead. That link lets nobody in. Someone who is signed out signs in first and then lands on the page it names.
 
-When you get such a link, open it. If the app doesn't open by itself, a page says which commons it is and asks where you want to use it. Nothing joins until you choose:
+When you get such a link, open it. If the app doesn't open by itself, a page says which commons it is and what you need to get in. Nothing joins until you choose:
 
-- **Open the app** opens Z3 on an iPhone, iPad or Mac. The phone app shows which commons it is; tap **Join** and you are in.
+- **Continue in browser** joins right there, on any device.
+- **Open in Z3** opens the app on an iPhone, iPad or Mac; on an iPhone or iPad it comes first. The phone app shows which commons it is; tap **Join** and you are in.
 - **Get the app** gives you Z3 if you don't have it: a download on a Mac with Apple silicon, TestFlight on an iPhone or iPad. If the page offers no TestFlight button, ask the person who invited you. Then open the same link again. Looking at the page does not use it up.
-- **Use the browser instead** joins right there. On Windows, Linux and Android this is the way in.
 
-While Z3 is in private beta, the app asks you to sign in first. Choose **Continue with email** and type the code you get by email. Then the link goes on where it was. You stay signed in on that device, also offline. If no code arrives, ask the person who invited you, or use the browser instead, which asks for no such sign-in. To sign out, open **Settings → Environments**, or on a phone **Settings**, and look for **Z3 beta**. This is separate from joining, so an email invitation can ask for a second code.
+If you signed in with an email that has no invitation here, choose **Try another email**. If the page says that an invitation no longer works, ask the person who sent it for a new one.
 
-Whoever runs the machine of a commons can see what you do there and use the logins you save on it, including those of your coding agents. Join only if you trust them.
+While Z3 is in private beta, the app asks you to sign in first. Choose **Continue with email** and type the code you get by email. Then the link goes on where it was. You stay signed in on that device, also offline. If no code arrives, ask the person who invited you, or join in the browser, which asks for no such sign-in. To sign out, open **Settings → Environments**, or on a phone **Settings**, and look for **Z3 beta**. This is separate from joining, so an email invitation can ask for a second code.
+
+Everyone in a commons can see and change everything there, and use the logins saved on it, such as GitHub. You sign in to your own coding agents, but whoever runs the machine can use those logins too. Join only if you trust them.
 
 On a computer, the page also has a code to scan with your phone. You can paste the link into **Settings → Environments → Add environment** in your own T3 Code app too. If you open the phone app before the link, choose **I have an invitation** and paste it there.
 
@@ -363,7 +365,7 @@ A coding agent account is for the person who has it, so everyone uses their own.
 
 This works with Claude, Codex, Antigravity and Grok Build. The others keep one sign-in for a whole computer account, so they are not available in a commons, not even to its owner.
 
-The owner chooses which of these are turned on and how they run, for everybody. An account folder, key or variable set for a provider has no effect here, because it would sign everybody in as one person. Signing in to `claude` or `codex` outside T3 Code, for example over SSH, does not sign anyone in here either.
+The owner chooses which of these are turned on and how they run, for everybody. Until they have signed in to one, the page of a new commons also offers them to install or turn on the others. An account folder, key or variable set for a provider has no effect here, because it would sign everybody in as one person. Signing in to `claude` or `codex` outside T3 Code, for example over SSH, does not sign anyone in here either.
 
 ## Limit a command-line tool
 

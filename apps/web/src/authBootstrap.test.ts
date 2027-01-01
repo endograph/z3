@@ -402,6 +402,7 @@ describe("resolveInitialServerAuthGateState", () => {
         token: "one-time",
         url: "http://localhost/pair#token=one-time&shared=1",
         joined: false,
+        emailSignIn: false,
       },
     });
     expect(testApi.calls.browserSession).toEqual([]);

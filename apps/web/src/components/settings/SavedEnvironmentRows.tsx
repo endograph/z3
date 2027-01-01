@@ -1,4 +1,5 @@
 import { SignInAgainButton } from "../multiplayer/SignInAgain";
+import { SIGNED_OUT } from "@t3tools/client-runtime/own-sign-in";
 import { ACCESS_ENDED } from "@t3tools/client-runtime/state/thread-access";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
@@ -119,6 +120,7 @@ export function savedBackendStatus(
   if (!environment.entry.enabled && environment.connection.phase !== "unsupported")
     return { text: resolve(msg({ context: "environment switched off" })`Off`), tone: "muted" };
   const { connection } = environment;
+  if (connection.signInRequired) return { text: resolve(SIGNED_OUT), tone: "muted" };
   const error = connectionErrorText(connection, resolve);
   switch (connection.phase) {
     case "connected":
@@ -258,7 +260,10 @@ export function SavedBackendListRow({
     state: connectionState,
     relayOnly,
   } = useConnectionDiagnosis(environment);
-  const diagnosis = resumingServerUpdate || accessEnded ? null : currentDiagnosis;
+  const diagnosis =
+    resumingServerUpdate || accessEnded || environment.connection.signInRequired
+      ? null
+      : currentDiagnosis;
   const prepared = usePreparedConnection(environmentId);
   const connectedTarget = isConnected && prepared._tag === "Some" ? prepared.value.target : null;
   const mcpUrl = environmentMcpUrl({

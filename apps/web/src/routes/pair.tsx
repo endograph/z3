@@ -93,6 +93,15 @@ function PairRouteView() {
       auth={authGateState.auth}
       onAuthenticated={onAuthenticated}
       {...(authGateState.errorMessage ? { initialErrorMessage: authGateState.errorMessage } : {})}
+      {...(authGateState.commons === undefined
+        ? {}
+        : {
+            onBackToSignIn: () => {
+              // Otherwise a reload would show the form again.
+              router.history.replace("/pair");
+              setUsesCode(false);
+            },
+          })}
     />
   );
 }

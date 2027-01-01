@@ -13,7 +13,7 @@ import { T, useGT, useMessages } from "gt-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
-import { usePrimaryEnvironmentId } from "../../state/environments";
+import { usePrimaryEnvironment } from "../../state/environments";
 import { useMultiplayer, useOwnSignIn } from "../../state/multiplayer";
 import { Button } from "../ui/button";
 import {
@@ -41,9 +41,12 @@ export function AddDeviceOffer() {
 }
 
 function Offer() {
-  const environmentId = usePrimaryEnvironmentId();
+  const environment = usePrimaryEnvironment();
+  const environmentId = environment?.environmentId ?? null;
   const people = useMultiplayer(environmentId)?.people;
   if (environmentId === null || people === undefined) return null;
+  // No link can be made then, and the toast would cover the button to sign in again.
+  if (environment?.connection.signInRequired) return null;
   // The owner's own link needs a device that may manage people.
   if (people.me === OWNER_MEMBER_ID && !people.canManage) return null;
   return <OfferedDevice environmentId={environmentId} people={people} />;

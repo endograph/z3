@@ -268,6 +268,10 @@ export const notAnEmail = (texts: ReadonlyArray<string>, m: M) =>
     )}`,
   );
 
+/** Whether those just added get in through the commons's own link, which nobody sends them. */
+export const needsJoinLink = (added: AddedPeople | null): boolean =>
+  added !== null && added.links.length === 0;
+
 /** Said after adding people, above or beside the link to send. */
 export function addedPeople({ names, links }: AddedPeople, m: M) {
   const added = m(
@@ -282,7 +286,9 @@ export function addedPeople({ names, links }: AddedPeople, m: M) {
   // One link says itself whose it is.
   if (links.length === 1) return added;
   const next =
-    links.length === 0 ? msg("Now send them the link.") : msg("Send each person their own link.");
+    links.length === 0
+      ? msg("Z3 doesn’t email them, so send them the join link.")
+      : msg("Send each person their own link.");
   return `${added} ${m(next)}`;
 }
 
