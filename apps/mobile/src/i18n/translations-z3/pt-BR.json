@@ -384,6 +384,7 @@
     "f6fdf889ff55eab2": ["Outras pessoas podem escrever em ", ["source"], ". As mensagens delas podem iniciar o trabalho automaticamente e enganar seu agente para que ele use indevidamente o acesso a ", ["machine"], ". Só permita isso se confiar em todos nesse ambiente."],
     "f7f472d74614bb7c": ["Outras pessoas podem escrever em ", ["source"], ". Seu agente lerá as mensagens delas no próximo turno e poderá ser enganado para usar indevidamente o acesso a ", ["machine"], ". Só siga se confiar em todos nesse ambiente."],
     "f866ba54c717850a": "Aleatório",
+    "f86a4937b2777591": "Seguimento mútuo",
     "f987b39b36857277": "Envie o link por conta própria. Nenhum e-mail será enviado.",
     "fb14c6f48f344823": ["Você entrou, mas não foi possível vincular ", ["source"]],
     "fb5da2e7b41533ea": ["Configurar ", ["provider"]],

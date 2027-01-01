@@ -1,3 +1,4 @@
+import { ConnectionsDialogHost } from "../components/chat/FollowControls";
 import { useBroadcastMode } from "~/hooks/useBroadcastMode";
 import { reportClientError } from "~/lib/clientErrorReporting";
 import type { ServerLifecycleWelcomePayload } from "@t3tools/contracts/server";
@@ -253,6 +254,7 @@ function RootRouteBranch() {
       <SidebarBotsSyncHost />
       <ShareThreadDialogHost />
       <ShareCommonsDialogHost />
+      <ConnectionsDialogHost />
       <FollowThreadDialogHost />
       <ThreadHandoffDialogHost />
       <ThreadWorkspaceDialogHost />

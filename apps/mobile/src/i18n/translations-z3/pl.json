@@ -384,6 +384,7 @@
     "f6fdf889ff55eab2": ["Inni mogą pisać w środowisku ", ["source"], ". Ich wiadomości mogą automatycznie uruchomić pracę i nakłonić agenta do nadużycia dostępu do środowiska ", ["machine"], ". Zezwól na to tylko wtedy, gdy ufasz wszystkim osobom w tym środowisku."],
     "f7f472d74614bb7c": ["Inni mogą pisać w środowisku ", ["source"], ". Agent przeczyta ich wiadomości w następnej turze. Mogą go nakłonić do nadużycia dostępu do środowiska ", ["machine"], ". Obserwuj ten wątek tylko wtedy, gdy ufasz wszystkim osobom w tym środowisku."],
     "f866ba54c717850a": "Losowo",
+    "f86a4937b2777591": "Wzajemne obserwowanie",
     "f987b39b36857277": "Wyślij link samodzielnie. E-mail nie zostanie wysłany.",
     "fb14c6f48f344823": ["Dołączono, ale nie udało się połączyć z ", ["source"]],
     "fb5da2e7b41533ea": ["Skonfiguruj ", ["provider"]],

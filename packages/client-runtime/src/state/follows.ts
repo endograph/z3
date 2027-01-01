@@ -23,7 +23,7 @@ import * as Atom from "effect/reactivity/Atom";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { parseThreadKey, threadKey } from "./entities.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
-import { memberOf, memberThreadOf, type MultiplayerState, otherMemberOf } from "./multiplayer.ts";
+import { memberThreadOf, type MultiplayerState, otherMemberOf } from "./multiplayer.ts";
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcSubscriptionAtomFamily,
@@ -190,71 +190,206 @@ export function followRows(
   };
 }
 
-export interface FollowedThreadLine {
-  readonly key: string;
-  readonly thread: EnvironmentThreadShell | null;
-  readonly title: string | undefined;
-  readonly owner: string | undefined;
-  readonly environment: string | undefined;
+/** Keep each mutual connection in one place. Pending requests still need their own controls. */
+export function groupConnections(rows: ThreadFollowRows) {
+  const current = (row: FollowRow) =>
+    row.follow.status === "active" || row.follow.status === "unreachable";
+  const incoming = new Set(rows.followedBy.filter(current).map((row) => threadKey(row.other)));
+  const joined = rows.follows.filter((row) => current(row) && incoming.has(threadKey(row.other)));
+  const mutual = new Set(joined.map((row) => threadKey(row.other)));
+  return {
+    joined,
+    follows: rows.follows.filter((row) => !mutual.has(threadKey(row.other))),
+    followedBy: rows.followedBy.filter((row) => !mutual.has(threadKey(row.other))),
+  };
 }
 
-const NO_LINES: readonly FollowedThreadLine[] = [];
-const noLines = Atom.make(NO_LINES);
+export type ConnectionKind = keyof ReturnType<typeof groupConnections>;
 
-/** Index outgoing follows once per environment. List rows only need summaries, never transcripts. */
-export function createFollowedThreadLines(input: {
-  readonly graphAtom: (id: EnvironmentId) => Atom.Atom<FollowGraph | null>;
-  readonly multiplayerAtom: (id: EnvironmentId) => Atom.Atom<MultiplayerState | null>;
-  readonly threadShellAtom: (ref: ScopedThreadRef) => Atom.Atom<EnvironmentThreadShell | null>;
-}) {
-  const byThread = Atom.family((id: EnvironmentId) =>
-    Atom.make((get) => {
-      const index = new Map<ThreadId, ThreadFollowState[]>();
-      for (const follow of get(input.graphAtom(id))?.follows ?? []) {
-        if (follow.status !== "active" && follow.status !== "unreachable") continue;
-        const previous = index.get(follow.threadId);
-        if (previous) previous.push(follow);
-        else index.set(follow.threadId, [follow]);
-      }
-      return index;
-    }),
+type Neighborhood = ReadonlyMap<string, ReadonlyMap<string, ConnectionKind>>;
+
+/** Inspect only edges touching a direct neighbor. The limit applies to distinct outer
+ * threads, never to links within the first ring or the reverse side of a mutual follow. */
+function neighborhood(
+  ref: ScopedThreadRef,
+  rows: ThreadFollowRows,
+  graphs: ReadonlyMap<EnvironmentId, FollowGraph>,
+): Neighborhood {
+  const center = threadKey(ref);
+  const peers = new Map<string, Map<string, ConnectionKind>>();
+  for (const row of [...rows.follows, ...rows.followedBy])
+    peers.set(threadKey(row.other), new Map());
+  const add = (from: string, to: string, kind: ConnectionKind) => {
+    const edges = peers.get(from);
+    if (!edges || to === center || from === to) return;
+    const previous = edges.get(to);
+    edges.set(to, previous && previous !== kind ? "joined" : kind);
+  };
+  for (const [environmentId, graph] of graphs) {
+    for (const follow of graph.follows) {
+      if (follow.status !== "active" && follow.status !== "unreachable") continue;
+      const a = threadKey({ environmentId, threadId: follow.threadId });
+      const b = threadKey({
+        environmentId: follow.sourceEnvironmentId ?? environmentId,
+        threadId: follow.sourceThreadId,
+      });
+      add(a, b, "follows");
+      add(b, a, "followedBy");
+    }
+  }
+  return peers;
+}
+
+function arrowTransforms(kind: ConnectionKind, x: number, y: number, angle: number) {
+  return (kind === "joined" ? [0, 180] : [kind === "follows" ? 0 : 180]).map(
+    (turn) =>
+      `translate(${x} ${y}) rotate(${angle + turn}) translate(${kind === "joined" ? 5 : 0} 0)`,
   );
-  const lines = Atom.family((key: string) => {
-    const { environmentId, threadId } = parseThreadKey(key);
-    return Atom.make((get): readonly FollowedThreadLine[] => {
-      const outgoing = get(byThread(environmentId)).get(threadId);
-      if (!outgoing) return NO_LINES;
-      return outgoing.map((follow) => {
-        const ref = {
-          environmentId: follow.sourceEnvironmentId ?? environmentId,
-          threadId: follow.sourceThreadId,
-        };
-        const thread = get(input.threadShellAtom(ref));
-        const state = thread && get(input.multiplayerAtom(ref.environmentId));
-        const owner = state
-          ? memberOf(state, memberThreadOf(state, ref.threadId).memberId)?.name
-          : undefined;
-        return {
-          key: threadKey(ref),
-          thread,
-          title: thread?.title || follow.title,
-          owner,
-          environment: follow.environment,
-        };
+}
+
+function outerConnections(
+  nodes: readonly { x: number; y: number; row: FollowRow }[],
+  nearby: Neighborhood,
+  centerX: number,
+  centerY: number,
+) {
+  const byKey = new Map(nodes.map((node) => [threadKey(node.row.other), node]));
+  const bridges: { key: string; kind: ConnectionKind; path: string; arrows: string[] }[] = [];
+  const satellites: {
+    key: string;
+    ref: ScopedThreadRef;
+    x: number;
+    y: number;
+    path: string;
+    arrows: string[];
+  }[] = [];
+  for (const [key, node] of byKey) {
+    const { x, y } = node;
+    const outer = [];
+    for (const [target, kind] of nearby.get(key) ?? []) {
+      const peer = byKey.get(target);
+      if (!peer) {
+        if (outer.length < 5) outer.push({ target, kind });
+        continue;
+      }
+      if (key >= target) continue;
+      // Bend sibling edges around the focal card. The tangent halfway along a quadratic
+      // is parallel to the chord, including for reciprocal arrows.
+      const dx = peer.x - x,
+        dy = peer.y - y;
+      const mx = x + dx / 2,
+        my = y + dy / 2;
+      const vertical = Math.abs(dx) < Math.abs(dy);
+      // Keep opposite diagonals on different sides and stay inside a phone viewport.
+      const side = Math.sign(mx - centerX) || (dx * dy < 0 ? -1 : 1);
+      const ax = vertical ? mx + side * (Math.abs(mx - centerX) < 80 ? 98 : 36) : mx;
+      const ay = vertical
+        ? my
+        : my + (my < centerY ? -1 : 1) * (Math.abs(my - centerY) < 36 ? 62 : 20);
+      bridges.push({
+        key: JSON.stringify([key, target]),
+        kind,
+        path: `M${x} ${y}Q${2 * ax - mx} ${2 * ay - my} ${peer.x} ${peer.y}`,
+        arrows: arrowTransforms(kind, ax, ay, (Math.atan2(dy, dx) * 180) / Math.PI),
+      });
+    }
+    outer.forEach(({ target, kind }, i) => {
+      const dx = (i - (outer.length - 1) / 2) * 27;
+      const dy = (y < centerY ? -1 : 1) * (60 - Math.abs(dx) * 0.13);
+      satellites.push({
+        key: JSON.stringify([key, target]),
+        ref: parseThreadKey(target),
+        x: x + dx,
+        y: y + dy,
+        path: `M${x} ${y}l${dx} ${dy}`,
+        arrows: arrowTransforms(
+          kind,
+          x + dx * 0.73,
+          y + dy * 0.73,
+          (Math.atan2(dy, dx) * 180) / Math.PI,
+        ),
       });
     });
-  });
-  return (ref: ScopedThreadRef | null) => (ref ? lines(threadKey(ref)) : noLines);
+  }
+  return { bridges, satellites };
 }
 
-export function followedThreadLabel(line: FollowedThreadLine, untitled: string) {
-  return [
-    line.owner && "@" + line.owner.replace(/^@+/, ""),
-    line.title || untitled,
-    line.environment,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+/** Positions in a shared SVG view box. Native and web place real thread links over the edges. */
+export function connectionLayout(
+  groups: ReturnType<typeof groupConnections>,
+  compact: boolean,
+  nearby: Neighborhood = new Map(),
+) {
+  const width = compact ? 340 : 620;
+  const nodeWidth = compact ? 140 : 166;
+  const centerX = width / 2;
+  const peers = (["joined", "followedBy", "follows"] as const).flatMap((kind) =>
+    groups[kind].map((row) => ({ kind, row })),
+  );
+  const count = peers.length;
+  const vertical = compact && count > 1;
+  const top = !vertical && count >= 3 && count <= 6 && count % 2 === 1;
+  const sideCount = Math.ceil((count - Number(top)) / 2);
+  const bands = Math.max(2, Math.ceil(count / 2));
+  const height = vertical ? 152 + bands * 108 : Math.max(top ? 354 : 214, sideCount * 108 + 50);
+  const centerY = vertical ? 76 + Math.ceil(bands / 2) * 108 : height / 2;
+  const nodes = peers.map(({ row, kind }, index) => {
+    let x: number;
+    let y: number;
+    let bend = "";
+    let startX = centerX;
+    if (vertical) {
+      // Route additional rows down the central aisle, clear of the nearer labels.
+      const above = index % 4 < 2;
+      const solo = index % 2 === 0 && index === count - 1;
+      x = solo && index < 4 ? centerX : index % 2 === 0 ? 80 : width - 80;
+      y = centerY + (above ? -1 : 1) * (105 + Math.floor(index / 4) * 108);
+      if (index >= 4) bend = `V${y}`;
+      if (count === 2) {
+        x = centerX;
+        y = centerY + (index === 0 ? -105 : 105);
+      }
+    } else if (top && index === 0) {
+      x = centerX;
+      y = 76;
+    } else {
+      const i = index - Number(top);
+      const left = i % 2 === 0;
+      const rows = left ? sideCount : Math.floor((count - Number(top)) / 2);
+      x = left ? nodeWidth / 2 + 7 : width - nodeWidth / 2 - 7;
+      y = centerY + (Math.floor(i / 2) - (rows - 1) / 2) * 108 + (top ? 54 : 0);
+      if (count > 6) {
+        startX = centerX + (left ? -100 : 100);
+        bend = `H${startX}V${y}`;
+      }
+    }
+    const originX = count === 1 ? width - x : centerX;
+    const startY = bend ? y : centerY;
+    if (count === 1) startX = originX;
+    const arrowX = bend
+      ? (startX + x + (Math.sign(startX - x) * nodeWidth) / 2) / 2
+      : (originX + x) / 2;
+    const angle = (Math.atan2(y - startY, x - startX) * 180) / Math.PI;
+    const arrows = arrowTransforms(kind, arrowX, (startY + y) / 2, angle);
+    return {
+      row,
+      kind,
+      key: `${kind}:${threadKey(row.other)}`,
+      x,
+      y,
+      arrows,
+      path: `M${originX} ${centerY}${bend}L${x} ${y}`,
+    };
+  });
+  return {
+    width,
+    height,
+    nodeWidth,
+    centerX: count === 1 ? width - nodeWidth / 2 - 7 : centerX,
+    centerY,
+    nodes,
+    ...outerConnections(nodes, nearby, centerX, centerY),
+  };
 }
 
 /** Until when the budget holds automatic turns back: null for as long as it stays as it is. */
@@ -688,7 +823,25 @@ export function createFollowReachAtoms(input: {
   /** The environments one links to. */
   readonly linksAtom: (environmentId: EnvironmentId) => Atom.Atom<ReadonlyArray<EnvironmentId>>;
 }) {
-  const rowsAtomFamily = Atom.family((key: string) => {
+  // Index both ends once so scrolling the sidebar never scans the graph per row.
+  const connected = Atom.make((get) => {
+    const keys = new Set<string>();
+    for (const environmentId of get(input.connectedEnvironmentIdsAtom)) {
+      for (const follow of get(input.graphAtom(environmentId))?.follows ?? []) {
+        if (follow.status === "deleted" || follow.status === "unlinked") continue;
+        keys.add(threadKey({ environmentId, threadId: follow.threadId }));
+        keys.add(
+          threadKey({
+            environmentId: follow.sourceEnvironmentId ?? environmentId,
+            threadId: follow.sourceThreadId,
+          }),
+        );
+      }
+    }
+    return keys;
+  });
+  const hasConnections = Atom.family((key: string) => Atom.make((get) => get(connected).has(key)));
+  const graphsAtom = Atom.family((key: string) => {
     const ref = parseThreadKey(key);
     return Atom.make((get) => {
       const graphs = new Map<EnvironmentId, FollowGraph>();
@@ -696,9 +849,23 @@ export function createFollowReachAtoms(input: {
         const graph = get(input.graphAtom(id));
         if (graph !== null) graphs.set(id, graph);
       }
-      return graphs.size === 0 ? null : followRows(ref, graphs);
+      return graphs;
+    });
+  });
+  const rowsAtomFamily = Atom.family((key: string) => {
+    return Atom.make((get) => {
+      const graphs = get(graphsAtom(key));
+      return graphs.size === 0 ? null : followRows(parseThreadKey(key), graphs);
     }).pipe(Atom.withLabel(`environment-thread-follow-rows:${key}`));
   });
+  const neighborhoodAtom = Atom.family((key: string) =>
+    Atom.make((get) => {
+      const rows = get(rowsAtomFamily(key));
+      return rows
+        ? neighborhood(parseThreadKey(key), rows, get(graphsAtom(key)))
+        : new Map<string, ReadonlyMap<string, ConnectionKind>>();
+    }),
+  );
   const environmentsAtomFamily = Atom.family((key: string) => {
     const [direction, threadKey] = JSON.parse(key) as [FollowDirection, string];
     return Atom.make((get) =>
@@ -710,6 +877,8 @@ export function createFollowReachAtoms(input: {
     ).pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-follow-reach:${key}`));
   });
   return {
+    neighborhoodAtom: (ref: ScopedThreadRef) => neighborhoodAtom(threadKey(ref)),
+    hasConnectionsAtom: (ref: ScopedThreadRef) => hasConnections(threadKey(ref)),
     /** Null while loading and where threads cannot follow each other. */
     rowsAtom: (ref: ScopedThreadRef) => rowsAtomFamily(threadKey(ref)),
     environmentsAtom: (ref: ScopedThreadRef, direction: FollowDirection) =>

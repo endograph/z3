@@ -1,7 +1,4 @@
-import {
-  followedThreadLabel,
-  type FollowedThreadLine,
-} from "@t3tools/client-runtime/state/follows";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SHARED_THREAD } from "@t3tools/client-runtime/state/thread-access";
 import { watchingLabel, threadByline } from "@t3tools/client-runtime/state/thread-watches";
 import { useIsInvited, useOtherPersonsThread } from "~/state/multiplayer";
@@ -10,11 +7,11 @@ import { useIsMarkedShared } from "~/state/threadSharing";
 import { useAtomValue } from "@effect/atom-react";
 import { MemberPill } from "../multiplayer/MemberProfile";
 import { SharedThreadMark } from "../multiplayer/SharedThreadMark";
-import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import { EyeIcon, Link2Icon } from "lucide-react";
+import { EyeIcon } from "lucide-react";
 import { msg, useGT, useMessages } from "gt-react";
-import { followedThreadLines } from "../../state/threads";
+import { connectionsDialog, hasConnectionsAtom } from "../../state/threadFollows";
 import type { SidebarThreadSummary } from "../../types";
 import { useThreadAvatar } from "../../threadAvatars";
 
@@ -66,54 +63,43 @@ export function useRowIdentity(
   };
 }
 
-export function FollowedThreadLines({
-  lines,
-  open,
-}: {
-  lines: readonly FollowedThreadLine[];
-  open: (ref: ScopedThreadRef) => void;
-}) {
+export function ConnectionsButton({ threadRef }: { threadRef: ScopedThreadRef }) {
   const gt = useGT();
+  const connected = useAtomValue(hasConnectionsAtom(threadRef));
+  if (!connected) return null;
   return (
-    <div role="group" aria-label={gt`Followed threads`}>
-      {lines.map((line) => {
-        const target = line.thread;
-        return (
-          <button
-            key={line.key}
-            type="button"
-            disabled={!target}
-            className="flex h-6 w-full items-center gap-1.5 rounded-md ps-7 pe-2 text-start text-xs text-muted-foreground enabled:hover:bg-accent enabled:hover:text-foreground disabled:opacity-60"
-            onClick={() => target && open(scopeThreadRef(target.environmentId, target.id))}
-          >
-            <Link2Icon className="size-3.5 shrink-0" aria-hidden />
-            <span dir="auto" className="truncate">
-              {followedThreadLabel(line, gt`Untitled thread`)}
-            </span>
-            {target ? (
-              <FollowedThreadSharedMark
-                threadRef={scopeThreadRef(target.environmentId, target.id)}
-              />
-            ) : null}
-          </button>
-        );
-      })}
-    </div>
+    <SharedTooltipTrigger
+      label={gt`Connections`}
+      render={
+        <button
+          type="button"
+          aria-label={gt`Connections`}
+          aria-haspopup="dialog"
+          className="relative z-10 -m-0.5 shrink-0 rounded p-0.5 text-secondary-label hover:bg-accent hover:text-foreground"
+          onPointerDown={(event) => event.stopPropagation()}
+          onKeyDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            connectionsDialog.open(threadRef);
+          }}
+        />
+      }
+    >
+      <svg
+        aria-hidden
+        width="15"
+        height="15"
+        viewBox="0 0 24 24"
+        stroke="currentColor"
+        strokeWidth="2"
+        fill="currentColor"
+      >
+        <path d="M12 4V9M4 18L9.4 13.5M20 18L14.6 13.5" fill="none" />
+        <circle cx="12" cy="3.5" r="1.7" />
+        <circle cx="4" cy="18" r="1.7" />
+        <circle cx="20" cy="18" r="1.7" />
+        <circle cx="12" cy="12" r="3" fill="none" />
+      </svg>
+    </SharedTooltipTrigger>
   );
-}
-
-function FollowedThreadSharedMark({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
-  return useIsMarkedShared(threadRef) ? <SharedThreadMark className="ms-auto" /> : null;
-}
-
-export function useFollowedRows(
-  threadRef: ScopedThreadRef | null,
-  onThreadActivate: (ref: ScopedThreadRef) => void,
-) {
-  const links = useAtomValue(followedThreadLines(threadRef));
-  const linkedRows = links.length ? (
-    <FollowedThreadLines lines={links} open={onThreadActivate} />
-  ) : null;
-
-  return { linkedRows, linkCount: links.length };
 }
