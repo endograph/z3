@@ -163,7 +163,7 @@ export function threadTitleActions(thread: EnvironmentThreadShell, now: string) 
 }
 
 // The first mobile menu item is also the right-swipe action.
-function mobilePresets(now: Date, settings: SnoozeMenuSettings | undefined, resolve: M) {
+export function mobilePresets(now: Date, settings: SnoozeMenuSettings | undefined, resolve: M) {
   const shown = resolveSnoozePresets(now, settings, resolve);
   const random = shown.find((preset) => preset.id === RANDOM_SNOOZE_ID);
   return random ? [random, ...shown.filter((preset) => preset !== random)] : shown;
