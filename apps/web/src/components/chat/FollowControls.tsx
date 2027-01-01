@@ -1,4 +1,14 @@
+import { useAtomValue } from "@effect/atom-react";
 import {
+  Dialog,
+  DialogPanel,
+  DialogPopup,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "../ui/dialog";
+import {
+  groupConnections,
   actingNeedsAcceptance,
   type FollowRow,
   followPause,
@@ -26,6 +36,7 @@ import { useThreadShell } from "~/state/entities";
 import { useEnvironmentLabel } from "~/state/environments";
 import { useMultiplayer, useOtherPersonsThread } from "~/state/multiplayer";
 import {
+  connectionsDialog,
   followThreadDialog,
   useFollowCommands,
   useFollowBudget,
@@ -44,14 +55,33 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Switch } from "../ui/switch";
 import { AcceptFollowDialog } from "./AcceptFollowDialog";
 
+export function ConnectionsDialogHost() {
+  const request = useAtomValue(connectionsDialog.atom);
+  if (!request) return null;
+  return (
+    <FollowControls
+      key={request.id}
+      threadRef={request.threadRef}
+      closeDialog={() => connectionsDialog.close(request)}
+    />
+  );
+}
+
 /** Whose thread this is, what it follows and what follows it. */
-export function FollowControls({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+export function FollowControls({
+  threadRef,
+  closeDialog,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  closeDialog?: () => void;
+}) {
   const gt = useGT();
   const rows = useThreadFollows(threadRef);
   const otherPerson = useOtherPersonsThread(threadRef);
   const environment = useEnvironmentLabel(threadRef.environmentId);
   const nowMs = Date.parse(`${useNowMinute()}:00Z`);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(Boolean(closeDialog));
+  const close = closeDialog ?? (() => setOpen(false));
   const [review, setReview] = useState<FollowRow | null>(null);
   const follows = rows?.follows ?? [];
   const followedBy = rows?.followedBy ?? [];
@@ -63,7 +93,8 @@ export function FollowControls({ threadRef }: { readonly threadRef: ScopedThread
   const spendsBudget = isMine && follows.some(({ follow }) => startsWork(follow));
   const view = useFollowBudget(spendsBudget ? threadRef : null, open);
   const pause = followPause(view, nowMs);
-  if (otherPerson === null && count === 0) return null;
+  if (!closeDialog && otherPerson === null && count === 0) return null;
+  const groups = groupConnections({ follows, followedBy });
   const list = (label: string, listed: ReadonlyArray<FollowRow>, isSource: boolean) =>
     listed.length === 0 ? null : (
       <section aria-label={label} className="flex flex-col">
@@ -75,7 +106,7 @@ export function FollowControls({ threadRef }: { readonly threadRef: ScopedThread
               row={row}
               here={threadRef.environmentId}
               isSource={isSource}
-              onOpen={() => setOpen(false)}
+              onOpen={close}
               onReview={(act) => {
                 setOpen(false);
                 setReview({ ...row, follow: { ...row.follow, act } });
@@ -85,6 +116,72 @@ export function FollowControls({ threadRef }: { readonly threadRef: ScopedThread
         </ul>
       </section>
     );
+  const content = (
+    <div className="flex flex-col gap-2">
+      {otherPerson === null ? null : (
+        <p className="flex items-center gap-2 px-2 py-1 text-sm">
+          <MemberAvatar member={otherPerson} />
+          <span className="min-w-0 truncate">{gt`${{ name: otherPerson.name }}'s thread`}</span>
+          {otherPerson.removed ? (
+            <span className="text-xs text-muted-foreground">
+              <T>Removed</T>
+            </span>
+          ) : null}
+        </p>
+      )}
+      {rows === null ? null : (
+        <>
+          {list(gt`Joined`, groups.joined, true)}
+          {list(
+            gt({ context: "heading above the threads this thread follows" })`Follows`,
+            groups.follows,
+            true,
+          )}
+          {view.budget !== null ? (
+            <FollowBudget threadRef={threadRef} budget={view.budget} nowMs={nowMs} />
+          ) : null}
+          {list(
+            gt({ context: "heading above the threads that follow this one" })`Followed by`,
+            groups.followedBy,
+            false,
+          )}
+          <Button
+            size="sm"
+            variant="ghost-muted"
+            onClick={() => {
+              close();
+              followThreadDialog.open(threadRef);
+            }}
+          >
+            <T>Follow a thread…</T>
+          </Button>
+        </>
+      )}
+    </div>
+  );
+  if (closeDialog) {
+    if (review) return <ReviewFollow row={review} onClose={closeDialog} />;
+    return (
+      <Dialog
+        open
+        onOpenChange={(value) => {
+          if (!value) closeDialog();
+        }}
+      >
+        <DialogPopup className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              <T>Connections</T>
+            </DialogTitle>
+            <DialogDescription>
+              <ConnectionTitle threadRef={threadRef} />
+            </DialogDescription>
+          </DialogHeader>
+          <DialogPanel>{content}</DialogPanel>
+        </DialogPopup>
+      </Dialog>
+    );
+  }
   return (
     <div className="flex shrink-0 items-center gap-1">
       {otherPerson === null ? null : (
@@ -141,48 +238,7 @@ export function FollowControls({ threadRef }: { readonly threadRef: ScopedThread
           )}
         </PopoverTrigger>
         <PopoverPopup align="end" width="md" padding="compact">
-          <div className="flex flex-col gap-2">
-            {otherPerson === null ? null : (
-              <p className="flex items-center gap-2 px-2 py-1 text-sm">
-                <MemberAvatar member={otherPerson} />
-                <span className="min-w-0 truncate">
-                  {gt`${{ name: otherPerson.name }}'s thread`}
-                </span>
-                {otherPerson.removed ? (
-                  <span className="text-xs text-muted-foreground">
-                    <T>Removed</T>
-                  </span>
-                ) : null}
-              </p>
-            )}
-            {rows === null ? null : (
-              <>
-                {list(
-                  gt({ context: "heading above the threads this thread follows" })`Follows`,
-                  follows,
-                  true,
-                )}
-                {view.budget !== null ? (
-                  <FollowBudget threadRef={threadRef} budget={view.budget} nowMs={nowMs} />
-                ) : null}
-                {list(
-                  gt({ context: "heading above the threads that follow this one" })`Followed by`,
-                  followedBy,
-                  false,
-                )}
-                <Button
-                  size="sm"
-                  variant="ghost-muted"
-                  onClick={() => {
-                    setOpen(false);
-                    followThreadDialog.open(threadRef);
-                  }}
-                >
-                  <T>Follow a thread…</T>
-                </Button>
-              </>
-            )}
-          </div>
+          {content}
         </PopoverPopup>
       </Popover>
       {review === null ? null : <ReviewFollow row={review} onClose={() => setReview(null)} />}
@@ -470,4 +526,9 @@ function FollowBudget({
       ) : null}
     </section>
   );
+}
+
+function ConnectionTitle({ threadRef }: { threadRef: ScopedThreadRef }) {
+  const gt = useGT();
+  return useThreadShell(threadRef)?.title || gt`Untitled thread`;
 }

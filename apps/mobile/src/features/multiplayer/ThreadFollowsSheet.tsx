@@ -3,6 +3,7 @@ import { LegendList } from "@legendapp/list/react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { type StaticScreenProps, useNavigation } from "@react-navigation/native";
 import {
+  groupConnections,
   actingNeedsAcceptance,
   followNeedsAcceptance,
   followPause,
@@ -28,7 +29,8 @@ import {
 import * as Schema from "effect/Schema";
 import { T, useGT, useMessages, Var } from "gt-react-native";
 import { useState } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
+import { useOpenThread } from "../threads/thread-inspector-navigation";
 
 import { AppText, AppTextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
@@ -110,7 +112,9 @@ function Relationship({ row, outgoing }: { row: FollowRow; outgoing: boolean }) 
   const gt = useGT();
   const { environmentId, follow, other } = row;
   const { threadId, sourceThreadId, sourceEnvironmentId, status } = follow;
-  const title = useQuietThreadShell(other)?.title || row.title || gt`Untitled thread`;
+  const openThread = useOpenThread();
+  const shell = useQuietThreadShell(other);
+  const title = shell?.title || row.title || gt`Untitled thread`;
   const { busy, change, identities } = useChangeFollow(row.environment);
   const label =
     identities.find((entry) => entry.environmentId === other.environmentId)?.label ??
@@ -145,12 +149,17 @@ function Relationship({ row, outgoing }: { row: FollowRow; outgoing: boolean }) 
   return (
     <View className="px-4 py-2">
       <View className="flex-row items-center">
-        <View className="flex-1 py-1">
+        <Pressable
+          accessibilityRole="link"
+          disabled={!shell}
+          onPress={() => openThread(other)}
+          className="flex-1 py-1 active:opacity-60"
+        >
           <AppText className="font-t3-medium text-foreground">{title}</AppText>
           <AppText textRole="footnote" className="text-foreground-muted">
             {[person?.name, label, outgoing && problem].filter(Boolean).join(" · ")}
           </AppText>
-        </View>
+        </Pressable>
         {canEdit ? (
           <IconButton
             icon="xmark.circle"
@@ -445,14 +454,17 @@ export function ThreadFollowsSheet({ route }: StaticScreenProps<ScopedThreadRef>
         onClose={back}
       />
     );
-  const group = (outgoing: boolean, items: readonly FollowRow[], add: boolean) =>
+  const groups = rows && groupConnections(rows);
+  const group = (outgoing: boolean, items: readonly FollowRow[], add: boolean, joined = false) =>
     items.length || add ? (
       <ListSection
         separated
         title={
-          outgoing
-            ? gt({ context: "heading above the threads this thread follows" })`Follows`
-            : gt({ context: "heading above the threads that follow this one" })`Followed by`
+          joined
+            ? gt`Joined`
+            : outgoing
+              ? gt({ context: "heading above the threads this thread follows" })`Follows`
+              : gt({ context: "heading above the threads that follow this one" })`Followed by`
         }
       >
         {items.map((row) => (
@@ -474,14 +486,10 @@ export function ThreadFollowsSheet({ route }: StaticScreenProps<ScopedThreadRef>
   return (
     <FitSheet
       header={
-        <SheetHeader
-          title={gt`Followed threads`}
-          subtitle={title}
-          onClose={() => navigation.goBack()}
-        />
+        <SheetHeader title={gt`Connections`} subtitle={title} onClose={() => navigation.goBack()} />
       }
     >
-      {rows === null ? (
+      {!rows || !groups ? (
         <AppText>{gt`Loading…`}</AppText>
       ) : (
         <>
@@ -491,7 +499,8 @@ export function ThreadFollowsSheet({ route }: StaticScreenProps<ScopedThreadRef>
           !(mine && canEdit && ownGraph !== null) ? (
             <AppText className="text-foreground-muted">{gt`No followed threads`}</AppText>
           ) : null}
-          {group(true, rows.follows, mine && canEdit && ownGraph !== null)}
+          {group(true, groups.joined, false, true)}
+          {group(true, groups.follows, mine && canEdit && ownGraph !== null)}
           {budget && canBudget ? (
             <ListSection title={gt`Started by news in 24 hours`}>
               <ListActionRow
@@ -514,7 +523,7 @@ export function ThreadFollowsSheet({ route }: StaticScreenProps<ScopedThreadRef>
               )}
             </AppText>
           ) : null}
-          {group(false, rows.followedBy, canReceive)}
+          {group(false, groups.followedBy, canReceive)}
         </>
       )}
     </FitSheet>

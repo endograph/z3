@@ -124,3 +124,6 @@ export function useFollowCommands(environmentId: EnvironmentId) {
 }
 
 export const followThreadDialog = createThreadDialog("thread-follows:dialog-thread");
+
+export const hasConnectionsAtom = reach.hasConnectionsAtom;
+export const connectionsDialog = createThreadDialog("thread-connections");

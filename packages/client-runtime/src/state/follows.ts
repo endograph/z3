@@ -23,7 +23,7 @@ import * as Atom from "effect/reactivity/Atom";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { parseThreadKey, threadKey } from "./entities.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
-import { memberOf, memberThreadOf, type MultiplayerState, otherMemberOf } from "./multiplayer.ts";
+import { memberThreadOf, type MultiplayerState, otherMemberOf } from "./multiplayer.ts";
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcSubscriptionAtomFamily,
@@ -190,71 +190,18 @@ export function followRows(
   };
 }
 
-export interface FollowedThreadLine {
-  readonly key: string;
-  readonly thread: EnvironmentThreadShell | null;
-  readonly title: string | undefined;
-  readonly owner: string | undefined;
-  readonly environment: string | undefined;
-}
-
-const NO_LINES: readonly FollowedThreadLine[] = [];
-const noLines = Atom.make(NO_LINES);
-
-/** Index outgoing follows once per environment. List rows only need summaries, never transcripts. */
-export function createFollowedThreadLines(input: {
-  readonly graphAtom: (id: EnvironmentId) => Atom.Atom<FollowGraph | null>;
-  readonly multiplayerAtom: (id: EnvironmentId) => Atom.Atom<MultiplayerState | null>;
-  readonly threadShellAtom: (ref: ScopedThreadRef) => Atom.Atom<EnvironmentThreadShell | null>;
-}) {
-  const byThread = Atom.family((id: EnvironmentId) =>
-    Atom.make((get) => {
-      const index = new Map<ThreadId, ThreadFollowState[]>();
-      for (const follow of get(input.graphAtom(id))?.follows ?? []) {
-        if (follow.status !== "active" && follow.status !== "unreachable") continue;
-        const previous = index.get(follow.threadId);
-        if (previous) previous.push(follow);
-        else index.set(follow.threadId, [follow]);
-      }
-      return index;
-    }),
-  );
-  const lines = Atom.family((key: string) => {
-    const { environmentId, threadId } = parseThreadKey(key);
-    return Atom.make((get): readonly FollowedThreadLine[] => {
-      const outgoing = get(byThread(environmentId)).get(threadId);
-      if (!outgoing) return NO_LINES;
-      return outgoing.map((follow) => {
-        const ref = {
-          environmentId: follow.sourceEnvironmentId ?? environmentId,
-          threadId: follow.sourceThreadId,
-        };
-        const thread = get(input.threadShellAtom(ref));
-        const state = thread && get(input.multiplayerAtom(ref.environmentId));
-        const owner = state
-          ? memberOf(state, memberThreadOf(state, ref.threadId).memberId)?.name
-          : undefined;
-        return {
-          key: threadKey(ref),
-          thread,
-          title: thread?.title || follow.title,
-          owner,
-          environment: follow.environment,
-        };
-      });
-    });
-  });
-  return (ref: ScopedThreadRef | null) => (ref ? lines(threadKey(ref)) : noLines);
-}
-
-export function followedThreadLabel(line: FollowedThreadLine, untitled: string) {
-  return [
-    line.owner && "@" + line.owner.replace(/^@+/, ""),
-    line.title || untitled,
-    line.environment,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+/** Keep each mutual connection in one place. Pending requests still need their own controls. */
+export function groupConnections(rows: ThreadFollowRows) {
+  const current = (row: FollowRow) =>
+    row.follow.status === "active" || row.follow.status === "unreachable";
+  const incoming = new Set(rows.followedBy.filter(current).map((row) => threadKey(row.other)));
+  const joined = rows.follows.filter((row) => current(row) && incoming.has(threadKey(row.other)));
+  const mutual = new Set(joined.map((row) => threadKey(row.other)));
+  return {
+    joined,
+    follows: rows.follows.filter((row) => !mutual.has(threadKey(row.other))),
+    followedBy: rows.followedBy.filter((row) => !mutual.has(threadKey(row.other))),
+  };
 }
 
 /** Until when the budget holds automatic turns back: null for as long as it stays as it is. */
@@ -688,6 +635,24 @@ export function createFollowReachAtoms(input: {
   /** The environments one links to. */
   readonly linksAtom: (environmentId: EnvironmentId) => Atom.Atom<ReadonlyArray<EnvironmentId>>;
 }) {
+  // Index both ends once so scrolling the sidebar never scans the graph per row.
+  const connected = Atom.make((get) => {
+    const keys = new Set<string>();
+    for (const environmentId of get(input.connectedEnvironmentIdsAtom)) {
+      for (const follow of get(input.graphAtom(environmentId))?.follows ?? []) {
+        if (follow.status === "deleted" || follow.status === "unlinked") continue;
+        keys.add(threadKey({ environmentId, threadId: follow.threadId }));
+        keys.add(
+          threadKey({
+            environmentId: follow.sourceEnvironmentId ?? environmentId,
+            threadId: follow.sourceThreadId,
+          }),
+        );
+      }
+    }
+    return keys;
+  });
+  const hasConnections = Atom.family((key: string) => Atom.make((get) => get(connected).has(key)));
   const rowsAtomFamily = Atom.family((key: string) => {
     const ref = parseThreadKey(key);
     return Atom.make((get) => {
@@ -710,6 +675,7 @@ export function createFollowReachAtoms(input: {
     ).pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-follow-reach:${key}`));
   });
   return {
+    hasConnectionsAtom: (ref: ScopedThreadRef) => hasConnections(threadKey(ref)),
     /** Null while loading and where threads cannot follow each other. */
     rowsAtom: (ref: ScopedThreadRef) => rowsAtomFamily(threadKey(ref)),
     environmentsAtom: (ref: ScopedThreadRef, direction: FollowDirection) =>
