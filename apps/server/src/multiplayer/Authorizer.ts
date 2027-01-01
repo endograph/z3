@@ -94,11 +94,14 @@ const isSecureUrl = (value: string) => {
   );
 };
 
-/** Why `--sign-in` cannot take this address, or undefined. */
+/** Why a commons cannot use this address for its sign-in service, or undefined. */
 export const issuerProblem = (issuer: string) =>
   isSecureUrl(issuer) && !issuer.includes("?")
     ? undefined
-    : "--sign-in takes the https:// address of an OpenID Connect service, without a query, for example https://id.example.com.";
+    : "An OpenID Connect service has an https:// address without a query, for example https://id.example.com.";
+
+/** For text from someone else in a terminal or log, where a line break or escape code could fake a line. */
+export const printable = (text: string) => text.replace(/[\p{C}\p{Zl}\p{Zp}]/gu, "\uFFFD");
 
 const isEmail = Schema.is(NormalizedEmail);
 const asciiOf = (text: string) => text.replace(/\P{ASCII}/gu, "");
@@ -107,7 +110,7 @@ const asciiOf = (text: string) => text.replace(/\P{ASCII}/gu, "");
  * have an ASCII one as their lower case, such as the Kelvin sign, and would be someone else. Control
  * and format characters do not show, so an address with one looks like another.
  */
-const normalizeEmail = (raw: string) => {
+export const normalizeEmail = (raw: string) => {
   if (/\p{C}/u.test(raw)) return undefined;
   const email = raw.trim().toLowerCase();
   return isEmail(email) && asciiOf(email) === asciiOf(raw.trim()).toLowerCase() ? email : undefined;
@@ -183,7 +186,7 @@ export const makeAuthorizer = Effect.fn("Authorizer.make")(function* (
     }
     if (value.issuer !== issuer) {
       return yield* unavailable(
-        `The service at ${issuer} calls itself ${value.issuer.slice(0, 200)}. Pass exactly that to --sign-in if it is the right one.`,
+        `The service at ${issuer} calls itself ${printable(value.issuer.slice(0, 200))}. Use exactly that as its address if it is the right one.`,
       );
     }
     for (const name of ["authorization_endpoint", "token_endpoint", "jwks_uri"] as const) {
@@ -270,8 +273,66 @@ export const makeAuthorizer = Effect.fn("Authorizer.make")(function* (
     } satisfies Account;
   });
 
+  const askForTokens = Effect.fnUntraced(function* (
+    discovery: typeof Discovery.Type,
+    input: { readonly code: string; readonly redirectUri: string; readonly verifier: string },
+  ) {
+    const method = secret === undefined ? undefined : secretMethod(discovery);
+    const request = HttpClientRequest.post(discovery.token_endpoint).pipe(
+      HttpClientRequest.bodyUrlParams({
+        grant_type: "authorization_code",
+        code: input.code,
+        redirect_uri: input.redirectUri,
+        code_verifier: input.verifier,
+        ...(method === "client_secret_basic" ? {} : { client_id: clientId }),
+        ...(method === "client_secret_post" && secret !== undefined
+          ? { client_secret: secret }
+          : {}),
+      }),
+      method === "client_secret_basic" && secret !== undefined
+        ? HttpClientRequest.basicAuth(formEncode(clientId), formEncode(secret))
+        : (self) => self,
+    );
+    const answer = yield* ask(`The token endpoint of ${issuer}`, request);
+    const error = Option.getOrUndefined(decodeTokenError(answer.body))?.error;
+    return {
+      ...answer,
+      error: error !== undefined && /^[a-z_]{1,64}$/u.test(error) ? error : undefined,
+    };
+  });
+
   return {
     discover,
+    /** Whether it can sign people in at all, as far as it says itself. */
+    check: Effect.fn("Authorizer.check")(function* () {
+      const jwks = yield* keysAt((yield* discover()).jwks_uri);
+      // Which kind of key it has is for its tokens to say. This only has to read them.
+      yield* jwks.resolve({ algorithm: "RS256" }).pipe(
+        Effect.catchIf(
+          ({ reason }) => reason._tag !== "KeySetUnavailable",
+          () => Effect.void,
+        ),
+        Effect.mapError(() => unavailable(`The keys of ${issuer} could not be read.`)),
+      );
+    }),
+    /**
+     * Asks with a code that nobody has whether the service knows this client. Services differ in
+     * what they say to that, so only a clear no counts.
+     */
+    checkClient: Effect.fn("Authorizer.checkClient")(function* (redirectUri: string) {
+      const { error } = yield* askForTokens(yield* discover(), {
+        code: "z3-asks-whether-it-knows-this-client",
+        redirectUri,
+        verifier: "z3-asks-whether-it-knows-this-client-and-has-no-code",
+      });
+      if (error === "invalid_client" || error === "unauthorized_client") {
+        return yield* unavailable(
+          `${issuer} refuses the client ${clientId} (${error}). Check the client ID and ${
+            secret === undefined ? "whether it needs a client secret" : "the client secret"
+          }.`,
+        );
+      }
+    }),
     /** Where to send someone. `challenge` is the S256 one of the verifier `redeem` gets. */
     authorizationUrl: Effect.fn("Authorizer.authorizationUrl")(function* (input: {
       readonly redirectUri: string;
@@ -301,29 +362,12 @@ export const makeAuthorizer = Effect.fn("Authorizer.make")(function* (
       readonly nonce: string;
     }) {
       const discovery = yield* discover();
-      const method = secret === undefined ? undefined : secretMethod(discovery);
-      const request = HttpClientRequest.post(discovery.token_endpoint).pipe(
-        HttpClientRequest.bodyUrlParams({
-          grant_type: "authorization_code",
-          code: input.code,
-          redirect_uri: input.redirectUri,
-          code_verifier: input.verifier,
-          ...(method === "client_secret_basic" ? {} : { client_id: clientId }),
-          ...(method === "client_secret_post" && secret !== undefined
-            ? { client_secret: secret }
-            : {}),
-        }),
-        method === "client_secret_basic" && secret !== undefined
-          ? HttpClientRequest.basicAuth(formEncode(clientId), formEncode(secret))
-          : (self) => self,
-      );
-      const { status, body } = yield* ask(`The token endpoint of ${issuer}`, request);
+      const { status, body, error } = yield* askForTokens(discovery, input);
       if (status !== 200) {
-        const error = Option.getOrUndefined(decodeTokenError(body))?.error;
         if (error === "invalid_grant") return yield* new SignInRefused({ reason: "expired" });
         return yield* unavailable(
           `The token endpoint of ${issuer} answered with status ${status}${
-            error === undefined || !/^[a-z_]{1,64}$/u.test(error) ? "" : ` (${error})`
+            error === undefined ? "" : ` (${error})`
           }.`,
         );
       }

@@ -2,6 +2,9 @@
  * What a commons with its own sign-in remembers: who signs people in there, and which pairings and
  * sessions may be used. One that is not listed is refused. `CommonsSignIn` decides who is listed.
  */
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- A file name needs a hash at once, without a service.
+import * as NodeCrypto from "node:crypto";
+
 import type { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import type { MemberId } from "@t3tools/contracts/multiplayer";
 import * as Clock from "effect/Clock";
@@ -23,8 +26,15 @@ export const signInTables = [
     kind TEXT NOT NULL, ends_at INTEGER)`,
 ];
 
-/** Where the server's secrets hold the one that the service may want from this commons. */
-export const CLIENT_SECRET_NAME = "commons-sign-in-client-secret";
+/**
+ * Where the server's secrets hold the one that a service may want from this commons. Each service
+ * and client has its own, so a change that stops halfway leaves either one with the right secret.
+ */
+export const clientSecretName = ({ issuer, clientId }: Pick<OwnSignIn, "issuer" | "clientId">) =>
+  `commons-sign-in-client-secret-${NodeCrypto.createHash("sha256")
+    .update(JSON.stringify([issuer, clientId]))
+    .digest("hex")
+    .slice(0, 32)}`;
 
 /** The service that signs people in to this commons. */
 export interface OwnSignIn {

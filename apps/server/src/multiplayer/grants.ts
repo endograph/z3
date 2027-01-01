@@ -26,6 +26,8 @@ export const grantTables = [
   `CREATE TABLE IF NOT EXISTS shared_grant_nonces (nonce TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS shared_grant_pairings (pairing_id TEXT PRIMARY KEY, grant_id TEXT NOT NULL, key_id TEXT, expires_at TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS shared_grant_sessions (session_id TEXT PRIMARY KEY REFERENCES auth_sessions(session_id) ON DELETE CASCADE, grant_id TEXT NOT NULL, key_id TEXT)`,
+  // Addresses that people here had before \`t3 commons-sign-in\` gave them another.
+  `CREATE TABLE IF NOT EXISTS shared_replaced_emails (email TEXT PRIMARY KEY)`,
 ];
 
 export type GrantInput = Omit<ReturnType<typeof parseMemberGrant>, "keys"> & {
@@ -117,7 +119,13 @@ export const provision = Effect.fn("SharedGrants.provision")(function* (
     !(yield* sql`SELECT 1 FROM shared_grants WHERE member_id=${OWNER_MEMBER_ID}`).length
   )
     yield* addGrant(sql, OWNER_MEMBER_ID, { name: "Owner", keys: owner, email: ownerEmail });
+  let replaced = 0;
   for (const entry of allowed) {
+    // An old list must not invite whoever has an address by now that someone here gave up.
+    if ((yield* sql`SELECT 1 FROM shared_replaced_emails WHERE email=${entry.email}`).length) {
+      replaced += 1;
+      continue;
+    }
     // Removed people are tombstones too. A changed name or reordered key set must not undo removal.
     // Both emails count: at the owner's own service, someone's may have changed since the invitation.
     const existing =
@@ -130,6 +138,44 @@ export const provision = Effect.fn("SharedGrants.provision")(function* (
     yield* sql`INSERT INTO shared_members(id,name) VALUES(${id},${entry.name})`;
     yield* addGrant(sql, id, entry);
   }
+  if (replaced > 0) {
+    yield* Effect.logWarning(
+      "--allow or --allow-file names an email that t3 commons-sign-in replaced. It was skipped.",
+    );
+  }
+});
+
+/**
+ * From now on this email finds someone who belongs here, once, as if they had just been invited with
+ * it. Their account and any one-time link are forgotten. Recorded keys stay, since a link made with
+ * one ends with it, and let nobody in by themselves. The caller holds a transaction.
+ */
+export const replaceEmail = Effect.fn("SharedGrants.replaceEmail")(function* (
+  sql: SqlClient.SqlClient,
+  id: MemberId,
+  change: {
+    readonly email: string | null;
+    readonly keepsKey: boolean;
+    /** Out until they sign in, and their schedules with them. */
+    readonly isPending: boolean;
+  },
+) {
+  yield* sql`INSERT OR IGNORE INTO shared_replaced_emails (email)
+    SELECT email FROM (
+      SELECT require_email AS email FROM shared_grants WHERE member_id=${id}
+      UNION SELECT verified_email FROM shared_grants WHERE member_id=${id}
+      UNION SELECT email FROM shared_email_checks WHERE principal=${`member:${id}`}
+    ) WHERE email IS NOT NULL AND email IS NOT ${change.email}`;
+  // The owner of an ordinary commons and people added in the app have none. Theirs is active, as
+  // without one they were in.
+  yield* sql`INSERT OR IGNORE INTO shared_grants (grant_id,member_id,state,require_key,created_at)
+    VALUES (${NodeCrypto.randomBytes(16).toString("hex")},${id},'active',0,
+      ${DateTime.formatIso(yield* DateTime.now)})`;
+  yield* sql`UPDATE shared_grants SET require_email=${change.email},
+    state=CASE WHEN ${change.isPending ? 1 : 0} THEN 'pending' ELSE state END,
+    require_key=CASE WHEN ${change.keepsKey ? 1 : 0} THEN require_key ELSE 0 END,
+    verified_email_issuer=NULL, verified_email_sub=NULL, verified_email=NULL,
+    invite_token_hash=NULL, invite_expires_at=NULL, invite_consumed_at=NULL WHERE member_id=${id}`;
 });
 
 export const revokeGrants = Effect.fn("SharedGrants.revoke")(function* (

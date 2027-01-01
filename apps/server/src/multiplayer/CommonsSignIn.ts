@@ -52,7 +52,7 @@ import { MEMBER_SCOPES } from "./Multiplayer.ts";
 import * as MultiplayerStore from "./MultiplayerStore.ts";
 import {
   admitPairing,
-  CLIENT_SECRET_NAME,
+  clientSecretName,
   isCodeAdmitted,
   isSessionAdmitted,
   lastSignInEnd,
@@ -131,7 +131,7 @@ const makeFlow = Effect.fnUntraced(function* (signIn: OwnSignIn) {
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const digest = yield* Digest.Digest;
   const policy = yield* ManagedPolicy.ManagedPolicy;
-  const secret = Option.map(yield* secrets.get(CLIENT_SECRET_NAME), (bytes) =>
+  const secret = Option.map(yield* secrets.get(clientSecretName(signIn)), (bytes) =>
     new TextDecoder().decode(bytes),
   );
   const authorizer = yield* makeAuthorizer(signIn, Option.getOrUndefined(secret));

@@ -48,14 +48,16 @@ import {
   enrollMember,
   type MemberDevice,
 } from "../../../../packages/client-runtime/src/memberEnrollment.ts";
+import { changeSignIn } from "./changeSignIn.ts";
 import { attest, layerWith } from "./commons.testkit.ts";
 import * as CommonsSignIn from "./CommonsSignIn.ts";
 import * as EmailChecks from "./EmailChecks.ts";
 import * as Enrollment from "./Enrollment.ts";
 import { makeFakeAuthorizer } from "./fakeAuthorizer.testkit.ts";
-import { provision } from "./grants.ts";
+import { admit, provision } from "./grants.ts";
 import * as Multiplayer from "./Multiplayer.ts";
 import * as MultiplayerStore from "./MultiplayerStore.ts";
+import { invitedId } from "./threadInvites.ts";
 import { admitHostSession, admitRecovery, type OwnSignIn } from "./signInRecords.ts";
 import { issuer as attesterUrl } from "./signInService.testkit.ts";
 
@@ -104,8 +106,9 @@ const layerCommons = (
   signIn: OwnSignIn | undefined,
   answer: (request: Request) => Promise<Response>,
   prepare: (sql: SqlClient.SqlClient) => Effect.Effect<void, SqlError.SqlError>,
+  database: SqlClient.SqlClient | undefined,
 ) => {
-  const layerDatabase = Layer.effectDiscard(
+  const layerNewDatabase = Layer.effectDiscard(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* MultiplayerStore.recordShared(sql, [origin], signIn);
@@ -115,6 +118,8 @@ const layerCommons = (
       yield* prepare(sql);
     }).pipe(Effect.orDie),
   ).pipe(Layer.provideMerge(SqlitePersistence.layerMemory.pipe(Layer.provide(NodeServices.layer))));
+  const layerDatabase =
+    database === undefined ? layerNewDatabase : Layer.succeed(SqlClient.SqlClient, database);
   return layerWith(layerDatabase, { T3CODE_EMAIL_ORIGINS: origin }, layerHttp(answer)).pipe(
     Layer.provideMerge(Layer.merge(NodeServices.layer, PlatformCrypto.layer)),
   );
@@ -134,12 +139,16 @@ const makeCommons = Effect.fnUntraced(function* (
     readonly lasts?: OwnSignIn["lasts"];
     readonly isPlain?: boolean;
     readonly prepare?: Parameters<typeof layerCommons>[2];
+    /** That of a commons from before, which starts again with it. */
+    readonly database?: SqlClient.SqlClient;
+    /** The client at the service, where it is another. */
+    readonly client?: string;
   } = {},
 ) {
   const clock = yield* Clock.Clock;
   const service = makeFakeAuthorizer({
     issuer,
-    clientId,
+    clientId: options.client ?? clientId,
     now: () => clock.currentTimeMillisUnsafe(),
   });
   /** What the email service was asked. It knows no token, and answers as a current one does. */
@@ -165,6 +174,7 @@ const makeCommons = Effect.fnUntraced(function* (
       options.isPlain ? undefined : { issuer, clientId, lasts: options.lasts ?? Duration.days(7) },
       answer,
       options.prepare ?? (() => Effect.void),
+      options.database,
     ),
   ).pipe(Effect.provideService(Clock.Clock, asleep));
   const web = yield* Effect.acquireRelease(
@@ -1198,5 +1208,330 @@ it.effect("the rule for confirmed emails holds in a commons without its own sign
     expect(yield* Effect.flip(ask)).toMatchObject({
       credentialFailureReason: "email_confirmation_required",
     });
+  }).pipe(Effect.scoped),
+);
+
+const own: OwnSignIn = { issuer, clientId, lasts: Duration.days(7) };
+/** What `t3 commons-sign-in --confirm` does to the database while no server runs. */
+const move = (
+  sql: SqlClient.SqlClient,
+  ...input: Parameters<typeof changeSignIn> extends [unknown, ...infer Rest] ? Rest : never
+) =>
+  sql
+    .withTransaction(changeSignIn(sql, ...input))
+    .pipe(Effect.tap(({ problems }) => Effect.sync(() => expect(problems).toEqual([]))));
+
+it.effect("no way in from before a change works again after changing back", () =>
+  Effect.gen(function* () {
+    const commons = yield* makeCommons({
+      isPlain: true,
+      prepare: (sql) => sql`UPDATE shared_grants SET state = 'active'`,
+    });
+    const { auth, context, exchange, link, multiplayer, sql, store } = commons;
+    const key = makeDpopKey();
+    yield* sql`INSERT INTO shared_thread_people (person_id, email, name) VALUES ('ida', 'ida@example.com', 'Ida')`;
+    yield* sql`INSERT INTO shared_thread_invites (invite_id, person_id, thread_id, created_at)
+      VALUES ('invite', 'ida', 'thread:1', '')`;
+    const { token: bobCode = "" } = yield* multiplayer.run(owner, {
+      type: "member.add",
+      name: "Bob",
+    });
+    const bob = yield* exchange(bobCode);
+    const ask = (token: string) =>
+      auth.authenticateHttpRequest(requestWith("/api/auth/session", bearer(token)));
+    const { subject } = yield* ask(bob.access_token);
+    const memberId = MultiplayerStore.memberSubject(OWNER_MEMBER_ID);
+    const sessions = yield* Effect.forEach(
+      [
+        "browser",
+        "one-time-token",
+        EnvironmentAuth.CLOUD_CONNECT_SUBJECT,
+        "cli",
+        "desktop-bootstrap",
+        "a subject of their own",
+        invitedId("ida"),
+      ],
+      (of) => auth.issueSession({ subject: of }),
+    );
+    const tokens = [bob.access_token, ...sessions.map(({ token }) => token)];
+    const phone = yield* exchange((yield* auth.createPairingLink()).credential, key);
+    const codes = yield* Effect.all([
+      auth.createPairingLink(),
+      auth.createPairingLink({ subject: EnvironmentAuth.CLOUD_CONNECT_SUBJECT }),
+      auth.createPairingLink({ purpose: "startup" }),
+      auth.createPairingLink({ proofKeyThumbprint: key.thumbprint }),
+    ]);
+    const { token: invitation = "" } = yield* multiplayer.run(owner, {
+      type: "member.invite",
+      name: "Kim",
+      email: null,
+      keys: [],
+      link: true,
+    });
+    const laptop = yield* link(owner);
+    const useLink = auth.authenticateMcpClient(
+      requestWith("/mcp", bearer(laptop.access_token), "POST"),
+    );
+    const app = yield* auth.issueMcpClientSession({
+      label: "Claude",
+      access: "read-only",
+      peerLink: false,
+      client: { deviceType: "bot" },
+    });
+    yield* store.bindAppSession(app.sessionId, { name: "Claude", canComment: false });
+    const useApp = auth.authenticateMcpClient(requestWith("/mcp", bearer(app.token), "POST"));
+    yield* sql`INSERT INTO shared_link_codes (code_hash, member_id, environment_id, label, access, expires_at)
+      VALUES ('link', 'owner', 'laptop', 'Laptop', 'read-only', 1e15)`;
+    yield* sql`INSERT INTO shared_thread_follow_codes VALUES ('follow', 'ida', 1e15)`;
+    yield* sql`INSERT INTO auth_connect_devices (proof_key_thumbprint, approved_at) VALUES ('tablet', '')`;
+    for (const token of tokens) yield* ask(token);
+    yield* useLink;
+    yield* useApp;
+
+    yield* move(sql, { to: own });
+    yield* move(sql, { to: "z3" });
+    for (const token of tokens) yield* Effect.flip(ask(token));
+    yield* Effect.flip(auth.renewAccessToken(phone.access_token, key.thumbprint, Effect.void));
+    for (const { credential } of codes) {
+      yield* Effect.flip(exchange(credential, key));
+      yield* Effect.flip(auth.createBrowserSession(credential, { deviceType: "desktop" }));
+    }
+    yield* Effect.flip(useLink);
+    yield* Effect.flip(
+      sql.withTransaction(admit(sql, { nonce: "n", exp: 1e15, token: invitation })),
+    );
+    for (const table of [
+      "shared_link_codes",
+      "shared_thread_follow_codes",
+      "auth_connect_devices",
+      "auth_sessions WHERE revoked_at IS NULL AND session_id NOT IN (SELECT session_id FROM shared_app_sessions)",
+      "auth_pairing_links WHERE revoked_at IS NULL AND consumed_at IS NULL",
+      "shared_thread_invites WHERE revoked_at IS NULL",
+    ]) {
+      expect(yield* sql.unsafe(`SELECT 1 FROM ${table}`), table).toEqual([]);
+    }
+    yield* useApp;
+
+    // Bob has an email from nowhere, so the owner gives him a device as before.
+    expect(subject).not.toBe(memberId);
+    const next = yield* multiplayer.run(owner, {
+      type: "device.link",
+      memberId: MultiplayerStore.memberOfSession({ subject }),
+    });
+    yield* ask((yield* exchange(next.token ?? "")).access_token);
+    // Whose thread it is can hang on the link it came by, and on nothing else.
+    const again = yield* makeCommons({ isPlain: true, database: sql });
+    const [{ session_id: old }] = (yield* sql<{ session_id: string }>`
+      SELECT session_id FROM shared_link_sessions`) as [{ session_id: string }];
+    expect(again.store.linkSession(old)?.memberId).toBe(OWNER_MEMBER_ID);
+    expect(Context.get(context, MultiplayerStore.MultiplayerStore).linkSession(old)).toBeDefined();
+  }).pipe(Effect.scoped),
+);
+
+it.effect("people move to another sign-in and back with their email, and stay who they are", () =>
+  Effect.gen(function* () {
+    const z3 = yield* makeCommons({
+      isPlain: true,
+      prepare: (sql) => sql`DELETE FROM shared_grants WHERE member_id = ${OWNER_MEMBER_ID}`,
+    });
+    const { sql } = z3;
+    const aliceId = (yield* sql<{
+      id: MemberId;
+    }>`SELECT id FROM shared_members WHERE name = 'Alice'`)[0]!.id;
+    const thread = { threadId: ThreadId.make("thread:alice"), memberId: aliceId };
+    yield* z3.store.claimThread(thread);
+    // Alice linked a computer with her key, and the owner one without.
+    // She joined with a one-time link, her email and a key, and the link is still on record.
+    yield* sql`UPDATE shared_grants SET state = 'active', require_key = 1,
+      invite_token_hash = 'spent', invite_consumed_at = ''`;
+    yield* sql`INSERT INTO shared_grant_keys (grant_id, member_id, key_id, source, added_at)
+      SELECT grant_id, member_id, 'key:1', 'enrolled', '' FROM shared_grants`;
+    const linkFor = Effect.fnUntraced(function* (memberId: MemberId, keyId?: string) {
+      const session = yield* z3.auth.issueMcpClientSession({
+        label: "Laptop",
+        access: "approval-required",
+        peerLink: true,
+        client: { deviceType: "bot" },
+      });
+      const binding = {
+        memberId,
+        environmentId: EnvironmentId.make("laptop"),
+        label: "Laptop",
+        access: "approval-required",
+        ...(keyId === undefined ? {} : { keyId }),
+      } as const;
+      yield* z3.store.bindLinkSession(session.sessionId, binding);
+      return session;
+    });
+    const links = [yield* linkFor(aliceId, "key:1"), yield* linkFor(OWNER_MEMBER_ID)] as const;
+    const isPaused = Effect.fnUntraced(function* (
+      { store, sessions }: Pick<typeof z3, "store" | "sessions">,
+      { sessionId }: { readonly sessionId: string },
+    ) {
+      yield* sessions.verifyActive(sessionId as never);
+      const binding = store.linkSession(sessionId)!;
+      const paused = yield* store.isLinkPaused(binding);
+      expect(yield* store.isLinkActive(binding)).toBe(!paused);
+      return paused;
+    });
+
+    // Nothing but the rule for confirmed emails, now off again, ever knew the owner's.
+    yield* sql`INSERT INTO shared_email_checks (principal, email, until)
+      VALUES (${MultiplayerStore.memberSubject(OWNER_MEMBER_ID)}, 'boss@example.com', 0)`;
+    yield* move(sql, { to: own });
+    const there = yield* makeCommons({ database: sql });
+    for (const link of links) expect(yield* isPaused(there, link)).toBe(true);
+    const signInAs = (commons: typeof there, sub: string, email: string) => {
+      commons.service.account = { sub, email, email_verified: true };
+      return commons.signInApp(makeDpopKey());
+    };
+    expect((yield* signInAs(there, "1", alice)).memberId).toBe(aliceId);
+    expect(yield* isPaused(there, links[0])).toBe(false);
+    expect(yield* isPaused(there, links[1])).toBe(true);
+    expect((yield* signInAs(there, "2", "boss@example.com")).memberId).toBe(OWNER_MEMBER_ID);
+    expect(yield* isPaused(there, links[1])).toBe(false);
+    expect(yield* there.store.memberThread(thread.threadId)).toEqual(thread);
+    // The account counts there, whatever its email becomes, and the next service gets that email.
+    yield* signInAs(there, "1", "alice@new.example.com");
+
+    // Another client, where the same subjects stand for other people.
+    yield* move(sql, { to: { ...own, clientId: "another client" } });
+    const elsewhere = yield* makeCommons({ database: sql, client: "another client" });
+    expect(yield* isPaused(elsewhere, links[0])).toBe(true);
+    elsewhere.service.account = { sub: "1", email: alice, email_verified: true };
+    expect(yield* elsewhere.signIn(makeDpopKey())).toEqual({ reason: "not_invited" });
+    expect((yield* signInAs(elsewhere, "1", "boss@example.com")).memberId).toBe(OWNER_MEMBER_ID);
+    expect((yield* signInAs(elsewhere, "2", "alice@new.example.com")).memberId).toBe(aliceId);
+
+    yield* move(sql, { to: "z3" });
+    const back = yield* makeCommons({ isPlain: true, database: sql });
+    for (const { sessionId } of links) yield* Effect.flip(back.sessions.verifyActive(sessionId));
+    const enrollment = Context.get(back.context, Enrollment.Enrollment);
+    const join = Effect.fnUntraced(function* (email: string) {
+      const key = makeDpopKey();
+      const { challengeToken, ...challenge } = yield* enrollment.challenge({ origin });
+      const emailJwt = yield* attest(challenge, email, key.thumbprint).pipe(
+        Effect.provideContext(back.context),
+      );
+      return yield* enrollment.enroll(
+        { challengeToken, emailJwt },
+        { thumbprint: key.thumbprint, consume: Effect.void },
+      );
+    });
+    expect((yield* join("alice@new.example.com")).memberId).toBe(aliceId);
+    expect((yield* join("boss@example.com")).memberId).toBe(OWNER_MEMBER_ID);
+    yield* Effect.flip(join(alice));
+    expect(yield* back.store.memberThread(thread.threadId)).toEqual(thread);
+  }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "whom the rule for confirmed emails shuts out stays out until the new service decides",
+  () =>
+    Effect.gen(function* () {
+      const z3 = yield* makeCommons({ isPlain: true });
+      const { sql, multiplayer } = z3;
+      for (const name of ["Bob", "Kim", "Lee", "Max"]) {
+        yield* multiplayer.run(owner, { type: "member.add", name });
+      }
+      const idOf = Object.fromEntries(
+        (yield* sql<{ id: MemberId; name: string }>`SELECT id, name FROM shared_members`).map(
+          ({ id, name }) => [name, id],
+        ),
+      ) as Record<string, MemberId>;
+      yield* sql`UPDATE shared_grants SET state = 'active'`;
+      yield* refuseAlice(sql);
+      // Lee confirmed lately, and Bob did once. Nobody ever heard of an email of Kim's.
+      for (const [name, until] of [
+        ["Lee", 1e15],
+        ["Bob", 0],
+      ] as const) {
+        yield* sql`INSERT INTO shared_email_checks (principal, email, until)
+        VALUES (${MultiplayerStore.memberSubject(idOf[name]!)}, ${`${name.toLowerCase()}@example.com`}, ${until})`;
+      }
+      // The service could not be asked about Max for a while, which stops none of their work.
+      yield* sql`INSERT INTO shared_email_checks (principal, email, until, token, issuer)
+        SELECT ${MultiplayerStore.memberSubject(idOf.Max!)}, 'max@example.com', 0, 'token', email_issuer
+        FROM shared_environment`;
+      for (const name of ["Alice", "Max"]) {
+        const { sessionId } = yield* z3.auth.issueMcpClientSession({
+          label: "Laptop",
+          access: "approval-required",
+          peerLink: true,
+          client: { deviceType: "bot" },
+        });
+        yield* z3.store.bindLinkSession(sessionId, {
+          memberId: idOf[name]!,
+          environmentId: EnvironmentId.make("laptop"),
+          label: "Laptop",
+          access: "approval-required",
+        });
+      }
+      const activeIn = ({ store }: typeof z3) =>
+        Effect.filter(["Alice", "Bob", "Kim", "Lee", "Max"], (name) => store.isActive(idOf[name]!));
+      expect(yield* activeIn(yield* makeCommons({ isPlain: true, database: sql }))).toEqual([
+        "Lee",
+        "Max",
+      ]);
+
+      const plan = yield* move(sql, { to: own });
+      expect(plan.people.filter(({ isShutOut }) => isShutOut).map(({ name }) => name)).toEqual([
+        "Alice",
+        "Bob",
+        "Kim",
+      ]);
+      // A link of someone who is out would tell its computer to link again, and not pause.
+      expect(plan).toMatchObject({ linksKept: 1, linksEnded: 1 });
+      const there = yield* makeCommons({ database: sql });
+      expect(yield* activeIn(there)).toEqual(["Lee", "Max"]);
+      there.service.account = { sub: "b", email: "bob@example.com", email_verified: true };
+      expect((yield* there.signInApp(makeDpopKey())).memberId).toBe(idOf.Bob);
+      expect(yield* activeIn(there)).toEqual(["Bob", "Lee", "Max"]);
+
+      yield* move(sql, { to: "z3" });
+      const back = yield* makeCommons({ isPlain: true, database: sql });
+      expect(back.store.emailIssuer()).toBeUndefined();
+      expect(yield* activeIn(back)).toEqual(["Bob", "Lee", "Max"]);
+      for (const name of ["Alice", "Kim"]) {
+        const link = yield* Effect.result(
+          back.multiplayer.run(owner, { type: "device.link", memberId: idOf[name]! }),
+        );
+        // Alice has her email, which the ordinary join link asks for. Kim has nothing to show.
+        expect(link._tag === "Success" && link.success.token).toBe(
+          name === "Alice" ? "z3m_auto" : false,
+        );
+      }
+      yield* move(sql, { emails: ["Kim=kim@example.com"] });
+      expect(
+        yield* back.multiplayer.run(owner, { type: "device.link", memberId: idOf.Kim! }),
+      ).toEqual({
+        token: "z3m_auto",
+      });
+      expect(yield* activeIn(back)).toEqual(["Bob", "Lee", "Max"]);
+    }).pipe(Effect.scoped),
+);
+
+it.effect("a corrected email lets a new account in as the same person, and ends the old one", () =>
+  Effect.gen(function* () {
+    const { link, service, sessions, signIn, signInApp, sql } = yield* makeCommons({
+      prepare: (sql) => sql`UPDATE shared_grants SET state = 'active'`,
+    });
+    service.account = { sub: "owner", email: "owner@example.com", email_verified: true };
+    const boss = yield* signInApp(makeDpopKey());
+    service.account = { sub: "old", email: alice, email_verified: true };
+    const before = yield* signInApp(makeDpopKey());
+    const laptop = yield* link({ ...owner, memberId: before.memberId }).pipe(
+      Effect.flatMap(({ access_token }) => sessions.verify(access_token)),
+    );
+    service.account = { sub: "new", email: alice, email_verified: true };
+    expect(yield* signIn(makeDpopKey())).toEqual({ reason: "not_invited" });
+
+    yield* move(sql, { emails: [`Alice=${alice}`] });
+    yield* Effect.flip(sessions.verifyActive(before.sessionId));
+    yield* Effect.flip(sessions.verifyActive(laptop.sessionId));
+    yield* sessions.verifyActive(boss.sessionId);
+    expect((yield* signInApp(makeDpopKey())).memberId).toBe(before.memberId);
+    service.account = { sub: "old", email: alice, email_verified: true };
+    expect(yield* signIn(makeDpopKey())).toEqual({ reason: "not_invited" });
   }).pipe(Effect.scoped),
 );
