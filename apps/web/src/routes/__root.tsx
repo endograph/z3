@@ -53,7 +53,6 @@ import { ConnectDeviceApprovalCoordinator } from "../components/ConnectDeviceApp
 import { ChatGptWelcomeCoordinator } from "../components/settings/ChatGptWelcomeCoordinator";
 import { ThemeEditorHost } from "../components/settings/ThemeEditorHost";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
-import { PageEmailWatch } from "../components/multiplayer/EmailRule";
 import { Button } from "../components/ui/button";
 import { StandalonePage, StandalonePageHeader } from "../components/ui/standalone-page";
 import { SharedTooltipProvider } from "../components/ui/shared-tooltip";
@@ -263,7 +262,6 @@ function RootRouteBranch() {
       <ConnectDeviceApprovalCoordinator />
       {isElectron ? <DesktopHostRequestNotice /> : null}
       {isElectron ? null : <AddDeviceOffer />}
-      {isElectron ? null : <PageEmailWatch />}
       <AddProjectToMachineDialogHost />
       <UseInAnotherAppDialogHost />
       {import.meta.env.DEV && primaryEnvironmentAuthenticated ? <DevReplayHost /> : null}

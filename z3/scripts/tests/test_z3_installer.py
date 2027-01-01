@@ -141,8 +141,7 @@ class InstallerTests(unittest.TestCase):
             self.assertIn('isForZ3 ? "acme-desk"', read('packages/shared/src/remote.ts'))
             self.assertIn('Open in Acme Desk', read('apps/web/src/components/multiplayer/SharedPairing.tsx'))
             self.assertIn('"https://example.invalid/privacy?a=1&b=2"', read('apps/web/src/legalLinks.ts'))
-            self.assertIn('label: window.desktopBridge ? "Acme-Desk-Desktop" : "Acme-Desk-Web"',
-                          read('apps/web/src/cloud/memberDevice.ts'))
+            self.assertIn('device: "Acme-Desk-Desktop"', read('apps/web/src/cloud/betaPass.ts'))
             self.assertIn('In Acme Desk öffnen', read('apps/web/src/i18n/translations/de.json'))
             self.assertIn(f'{base}/Acme-Desk-arm64.dmg', links)
             self.assertIn(f'distribution && "{base}/"', record)

@@ -4,6 +4,7 @@ import {
   thrownErrorMessage,
 } from "@t3tools/client-runtime/errors";
 import { memberPairingUrl } from "@t3tools/client-runtime/member-link";
+import type { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
 import { isEnrollmentCode } from "@t3tools/client-runtime/member-enrollment";
 import type { AuthBrowserSessionResult, AuthSessionState } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -35,7 +36,6 @@ import {
   holdSignInPage,
   readSignInDestination,
 } from "../../signInDestination";
-import { isConfirmingEmail } from "../../cloud/memberDevice";
 import { runPrimaryHttp } from "../../lib/runtime";
 import { multiplayerMemory } from "../../multiplayerMemory";
 import { getMessages, msg } from "gt-react";
@@ -150,7 +150,7 @@ export interface CommonsLink {
   readonly url: string;
   /** This browser joined before, so a used link still has somewhere to go. */
   readonly joined: boolean;
-  /** People sign in at the service this commons's owner chose. */
+  /** Signing in with an email is the only way in. */
   readonly ownSignIn?: boolean;
   /** The page is no invitation: it needs a sign-in, or its last one has ended. */
   readonly signedOut?: boolean;
@@ -170,8 +170,6 @@ type ServerAuthGateState =
       threadInvite?: CommonsLink;
       /** All this browser had here was such an invitation, and it no longer works. */
       accessEnded?: boolean;
-      /** They are in this commons, which asks them to confirm their email. */
-      confirmsEmail?: true;
     };
 
 let bootstrapPromise: Promise<ServerAuthGateState> | null = null;
@@ -435,13 +433,10 @@ async function readWaitingLink(): Promise<{
     : null;
 }
 
-const hadOnlyInvitations = () =>
-  fetchEnvironmentDescriptor().then(
-    ({ environmentId }) => recallInvited(multiplayerMemory.read(environmentId)) !== null,
-    () => false,
-  );
+const hadOnlyInvitations = ({ environmentId }: ExecutionEnvironmentDescriptor) =>
+  recallInvited(multiplayerMemory.read(environmentId)) !== null;
 
-/** Someone signed out who followed a plain link into a commons signs in there, as `/join` does. */
+/** Someone signed out signs in to a commons on the page that `/join` leads to. */
 async function readCommonsDestination(): Promise<CommonsLink | null> {
   const destination = readSignInDestination();
   const descriptor = await fetchEnvironmentDescriptor().catch((error: unknown) => {
@@ -449,11 +444,12 @@ async function readCommonsDestination(): Promise<CommonsLink | null> {
     throw error;
   });
   if (descriptor === null) return null;
-  const { commons, label: name, ownSignIn = false } = descriptor;
+  const { commons, emailSignIn = false, label: name, ownSignIn = false } = descriptor;
   const url = new URL(COMMONS_LINK_PATH, window.location.origin).href;
   const link = { name, token: COMMONS_SIGN_IN_CODE, url, joined: false };
-  // Nothing but its sign-in lets a browser into such a commons, wherever they were going.
-  if (ownSignIn) {
+  // Without https a browser can only use a code, and someone invited to a thread needs their link.
+  const canSignIn = emailSignIn && window.isSecureContext && !hadOnlyInvitations(descriptor);
+  if (ownSignIn || canSignIn) {
     const path = readPagePath();
     if (path !== "/pair") holdSignInPage(path);
     return { ...link, ownSignIn, signedOut: true, ...(destination ? { destination } : {}) };
@@ -465,16 +461,10 @@ async function bootstrapServerAuth(urlCredential: string | null): Promise<Server
   const path = readPagePath();
   const currentSession = await fetchSessionState();
   // The pairing page only passes on what the page before it held.
-  const confirmsEmail = currentSession.emailConfirmationRequired === true;
   if (path !== "/pair") {
     holdSignInDestination(
-      (currentSession.authenticated && !confirmsEmail) || urlCredential
-        ? null
-        : parseDestinationPath(path),
+      currentSession.authenticated || urlCredential ? null : parseDestinationPath(path),
     );
-  }
-  if (confirmsEmail && !urlCredential) {
-    return { status: "requires-auth", auth: currentSession.auth, confirmsEmail };
   }
   if (currentSession.authenticated && !urlCredential) {
     return { status: "authenticated" };
@@ -487,7 +477,9 @@ async function bootstrapServerAuth(urlCredential: string | null): Promise<Server
     return {
       status: "requires-auth",
       auth: currentSession.auth,
-      ...((await hadOnlyInvitations()) ? { accessEnded: true } : {}),
+      ...((await fetchEnvironmentDescriptor().then(hadOnlyInvitations, () => false))
+        ? { accessEnded: true }
+        : {}),
     };
   }
 
@@ -526,10 +518,6 @@ export async function submitServerAuthCredential(credential: string): Promise<vo
 export async function resolveInitialServerAuthGateState(): Promise<ServerAuthGateState> {
   // An invitation says itself where it leads.
   if (peekPairingTokenFromUrl() !== null) holdSignInDestination(null);
-  if (isConfirmingEmail()) {
-    const { auth } = await fetchSessionState();
-    return { status: "requires-auth", auth, confirmsEmail: true };
-  }
   const waiting = await readWaitingLink();
   if (waiting !== null) {
     const { auth, authenticated: joined } = await fetchSessionState();

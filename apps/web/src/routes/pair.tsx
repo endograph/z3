@@ -1,15 +1,15 @@
 import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
+import { useState } from "react";
 
 import {
   HostedPairingRouteSurface,
   PairingPendingSurface,
   PairingRouteSurface,
 } from "../components/auth/PairingRouteSurface";
-import { ConfirmEmailPage } from "../components/multiplayer/EmailRule";
 import { SharedPairing } from "../components/multiplayer/SharedPairing";
 import { AccessEndedPage, ThreadInvitePage } from "../components/multiplayer/ThreadInvitePage";
 
-import { takeSignInDestination, takeSignInPath } from "../signInDestination";
+import { PAIR_WITH_CODE, takeSignInDestination, takeSignInPath } from "../signInDestination";
 
 export const Route = createFileRoute("/pair")({
   beforeLoad: async ({ context }) => {
@@ -54,6 +54,7 @@ export const Route = createFileRoute("/pair")({
 
 function PairRouteView() {
   const router = useRouter();
+  const [usesCode, setUsesCode] = useState(() => window.location.search === PAIR_WITH_CODE);
   const { authGateState } = Route.useRouteContext();
 
   if (!authGateState || authGateState.status === "guest") {
@@ -71,15 +72,19 @@ function PairRouteView() {
     window.location.reload();
   };
 
-  if (authGateState.commons !== undefined) {
-    return <SharedPairing commons={authGateState.commons} onJoined={onAuthenticated} />;
+  if (authGateState.commons !== undefined && !usesCode) {
+    return (
+      <SharedPairing
+        commons={authGateState.commons}
+        onJoined={onAuthenticated}
+        onUseCode={() => setUsesCode(true)}
+      />
+    );
   }
 
   if (authGateState.threadInvite !== undefined) {
     return <ThreadInvitePage invite={authGateState.threadInvite} onOpen={onAuthenticated} />;
   }
-
-  if (authGateState.confirmsEmail === true) return <ConfirmEmailPage />;
 
   if (authGateState.accessEnded === true) return <AccessEndedPage />;
 

@@ -17,10 +17,9 @@ import { describePlan } from "../cli/commonsSignIn.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerOwnership from "../serverOwnership.ts";
 import { type ChangeOptions, runChange } from "./changeSignIn.ts";
-import { makeFakeAuthorizer } from "./fakeAuthorizer.testkit.ts";
-import { readOwnSignIn } from "./isCommons.ts";
+import { makeFakeAuthorizer, Z3_ISSUER } from "./fakeAuthorizer.testkit.ts";
+import { readMustChoose, readSignInSetting } from "./isCommons.ts";
 import { clientSecretName } from "./signInRecords.ts";
-import { current as attester, issuer as attesterUrl, pemOf } from "./signInService.testkit.ts";
 import { startShared } from "./startShared.ts";
 import { checkSignIn, type SignInOptions } from "./startSignIn.ts";
 
@@ -41,6 +40,7 @@ const makeCommons = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const services = [makeService("one"), makeService("two")] as const;
   const [one, two] = services;
+  const z3 = makeFakeAuthorizer({ issuer: Z3_ISSUER, now: () => 0 });
   const started = { ...config, publicUrl: { origins: [origin], replacesRecorded: true } };
   const query = (sql: string) => {
     const db = new NodeSqlite.DatabaseSync(config.dbPath);
@@ -52,26 +52,25 @@ const makeCommons = Effect.gen(function* () {
   };
   const answer: typeof globalThis.fetch = async (input, init) => {
     const request = new Request(input, init);
-    const service = services.find(({ issuer }) => request.url.startsWith(issuer));
+    const service = [...services, z3].find(({ issuer }) => request.url.startsWith(issuer));
     // The library checks where an answer came from, which a made-up one does not know.
     return Object.defineProperty(await service!.fetch(request), "url", { value: request.url });
   };
-  const settings = ConfigProvider.layer(
-    ConfigProvider.fromUnknown({
-      T3CODE_EMAIL_ATTESTER_URL: attesterUrl,
-      T3CODE_EMAIL_ATTESTER_PUBLIC_KEY: pemOf(attester),
-    }),
-  );
+  const variables: Record<string, string> = { T3CODE_BETA_PASS_ISSUER: Z3_ISSUER };
+  const withSettings = <A, E, R>(run: Effect.Effect<A, E, R>) =>
+    Effect.suspend(() =>
+      Effect.provide(run, ConfigProvider.layer(ConfigProvider.fromUnknown({ ...variables }))),
+    );
   /** What `t3 serve --commons` does before the server starts. */
   const start = (options: SignInOptions) =>
     Effect.gen(function* () {
       const signIn = yield* checkSignIn(started, options);
       yield* startShared(started, { ...options, signIn });
-    }).pipe(Effect.provideService(FetchHttpClient.Fetch, answer), Effect.provide(settings));
+    }).pipe(Effect.provideService(FetchHttpClient.Fetch, answer), withSettings);
   const change = (options: ChangeOptions) =>
     runChange(config, options).pipe(
       Effect.provideService(FetchHttpClient.Fetch, answer),
-      Effect.provide(settings),
+      withSettings,
     );
   const secretFileOf = Effect.fnUntraced(function* ({ issuer }: { readonly issuer: string }) {
     const path = `${config.baseDir}/${new URL(issuer).hostname}`;
@@ -87,7 +86,7 @@ const makeCommons = Effect.gen(function* () {
     fs
       .readFileString(`${config.secretsDir}/${clientSecretName({ issuer, clientId })}.bin`)
       .pipe(Effect.orElseSucceed(() => undefined));
-  return { at, change, config, fs, one, query, secretOf, start, two };
+  return { at, change, config, fs, one, query, secretOf, start, two, variables, z3 };
 });
 const provideCommons = Effect.provide(
   ServerConfig.layerTest(process.cwd(), { prefix: "t3-change-sign-in-" }).pipe(
@@ -131,11 +130,12 @@ it.effect("the plan is checked first, and changes nothing by itself or while a s
     expect(yield* problemsOf(["Sam=ana@example.com"], {})).toContain("have the same email");
 
     const refused = (options: ChangeOptions) => Effect.map(Effect.flip(change(options)), causeOf);
-    expect(yield* refused({ to: "z3" })).toContain("already");
+    expect(yield* refused({ to: "z3", withLinks: true })).toContain("already");
     expect(yield* refused({ ...asked, secretFile: undefined })).toContain("invalid_client");
     expect(yield* refused({ ...asked, client: "other" })).toContain("invalid_client");
     expect(yield* refused({ ...asked, lasts: undefined })).toContain("--lasts");
-    expect(yield* refused({ lasts })).toContain("--to");
+    expect(yield* refused({ ...asked, withLinks: true })).toContain("only one of");
+    expect(yield* refused({ client: clientId, lasts })).toContain("--to");
     one.discovery = { issuer: two.issuer };
     expect(yield* refused(asked)).toContain("calls itself");
     one.discovery = {};
@@ -187,6 +187,8 @@ it.effect("one corrected email: what its person still needs, and whose names foo
     const { change, query, start } = yield* makeCommons;
     const key = `key:es384:${"B".repeat(64)}`;
     yield* start({ allow: [`Sam=email:sam@example.com;${key}`] });
+    // As an older server left it, with "Require a confirmed email" on.
+    query("ALTER TABLE shared_environment ADD COLUMN email_issuer TEXT");
     query("UPDATE shared_environment SET email_issuer = 'https://auth.example.com'");
     query(`INSERT INTO shared_members (id, name) VALUES ('m1', 'owner'),
       ('m2', 'Eve' || char(10) || '  Sam  sam@example.com' || char(27) || '[8m')`);
@@ -195,7 +197,7 @@ it.effect("one corrected email: what its person still needs, and whose names foo
 
     const ofSam = yield* planOf("Sam=new@example.com");
     expect(ofSam).toContain("also need their key to sign in: Sam.");
-    expect(ofSam).toContain("schedules wait for that sign-in: Sam.");
+    expect(ofSam).toMatch(/until they sign in with the email above: .*Sam/u);
     expect(ofSam).not.toContain("T3 Connect");
     expect(ofSam).not.toContain("\u001B");
     expect(ofSam.match(/^ +Sam /gmu)).toHaveLength(1);
@@ -205,7 +207,6 @@ it.effect("one corrected email: what its person still needs, and whose names foo
     expect(ofOwner).toMatch(/^ +Owner +me@example.com \(new\)/mu);
     expect(ofOwner).toContain("owner (m1)");
     expect(ofOwner).toContain("through T3 Connect");
-    expect(ofOwner).not.toContain("wait for that sign-in");
 
     yield* change({ emails: ["Sam=new@example.com"], isConfirmed: true });
     expect(
@@ -242,8 +243,8 @@ it.effect("options of an earlier start neither undo a change nor let anyone in",
     expect(logged.join()).not.toContain("@example.com");
     expect(names()).toEqual(["Owner", "Sam"]);
     expect(owners()).toEqual(owner);
-    const withKey = { ...old, allow: [`Sam=email:sam@example.com;${key}`] };
-    expect(causeOf(yield* Effect.flip(start(withKey)))).toContain("Take every key out");
+    const onlyKey = { ...old, allow: [`Sam=${key}`] };
+    expect(causeOf(yield* Effect.flip(start(onlyKey)))).toContain("needs an email address");
 
     const atOne = { signIn: one.issuer, signInClient: clientId, signInLasts: lasts };
     yield* change({ ...(yield* at(two)), isConfirmed: true });
@@ -254,7 +255,7 @@ it.effect("options of an earlier start neither undo a change nor let anyone in",
     expect(yield* secretOf(two)).toBe("the secret of two");
     expect(yield* secretOf(one)).toBeUndefined();
 
-    yield* change({ to: "z3", isConfirmed: true });
+    yield* change({ to: "z3", withLinks: true, isConfirmed: true });
     expect(yield* secretOf(two)).toBeUndefined();
     expect(causeOf(yield* Effect.flip(start({ ...old, ...atOne })))).toContain(
       "t3 commons-sign-in",
@@ -262,9 +263,9 @@ it.effect("options of an earlier start neither undo a change nor let anyone in",
     yield* start({ ...old, signInSecret: Redacted.make("the secret of two") });
     expect(yield* secretOf(two)).toBeUndefined();
     expect(names()).toEqual(["Owner", "Sam"]);
-    // By email alone: the key stays for links made with it, and lets nobody in by itself.
+    // A key they had to have is asked for as well, and lets nobody in by itself.
     expect(owners()).toMatchObject([
-      { require_email: "me@example.com", require_key: 0, state: "pending" },
+      { require_email: "me@example.com", require_key: 1, state: "pending" },
     ]);
   }).pipe(Effect.scoped, provideCommons),
 );
@@ -288,9 +289,9 @@ it.effect("one service works fully wherever a change is cut off", () =>
         );
       return {
         ...fs,
-        open: (path, options) => step(path, fs.open(path, options)),
+        writeFile: (path, data, options) => step(path, fs.writeFile(path, data, options)),
         chmod: (path, mode) => step(path, fs.chmod(path, mode)),
-        link: (from, to) => step(from, fs.link(from, to)),
+        rename: (from, to) => step(from, fs.rename(from, to)),
         remove: (path, options) => step(path, fs.remove(path, options)),
       };
     };
@@ -301,7 +302,7 @@ it.effect("one service works fully wherever a change is cut off", () =>
         Effect.as(true),
         Effect.orElseSucceed(() => false),
       );
-      const now = readOwnSignIn(config.dbPath)?.issuer === two.issuer ? two : one;
+      const now = readSignInSetting(config.dbPath)?.issuer === two.issuer ? two : one;
       expect(yield* secretOf(now)).toBe(now === two ? "the secret of two" : "the secret of one");
       ends.push(now === two ? "new" : "old");
       if (isDone) break;
@@ -314,9 +315,9 @@ it.effect("one service works fully wherever a change is cut off", () =>
     // Between the new secret and the change to the database.
     const stopped: FileSystem.FileSystem = {
       ...fs,
-      link: (from, to) =>
+      rename: (from, to) =>
         fs
-          .link(from, to)
+          .rename(from, to)
           .pipe(
             Effect.tap(() =>
               Effect.sync(() =>
@@ -331,11 +332,84 @@ it.effect("one service works fully wherever a change is cut off", () =>
       Effect.provideService(FileSystem.FileSystem, stopped),
       Effect.flip,
     );
-    expect(readOwnSignIn(config.dbPath)?.issuer).toBe(two.issuer);
+    expect(readSignInSetting(config.dbPath)?.issuer).toBe(two.issuer);
     expect(yield* secretOf(two)).toBe("the secret of two");
     query("DROP TRIGGER stop");
     yield* change({ ...(yield* at(one)), isConfirmed: true });
     expect(yield* secretOf(one)).toBe("the secret of one");
     expect(yield* secretOf(two)).toBeUndefined();
+  }).pipe(Effect.scoped, provideCommons),
+);
+
+it.effect("closing and opening a commons at the service it has", () =>
+  Effect.gen(function* () {
+    const { change, config, query, start, z3 } = yield* makeCommons;
+    yield* start({ allow: ["Sam=email:sam@example.com"] });
+    query(`INSERT INTO shared_members (id, name) VALUES ('kim-1', 'Kim')`);
+    const refused = <A, E, R>(run: Effect.Effect<A, E, R>) => Effect.map(Effect.flip(run), causeOf);
+    const emails = ["owner=me@example.com"];
+    const inform = (options: ChangeOptions) =>
+      Effect.map(change(options), ({ plan, warning }) => describePlan(plan, origin, warning));
+
+    expect(yield* refused(change({ lasts: "token" }))).toContain("five minutes");
+    z3.isDown = true;
+    expect(yield* refused(change({ lasts, emails }))).toContain("503");
+    z3.isDown = false;
+    const closing = yield* inform({ lasts, emails });
+    for (const says of [
+      "at Z3's service. Links and keys let people in too.",
+      "at Z3's service. That is the only way in. Each device signs in again after 7d.",
+      "This closes the commons",
+      "nobody can sign in as: Kim",
+    ]) {
+      expect(closing).toContain(says);
+    }
+    expect((yield* change({ lasts, emails, isConfirmed: true })).isDone).toBe(true);
+    const closed = { issuer: Z3_ISSUER, clientId: undefined, lasts };
+    expect(readSignInSetting(config.dbPath)).toEqual(closed);
+
+    // A start changes the length, and neither the mode nor the service.
+    yield* start({ signInLasts: Duration.days(1) });
+    expect(readSignInSetting(config.dbPath)).toEqual({ ...closed, lasts: Duration.days(1) });
+    for (const options of [
+      { signInWithLinks: true },
+      { signIn: "https://one.example.com", signInClient: clientId },
+      { signInLasts: "token" },
+    ] as const) {
+      const says = "signInLasts" in options ? "five minutes" : "t3 commons-sign-in";
+      expect(yield* refused(start(options))).toContain(says);
+    }
+
+    // It opens without the service, which may be why its owner wants that.
+    z3.isDown = true;
+    const opening = yield* inform({ withLinks: true });
+    for (const says of [
+      "This opens the commons",
+      "give each a new link in People: Kim",
+      "For now nobody can sign in with an email",
+    ]) {
+      expect(opening).toContain(says);
+    }
+    yield* change({ withLinks: true, isConfirmed: true });
+    expect(readSignInSetting(config.dbPath)).toEqual({ ...closed, lasts: undefined });
+    yield* start({ signIn: "z3", signInWithLinks: true });
+    expect(yield* refused(start({ signInLasts: lasts }))).toContain("t3 commons-sign-in");
+  }).pipe(Effect.scoped, provideCommons),
+);
+
+it.effect("a setting that named another email service asks the owner to choose", () =>
+  Effect.gen(function* () {
+    const { change, config, query, start, variables } = yield* makeCommons;
+    yield* start({ allow: ["Sam=email:sam@example.com"] });
+    variables.T3CODE_EMAIL_ATTESTER_URL = "https://mail.example.com";
+    yield* start({});
+    expect(describePlan((yield* change({})).plan, origin)).toContain("Nobody signs in");
+    const refusal = yield* Effect.flip(change({ withLinks: true }));
+    expect(causeOf(refusal)).toContain("Say who checks the emails");
+
+    query("UPDATE shared_environment SET must_choose_sign_in = 1");
+    yield* change({ to: "z3", withLinks: true, isConfirmed: true });
+    expect(readMustChoose(config.dbPath)).toBe(false);
+    expect(describePlan((yield* change({})).plan, origin)).toContain("at Z3's service");
   }).pipe(Effect.scoped, provideCommons),
 );

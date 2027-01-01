@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import type { EnvironmentPresentation } from "@t3tools/client-runtime/connection";
-import { admissionLabel } from "../multiplayer/EmailRule";
+import { signInAgainLabel } from "../multiplayer/signInAgain";
 import { linkedEnvironmentsUnavailable } from "@t3tools/client-runtime/link-request";
 import { AuthAccessReadScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -168,7 +168,7 @@ function Diagnosis({ presentation }: { readonly presentation: EnvironmentPresent
       <SettingsSection separated>
         <ListActionRow
           icon="arrow.clockwise"
-          label={admissionLabel(presentation.connection, m) ?? gt`Try now`}
+          label={signInAgainLabel(presentation.connection, m) ?? gt`Try now`}
           onPress={() => run("reconnect", environmentId)}
         />
         <ListActionRow

@@ -36,7 +36,6 @@ import { tryCopyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
 import { serverEnvironment } from "../../../state/server";
 import { OwnerJoinSection } from "../../multiplayer/BetaGate";
 import { MemberRow, PersonDetails, useCommons } from "../../multiplayer/CommonsPeople";
-import { EmailRuleSection } from "../../multiplayer/EmailRule";
 import { memberIdentity } from "../../multiplayer/memberDevice";
 import {
   sharedEnvironmentsAtom,
@@ -187,7 +186,6 @@ function CommonsPeople({ environmentId }: { readonly environmentId: EnvironmentI
           </SettingsSection>
         ),
       )}
-      <EmailRuleSection environmentId={environmentId} people={people} connected={connected} />
       <OwnerJoinSection environmentId={environmentId} people={people} />
       <CommonsTexts environmentId={environmentId} people={people} />
     </>

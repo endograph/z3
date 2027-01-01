@@ -19,7 +19,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { useClientSettings } from "../../hooks/useSettings";
 import { accessConfig } from "../auth/ConnectAgentSurface";
 import { retryClerkLoad } from "../clerk/clerkLoadFailure";
-import { HeldButton } from "../multiplayer/EmailRule";
+import { SignInAgainButton } from "../multiplayer/SignInAgain";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { formatAccessTimestamp } from "./ConnectionsSettings.logic";
@@ -631,7 +631,7 @@ function Reconnect({ environment }: { readonly environment: EnvironmentPresentat
           {signInMissing ? gt`Reload` : gt`Reconnect`}
         </Button>
       )}
-      <HeldButton environmentId={environment.environmentId} />
+      <SignInAgainButton environmentId={environment.environmentId} />
     </div>
   );
 }

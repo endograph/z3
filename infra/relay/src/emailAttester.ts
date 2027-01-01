@@ -1,3 +1,10 @@
+/**
+ * Says which email someone has: an OpenID Connect provider for commons and onz3.app, and the gate of
+ * the private beta. Cloudflare Access sends the codes. See ../email-attester.md.
+ *
+ * `/attest` and `/check` are for servers from before the provider. Once none is left, delete what
+ * `[old]` marks.
+ */
 import { NormalizedEmail } from "@t3tools/contracts/multiplayer";
 import {
   BETA_PASS_APP_AUDIENCE,
@@ -10,6 +17,7 @@ import {
   verifyBetaPassRequest,
 } from "@t3tools/shared/betaPass";
 import { verifyDpopProof } from "@t3tools/shared/dpop";
+// [old] All of this import.
 import {
   EMAIL_ATTESTATION_REQUEST_TYP,
   EMAIL_ATTESTATION_TYP,
@@ -18,13 +26,14 @@ import {
   type EmailCheckInvalid,
 } from "@t3tools/shared/emailAttestation";
 import { memberPqcSigner } from "@t3tools/shared/memberPqc";
+import { normalizeEmail } from "@t3tools/shared/normalizeEmail";
 import { isAppSignInCallback, Z3_SIGN_IN_CALLBACK } from "@t3tools/shared/signInCallback";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
-import { confirmPage, messagePage, serviceName } from "./signInPage.ts";
+import { authorizePage, confirmPage, messagePage, serviceName } from "./signInPage.ts";
 
 interface Bindings {
   ACCESS_ISSUER: string;
@@ -44,6 +53,12 @@ interface Bindings {
   ACCESS_GROUP_TOKEN: string;
   /** 32 bytes as unpadded base64url. Encrypts renewal and check tokens; not the signing seed. */
   RENEWAL_KEY?: string;
+  /**
+   * Both for OpenID Connect, which is unavailable without them: an ES256 private key, PKCS #8 as
+   * unpadded base64url, and 32 bytes as unpadded base64url. Whoever has either can be anybody.
+   */
+  OIDC_SIGNING_KEY?: string;
+  OIDC_CODE_KEY?: string;
   /** SHA-256 of the store reviewer's code as base64url, and the ISO date it stops working. */
   REVIEWER_CODE_HASH?: string;
   REVIEWER_CODE_EXPIRES?: string;
@@ -63,6 +78,7 @@ const text = Schema.Trimmed.check(Schema.isNonEmpty());
 const Header = Schema.Struct({ alg: Schema.Literal("RS256"), kid: text });
 const RequestHeader = Schema.Struct({
   alg: Schema.Literal("EdDSA"),
+  // [old] The first.
   typ: Schema.Literals([EMAIL_ATTESTATION_REQUEST_TYP, BETA_PASS_REQUEST_TYP]),
 });
 const RequestClaims = Schema.Struct({
@@ -124,8 +140,18 @@ const Renewal = Schema.Struct({
   renewed: Schema.Int,
 });
 type Renewal = typeof Renewal.Type;
-/** What a commons keeps to ask about an address again. It lets nobody in and never runs out. */
+/** [old] What a commons keeps to ask about an address again. It lets nobody in and never runs out. */
 const Check = Schema.Struct({ email: NormalizedEmail });
+/** What a code stands for. */
+const Code = Schema.Struct({
+  client: text,
+  redirect: text,
+  challenge: text,
+  nonce: Schema.String,
+  sub: text,
+  email: NormalizedEmail,
+  exp: Schema.Int,
+});
 const RenewBody = Schema.fromJsonString(Schema.Struct({ token: text }));
 const decodeRenewBody = Schema.decodeUnknownOption(RenewBody);
 const decodeCallbacks = Schema.decodeSync(Schema.fromJsonString(Schema.Array(text)));
@@ -147,7 +173,7 @@ const send = (page: Response) => {
 // The same for every reason, so nobody learns whether an address is on the list.
 const deny = async (
   env: Bindings,
-  reason = "Go back to the app and start again. If this keeps happening, ask the person who invited you.",
+  reason = "Go back to where you started and sign in again. If this keeps happening, ask the person who invited you.",
 ) => send(await messagePage(403, "Access denied", reason, serviceName(env)));
 const unavailable = async (env: Bindings) =>
   send(
@@ -171,6 +197,7 @@ const reply = (
   body:
     | { readonly pass: string; readonly renewal?: string }
     | { readonly error: string }
+    // [old]
     | typeof EmailCheckAnswer.Type,
   sent = apiHeaders as Readonly<Record<string, string>>,
 ) => Response.json(body, { status, headers: sent });
@@ -256,7 +283,8 @@ async function verifyAccess(request: Request, env: Bindings, now: number) {
     (claims.nbf ?? 0) > now
   )
     return;
-  return { sub: claims.sub, email: NormalizedEmail.make(claims.email.trim().toLowerCase()) };
+  const email = normalizeEmail(claims.email);
+  return email === undefined ? undefined : { sub: claims.sub, email };
 }
 
 /** The addresses of the group. Undefined when it cannot be read exactly, which is never an answer. */
@@ -333,16 +361,22 @@ async function isListed(email: string, env: Bindings, now: number, isSigningIn =
   return emails?.has(email);
 }
 
+/** `others` are the secrets that must not be used for this as well. */
 async function cipher<S extends Schema.Codec<unknown, unknown>>(
-  env: Bindings,
-  purpose: "z3-beta-renewal" | "z3-email-check",
+  secret: string | undefined,
+  others: ReadonlyArray<string | undefined>,
+  purpose: "z3-beta-renewal" | "z3-email-check" | "z3-sign-in-code",
   schema: S,
 ) {
   const decode = Schema.decodeUnknownSync(Schema.fromJsonString(schema));
-  const raw = Result.getOrThrow(Base64Url.decode(env.RENEWAL_KEY ?? ""));
-  if (raw.length !== 32) throw new Error("Invalid renewal key");
-  const seed = Result.getOrThrow(Base64Url.decode(env.ATTESTER_SEED));
-  if (Base64Url.encode(raw) === Base64Url.encode(seed)) throw new Error("Invalid renewal key");
+  const raw = Result.getOrThrow(Base64Url.decode(secret ?? ""));
+  if (raw.length !== 32) throw new Error("Invalid key");
+  // However each is spelled.
+  for (const other of others)
+    if (
+      Base64Url.encode(Result.getOrThrow(Base64Url.decode(other ?? ""))) === Base64Url.encode(raw)
+    )
+      throw new Error("Key with two purposes");
   const kid = (await digest(new Uint8Array(raw))).slice(0, 8);
   const key = await crypto.subtle.importKey("raw", new Uint8Array(raw), "AES-GCM", false, [
     "encrypt",
@@ -378,8 +412,152 @@ async function cipher<S extends Schema.Codec<unknown, unknown>>(
   };
 }
 
-const renewalCipher = (env: Bindings) => cipher(env, "z3-beta-renewal", Renewal);
-const checkCipher = (env: Bindings) => cipher(env, "z3-email-check", Check);
+const renewalCipher = (env: Bindings) =>
+  cipher(env.RENEWAL_KEY, [env.ATTESTER_SEED], "z3-beta-renewal", Renewal);
+/** [old] */
+const checkCipher = (env: Bindings) =>
+  cipher(env.RENEWAL_KEY, [env.ATTESTER_SEED], "z3-email-check", Check);
+
+const ES256 = { name: "ECDSA", namedCurve: "P-256", hash: "SHA-256" };
+/** What OpenID Connect needs. Fails without both of its secrets. */
+async function openProvider(env: Bindings) {
+  const pkcs8 = new Uint8Array(Result.getOrThrow(Base64Url.decode(env.OIDC_SIGNING_KEY ?? "")));
+  const key = await crypto.subtle.importKey("pkcs8", pkcs8, ES256, true, ["sign"]);
+  const { crv, kty, x, y } = (await crypto.subtle.exportKey("jwk", key)) as JsonWebKey;
+  // RFC 7638: exactly these members in this order.
+  const kid = await digest(JSON.stringify({ crv, kty, x, y }));
+  return {
+    jwk: { kty, crv, x, y, kid, alg: "ES256", use: "sig" },
+    codes: await cipher(
+      env.OIDC_CODE_KEY,
+      [env.ATTESTER_SEED, env.RENEWAL_KEY],
+      "z3-sign-in-code",
+      Code,
+    ),
+    sign: async (claims: Record<string, unknown>) => {
+      const data = `${segment({ typ: "JWT", alg: "ES256", kid })}.${segment(claims)}`;
+      const signature = new Uint8Array(await crypto.subtle.sign(ES256, key, bytes(data)));
+      return `${data}.${Base64Url.encode(signature)}`;
+    },
+  };
+}
+type Provider = Awaited<ReturnType<typeof openProvider>>;
+
+const CODE_SECONDS = 60;
+const ID_TOKEN_SECONDS = 300;
+/** What servers ask without a browser. Cloudflare Access must let these through. */
+const PROVIDER_PATHS = ["/.well-known/openid-configuration", "/jwks", "/token"];
+
+/** OAuth allows each parameter once. Two readers could otherwise each take another one. */
+const isRepeating = (params: URLSearchParams) =>
+  new Set(params.keys()).size !== [...params.keys()].length;
+
+/**
+ * What a site asks for at `/authorize`. Undefined, and never sent back, unless it is all right: the
+ * address to send it to is part of what may be wrong.
+ */
+function readAuthorization(params: URLSearchParams, env: Bindings) {
+  const get = (name: string) => params.get(name) ?? "";
+  const list = (name: string) => get(name).split(" ");
+  const client = get("client_id");
+  const [redirect, state, nonce] = [get("redirect_uri"), get("state"), get("nonce")];
+  const challenge = get("code_challenge");
+  return !isRepeating(params) &&
+    client.startsWith("https://") &&
+    URL.canParse(client) &&
+    new URL(client).origin === client &&
+    client !== env.ATTESTER_ORIGIN &&
+    redirect === `${client}/sign-in` &&
+    get("response_type") === "code" &&
+    ["", "query"].includes(get("response_mode")) &&
+    list("scope").includes("openid") &&
+    state !== "" &&
+    nonce !== "" &&
+    get("code_challenge_method") === "S256" &&
+    /^[\w-]{43}$/u.test(challenge) &&
+    // The person always answers on a page, and everything has to be in the address itself.
+    !list("prompt").includes("none") &&
+    !params.has("request") &&
+    !params.has("request_uri")
+    ? { client, redirect, state, nonce, challenge }
+    : undefined;
+}
+
+/** Swaps a code for an ID token, for the one who can show the verifier it was asked for with. */
+async function redeem(request: Request, env: Bindings, provider: Provider, now: number) {
+  const refuse = (error: string) => reply(400, { error }, headers);
+  const body = await readBody(request, 8192);
+  const form = new URLSearchParams(body);
+  const [grant, code, client, redirect, verifier] = [
+    "grant_type",
+    "code",
+    "client_id",
+    "redirect_uri",
+    "code_verifier",
+  ].map((name) => form.get(name));
+  if (isRepeating(form) || !grant) return refuse("invalid_request");
+  if (grant !== "authorization_code") return refuse("unsupported_grant_type");
+  if (!code || !client || !redirect || !verifier) return refuse("invalid_request");
+  const asked = await provider.codes.open(code);
+  if (
+    asked === undefined ||
+    asked.exp <= now ||
+    asked.client !== client ||
+    asked.redirect !== redirect ||
+    !/^[\w.~-]{43,128}$/u.test(verifier) ||
+    !isSameDigest(await digest(verifier), asked.challenge)
+  )
+    return refuse("invalid_grant");
+  const { sub, nonce, email } = asked;
+  return Response.json(
+    {
+      // OAuth requires one. It opens nothing.
+      access_token: Base64Url.encode(crypto.getRandomValues(new Uint8Array(32))),
+      token_type: "Bearer",
+      expires_in: ID_TOKEN_SECONDS,
+      id_token: await provider.sign({
+        iss: env.ATTESTER_ORIGIN,
+        aud: client,
+        sub,
+        nonce,
+        email,
+        email_verified: true,
+        iat: now,
+        exp: now + ID_TOKEN_SECONDS,
+      }),
+    },
+    { headers },
+  );
+}
+
+async function answerServer(request: Request, path: string, env: Bindings, now: number) {
+  const provider = await openProvider(env);
+  const method = path === "/token" ? "POST" : "GET";
+  if (request.method !== method)
+    return reply(405, { error: "invalid_request" }, { ...headers, allow: method });
+  if (path === "/token") return redeem(request, env, provider, now);
+  if (path === "/jwks") return Response.json({ keys: [provider.jwk] }, { headers });
+  const issuer = env.ATTESTER_ORIGIN;
+  return Response.json(
+    {
+      issuer,
+      authorization_endpoint: `${issuer}/authorize`,
+      token_endpoint: `${issuer}/token`,
+      jwks_uri: `${issuer}/jwks`,
+      response_types_supported: ["code"],
+      response_modes_supported: ["query"],
+      grant_types_supported: ["authorization_code"],
+      subject_types_supported: ["public"],
+      id_token_signing_alg_values_supported: ["ES256"],
+      token_endpoint_auth_methods_supported: ["none"],
+      code_challenge_methods_supported: ["S256"],
+      scopes_supported: ["openid", "email"],
+      claims_supported: ["iss", "aud", "sub", "nonce", "email", "email_verified", "iat", "exp"],
+      request_uri_parameter_supported: false,
+    },
+    { headers },
+  );
+}
 
 async function verifySignedRequest(raw: string, typ: string, env: Bindings, now: number) {
   const parts = raw.split(".");
@@ -412,6 +590,7 @@ const isAllowedApp = (callback: string, env: Bindings) =>
   callback === Z3_SIGN_IN_CALLBACK ||
   (isAppSignInCallback(callback) && isListedCallback(callback, env));
 
+/** [old] */
 function isAllowedCallback(origin: string, callback: string, env: Bindings): boolean {
   if (origin.startsWith("https://") && callback === `${origin}/pair`) return true;
   if (isAllowedApp(callback, env)) return true;
@@ -451,6 +630,7 @@ async function readSignIn(url: URL, env: Bindings, now: number): Promise<SignIn 
     if (!isAllowedApp(request.callback, env)) return notAllowed();
     return { ...request, to: serviceName(env) };
   }
+  // [old] What is for the other case than `isPass`, here and below.
   const isPass = url.pathname === "/pass";
   const signed = await verifySignedRequest(
     raw,
@@ -485,6 +665,99 @@ async function readSignIn(url: URL, env: Bindings, now: number): Promise<SignIn 
   };
 }
 
+type Identity = Exclude<Awaited<ReturnType<typeof verifyAccess>>, "unavailable" | undefined>;
+const CONFIRM_COOKIE = "__Host-z3-confirm";
+
+/** Shows `ask`, or reads the form that this same page sent from the same browser. */
+async function confirm(
+  request: Request,
+  url: URL,
+  env: Bindings,
+  identity: Identity,
+  ask: (csrf: string) => Promise<Response>,
+): Promise<Response | URLSearchParams> {
+  const binding = (csrf: string) =>
+    digest(JSON.stringify([csrf, identity.sub, identity.email, url.href]));
+  if (request.method === "GET") {
+    const csrf = Base64Url.encode(crypto.getRandomValues(new Uint8Array(32)));
+    const page = send(await ask(csrf));
+    page.headers.set(
+      "set-cookie",
+      `${CONFIRM_COOKIE}=${await binding(csrf)}; Max-Age=300; Path=/; HttpOnly; Secure; SameSite=Strict`,
+    );
+    return page;
+  }
+  if (
+    request.method !== "POST" ||
+    request.headers.get("origin") !== url.origin ||
+    request.headers.get("content-type") !== "application/x-www-form-urlencoded"
+  )
+    return deny(env);
+  const form = new URLSearchParams(await readBody(request, 256));
+  const csrf = form.get("csrf");
+  return csrf &&
+    request.headers
+      .get("cookie")
+      ?.split(/;\s*/u)
+      .includes(CONFIRM_COOKIE + "=" + (await binding(csrf)))
+    ? form
+    : deny(env);
+}
+
+/** Sends the browser on, after `confirm`. */
+const goTo = (location: string) =>
+  new Response(null, {
+    status: 303,
+    headers: {
+      ...headers,
+      location,
+      "set-cookie": CONFIRM_COOKIE + "=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0",
+    },
+  });
+
+async function authorize(
+  request: Request,
+  url: URL,
+  env: Bindings,
+  provider: Provider,
+  identity: Identity,
+  now: number,
+) {
+  const asked = readAuthorization(url.searchParams, env);
+  if (asked === undefined)
+    return deny(
+      env,
+      "This sign-in request is not valid. Go back to where you started and sign in again.",
+    );
+  const { state, ...wanted } = asked;
+  const { email } = identity;
+  const form = await confirm(request, url, env, identity, (csrf) =>
+    authorizePage({
+      service: serviceName(env),
+      email,
+      client: wanted.client,
+      csrf,
+      // Access keeps the email for as long as its session lasts.
+      otherEmail: `/cdn-cgi/access/logout?${new URLSearchParams({ returnTo: url.href })}`,
+    }),
+  );
+  if (form instanceof Response) return form;
+  const isConfirmed = form.get("answer") === "confirm";
+  if (!isConfirmed && form.get("answer") !== "cancel") return deny(env);
+  const answer = isConfirmed
+    ? {
+        code: await provider.codes.seal({
+          ...wanted,
+          // Not the ID of Cloudflare, which is another one after someone was removed and added again.
+          sub: `email:${await digest(email)}`,
+          email,
+          exp: now + CODE_SECONDS,
+        }),
+      }
+    : { error: "access_denied" };
+  return goTo(`${wanted.redirect}?${new URLSearchParams({ ...answer, state })}`);
+}
+
 async function handle(request: Request, env: Bindings) {
   const url = new URL(request.url);
   if (url.origin !== env.ATTESTER_ORIGIN || url.protocol !== "https:") return deny(env);
@@ -515,6 +788,9 @@ async function handle(request: Request, env: Bindings) {
     renewal: await (await renewalCipher(env)).seal(renewal),
   });
 
+  if (PROVIDER_PATHS.includes(url.pathname)) return answerServer(request, url.pathname, env, now);
+
+  // [old] This block.
   if (url.pathname === EMAIL_CHECK_PATH) {
     const invalid: typeof EmailCheckInvalid.Type = { error: "invalid_token" };
     const body =
@@ -577,8 +853,12 @@ async function handle(request: Request, env: Bindings) {
     return reply(200, await issuePass({ ...renewal, renewed: now }));
   }
 
-  if (url.pathname !== "/attest" && url.pathname !== "/pass") return deny(env);
-  // Without a usable key, the commons asks the person to sign in again instead.
+  // [old] The last.
+  if (!["/authorize", "/pass", "/attest"].includes(url.pathname)) return deny(env);
+  const provider =
+    url.pathname === "/authorize" ? await openProvider(env).catch(() => null) : undefined;
+  if (provider === null) return unavailable(env);
+  // [old] Without a usable key, the commons asks the person to sign in again instead.
   const sealCheck = async (email: Renewal["email"]) => {
     try {
       return { check: await (await checkCipher(env)).seal({ email }) };
@@ -592,47 +872,23 @@ async function handle(request: Request, env: Bindings) {
   const listed = await isListed(identity.email, env, now, true);
   if (listed === undefined) return unavailable(env);
   if (!listed) return deny(env);
+  if (provider !== undefined) return authorize(request, url, env, provider, identity, now);
   const signIn = await readSignIn(url, env, now);
   if (signIn instanceof Response) return signIn;
   const { environment, callback, nonce, jkt } = signIn;
-  const cookieName = "__Host-z3-confirm";
-  const binding = (csrf: string) =>
-    digest(JSON.stringify([csrf, identity.sub, identity.email, url.href]));
-  if (request.method === "GET") {
-    const csrf = Base64Url.encode(crypto.getRandomValues(new Uint8Array(32)));
-    const page = send(
-      await confirmPage({
-        service: serviceName(env),
-        email: identity.email,
-        to: signIn.to,
-        device: signIn.device,
-        csrf,
-        target: callback.startsWith("https://")
-          ? new URL(callback).origin
-          : new URL(callback).protocol,
-      }),
-    );
-    page.headers.set(
-      "set-cookie",
-      `${cookieName}=${await binding(csrf)}; Max-Age=300; Path=/; HttpOnly; Secure; SameSite=Strict`,
-    );
-    return page;
-  }
-  if (
-    request.method !== "POST" ||
-    request.headers.get("origin") !== url.origin ||
-    request.headers.get("content-type") !== "application/x-www-form-urlencoded"
-  )
-    return deny(env);
-  const csrf = new URLSearchParams(await readBody(request, 256)).get("csrf");
-  if (
-    !csrf ||
-    !request.headers
-      .get("cookie")
-      ?.split(/;\s*/u)
-      .includes(cookieName + "=" + (await binding(csrf)))
-  )
-    return deny(env);
+  const form = await confirm(request, url, env, identity, (csrf) =>
+    confirmPage({
+      service: serviceName(env),
+      email: identity.email,
+      to: signIn.to,
+      device: signIn.device,
+      csrf,
+      target: callback.startsWith("https://")
+        ? new URL(callback).origin
+        : new URL(callback).protocol,
+    }),
+  );
+  if (form instanceof Response) return form;
   const result =
     url.pathname === "/pass"
       ? await issuePass({
@@ -644,7 +900,8 @@ async function handle(request: Request, env: Bindings) {
           issued: now,
           renewed: now,
         })
-      : {
+      : // [old]
+        {
           emailJwt: (
             await mint(EMAIL_ATTESTATION_TYP, {
               ...identity,
@@ -660,22 +917,19 @@ async function handle(request: Request, env: Bindings) {
         };
   const target = new URL(callback);
   target.hash = new URLSearchParams({ ...result, nonce }).toString();
-  return new Response(null, {
-    status: 303,
-    headers: {
-      ...headers,
-      location: target.href,
-      "set-cookie": cookieName + "=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0",
-    },
-  });
+  return goTo(target.href);
 }
 
 export default {
   fetch: (request: Request, env: Bindings) =>
-    handle(request, env).catch(() =>
+    handle(request, env).catch(() => {
+      const { pathname } = new URL(request.url);
+      if (PROVIDER_PATHS.includes(pathname))
+        return reply(503, { error: "temporarily_unavailable" }, headers);
       // A misconfigured Worker must not read as a refusal, which signs a device out for good.
-      ["/renew", "/reviewer", EMAIL_CHECK_PATH].includes(new URL(request.url).pathname)
+      // [old] The last.
+      return ["/renew", "/reviewer", EMAIL_CHECK_PATH].includes(pathname)
         ? reply(503, { error: "unavailable" })
-        : deny(env),
-    ),
+        : deny(env);
+    }),
 };

@@ -533,7 +533,7 @@ export function isLearned(route: ConnectionRoute): boolean {
 }
 
 /** The addresses where this device has a session of the environment's own. */
-export const directAddresses = (routes: ReadonlyArray<ConnectionRoute>) =>
+const directAddresses = (routes: ReadonlyArray<ConnectionRoute>) =>
   routes.flatMap(({ target, profile }) => {
     const address = Option.getOrNull(profile);
     return target._tag === "BearerConnectionTarget" &&

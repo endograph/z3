@@ -23,7 +23,7 @@ import * as ServerConfig from "./config.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import { hostShellWord } from "./cli/invocation.ts";
 import * as DirectEndpoints from "./environment/DirectEndpoints.ts";
-import { isCommons, readOwnSignIn, readPublicOrigin } from "./multiplayer/isCommons.ts";
+import { isCommons, readIsClosed, readPublicOrigin } from "./multiplayer/isCommons.ts";
 import { resolveBaseDir } from "./os-jank.ts";
 
 export interface HeadlessServeAccessInfo {
@@ -357,7 +357,7 @@ export const headlessServeOutput = Effect.fn("headlessServeOutput")(function* (o
 }) {
   const { dbPath } = yield* ServerConfig.ServerConfig;
   // Nobody pairs there: a code would let no one in.
-  if (readOwnSignIn(dbPath)) {
+  if (readIsClosed(dbPath)) {
     return [
       "T3 Code server is ready.",
       `People you added join at ${readPublicOrigin(dbPath)}/join, and sign in there.`,

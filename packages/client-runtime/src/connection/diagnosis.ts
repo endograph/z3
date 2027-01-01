@@ -11,8 +11,7 @@ import type {
   ConnectionHop,
   SupervisorConnectionState,
 } from "./model.ts";
-import { EMAIL_REFUSED, EMAIL_REQUIRED } from "../emailRule.ts";
-import { SIGN_IN_REQUIRED } from "../ownSignIn.ts";
+import { SIGN_IN_OR_LINK_REQUIRED, SIGN_IN_REQUIRED } from "../ownSignIn.ts";
 import { presentConnectionState } from "./presentation.ts";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
@@ -123,9 +122,8 @@ function headline(
       return resolve(msg("This device's clock is off"));
     case "session_expired":
       return resolve(msg`This device's session on ${{ host }} expired`);
-    case "email_required":
-      return resolve(msg`${{ host }} asks you to confirm your email`);
     case "sign_in_required":
+    case "sign_in_or_link_required":
       return resolve(msg`Your sign-in to ${{ host }} has ended`);
     case "session_revoked":
       return resolve(msg`This device's access to ${{ host }} was revoked`);
@@ -248,10 +246,10 @@ function steps(
               msg`This device's session on ${{ host }} expired. Pair it again with a new pairing link from ${{ host }}.`,
             ),
       ];
-    case "email_required":
-      return [resolve(EMAIL_REQUIRED), resolve(EMAIL_REFUSED)];
     case "sign_in_required":
       return [resolve(SIGN_IN_REQUIRED)];
+    case "sign_in_or_link_required":
+      return [resolve(SIGN_IN_OR_LINK_REQUIRED)];
     case "session_revoked":
       return [
         relayPath
@@ -399,8 +397,8 @@ function helpSection(
     case "approval_pending":
     case "session_expired":
     case "session_revoked":
-    case "email_required":
     case "sign_in_required":
+    case "sign_in_or_link_required":
     case "missing_credential":
     case "dpop_proof_rejected":
     case "not_linked":

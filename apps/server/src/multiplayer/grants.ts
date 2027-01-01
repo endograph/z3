@@ -1,5 +1,17 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Grant and person IDs use the same random source as existing member IDs.
 import * as NodeCrypto from "node:crypto";
+import {
+  AuthDiagnosticsReadScope,
+  type AuthEnvironmentScope,
+  AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+  AuthPreviewOperateScope,
+  AuthSourceControlWriteScope,
+  AuthTerminalOperateScope,
+  AuthTerminalReadScope,
+} from "@t3tools/contracts/auth";
 import type { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import { MemberId, OWNER_MEMBER_ID, type MemberName } from "@t3tools/contracts/multiplayer";
 import { inviteTokenHash, type parseMemberGrant } from "@t3tools/shared/memberIdentity";
@@ -8,9 +20,19 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
-import type * as Statement from "effect/sql/Statement";
 
-import { type EmailIdentity, isTaken, needsEmail, recordEmail } from "./emailRule.ts";
+/** Everything needed to work together, and nothing that configures or shares the environment. */
+export const MEMBER_SCOPES: ReadonlyArray<AuthEnvironmentScope> = [
+  AuthOrchestrationReadScope,
+  AuthOrchestrationOperateScope,
+  AuthPreviewOperateScope,
+  AuthDiagnosticsReadScope,
+  AuthTerminalReadScope,
+  AuthTerminalOperateScope,
+  AuthSourceControlWriteScope,
+  AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
+];
 
 export const grantTables = [
   `CREATE TABLE IF NOT EXISTS shared_grants (
@@ -26,7 +48,7 @@ export const grantTables = [
   `CREATE TABLE IF NOT EXISTS shared_grant_nonces (nonce TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS shared_grant_pairings (pairing_id TEXT PRIMARY KEY, grant_id TEXT NOT NULL, key_id TEXT, expires_at TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS shared_grant_sessions (session_id TEXT PRIMARY KEY REFERENCES auth_sessions(session_id) ON DELETE CASCADE, grant_id TEXT NOT NULL, key_id TEXT)`,
-  // Addresses that people here had before \`t3 commons-sign-in\` gave them another.
+  // Addresses that people here had before `t3 commons-sign-in` gave them another.
   `CREATE TABLE IF NOT EXISTS shared_replaced_emails (email TEXT PRIMARY KEY)`,
 ];
 
@@ -37,6 +59,7 @@ export type GrantInput = Omit<ReturnType<typeof parseMemberGrant>, "keys"> & {
 
 export class AdmissionDenied extends Schema.TaggedError<AdmissionDenied>()("AdmissionDenied", {
   required: Schema.optionalKey(Schema.Literals(["email", "key"])),
+  problem: Schema.optionalKey(Schema.Literals(["not_invited", "link_invalid", "other_person"])),
 }) {}
 
 export const isAdmissionDenied = Schema.is(AdmissionDenied);
@@ -78,15 +101,12 @@ export const emailHolder = Effect.fn("SharedGrants.emailHolder")(function* (
   email: string,
 ) {
   const now = DateTime.formatIso(yield* DateTime.now);
-  // An older commons may have two. This is the one that `admit` lets in. Someone an older build
-  // added has no grant, only the email they confirmed since.
+  // An older commons may have two. This is the one that `admit` lets in.
   const [holder] = yield* sql<{
     name: string;
     state: string;
-  }>`SELECT m.name,COALESCE(g.state,'active') AS state FROM shared_members m
-    LEFT JOIN shared_grants g ON g.member_id=m.id
-    LEFT JOIN shared_email_checks c ON c.principal='member:'||m.id
-    WHERE COALESCE(g.verified_email,g.require_email,c.email)=${email} AND g.revoked_at IS NULL AND m.removed=0
+  }>`SELECT m.name,g.state FROM shared_members m JOIN shared_grants g ON g.member_id=m.id
+    WHERE COALESCE(g.verified_email,g.require_email)=${email} AND g.revoked_at IS NULL AND m.removed=0
       AND (g.membership_expires_at IS NULL OR g.membership_expires_at>${now})
     ORDER BY g.state='active' DESC, g.created_at, g.rowid LIMIT 1`;
   return holder;
@@ -100,10 +120,9 @@ export const memberEmails = Effect.fn("SharedGrants.memberEmails")(function* (
   const rows = yield* sql<{
     member_id: MemberId;
     email: string;
-  }>`SELECT m.id AS member_id,COALESCE(g.verified_email,g.require_email,c.email) AS email
-    FROM shared_members m LEFT JOIN shared_grants g ON g.member_id=m.id
-    LEFT JOIN shared_email_checks c ON c.principal='member:'||m.id
-    WHERE COALESCE(g.verified_email,g.require_email,c.email) IS NOT NULL AND g.revoked_at IS NULL AND m.removed=0
+  }>`SELECT m.id AS member_id,COALESCE(g.verified_email,g.require_email) AS email
+    FROM shared_members m JOIN shared_grants g ON g.member_id=m.id
+    WHERE COALESCE(g.verified_email,g.require_email) IS NOT NULL AND g.revoked_at IS NULL AND m.removed=0
       AND (g.membership_expires_at IS NULL OR g.membership_expires_at>${now})`;
   return new Map(rows.map((row) => [row.member_id, row.email]));
 });
@@ -127,7 +146,7 @@ export const provision = Effect.fn("SharedGrants.provision")(function* (
       continue;
     }
     // Removed people are tombstones too. A changed name or reordered key set must not undo removal.
-    // Both emails count: at the owner's own service, someone's may have changed since the invitation.
+    // Both emails count: someone's may have changed at the service since the invitation.
     const existing =
       yield* sql`SELECT 1 FROM shared_grants g JOIN shared_members m ON g.member_id=m.id
       WHERE m.name=${entry.name} OR g.require_email=${entry.email}
@@ -145,37 +164,79 @@ export const provision = Effect.fn("SharedGrants.provision")(function* (
   }
 });
 
+/** People added by older builds have no grant. Theirs is active, as without one they were in. */
+const ensureGrant = Effect.fnUntraced(function* (sql: SqlClient.SqlClient, id: MemberId) {
+  const added = yield* sql<{
+    grant_id: string;
+  }>`INSERT OR IGNORE INTO shared_grants (grant_id,member_id,state,require_key,created_at)
+    VALUES (${NodeCrypto.randomBytes(16).toString("hex")},${id},'active',0,
+      ${DateTime.formatIso(yield* DateTime.now)}) RETURNING grant_id`;
+  return added[0]?.grant_id;
+});
+
+/** Notes an email of someone who stays in, where only the old list of checks had it. */
+export const keepEmail = Effect.fn("SharedGrants.keepEmail")(function* (
+  sql: SqlClient.SqlClient,
+  id: MemberId,
+  email: string,
+) {
+  const added = yield* ensureGrant(sql, id);
+  yield* sql`UPDATE shared_grants SET verified_email=${email} WHERE member_id=${id}`;
+  // A session of someone with a grant counts only if it came by that grant.
+  if (added !== undefined) {
+    yield* sql`INSERT INTO shared_grant_sessions (session_id,grant_id)
+      SELECT session_id,${added} FROM auth_sessions
+      WHERE subject=${`member:${id}`} AND revoked_at IS NULL`;
+  }
+});
+
+/**
+ * Leaves someone one way back: their email, and their key where they need one. Without an email
+ * there is none, until `replaceEmail` gives them one. The caller ends their sessions and codes.
+ */
+export const shutOut = Effect.fn("SharedGrants.shutOut")(function* (
+  sql: SqlClient.SqlClient,
+  id: MemberId,
+  email: string | null,
+) {
+  yield* ensureGrant(sql, id);
+  yield* sql`UPDATE shared_grants SET require_email=${email},
+    state=${email === null ? "revoked" : "pending"},
+    revoked_at=${email === null ? DateTime.formatIso(yield* DateTime.now) : null},
+    verified_email_issuer=NULL, verified_email_sub=NULL, verified_email=NULL,
+    invite_token_hash=NULL, invite_expires_at=NULL, invite_consumed_at=NULL WHERE member_id=${id}`;
+});
+
 /**
  * From now on this email finds someone who belongs here, once, as if they had just been invited with
- * it. Their account and any one-time link are forgotten. Recorded keys stay, since a link made with
- * one ends with it, and let nobody in by themselves. The caller holds a transaction.
+ * it. A one-time link they have not used ends. Recorded keys stay: a link made with one ends with it.
+ * The caller holds a transaction.
  */
 export const replaceEmail = Effect.fn("SharedGrants.replaceEmail")(function* (
   sql: SqlClient.SqlClient,
   id: MemberId,
   change: {
     readonly email: string | null;
-    readonly keepsKey: boolean;
-    /** Out until they sign in, and their schedules with them. */
-    readonly isPending: boolean;
+    /** The account they have at the service goes on being theirs. */
+    readonly keepsAccount: boolean;
   },
 ) {
   yield* sql`INSERT OR IGNORE INTO shared_replaced_emails (email)
     SELECT email FROM (
       SELECT require_email AS email FROM shared_grants WHERE member_id=${id}
       UNION SELECT verified_email FROM shared_grants WHERE member_id=${id}
-      UNION SELECT email FROM shared_email_checks WHERE principal=${`member:${id}`}
     ) WHERE email IS NOT NULL AND email IS NOT ${change.email}`;
-  // The owner of an ordinary commons and people added in the app have none. Theirs is active, as
-  // without one they were in.
-  yield* sql`INSERT OR IGNORE INTO shared_grants (grant_id,member_id,state,require_key,created_at)
-    VALUES (${NodeCrypto.randomBytes(16).toString("hex")},${id},'active',0,
-      ${DateTime.formatIso(yield* DateTime.now)})`;
+  yield* ensureGrant(sql, id);
+  // With an email, someone `shutOut` left without a way back has one.
   yield* sql`UPDATE shared_grants SET require_email=${change.email},
-    state=CASE WHEN ${change.isPending ? 1 : 0} THEN 'pending' ELSE state END,
-    require_key=CASE WHEN ${change.keepsKey ? 1 : 0} THEN require_key ELSE 0 END,
-    verified_email_issuer=NULL, verified_email_sub=NULL, verified_email=NULL,
-    invite_token_hash=NULL, invite_expires_at=NULL, invite_consumed_at=NULL WHERE member_id=${id}`;
+    invite_token_hash=NULL, invite_expires_at=NULL, invite_consumed_at=NULL,
+    state=CASE WHEN state='revoked' AND ${change.email} IS NOT NULL THEN 'pending' ELSE state END,
+    revoked_at=CASE WHEN ${change.email} IS NOT NULL THEN NULL ELSE revoked_at END
+    WHERE member_id=${id}`;
+  if (!change.keepsAccount) {
+    yield* sql`UPDATE shared_grants SET verified_email_issuer=NULL, verified_email_sub=NULL,
+      verified_email=NULL WHERE member_id=${id}`;
+  }
 });
 
 export const revokeGrants = Effect.fn("SharedGrants.revoke")(function* (
@@ -204,18 +265,19 @@ export const enrollmentLink = Effect.fn("SharedGrants.enrollmentLink")(function*
   }>`SELECT state, invite_token_hash, require_key, require_email FROM shared_grants
     WHERE member_id=${id} AND state IN ('pending','active') AND revoked_at IS NULL AND (membership_expires_at IS NULL OR membership_expires_at>${DateTime.formatIso(now)})`;
   if (!grant || grant.state === "active") return;
-  if (grant.invite_token_hash) {
+  // Without a secret, an email or a key, `replaceEmail` ended the link of someone who never joined.
+  if (grant.invite_token_hash || (!grant.require_email && !grant.require_key)) {
     if (!manager) return yield* new AdmissionDenied();
     const token =
       (grant.require_email ? "z3e_" : "z3i_") + NodeCrypto.randomBytes(32).toString("base64url");
     const expiresAt = DateTime.formatIso(DateTime.add(now, { days: 1 }));
     const rotated =
       yield* sql`UPDATE shared_grants SET invite_token_hash=${inviteTokenHash(token)},invite_expires_at=${expiresAt}
-      WHERE member_id=${id} AND state='pending' AND revoked_at IS NULL AND invite_token_hash=${grant.invite_token_hash} RETURNING grant_id`;
+      WHERE member_id=${id} AND state='pending' AND revoked_at IS NULL AND invite_token_hash IS ${grant.invite_token_hash} RETURNING grant_id`;
     if (!rotated.length) return yield* new AdmissionDenied();
     return { token, expiresAt };
   }
-  if (grant.require_email || grant.require_key) return { token: "z3m_auto" };
+  return { token: "z3m_auto" };
 });
 
 export const revokeKey = Effect.fn("SharedGrants.revokeKey")(function* (
@@ -249,19 +311,11 @@ export const revokeKey = Effect.fn("SharedGrants.revokeKey")(function* (
 export const authorizeDeviceLink = Effect.fn("SharedGrants.authorizeDeviceLink")(function* (
   sql: SqlClient.SqlClient,
   id: MemberId,
-  isOwnerAsking = false,
 ) {
   const now = DateTime.formatIso(yield* DateTime.now);
   const blocked = yield* sql`SELECT 1 FROM shared_grants WHERE member_id=${id} AND
     (state!='active' OR revoked_at IS NOT NULL OR membership_expires_at<=${now})`;
   if (blocked.length) return yield* new AdmissionDenied();
-  // Someone with an email signs in with it, for which they need a grant. Anyone else may have lost
-  // their only device, and a new one can do no more than that one before it confirms an email.
-  const { needed, email } = yield* needsEmail(sql, id);
-  const canSignIn =
-    email !== null && (yield* sql`SELECT 1 FROM shared_grants WHERE member_id=${id}`).length > 0;
-  if (needed && !(isOwnerAsking && !canSignIn))
-    return yield* new AdmissionDenied({ required: "email" });
 });
 
 /** Binds a pairing link minted for an already-active member to their grant, if they have one. */
@@ -288,155 +342,148 @@ export const bindActiveGrantPairing = Effect.fn("SharedGrants.bindActiveGrantPai
   if (!bound.length) return yield* new AdmissionDenied();
 });
 
-type Proofs = {
-  readonly nonce: string;
-  readonly exp: number;
-  readonly token?: string | undefined;
-  readonly key?: string | undefined;
-  readonly identity?: EmailIdentity | undefined;
-};
-
-/** A challenge is answered once. */
+/** A challenge or sign-in is answered once. */
 export const reserveNonce = Effect.fn("SharedGrants.reserveNonce")(function* (
   sql: SqlClient.SqlClient,
-  proofs: Pick<Proofs, "nonce" | "exp">,
+  { nonce, exp }: { readonly nonce: string; readonly exp: number },
 ) {
   const now = (yield* DateTime.now).epochMilliseconds;
-  if (proofs.exp <= now) return yield* new AdmissionDenied();
+  if (exp <= now) return yield* new AdmissionDenied();
   yield* sql`DELETE FROM shared_grant_nonces WHERE expires_at<=${now}`;
   if (
-    !(yield* sql`INSERT OR IGNORE INTO shared_grant_nonces VALUES(${proofs.nonce},${proofs.exp}) RETURNING nonce`)
+    !(yield* sql`INSERT OR IGNORE INTO shared_grant_nonces VALUES(${nonce},${exp}) RETURNING nonce`)
       .length
   )
     return yield* new AdmissionDenied();
 });
 
-// The caller holds a write transaction from nonce reservation through the grant update.
+/** Whom a sign-in service named. */
+export interface SignedInAccount {
+  readonly issuer: string;
+  readonly subject: string;
+  /** Only one the service vouches for. */
+  readonly email: string | undefined;
+}
+
+/**
+ * Lets in whom a one-time link, an account or a key names, in that order. An email only finds people
+ * without an account. Everything a membership requires is asked for each time and has to fit that one
+ * person. The caller's transaction is rolled back when this fails, so a refusal spends nothing.
+ */
 export const admit = Effect.fn("SharedGrants.admit")(function* (
   sql: SqlClient.SqlClient,
-  proofs: Proofs,
+  proofs: {
+    readonly token?: string | undefined;
+    readonly key?: string | undefined;
+    readonly account?: SignedInAccount | undefined;
+  },
 ) {
-  const time = yield* DateTime.now;
-  const now = DateTime.formatIso(time);
-  yield* reserveNonce(sql, proofs);
-  const { identity, key, token } = proofs;
-  const matches = yield* sql<{
+  const now = DateTime.formatIso(yield* DateTime.now);
+  const { account, key, token } = proofs;
+  const { issuer = null, subject = null, email } = account ?? {};
+  const tokenHash = token === undefined ? null : inviteTokenHash(token);
+  // Older commons may have the same email twice. The first of them is that person.
+  const people = yield* sql<{
     id: MemberId;
     name: typeof MemberName.Type;
     grant_id: string;
+    state: string;
     require_key: number;
     require_email: string | null;
-    verified_email_issuer: string | null;
-    verified_email_sub: string | null;
     verified_email: string | null;
+    invite_token_hash: string | null;
+    membership_expires_at: string | null;
+    account: string | null;
     key_id: string | null;
-  }>`SELECT m.id,m.name,g.grant_id,g.require_key,g.require_email,g.verified_email,g.verified_email_issuer,g.verified_email_sub,k.key_id
+    is_linked: number | null;
+  }>`SELECT m.id,m.name,g.grant_id,g.state,g.require_key,g.require_email,g.verified_email,
+      g.invite_token_hash,g.membership_expires_at,k.key_id,
+      CASE WHEN g.verified_email_issuer=${issuer} THEN g.verified_email_sub END AS account,
+      (g.state='pending' AND g.invite_token_hash=${tokenHash} AND g.invite_consumed_at IS NULL
+        AND g.invite_expires_at>${now}) AS is_linked
     FROM shared_grants g JOIN shared_members m ON m.id=g.member_id
     LEFT JOIN shared_grant_keys k ON k.grant_id=g.grant_id AND k.key_id=${key ?? null} AND k.revoked_at IS NULL
     WHERE m.removed=0 AND g.state IN ('pending','active') AND g.revoked_at IS NULL
       AND (g.membership_expires_at IS NULL OR g.membership_expires_at>${now})
-      AND ${
-        token
-          ? sql`g.state='pending' AND g.invite_token_hash=${inviteTokenHash(token)} AND g.invite_consumed_at IS NULL AND g.invite_expires_at>${now}`
-          : sql`(g.invite_token_hash IS NULL OR g.state='active') AND
-        (COALESCE(g.require_email,g.verified_email)=${identity?.email ?? null} OR (g.require_key=1 AND k.key_id IS NOT NULL))`
-      } ORDER BY g.state='active' DESC, g.created_at, g.rowid`;
-  const candidates = matches.filter(
-    (g) =>
-      (!identity ||
-        ((!g.require_email || g.require_email === identity.email) &&
-          (!g.verified_email_issuer ||
-            // Another service than before is one the owner moved to, and it has ids of its own.
-            (g.verified_email_issuer === identity.iss
-              ? g.verified_email_sub === identity.sub
-              : (g.verified_email ?? g.require_email) === identity.email)))) &&
-      (!g.require_key || !key || g.key_id !== null),
-  );
-  const complete = candidates.filter(
-    (g) => (!g.require_email || identity) && (!g.require_key || g.key_id),
-  );
-  const [grant] = complete;
-  // Older commons may have the same email twice. That is one person, so the first one is them.
-  const isOnePerson =
-    complete.length === 1 ||
-    (identity !== undefined &&
-      complete.every((g) => (g.require_email ?? g.verified_email) === identity.email));
-  if (!grant || !isOnePerson) {
-    const [partial] = candidates;
-    if (!grant && candidates.length === 1 && partial) {
-      if (partial.require_email && !identity)
-        return yield* new AdmissionDenied({ required: "email" });
-      if (partial.require_key && !key) return yield* new AdmissionDenied({ required: "key" });
-    }
-    return yield* new AdmissionDenied();
-  }
-  if (!identity && (yield* needsEmail(sql, grant.id)).needed)
-    return yield* new AdmissionDenied({ required: "email" });
-  if (identity && !grant.require_email && (yield* isTaken(sql, identity.email, grant.id)))
-    return yield* new AdmissionDenied();
-  if (identity) yield* recordEmail(sql, `member:${grant.id}`, identity);
-  yield* sql`UPDATE shared_grants SET state='active',invite_consumed_at=COALESCE(invite_consumed_at,${token ? now : null}),
-    verified_email_issuer=COALESCE(${identity?.iss ?? null},verified_email_issuer),
-    verified_email_sub=COALESCE(${identity?.sub ?? null},verified_email_sub),
-    verified_email=COALESCE(verified_email,${identity?.email ?? null}) WHERE grant_id=${grant.grant_id}`;
-  if (key && !grant.key_id) {
-    const added =
-      yield* sql`INSERT OR IGNORE INTO shared_grant_keys(grant_id,member_id,key_id,source,added_at)
-      VALUES(${grant.grant_id},${grant.id},${key},'enrolled',${now}) RETURNING key_id`;
-    if (!added.length) return yield* new AdmissionDenied();
-  }
-  return { memberId: grant.id, memberName: grant.name, grantId: grant.grant_id };
-});
+    ORDER BY g.state='active' DESC, g.created_at, g.rowid`;
+  type Person = (typeof people)[number];
 
-/**
- * Whose account this is, at the service a commons's owner chose. The invited email only finds them
- * the first time: from then on they are the account, whatever its email becomes. The caller holds a
- * write transaction.
- */
-export const admitAccount = Effect.fn("SharedGrants.admitAccount")(function* (
-  sql: SqlClient.SqlClient,
-  account: {
-    readonly issuer: string;
-    readonly subject: string;
-    readonly email: string | undefined;
-  },
-) {
-  const now = DateTime.formatIso(yield* DateTime.now);
-  const find = (match: Statement.Fragment) => sql<{
-    id: MemberId;
-    name: typeof MemberName.Type;
-    grant_id: string;
-    membership_expires_at: string | null;
-  }>`SELECT m.id,m.name,g.grant_id,g.membership_expires_at
-    FROM shared_grants g JOIN shared_members m ON m.id=g.member_id
-    WHERE m.removed=0 AND g.state IN ('pending','active') AND g.revoked_at IS NULL
-      AND (g.membership_expires_at IS NULL OR g.membership_expires_at>${now}) AND ${match}`;
-  const { issuer, subject, email } = account;
-  const [known] = yield* find(
-    sql`g.verified_email_issuer=${issuer} AND g.verified_email_sub=${subject}`,
-  );
-  const invited =
-    known !== undefined || email === undefined
-      ? []
-      : yield* find(
-          sql`g.verified_email_sub IS NULL AND g.require_key=0 AND g.invite_token_hash IS NULL
-            AND g.require_email=${email}`,
-        );
-  const grant = known ?? (invited.length === 1 ? invited[0] : undefined);
-  if (grant === undefined) return undefined;
+  const known = account && people.find((person) => person.account === subject);
+  const hasEmail = (person: Person) =>
+    email !== undefined && (person.require_email ?? person.verified_email) === email;
+  /** A one-time link that nobody used yet is asked for too. */
+  const needsNoLink = (person: Person) =>
+    person.invite_token_hash === null || person.state === "active";
+  const found =
+    token !== undefined
+      ? people.filter((person) => person.is_linked === 1)
+      : account === undefined
+        ? people.filter(
+            (person) => person.require_key === 1 && person.key_id !== null && needsNoLink(person),
+          )
+        : known
+          ? [known]
+          : people.filter(
+              (person) => person.account === null && hasEmail(person) && needsNoLink(person),
+            );
+  const [first] = found;
+  if (first === undefined) {
+    return yield* new AdmissionDenied({
+      problem: token === undefined ? "not_invited" : "link_invalid",
+    });
+  }
+  const missing = (person: Person) =>
+    person.require_email !== null && account === undefined
+      ? "email"
+      : person.require_key === 1 && person.key_id === null
+        ? "key"
+        : undefined;
+  const complete = found.filter((person) => missing(person) === undefined);
+  // A key alone that fits several people names none of them.
+  const person = account !== undefined || complete.length === 1 ? complete[0] : undefined;
+
+  const others = people.filter((other) => !found.includes(other));
+  if (account !== undefined) {
+    const isAccountOf =
+      known === first ||
+      // Found by that email, or by a link that may have been for anyone.
+      (known === undefined &&
+        first.account === null &&
+        email !== undefined &&
+        (token === undefined ||
+          ((first.require_email ?? email) === email &&
+            !others.some((other) => [other.require_email, other.verified_email].includes(email)))));
+    if (!isAccountOf || others.some((other) => other.key_id !== null)) {
+      return yield* new AdmissionDenied({ problem: "other_person" });
+    }
+  }
+  if (person === undefined) {
+    const required = found.length === 1 || account !== undefined ? missing(first) : undefined;
+    const isRefused = required === "key" && key !== undefined && account === undefined;
+    return yield* new AdmissionDenied(required === undefined || isRefused ? {} : { required });
+  }
+
   // The list of people shows the email they have now. `require_email` stays as invited, or the next
   // start with the same `--allow` would invite whoever has the old address by then.
-  yield* sql`UPDATE shared_grants SET state='active', verified_email_issuer=${issuer},
-    verified_email_sub=${subject},
-    verified_email=COALESCE(${email ?? null},verified_email) WHERE grant_id=${grant.grant_id}`;
+  yield* sql`UPDATE shared_grants SET state='active',
+    invite_consumed_at=COALESCE(invite_consumed_at,${token === undefined ? null : now}),
+    verified_email_issuer=COALESCE(${issuer},verified_email_issuer),
+    verified_email_sub=COALESCE(${subject},verified_email_sub),
+    verified_email=COALESCE(${email ?? null},verified_email) WHERE grant_id=${person.grant_id}`;
+  if (key !== undefined && person.key_id === null) {
+    const added =
+      yield* sql`INSERT OR IGNORE INTO shared_grant_keys(grant_id,member_id,key_id,source,added_at)
+      VALUES(${person.grant_id},${person.id},${key},'enrolled',${now}) RETURNING key_id`;
+    if (!added.length) return yield* new AdmissionDenied();
+  }
   return {
-    memberId: grant.id,
-    memberName: grant.name,
-    grantId: grant.grant_id,
+    memberId: person.id,
+    memberName: person.name,
+    grantId: person.grant_id,
     endsAt:
-      grant.membership_expires_at === null
+      person.membership_expires_at === null
         ? Infinity
-        : DateTime.makeUnsafe(grant.membership_expires_at).epochMilliseconds,
+        : DateTime.makeUnsafe(person.membership_expires_at).epochMilliseconds,
   };
 });
 

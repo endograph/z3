@@ -333,10 +333,15 @@ export const ExecutionEnvironmentDescriptor = Schema.Struct({
   /** Only on a commons. Public, so that its links can wait for a choice before anyone signs in. */
   commons: Schema.optionalKey(Schema.Boolean),
   /**
-   * Only on a commons whose people sign in at a service its owner chose. Pairing codes, thread
-   * invitations, guest links and T3 Connect let nobody in there.
+   * Only on a commons where signing in with an email is the only way in, at Z3's service or another.
+   * Pairing codes, thread invitations, guest links and T3 Connect let nobody in there.
    */
   ownSignIn: Schema.optionalKey(Schema.Boolean),
+  /**
+   * On every commons: whether its people can sign in with their email, be it the only way or one of
+   * several. A device whose session ended can offer that. Absent on servers from before.
+   */
+  emailSignIn: Schema.optionalKey(Schema.Boolean),
   capabilities: ExecutionEnvironmentCapabilities,
 });
 export type ExecutionEnvironmentDescriptor = typeof ExecutionEnvironmentDescriptor.Type;

@@ -116,9 +116,9 @@ before the usual Mac, server or phone commands. Use the same folder through sign
 The step writes the distribution record, adjusts static links and replaces the artwork. It also puts
 your name wherever texts say T3 Code or Z3, so keep writing "Z3" in new texts. The sign-in service
 is not part of a build: set its `SERVICE_NAME`. It keeps
-the original wire protocol and version track. Email sign-ins return to the app at `<scheme>://attest`,
-which the sign-in service [has to allow](../../infra/relay/email-attester.md#allow-another-app). `rename.mjs` preserves T3
-service names. `check.mjs` checks the built app for upstream names and icons.
+the original wire protocol and version track. Sign-ins return to the app at `<scheme>://attest`. With the
+private beta gate, the sign-in service [has to allow that](../../infra/relay/email-attester.md#allow-another-app).
+`rename.mjs` preserves T3 service names. `check.mjs` checks the built app for upstream names and icons.
 The builder uses this checkout's branding scripts and includes the folder contents in the cache keys.
 After changing the folder, run phone preparation again or start a TestFlight archive from a clean tree.
 

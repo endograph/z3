@@ -638,12 +638,10 @@ export const make = Effect.gen(function* () {
       timeoutMs: ROUTE_CHECK_TIMEOUT_MS,
     }).pipe(
       Effect.mapError((error) =>
-        orSignInRequired(prepared.descriptor)(
-          mapRemoteEnvironmentError(
-            error,
-            prepared.target._tag === "SshConnectionTarget" ? "ssh" : "direct",
-          ),
-        ),
+        // Over SSH a retry makes a new session by itself, unless an email is the only way in.
+        prepared.target._tag === "SshConnectionTarget" && !prepared.descriptor?.ownSignIn
+          ? mapRemoteEnvironmentError(error, "ssh")
+          : orSignInRequired(prepared.descriptor)(mapRemoteEnvironmentError(error, "direct")),
       ),
       Effect.provideService(HttpClient.HttpClient, httpClient),
       Effect.matchEffect({

@@ -322,7 +322,7 @@ function ShareCommons({
                   )}
                   <SharedEnvironmentNote />
                 </>
-              ) : byEmail && !ownSignIn && people.emailRule?.required !== true ? (
+              ) : byEmail && !ownSignIn ? (
                 <div className="-ms-2">
                   <Button
                     size="xs"

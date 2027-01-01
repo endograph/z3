@@ -6,8 +6,7 @@ import type { ManagedRelayClientError } from "../relay/managedRelay.ts";
 import { msg } from "gt-i18n";
 import { dpopFailureText, relayProtectedErrorText } from "../relay/errorPresentation.ts";
 import type { RemoteEnvironmentAuthError } from "../authorization/remote.ts";
-import { EMAIL_REQUIRED } from "../emailRule.ts";
-import { SIGN_IN_REQUIRED } from "../ownSignIn.ts";
+import { SIGN_IN_OR_LINK_REQUIRED, SIGN_IN_REQUIRED } from "../ownSignIn.ts";
 import { NETWORK_BLOCKING_HINT } from "../errors/network.ts";
 import {
   detailFromError,
@@ -42,13 +41,9 @@ const refusedFor = (error: { readonly _tag: string }, reason: string) =>
   "credentialFailureReason" in error &&
   error.credentialFailureReason === reason;
 
-/** An older commons in the private beta wants a pass. */
-const isBetaPassRequired = (error: { readonly _tag: string }) =>
+/** An older commons in the private beta wants a pass. The credential is fine, so nothing renews it. */
+export const isBetaPassRequired = (error: { readonly _tag: string }): boolean =>
   refusedFor(error, "beta_pass_required");
-
-/** The commons wants something of the person. Their credential is fine, so nothing renews or drops it. */
-export const isPersonHeld = (error: { readonly _tag: string }): boolean =>
-  isBetaPassRequired(error) || refusedFor(error, "email_confirmation_required");
 
 /** The host itself answered and refused this device's credential, which pairing again fixes. */
 export function isHostCredentialRefusal(error: ConnectionAttemptError): boolean {
@@ -57,32 +52,38 @@ export function isHostCredentialRefusal(error: ConnectionAttemptError): boolean 
     error.hop === "server" &&
     (error.reason === "authentication" || error.reason === "permission") &&
     error.failureCause !== "clock_skew" &&
-    error.failureCause !== "email_required" &&
     error.failureCause !== "sign_in_required"
   );
 }
 
-export const signInRequired = (from: Pick<ConnectionBlockedError, "traceId" | "via">) =>
+type SignInHost = Pick<ExecutionEnvironmentDescriptor, "emailSignIn" | "ownSignIn">;
+
+/** Their session has ended where they can sign in with their email. */
+export const signInRequired = (
+  host: SignInHost,
+  from: Pick<ConnectionBlockedError, "traceId" | "via">,
+) =>
   new ConnectionBlockedError({
     reason: "authentication",
-    ...translatableDetail(SIGN_IN_REQUIRED),
+    ...translatableDetail(host.ownSignIn ? SIGN_IN_REQUIRED : SIGN_IN_OR_LINK_REQUIRED),
     ...(from.traceId === undefined ? {} : { traceId: from.traceId }),
     ...(from.via === undefined ? {} : { via: from.via }),
     hop: "server",
-    failureCause: "sign_in_required",
+    failureCause: host.ownSignIn ? "sign_in_required" : "sign_in_or_link_required",
   });
 
-/** In a commons with its own sign-in service, a refused session only means signing in again. */
+/** Where people sign in with an email, a refused session only means doing that again. */
 export const orSignInRequired =
-  (host: Pick<ExecutionEnvironmentDescriptor, "ownSignIn"> | undefined) =>
+  (host: SignInHost | undefined) =>
   <E extends ConnectionAttemptError>(error: E): E | ConnectionBlockedError =>
-    host?.ownSignIn === true &&
+    host !== undefined &&
+    (host.ownSignIn === true || host.emailSignIn === true) &&
     error._tag === "ConnectionBlockedError" &&
     error.reason === "authentication" &&
     isHostCredentialRefusal(error) &&
     error.failureCause !== "missing_credential" &&
     error.failureCause !== "dpop_proof_rejected"
-      ? signInRequired(error)
+      ? signInRequired(host, error)
       : error;
 
 export function environmentMismatchError(input: {
@@ -287,16 +288,6 @@ function mapEnvironmentAuthInvalidError(
       traceId: error.traceId,
       hop: "server",
       via,
-    });
-  }
-  if (error.credentialFailureReason === "email_confirmation_required") {
-    return new ConnectionBlockedError({
-      reason: "authentication",
-      ...translatableDetail(EMAIL_REQUIRED),
-      traceId: error.traceId,
-      hop: "server",
-      via,
-      failureCause: "email_required",
     });
   }
   if (error.reason === "missing_credential") {
