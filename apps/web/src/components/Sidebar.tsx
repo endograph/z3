@@ -122,7 +122,6 @@ import {
 import { isModelPickerOpen } from "../modelPickerVisibility";
 import { readLocalApi } from "../localApi";
 import { writeCopyLink } from "../state/copyLinks";
-import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import { SidebarFolderDrop } from "./sidebar/SidebarFolderDrop";
 import {
   pickableProjectGroups,
@@ -303,7 +302,7 @@ import {
 } from "./sidebar/SidebarThreadGroup";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
-import { onNavigationBlocked } from "../lib/navigationBlockers";
+import { navigateWithFileDrop } from "../lib/navigateWithFileDrop";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import {
@@ -354,14 +353,6 @@ import {
   SidebarSectionHeader,
   SidebarSectionPlaceholder,
 } from "./sidebar/SidebarListMarkers";
-
-declare module "@tanstack/react-router" {
-  interface HistoryState {
-    sidebarFileDropId?: string;
-  }
-}
-
-let nextFileDropNavigationId = 0;
 
 function sameSidebarProviderEntries(
   left: ReadonlyMap<string, SidebarProviderEntry>,
@@ -1277,8 +1268,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const connectedEnvironmentIds = useConnectedEnvironmentIds().filter(
     (id) => !excludedEnvironmentIds.has(id),
   );
-  const queuePendingFileDrop = useSidebarPendingFileDropStore((s) => s.queuePendingFileDrop);
-  const clearPendingFileDrop = useSidebarPendingFileDropStore((s) => s.clearPendingFileDrop);
   const [renamingThreadRef, setRenamingThreadRef] = useState<ScopedThreadRef | null>(null);
   const canOperateRenamingThread = useEnvironmentScope(
     renamingThreadRef?.environmentId ?? null,
@@ -1964,42 +1953,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     });
   };
 
-  const handleFileDrop = async (target: ScopedThreadRef | DraftId, files: File[]) => {
-    const location =
-      typeof target === "string"
-        ? ({ to: "/draft/$draftId", params: { draftId: target } } as const)
-        : ({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(target) } as const);
-    const landedBefore = router.buildLocation(location).pathname === router.state.location.pathname;
-    if (landedBefore) {
-      queuePendingFileDrop({ target, files });
-      return;
-    }
-
-    // Hand files to the composer only once this drop's own history entry commits. Wait on that
-    // entry, not navigate: TanStack leaves navigate pending when a blocker declines the push,
-    // and settles it early when a later navigation starts.
-    const navigationId = `sidebar-file-drop-${(nextFileDropNavigationId += 1)}`;
-    const settled = Promise.withResolvers<void>();
-    let queuedId: string | null = null;
-    const unsubscribeCommit = router.history.subscribe(({ location }) => {
-      if (location.state.sidebarFileDropId !== navigationId) return;
-      if (queuedId === null) queuedId = queuePendingFileDrop({ target, files });
-      settled.resolve();
-    });
-    const unsubscribeBlocked = onNavigationBlocked(router.history, (state) => {
-      if (state.sidebarFileDropId === navigationId) settled.resolve();
-    });
-    const state = { sidebarFileDropId: navigationId };
-    const navigation =
-      typeof target === "string" ? navigateToDraft(target, state) : navigateToThread(target, state);
-    navigation.catch(() => {
-      if (queuedId !== null) clearPendingFileDrop(queuedId);
-      settled.resolve();
-    });
-    await settled.promise;
-    unsubscribeCommit();
-    unsubscribeBlocked();
-  };
+  const handleFileDrop = (target: ScopedThreadRef | DraftId, files: File[]) =>
+    navigateWithFileDrop(router, target, files, (state) =>
+      typeof target === "string" ? navigateToDraft(target, state) : navigateToThread(target, state),
+    );
 
   const changeThreadSearch = (query: string) => {
     setThreadSearchQuery(query);

@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import "~/index.css";
 
-import { act, render, stubGlobal } from "../../test/render";
+import { act, fakeTimers, render, stubGlobal } from "../../test/render";
 import { makeThreadFixture } from "../test-fixtures";
 import {
   Sidebar,
@@ -43,6 +43,7 @@ vi.mock(import("../state/threadStatusSummary"), async (original) => ({
 }));
 import { useQuietThreadShells } from "../state/entities";
 import { requestThreadStatusSummaries } from "../state/threadStatusSummary";
+import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import { sidebarBotsThreadKey } from "../sidebarBots";
 import { readIsBotThreadKey } from "../sidebarBotsStore";
 import { AppSidebarLayout } from "./AppSidebarLayout";
@@ -172,6 +173,61 @@ it("turns Tide off without the bots' dialog, and the other way round", async () 
   } finally {
     __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
     vi.mocked(useQuietThreadShells).mockReturnValue([]);
+  }
+});
+
+it("opens Attention after an image hovers over Tide and drops into the chosen thread", async () => {
+  const thread = makeThreadFixture({ title: "Review screenshots" });
+  const shells = vi.mocked(useQuietThreadShells);
+  shells.mockReturnValue([
+    {
+      ...thread,
+      runtime: {
+        status: "running",
+        providerInstanceId: thread.providerInstanceId,
+        activeRunId: null,
+        providerName: null,
+        lastError: null,
+        updatedAt: thread.updatedAt,
+      },
+    },
+  ]);
+  const dataTransfer = new DataTransfer();
+  const image = new File(["png"], "shot.png", { type: "image/png" });
+  dataTransfer.items.add(image);
+  const drag = (element: Element, type: string) =>
+    act(() => {
+      element.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+    });
+  const target = { environmentId: thread.environmentId, threadId: thread.id };
+  const drops = useSidebarPendingFileDropStore.getState();
+  try {
+    await using screen = await render(<SidebarStatusDialogs>{null}</SidebarStatusDialogs>);
+    const tide = screen.getByTestId("tide").element();
+    {
+      using _timers = fakeTimers();
+      await drag(tide, "dragenter");
+      await act(() => vi.advanceTimersByTime(499));
+      await drag(tide, "dragleave");
+      await act(() => vi.advanceTimersByTime(500));
+      expect(document.querySelector('[data-testid="attention-dialog"]')).toBeNull();
+      await drag(tide, "dragenter");
+      await act(() => vi.advanceTimersByTime(499));
+      await drag(tide, "dragover");
+      expect(document.querySelector('[data-testid="attention-dialog"]')).toBeNull();
+      await act(() => vi.advanceTimersByTime(1));
+    }
+    const row = page.getByRole("button", { name: thread.title });
+    await expect.element(row).toBeVisible();
+    await drag(row.element(), "dragover");
+    await drag(row.element(), "drop");
+    await vi.waitFor(() =>
+      expect(useSidebarPendingFileDropStore.getState().pending).toHaveLength(1),
+    );
+    expect(drops.consumePendingFileDrop(target)).toEqual([image]);
+  } finally {
+    drops.clearPendingFileDropsForThread(target);
+    shells.mockReturnValue([]);
   }
 });
 

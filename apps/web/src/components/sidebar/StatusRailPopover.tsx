@@ -32,6 +32,7 @@ import {
 import {
   createContext,
   type ReactNode,
+  type DragEvent,
   useEffect,
   useEffectEvent,
   useRef,
@@ -44,6 +45,7 @@ import {
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useThreadRouteRef } from "~/hooks/useThreadRouteTarget";
+import { navigateWithFileDrop } from "~/lib/navigateWithFileDrop";
 import { cn, isMacPlatform } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { useNativeTitlebarHeight } from "~/lib/windowControlsOverlay";
@@ -78,6 +80,8 @@ import { resolveThreadAvatar, useThreadAvatars } from "../../threadAvatars";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import { useUiStateStore } from "../../uiStateStore";
+import { onDragEndInAnyWindow } from "../../threadPopoutStore";
+import { splitTransferredFiles } from "../chat/workspaceFileDrop";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { ThreadAvatar } from "../ThreadAvatar";
@@ -222,6 +226,19 @@ export function SidebarStatusDialogs({ children }: { children: ReactNode }) {
   );
 }
 
+function acceptImageDrag(event: DragEvent) {
+  if (
+    !Array.from(event.dataTransfer.items).some(
+      (item) => item.kind === "file" && item.type.startsWith("image/"),
+    )
+  ) {
+    return false;
+  }
+  event.preventDefault();
+  event.dataTransfer.dropEffect = "copy";
+  return true;
+}
+
 const NO_THREADS: readonly EnvironmentThreadShell[] = [];
 
 /** Tide with the Attention dialog, and the dialog of all bots. Either can be off in Settings. */
@@ -326,6 +343,25 @@ function StatusDialogs({
     };
   }, [tideEnabled]);
 
+  const [imageHover, setImageHover] = useState(false);
+  const hoverTide = (event: DragEvent) => {
+    if (acceptImageDrag(event)) setImageHover(true);
+  };
+  const openAttention = useEffectEvent(() => {
+    setImageHover(false);
+    handleAttentionChange(true);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancel the drag dwell timer on exit or drag cancellation
+  useEffect(() => {
+    if (!imageHover || !tideEnabled || dialog !== null) return;
+    const timer = window.setTimeout(openAttention, 500);
+    const unsubscribe = onDragEndInAnyWindow(() => setImageHover(false));
+    return () => {
+      window.clearTimeout(timer);
+      unsubscribe();
+    };
+  }, [imageHover, tideEnabled, dialog]);
+
   const breakdown = [
     groups.input.length && gt`${{ count: groups.input.length }} need input`,
     groups.attention.length && gt`${{ count: groups.attention.length }} need attention`,
@@ -347,6 +383,17 @@ function StatusDialogs({
           handle={attentionHandle}
           aria-label={triggerTooltip}
           data-testid="tide"
+          onDragEnter={hoverTide}
+          onDragOver={hoverTide}
+          onDragLeave={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+              setImageHover(false);
+            }
+          }}
+          onDrop={(event) => {
+            if (acceptImageDrag(event)) setImageHover(false);
+          }}
+          className={imageHover ? "bg-accent ring-1 ring-inset ring-primary/70" : undefined}
           render={
             <button
               type="button"
@@ -495,12 +542,26 @@ function StatusDialogBody({
     rowRefs.current[clampedHighlight]?.scrollIntoView({ block: "nearest" });
   }, [open, clampedHighlight]);
 
-  const handleSelectRow = (thread: EnvironmentThreadShell) => {
+  const [dropKey, setDropKey] = useState<string | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Escape can end a drag without a final dragleave
+  useEffect(() => {
+    if (dropKey !== null) return onDragEndInAnyWindow(() => setDropKey(null));
+  }, [dropKey]);
+
+  const handleSelectRow = (thread: EnvironmentThreadShell, files?: File[]) => {
     closeModal();
-    void router.navigate({
+    const target = scopeThreadRef(thread.environmentId, thread.id);
+    const location = {
       to: "/$environmentId/$threadId",
-      params: buildThreadRouteParams(scopeThreadRef(thread.environmentId, thread.id)),
-    });
+      params: buildThreadRouteParams(target),
+    } as const;
+    if (files) {
+      void navigateWithFileDrop(router, target, files, (state) =>
+        router.navigate({ ...location, state }),
+      );
+    } else {
+      void router.navigate(location);
+    }
   };
 
   const handleRefreshSummaries = () => {
@@ -693,8 +754,25 @@ function StatusDialogBody({
                       >
                         <div
                           onMouseEnter={() => setHighlightedIndex(index)}
+                          onDragOver={(event) => {
+                            if (attention && acceptImageDrag(event)) setDropKey(threadKey);
+                          }}
+                          onDragLeave={(event) => {
+                            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                              setDropKey((key) => (key === threadKey ? null : key));
+                            }
+                          }}
+                          onDrop={(event) => {
+                            if (!attention || !acceptImageDrag(event)) return;
+                            setDropKey(null);
+                            const images = splitTransferredFiles(event.dataTransfer).files.filter(
+                              (file) => file.type.startsWith("image/"),
+                            );
+                            if (images.length) handleSelectRow(thread, images);
+                          }}
                           className={cn(
                             "relative flex w-full items-start gap-3 rounded-lg px-3 py-2.5 text-left transition-colors",
+                            dropKey === threadKey && "ring-1 ring-inset ring-primary/70",
                             isCurrentRoute
                               ? "bg-sidebar-row-selected/75 text-foreground"
                               : isHighlighted
