@@ -1037,7 +1037,7 @@ function WorkspaceThreadList(props: HomeScreenProps) {
       );
   const emptyCommons = useEmptyCommons(props.environments);
   const commonsEmptyState =
-    emptyCommons === null || hasSearchQuery || !props.catalogState.hasReadyEnvironment ? null : (
+    emptyCommons === null || hasSearchQuery ? null : (
       <CommonsEmptyState
         environmentId={emptyCommons.environmentId}
         label={emptyCommons.label}
@@ -1088,7 +1088,7 @@ function WorkspaceThreadList(props: HomeScreenProps) {
               }}
             >
               <View className="w-full max-w-[430px]">
-                {emptyState.loading || commonsEmptyState === null ? (
+                {commonsEmptyState === null ? (
                   <EmptyState
                     title={emptyState.title}
                     detail={emptyState.detail}
@@ -1111,7 +1111,7 @@ function WorkspaceThreadList(props: HomeScreenProps) {
                   commonsEmptyState
                 )}
                 <UnofficialNotice />
-                {emptyState.loading ? (
+                {emptyState.loading && commonsEmptyState === null ? (
                   <View className="mt-4 items-center">
                     <AppActivityIndicator colorClassName="accent-icon-muted" />
                   </View>

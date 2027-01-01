@@ -1167,6 +1167,9 @@ function connectionStateText(
   if (!node.enabled && node.phase !== "unsupported") {
     return gt({ context: "environment switched off" })`Off`;
   }
+  if (environment?.connection.signInRequired) {
+    return gt({ context: "connection status" })`Signed out`;
+  }
   if (refused) return gt`Sign-in refused`;
   switch (node.phase) {
     case "connected":
@@ -2140,7 +2143,10 @@ const FleetScene = memo(function FleetScene({
                 className={cn(
                   "size-2 shrink-0 rounded-full",
                   node.kind === "environment" && node.enabled
-                    ? connectionPhaseDotClassName(node.phase)
+                    ? connectionPhaseDotClassName(
+                        node.phase,
+                        environmentById.get(node.id)?.connection.signInRequired,
+                      )
                     : "bg-muted-foreground/40",
                 )}
               />
@@ -2231,7 +2237,10 @@ const FleetScene = memo(function FleetScene({
                   className={cn(
                     "absolute -right-1 -bottom-1 size-2.5 rounded-full border-2 border-card",
                     node.enabled
-                      ? connectionPhaseDotClassName(node.phase)
+                      ? connectionPhaseDotClassName(
+                          node.phase,
+                          environment?.connection.signInRequired,
+                        )
                       : "bg-muted-foreground/40",
                   )}
                 />

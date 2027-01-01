@@ -1,5 +1,6 @@
 import { routeHttpBaseUrl, typedAddressRoute } from "@t3tools/client-runtime/connection";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { joinRemedy, TRY_ANOTHER_EMAIL } from "@t3tools/client-runtime/member-join";
 import {
   SIGN_IN_AGAIN,
   SIGN_IN_FAILURES,
@@ -67,6 +68,9 @@ export function SignInAgainButton({
               refusal === null
                 ? (thrownErrorMessage(error, m) ?? m(SIGN_IN_FAILURES.invalid))
                 : m(refusal),
+            ...(joinRemedy(refusal ?? error) === "other-email"
+              ? { actionProps: { children: m(TRY_ANOTHER_EMAIL), onClick: start } }
+              : {}),
           }),
         );
       })

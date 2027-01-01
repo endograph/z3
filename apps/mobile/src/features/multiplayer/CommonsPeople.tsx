@@ -69,6 +69,7 @@ export function PersonDetails({
   const m = useMessages();
   const memberId = member.id;
   const run = useMultiplayerAction(environmentId);
+  const ownSignIn = useOwnSignIn(environmentId);
   const [link, setLink] = useState<NewMemberLink | null>(null);
   const [busy, setBusy] = useState<"link" | "name" | "key" | "remove" | null>(null);
   const { canRename, canLinkDevice, canRemove, removableKeys } = memberActions(people, member);
@@ -109,7 +110,9 @@ export function PersonDetails({
         footer={
           member.devices === 0
             ? gt`A new link replaces the one they have not used.`
-            : gt`A link signs in one more browser or phone as ${{ name: member.name }}.`
+            : ownSignIn
+              ? gt`To add a browser or phone, open the link there and sign in with the invited email.`
+              : gt`A link signs in one more browser or phone as ${{ name: member.name }}.`
         }
       >
         <ListRowLayout

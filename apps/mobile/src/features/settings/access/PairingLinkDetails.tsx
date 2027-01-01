@@ -213,6 +213,11 @@ export function PairingLinkDetails(props: {
   );
 }
 
+export function shareLink(url: string) {
+  // Android ignores `url`. The rejection is dropped: it could repeat the link.
+  Share.share(Platform.OS === "ios" ? { url } : { message: url }).catch(() => undefined);
+}
+
 /** Copies a pairing link or opens the share sheet for it. The link is a secret: never log it. */
 export function SendLinkRows({
   url,
@@ -233,10 +238,7 @@ export function SendLinkRows({
       <ListActionRow
         icon="square.and.arrow.up"
         label={gt({ context: "verb, opens the system share sheet" })`Share link`}
-        onPress={() => {
-          // Android ignores `url`. The rejection is dropped: it could repeat the link.
-          Share.share(Platform.OS === "ios" ? { url } : { message: url }).catch(() => undefined);
-        }}
+        onPress={() => shareLink(url)}
       />
     </>
   );

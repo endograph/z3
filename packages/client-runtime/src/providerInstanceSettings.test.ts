@@ -11,6 +11,7 @@ import {
   managedInstanceLocks,
   maySignInToProvider,
   canWriteProviderOverride,
+  ownAgents,
   planProviderInstanceUpdate,
   resolveProviderInstanceEnablement,
   resolveRemoteOperateAccess,
@@ -176,6 +177,44 @@ describe("signing in to a provider", () => {
     expect(maySignInToProvider(personal, false)).toBe(true);
     expect(maySignInToProvider(personal, true)).toBe(true);
   });
+});
+
+it("asks someone new to a commons to sign in only until one agent of theirs is ready", () => {
+  const agent = (status: string, overrides = {}) =>
+    ({
+      enabled: true,
+      installed: true,
+      auth: { status },
+      setup: { canAuthenticate: true, isPersonal: true },
+      ...overrides,
+    }) as unknown as ServerProvider;
+  const waiting = agent("unauthenticated");
+  const off = agent("authenticated", { enabled: false });
+  expect(ownAgents([waiting, off], false)).toMatchObject({ isReady: false, signIns: [waiting] });
+  expect(ownAgents([waiting, agent("authenticated")], false)).toMatchObject({
+    isReady: true,
+    signIns: [],
+  });
+  expect(ownAgents([], false)).toMatchObject({ isReady: false, signIns: [] });
+
+  const missing = agent("unknown", {
+    installed: false,
+    setup: { canAuthenticate: true, canInstall: true, isPersonal: true },
+  });
+  const turnedOff = agent("unknown", {
+    enabled: false,
+    installed: false,
+    setup: { canAuthenticate: true, canInstall: false, isPersonal: true },
+  });
+  // It cannot keep sign-ins apart, so installing it would not help.
+  const unsupported = agent("unknown", { installed: false, setup: undefined });
+  const all = [waiting, missing, turnedOff, unsupported];
+  expect(ownAgents(all, true)).toMatchObject({
+    signIns: [waiting],
+    additions: [missing, turnedOff],
+  });
+  expect(ownAgents(all, false).additions).toEqual([]);
+  expect(ownAgents([...all, agent("authenticated")], true).additions).toEqual([]);
 });
 
 describe("managedInstanceLocks", () => {

@@ -6,6 +6,7 @@ import {
   typedAddressRoute,
 } from "@t3tools/client-runtime/connection";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { joinRemedy, TRY_ANOTHER_EMAIL } from "@t3tools/client-runtime/member-join";
 import {
   SIGN_IN_AGAIN,
   SIGN_IN_FAILURES,
@@ -16,7 +17,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
 import { environmentCatalog } from "../../connection/catalog";
@@ -53,21 +54,27 @@ export function useTakeLinkOrCode() {
 
 /** Lets someone sign in again with their email, and offers the other way in where that fails. */
 export function useSignInAgain() {
+  const gt = useGT();
   const m = useMessages();
   const takeLinkOrCode = useTakeLinkOrCode();
   const run = useAtomCommand(signInAgain, { reportFailure: false });
-  return async (environmentId: EnvironmentId, { linksWork }: Connection) => {
+  return async function start(environmentId: EnvironmentId, connection: Connection): Promise<void> {
     const result = await run(environmentId);
     if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
-    const title = m(SIGN_IN_AGAIN);
-    const message =
-      errorDisplayMessage(squashAtomCommandFailure(result), m) ?? m(SIGN_IN_FAILURES.invalid);
-    if (!linksWork) return Dialog.alert(title, message);
-    void Dialog.confirm({
-      title,
-      message,
-      confirmText: m(USE_LINK_OR_CODE),
-      onConfirm: () => takeLinkOrCode(environmentId),
-    });
+    const error = squashAtomCommandFailure(result);
+    Dialog.alert(m(SIGN_IN_AGAIN), errorDisplayMessage(error, m) ?? m(SIGN_IN_FAILURES.invalid), [
+      ...(joinRemedy(error) === "other-email"
+        ? [
+            {
+              text: m(TRY_ANOTHER_EMAIL),
+              onPress: () => void start(environmentId, connection),
+            },
+          ]
+        : []),
+      ...(connection.linksWork
+        ? [{ text: m(USE_LINK_OR_CODE), onPress: () => takeLinkOrCode(environmentId) }]
+        : []),
+      { text: gt`Close`, style: "cancel" as const },
+    ]);
   };
 }

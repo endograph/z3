@@ -36,7 +36,13 @@ export function useConnectionDiagnosis(
   );
   // Nothing is broken once the owner took the invitation back, so there is nothing to look into.
   const accessEnded = useAccessEnded(environmentId);
-  if (accessEnded || presentation === null || !presentation.entry.enabled)
+  // Nor once the sign-in has ended, which the status says already.
+  if (
+    accessEnded ||
+    presentation === null ||
+    !presentation.entry.enabled ||
+    presentation.connection.signInRequired
+  )
     return { diagnosis: null, state };
   const phase = presentation.connection.phase;
   if (phase === "connected" || phase === "unsupported") return { diagnosis: null, state };

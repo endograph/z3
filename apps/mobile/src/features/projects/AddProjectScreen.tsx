@@ -243,6 +243,7 @@ function EnvironmentOptionRow(
 ) {
   const { environment, ...row } = props;
   const messages = useMessages();
+  const { connection } = useEnvironmentConnection(environment.environmentId);
   return (
     <ListRow
       {...row}
@@ -257,6 +258,7 @@ function EnvironmentOptionRow(
                   ? {}
                   : { i18nError: environment.i18nConnectionError }),
                 traceId: environment.connectionErrorTraceId,
+                ...(connection?.signInRequired ? { signInRequired: true as const } : {}),
               },
               messages,
             )

@@ -1,8 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
+import {
+  type JoinRemedy,
+  joinRemedy,
+  TRY_ANOTHER_EMAIL,
+} from "@t3tools/client-runtime/member-join";
 import * as Haptics from "expo-haptics";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -21,6 +26,7 @@ import { buildPairingUrl, parsePairingUrl } from "./pairing";
 /** Where the link of someone invited to one thread waits until they sign in with their email. */
 export function ThreadInviteScreen({ pairingUrl }: { readonly pairingUrl: string }) {
   const gt = useGT();
+  const m = useMessages();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const selectDetail = useSelectWorkspaceDetail();
@@ -31,7 +37,10 @@ export function ThreadInviteScreen({ pairingUrl }: { readonly pairingUrl: string
     () => null,
   );
   const [opening, setOpening] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{
+    readonly reason: string;
+    readonly remedy: JoinRemedy;
+  } | null>(null);
 
   const signIn = async () => {
     setOpening(true);
@@ -46,7 +55,8 @@ export function ThreadInviteScreen({ pairingUrl }: { readonly pairingUrl: string
     );
     if (!outcome.ok) {
       setOpening(false);
-      setFailure(outcome.error);
+      if (outcome.error !== null)
+        setFailure({ reason: outcome.error, remedy: joinRemedy(outcome.cause) });
       return;
     }
     tabs?.dispatch({ type: "select", tab: "threads" });
@@ -63,6 +73,9 @@ export function ThreadInviteScreen({ pairingUrl }: { readonly pairingUrl: string
     });
   };
 
+  const remedy = failure?.remedy;
+  // The link does nothing any more, so all that is left is what it said.
+  const isDead = remedy === "other-link";
   const name = environment?.label ?? host.replace(/^https?:\/\//, "");
   return (
     <SettingsScreen title={gt`Invitation`}>
@@ -84,17 +97,27 @@ export function ThreadInviteScreen({ pairingUrl }: { readonly pairingUrl: string
               {host.replace(/^https?:\/\//, "")}
             </Text>
           </View>
-          <Text className="text-center leading-normal text-foreground-secondary">
-            {gt`Someone shared one thread on ${{ name }} with you. You can read it, not write in it. Sign in with the email address you were invited with.`}
-          </Text>
-          {failure === null ? null : <Notice tone="danger" message={failure} />}
-          <Button
-            fullWidth
-            tone="primary"
-            label={opening ? gt`Opening the thread…` : gt`Sign in with email`}
-            loading={opening}
-            onPress={() => void signIn()}
-          />
+          {isDead ? null : (
+            <Text className="text-center leading-normal text-foreground-secondary">
+              {gt`Someone shared one thread on ${{ name }} with you. You can read it, not write in it. Sign in with the email address you were invited with.`}
+            </Text>
+          )}
+          {failure === null ? null : <Notice tone="danger" message={failure.reason} />}
+          {isDead ? null : (
+            <Button
+              fullWidth
+              tone="primary"
+              label={
+                opening
+                  ? gt`Opening the thread…`
+                  : remedy === "other-email"
+                    ? m(TRY_ANOTHER_EMAIL)
+                    : gt`Sign in with email`
+              }
+              loading={opening}
+              onPress={() => void signIn()}
+            />
+          )}
         </View>
       </ScreenScrollView>
     </SettingsScreen>

@@ -4,7 +4,11 @@ import type { ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 
-export function connectionPhaseDotClassName(phase: EnvironmentConnectionPhase): string {
+export function connectionPhaseDotClassName(
+  phase: EnvironmentConnectionPhase,
+  signInRequired = false,
+): string {
+  if (signInRequired) return "bg-muted-foreground/40";
   switch (phase) {
     case "connected":
       return "bg-success";

@@ -217,7 +217,7 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
     if (showUnavailableBanner) {
       items.push({
         id: `environment-unavailable:${activeEnvironmentUnavailableState.environmentId}`,
-        variant: unavailableConnection.phase === "error" ? "error" : "warning",
+        variant: unavailableConnection.phase === "error" && !signInRequired ? "error" : "warning",
         group: "environment",
         icon: <WifiOffIcon />,
         title: awaitingApproval

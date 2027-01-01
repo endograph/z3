@@ -3,7 +3,7 @@ import type { Member } from "@t3tools/contracts/multiplayer";
 import * as Atom from "effect/reactivity/Atom";
 
 import type { SupervisorConnectionState } from "../connection/model.ts";
-import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
+import { type EnvironmentConnectionPhase, isSignedOut } from "../connection/presentation.ts";
 import { threadKey } from "./entities.ts";
 import type { EnvironmentShellStatus } from "./environmentShells.ts";
 import { type FollowGraph, sourcesOf } from "./follows.ts";
@@ -17,7 +17,14 @@ import {
 } from "./threadShell.ts";
 
 /** How far a list from this environment can be trusted, and whether it takes changes. */
-export type EnvironmentAvailability = "online" | "syncing" | "connecting" | "offline" | "ended";
+export type EnvironmentAvailability =
+  | "online"
+  | "syncing"
+  | "connecting"
+  | "offline"
+  /** It waits for the person to sign in again. */
+  | "signed-out"
+  | "ended";
 
 /** About ten seconds, which a server that only restarts does not need. */
 const FAILURES_UNTIL_OFFLINE = 3;
@@ -39,10 +46,13 @@ export function environmentAvailability(
     case "connecting":
     case "reconnecting":
       if (stage === "synchronizing") return "syncing";
+      if (isSignedOut(lastFailure)) return "signed-out";
       // The connection never stops trying, so a machine that is off would seem about to return.
       return attempt > FAILURES_UNTIL_OFFLINE && lastFailure?.reason !== "approval-pending"
         ? "offline"
         : "connecting";
+    case "error":
+      return isSignedOut(lastFailure) ? "signed-out" : "offline";
     default:
       return "offline";
   }

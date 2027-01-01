@@ -58,6 +58,7 @@ interface EnvironmentStatusInput {
   readonly entry: Pick<ConnectionCatalogEntry, "enabled">;
   readonly connection: Pick<EnvironmentPresentation["connection"], "phase" | "error"> & {
     readonly awaitingApproval?: boolean | undefined;
+    readonly signInRequired?: boolean | undefined;
   };
 }
 
@@ -78,7 +79,11 @@ export function environmentListLine(
     };
   }
   if (entry.enabled && accessEnded === true) return { text: resolve(ACCESS_ENDED), tone: "muted" };
-  const failed = entry.enabled && connection.error !== null && connection.awaitingApproval !== true;
+  const failed =
+    entry.enabled &&
+    connection.error !== null &&
+    connection.awaitingApproval !== true &&
+    connection.signInRequired !== true;
   return {
     text: connectionListStatus(connection, entry.enabled, resolve),
     tone: failed || connection.phase === "unsupported" ? "danger" : "muted",

@@ -32,6 +32,7 @@ import type { MessageResolver } from "../../i18n/messages";
 
 function connectionStatusLabel(
   environment: ConnectedEnvironmentSummary,
+  signInRequired: boolean,
   resolve: MessageResolver,
 ): string | null {
   if (!environment.isEnabled && environment.connectionState !== "unsupported") {
@@ -45,6 +46,7 @@ function connectionStatusLabel(
         ? {}
         : { i18nError: environment.i18nConnectionError }),
       traceId: environment.connectionErrorTraceId,
+      ...(signInRequired ? { signInRequired } : {}),
     },
     resolve,
   );
@@ -85,10 +87,13 @@ export function ConnectionEnvironmentRow(props: {
   const connection = useConnectionDiagnosis(props.environment.environmentId, presentation);
   const diagnosis = accessEnded ? null : connection.diagnosis;
   const enabled = props.environment.isEnabled && !unsupported;
-  const statusLabel = accessEnded ? m(ACCESS_ENDED) : connectionStatusLabel(props.environment, m);
-  const statusTraceId = enabled && !accessEnded ? props.environment.connectionErrorTraceId : null;
-  const hasConnectionFailure =
-    enabled && !accessEnded && props.environment.connectionError !== null;
+  const signInRequired = presentation?.connection.signInRequired === true;
+  const isQuiet = accessEnded || signInRequired;
+  const statusLabel = accessEnded
+    ? m(ACCESS_ENDED)
+    : connectionStatusLabel(props.environment, signInRequired, m);
+  const statusTraceId = enabled && !isQuiet ? props.environment.connectionErrorTraceId : null;
+  const hasConnectionFailure = enabled && !isQuiet && props.environment.connectionError !== null;
   const freeze = enabled
     ? hostFreezeNotice(props.environment.environmentLabel, serverConfig?.lastEventLoopStall, m)
     : null;
@@ -131,7 +136,11 @@ export function ConnectionEnvironmentRow(props: {
         >
           <View className="flex-row items-center gap-1.5">
             <ConnectionStatusDot
-              state={enabled || unsupported ? props.environment.connectionState : "available"}
+              state={
+                (enabled && !signInRequired) || unsupported
+                  ? props.environment.connectionState
+                  : "available"
+              }
               pulse={isRetrying}
               size={8}
             />

@@ -11,6 +11,10 @@ import {
 export const SIGN_IN_AGAIN = msg("Sign in again");
 /** Next to it, where it is not the only way in. */
 export const USE_LINK_OR_CODE = msg("Use a link or code");
+export const USE_ANOTHER_LINK_OR_CODE = msg("Use another link or code");
+/** An environment's status once the session has ended, in place of one about the connection. */
+export const SIGNED_OUT = msg({ context: "connection status" })`Signed out`;
+export const SIGN_IN_ENDED = msg("Your sign-in has ended. Nothing is lost.");
 export const SIGN_IN_REQUIRED = msg("Your sign-in to this commons has ended. Sign in again.");
 export const SIGN_IN_OR_LINK_REQUIRED = msg(
   "Your access on this device has ended. Sign in again with your email, or use a new link or code.",
@@ -39,15 +43,14 @@ export const signInPrompt = ({ host, commons, isAgain }: SignInService, m: M) =>
 /** Why a sign-in did not work, and what to do about it. */
 export const SIGN_IN_FAILURES: Readonly<Record<SignInFailure, string>> = {
   not_invited: msg(
-    "Nobody invited you with the email of this account. Ask the owner to invite it, or sign in with another account.",
+    "That email has no invitation here. Use the one you were invited with, or ask the owner to add this one.",
   ),
   key_required: msg(
     "You also need your key here, and this device does not have it. Sign in on a device that has it, or ask the owner.",
   ),
-  link_invalid: msg("This link was already used, has ended or was removed. Ask for a new one."),
-  other_person: msg(
-    "This link or key is for someone else. Sign in with the email it was made for, or ask for your own.",
-  ),
+  link_invalid: msg("This invitation no longer works. Ask the person who sent it for a new one."),
+  // Without a link it is the key of the device that says so.
+  other_person: msg("This device belongs to someone else here. Use their email, or ask the owner."),
   email_missing: msg(
     "The sign-in service gave no usable email for you. Ask the owner to set that up.",
   ),
@@ -74,9 +77,6 @@ export const SIGN_IN_FAILURES: Readonly<Record<SignInFailure, string>> = {
 };
 /** Where a link or code lets people in without an email. */
 const WITH_LINKS: Partial<typeof SIGN_IN_FAILURES> = {
-  not_invited: msg(
-    "Nobody invited you with the email of this account. Sign in with another account, or ask for a link or code, which needs no email.",
-  ),
   unavailable: msg(
     "The sign-in service did not answer as it should. Try again later, or ask for a link or code, which works without it.",
   ),

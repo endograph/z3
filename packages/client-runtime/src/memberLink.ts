@@ -58,6 +58,28 @@ export async function followJoinLink(
   return target.origin + COMMONS_LINK_PATH + link.hash;
 }
 
+/**
+ * What someone typed or pasted where this site asks for a link or code. A link of this site is
+ * there to open, and one of any other must neither be opened nor sent, as it can hold a secret.
+ */
+export function readLinkOrCode(
+  value: string,
+  ownOrigin: string,
+):
+  | { readonly kind: "code"; readonly code: string }
+  | { readonly kind: "link"; readonly href: string }
+  | { readonly kind: "other-site"; readonly host: string } {
+  const text = value.trim();
+  // Codes have neither, and a link may have lost its scheme on the way.
+  const isBare = /^(?:[\w-]+\.)+[\w-]+(?::\d+)?[/?#]|^[\w.-]+:\d+[/?#]/u.test(text);
+  if (!isBare && !text.includes("://")) return { kind: "code", code: text };
+  const link = readPairingAppLink(text) ?? text;
+  const url = parseUrl(isBare ? `${new URL(ownOrigin).protocol}//${link}` : link);
+  return url?.origin === ownOrigin && url.username === "" && url.password === ""
+    ? { kind: "link", href: url.href }
+    : { kind: "other-site", host: url?.host ?? "" };
+}
+
 const isJoinAddress = (url: URL) =>
   url.protocol === "https:" &&
   url.username === "" &&
