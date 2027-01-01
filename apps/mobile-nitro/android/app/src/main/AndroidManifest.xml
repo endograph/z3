@@ -38,15 +38,6 @@
         <data android:scheme="t3nitro" />
         <data android:scheme="t3nitro-dev" />
       </intent-filter>
-      <intent-filter>
-        <action android:name="android.intent.action.VIEW" />
-        <category android:name="android.intent.category.DEFAULT" />
-        <category android:name="android.intent.category.BROWSABLE" />
-        <data android:scheme="z3" android:host="attest" />
-        <data android:scheme="z3" android:host="pair" />
-        <data android:scheme="z3" android:host="threads" />
-        <data android:scheme="z3" android:host="environments" />
-      </intent-filter>
       <intent-filter android:autoVerify="true">
         <action android:name="android.intent.action.VIEW" />
         <category android:name="android.intent.category.DEFAULT" />

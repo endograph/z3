@@ -21,7 +21,6 @@ export interface SwipeAction {
   readonly menuTitle: string;
   /** "dismiss" slides the row away, "close" returns it, "none" only reveals the buttons. */
   readonly fullSwipe: string;
-  readonly leading: boolean;
 }
 
 /**

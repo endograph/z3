@@ -180,7 +180,7 @@ export function PairingLinkDetails(props: {
         {option === null ? null : (
           <ActionRow
             icon="doc.on.doc"
-            title={m(msg("Copy pairing link"))}
+            title={m(msg("Copy link"))}
             onPress={() => copyText(option.url)}
           />
         )}
@@ -215,7 +215,7 @@ export function PairingLinkDetails(props: {
 
 const QR_SIZE = 232;
 
-export function PairingQrCode({ url }: { readonly url: string }) {
+function PairingQrCode({ url }: { readonly url: string }) {
   // Its own uncached loader: the app's shared SVG loaders keep their source, and this one is a
   // credential.
   const loader = useMemo(() => {

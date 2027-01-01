@@ -66,12 +66,7 @@ function sameFilter(a: NavigationFilter, b: NavigationFilter): boolean {
 }
 
 function sameAction(a: NavigationAction, b: NavigationAction): boolean {
-  return (
-    a.id === b.id &&
-    a.title === b.title &&
-    a.systemImage === b.systemImage &&
-    a.tintColor === b.tintColor
-  );
+  return a.id === b.id && a.title === b.title && a.systemImage === b.systemImage;
 }
 
 function sameMenuItem(a: NavigationMenuItem, b: NavigationMenuItem): boolean {

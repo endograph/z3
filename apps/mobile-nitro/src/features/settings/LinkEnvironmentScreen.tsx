@@ -43,7 +43,6 @@ import {
 import { appAtomRegistry } from "../../state/registry.ts";
 import {
   environmentSession,
-  serverEnvironment,
   useEnvironmentScope,
   useEnvironmentScopeDenied,
 } from "../../state/server.ts";
@@ -52,7 +51,7 @@ import { MenuOverlay } from "../../ui/MenuButton.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { dismissKeyboard } from "../../ui/uikit.ts";
 import { accessLabel, LINK_ACCESS_CHOICES } from "../thread/LinkRequestCard.tsx";
-import { FieldRow, SettingsPage, ToggleRow, ValueRow } from "./controls.tsx";
+import { FieldRow, SettingsPage, ValueRow } from "./controls.tsx";
 import { reconnectEnvironment } from "./environmentActions.ts";
 
 const NO_PREPARED_CONNECTION = Atom.make(Option.none<unknown>()).pipe(
@@ -84,11 +83,6 @@ export function LinkEnvironmentScreen() {
   const [error, setError] = useState<string | null>(null);
 
   const target = linkFormTarget(machines, draft);
-  const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
-  const canEnroll =
-    draft.access === "full-access" && config?.environment.capabilities.commonsEnrollment === true;
-  const [enrollFor, setEnrollFor] = useState<string | null>(null);
-  const enrollDevices = canEnroll && enrollFor === target.key;
   const { machine, needsAddress, selected } = target;
   const targetId = machine?.environmentId ?? null;
   const prepared = useAtomValue(
@@ -127,12 +121,6 @@ export function LinkEnvironmentScreen() {
     (!needsAddress || draft.address.trim() !== "") &&
     (canMint || hasCode);
   const update = (patch: Partial<typeof draft>) => {
-    if (
-      patch.access !== undefined ||
-      (patch.choice !== undefined && patch.choice !== selected) ||
-      patch.address !== undefined
-    )
-      setEnrollFor(null);
     setDraft({ ...draft, ...patch });
     setError(null);
   };
@@ -152,7 +140,7 @@ export function LinkEnvironmentScreen() {
     const result = await runAtomCommand(
       appAtomRegistry,
       peerLinkEnvironment.link,
-      { environmentId, input: enrollDevices ? { ...input, enrollDevices: true } : input },
+      { environmentId, input },
       // The failure cause holds the request, and with it the code; keep it out of the console.
       { reportFailure: false, reportDefect: false },
     );
@@ -344,14 +332,6 @@ export function LinkEnvironmentScreen() {
               />
             }
           />
-          {canEnroll ? (
-            <ToggleRow
-              title={m(msg("Add other devices automatically"))}
-              disabled={busy}
-              value={enrollDevices}
-              onChange={(on) => setEnrollFor(on ? target.key : null)}
-            />
-          ) : null}
         </GroupedSection>
       </SettingsPage>
     </View>

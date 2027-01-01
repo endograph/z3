@@ -7,12 +7,12 @@ import {
   providersEnvironmentsInScope,
 } from "@t3tools/client-runtime/providers-matrix";
 
-import { ownPresentationsAtom } from "../../state/environments.ts";
+import { environmentPresentations } from "../../state/environments.ts";
 import { environmentSession, serverEnvironment } from "../../state/server.ts";
 import { useSettingsScopeFilter } from "./EnvironmentPicker.tsx";
 
 const providersEnvironmentsAtom = createProvidersEnvironmentsAtom({
-  presentationsAtom: ownPresentationsAtom,
+  presentationsAtom: environmentPresentations.presentationsAtom,
   providersValueAtom: serverEnvironment.providersValueAtom,
   sessionStateAtom: environmentSession.sessionStateAtom,
 });
@@ -22,7 +22,7 @@ export const acpAgentSearchAtom = createAcpAgentSearchAtom(serverEnvironment.sea
 /** The environments and project the Settings filter counts, and their provider accounts. */
 export function useProviderAccounts() {
   const { selectedIds, selectedProjectKey, projectGroups } = useSettingsScopeFilter();
-  const presentations = useAtomValue(ownPresentationsAtom);
+  const presentations = useAtomValue(environmentPresentations.presentationsAtom);
   const all = useAtomValue(
     providersEnvironmentsAtom(JSON.stringify(matrixEnvironmentIds(presentations, selectedIds))),
   );

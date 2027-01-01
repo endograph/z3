@@ -4,7 +4,6 @@ import {
   assetUrlStateFromResult,
   createAssetEnvironmentAtoms,
   createProjectFaviconUrlAtomFamily,
-  createThreadAvatarImageAtomFamily,
   isAssetUrlRefused,
   type OpenAssetUrl,
   retainLoadedAssetUrl,
@@ -20,7 +19,6 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { useState } from "react";
 
-import { projectIconCache, threadAvatarCache } from "../connection/projectIcons.ts";
 import { connectionAtomRuntime } from "../connection/runtime.ts";
 import { environmentCatalog, environmentPresentations } from "./environments.ts";
 import { appAtomRegistry } from "./registry.ts";
@@ -35,16 +33,9 @@ const NONE_CONNECTION_ATOM = Atom.make(Option.none<{ readonly httpBaseUrl: strin
 /** Signed URLs for a host's files and message attachments, as apps/mobile mints them. */
 export const assetEnvironment = createAssetEnvironmentAtoms(connectionAtomRuntime);
 
-/** A project's icon as an image source, shared by every row that shows the project. */
+/** A project's favicon URL, shared by every row that shows the project. */
 export const projectFaviconUrlAtom = createProjectFaviconUrlAtomFamily({
   runtime: connectionAtomRuntime,
-  imageCache: projectIconCache,
-});
-
-export const threadAvatarImageAtom = createThreadAvatarImageAtomFamily({
-  createUrl: assetEnvironment.createUrl,
-  preparedConnectionValueAtom: environmentSession.preparedConnectionValueAtom,
-  cache: threadAvatarCache,
 });
 
 function useAssetUrlQuery(environmentId: EnvironmentId | null, resource: AssetResource | null) {

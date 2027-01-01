@@ -32,9 +32,7 @@ import { useState } from "react";
 import { m, useMessages } from "../../i18n/messages.ts";
 import { copyText } from "../../platform/native.ts";
 import { relayEnvironmentDiscovery } from "../../state/cloud.ts";
-import { copyDestinationLink } from "../../state/copyLinks.ts";
 import { environmentCatalog, environmentPresentations } from "../../state/environments.ts";
-import { useAccessEnded } from "../../state/multiplayer.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { environmentSession, serverEnvironment, useEnvironmentScope } from "../../state/server.ts";
 import { showAlert } from "../../ui/uikit.ts";
@@ -140,8 +138,7 @@ export async function runEnvironmentAction(
       page.onRename?.();
       return true;
     case "copy-link":
-      copyDestinationLink({ kind: "environment", environmentId });
-      return true;
+      return false;
     case "copy-mcp-url":
       if (page.mcpUrl == null) return false;
       copyText(page.mcpUrl);
@@ -211,10 +208,8 @@ export function useEnvironmentAccess(presentation: EnvironmentPresentation) {
   };
   const prepared = useAtomValue(environmentSession.preparedConnectionValueAtom(environmentId));
   const unsupported = connection.phase === "unsupported";
-  const accessEnded = useAccessEnded(environmentId);
   return {
     connected,
-    accessEnded,
     canRename: environmentRenameLock(access, m) === null,
     canChangeIcon: environmentIconLock(access, m) === null,
     route: activeConnectionRoute(
@@ -235,12 +230,7 @@ export function useConnectionDiagnosis(presentation: EnvironmentPresentation) {
   const messages = useMessages();
   const { environmentId } = presentation.entry.target;
   const state = connectionState(useAtomValue(environmentCatalog.stateAtom(environmentId)));
-  // Nothing is broken once the owner took the invitation back, so there is nothing to look into.
-  const accessEnded = useAccessEnded(environmentId);
-  return {
-    state,
-    diagnosis: accessEnded ? null : connectionDiagnosis(presentation, state, messages),
-  };
+  return { state, diagnosis: connectionDiagnosis(presentation, state, messages) };
 }
 
 export function useEnvironmentMcpUrl({ entry }: EnvironmentPresentation, connected: boolean) {

@@ -146,10 +146,6 @@ export const layer = Layer.effectContext(
         Effect.map((document) => document.disabledEnvironmentIds),
         Effect.mapError(targetError("list-disabled-targets")),
       ),
-      listRemovedPeers: catalog.read.pipe(
-        Effect.map((document) => document.removedPeerIds ?? document.removedEnvironmentIds ?? []),
-        Effect.mapError(targetError("list-targets")),
-      ),
       listRemoved: catalog.read.pipe(
         Effect.map((document) => document.removedEnvironmentIds ?? []),
         Effect.mapError(targetError("list-targets")),

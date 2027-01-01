@@ -41,7 +41,7 @@ import { readNewThreadProject } from "../../state/newThreadProject.ts";
 import { projectEnvironment } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment } from "../../state/server.ts";
-import { ownEnvironmentsAtom, workspaceStateAtom } from "../../state/threadList.ts";
+import { workspaceConnections, workspaceStateAtom } from "../../state/threadList.ts";
 import {
   environmentProjects,
   environmentThreadShells,
@@ -163,7 +163,7 @@ async function findServerPullRequestThread(
 ) {
   const connected = new Set(
     appAtomRegistry
-      .get(ownEnvironmentsAtom)
+      .get(workspaceConnections.environmentsAtom)
       .filter((environment) => environment.connectionState === "connected")
       .map((environment) => environment.environmentId),
   );
@@ -256,7 +256,7 @@ async function openProjectDraft(project: EnvironmentProject, request: LinkedDraf
 }
 
 async function openScratchDraft(request: LinkedDraftRequest) {
-  const environments = appAtomRegistry.get(ownEnvironmentsAtom);
+  const environments = appAtomRegistry.get(workspaceConnections.environmentsAtom);
   const environmentId = promptLinkScratchEnvironmentId(
     latestThreadEnvironmentIds(appAtomRegistry.get(environmentThreadShells.threadShellsAtom)),
     environments
@@ -304,7 +304,7 @@ function cloneRepository(
 ) {
   const environmentId =
     appAtomRegistry.get(environmentProjects.projectsAtom)[0]?.environmentId ??
-    appAtomRegistry.get(ownEnvironmentsAtom)[0]?.environmentId ??
+    appAtomRegistry.get(workspaceConnections.environmentsAtom)[0]?.environmentId ??
     null;
   if (environmentId === null) {
     alert(m(msg("Could not clone")), m(msg("Connect an environment first.")));

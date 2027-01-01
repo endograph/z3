@@ -24,7 +24,6 @@ import {
   storedSidebarRowLayout,
   withoutSidebarRowItem,
   type SidebarRowItemForm,
-  type SidebarRowItemId,
   type SidebarRowLayout,
   type SidebarRowLine,
   type SidebarRowToken,
@@ -41,7 +40,7 @@ import { Text, View } from "nitro-ui-renderer";
 
 import { type MessageResolver, useMessages } from "../../i18n/messages.ts";
 import { preferencesAtom, readPreferences, savePreferences } from "../../state/preferences.ts";
-import { threadListEnvironmentsAtom, ownEnvironmentsAtom } from "../../state/threadList.ts";
+import { threadListEnvironmentsAtom, workspaceConnections } from "../../state/threadList.ts";
 import { Button } from "../../ui/Button.tsx";
 import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import { Icon } from "../../ui/Icon.tsx";
@@ -76,14 +75,14 @@ const SKETCH_LINE_SLOTS = [
   { name: "details", width: 60 },
 ] as const;
 
-function formLabel(id: SidebarRowItemId, form: SidebarRowItemForm, m: MessageResolver): string {
+function formLabel(form: SidebarRowItemForm, m: MessageResolver): string {
   switch (form) {
     case "truncate":
       return m(msg("One line"));
     case "wrap":
       return m(msg("Wrap to two lines"));
     case "wide":
-      return id === "pullRequest" ? m(msg("Icon and number")) : m(msg("Icon and name"));
+      return m(msg("Icon and name"));
     case "compact":
       return m(msg("Icon only"));
   }
@@ -194,7 +193,7 @@ export function ThreadRowsScreen() {
   const swipeLabels = {
     settle: m(msg({ context: "verb, thread action" })`Settle`),
     pin: m(msg({ context: "verb, thread action" })`Pin`),
-    "copy-thread": m(msg("Copy link")),
+    "copy-thread": m(msg("Copy thread")),
     "mark-unread": m(msg("Mark unread")),
     snooze: m(msg({ context: "verb, thread action" })`Snooze`),
   };
@@ -237,7 +236,7 @@ export function ThreadRowsScreen() {
   };
 
   // The shared sample threads cover every status; Randomize draws a mix the layout was not tuned for.
-  const environments = useAtomValue(ownEnvironmentsAtom);
+  const environments = useAtomValue(workspaceConnections.environmentsAtom);
   const listEnvironments = useAtomValue(threadListEnvironmentsAtom);
   const [several, setSeveral] = useState<boolean | null>(null);
   const [seed, setSeed] = useState<number | null>(null);
@@ -291,7 +290,7 @@ export function ThreadRowsScreen() {
       for (const form of forms) {
         items.push({
           id: `form:${form}`,
-          title: formLabel(token.id, form, m),
+          title: formLabel(form, m),
           group: "form",
           on: (token.form ?? forms[0]) === form,
         });

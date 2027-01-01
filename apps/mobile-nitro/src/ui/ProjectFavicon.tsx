@@ -16,7 +16,6 @@ import { Image, Text, View } from "nitro-ui-renderer";
 import { ImageLoader } from "nitro-ui-renderer/hybrids";
 
 import { projectFaviconUrlAtom } from "../state/assets.ts";
-import { decodeDataImageUri, decodeInlineSvgDataUrl, isInlineSvgDataUrl } from "./dataImageUri.ts";
 import { Icon } from "./Icon.tsx";
 import { appAtomRegistry } from "../state/registry.ts";
 import { projectChipColors, useTheme } from "./theme.ts";
@@ -37,16 +36,6 @@ class FaviconLoadError extends Schema.TaggedError<FaviconLoadError>()("FaviconLo
 
 /** UIImage cannot decode SVG, so SVG favicons are recolored for the scheme and rasterized. */
 async function loadFavicon(url: string, scheme: FaviconColorScheme, signal: AbortSignal) {
-  if (isInlineSvgDataUrl(url)) {
-    const svg = decodeInlineSvgDataUrl(url);
-    if (svg === null) throw new Error("Invalid inline SVG favicon.");
-    return rasterizeSvg(resolveSvgColorScheme(svg, scheme), SVG_PIXEL_SIZE);
-  }
-  if (url.startsWith("data:")) {
-    const bytes = decodeDataImageUri(url);
-    if (bytes === null) throw new Error("Invalid inline favicon.");
-    return bytes;
-  }
   const response = await fetch(url, { signal });
   if (!response.ok) throw new Error(`Favicon request failed with ${response.status}`);
   if (!(response.headers.get("content-type") ?? "").includes("svg")) {
@@ -57,14 +46,13 @@ async function loadFavicon(url: string, scheme: FaviconColorScheme, signal: Abor
 
 // One fetch and one native loader per URL and scheme, however many rows show the project.
 // Plain-object keys compare structurally.
-export const faviconLoader = Atom.family(
-  ({ url, scheme }: { url: string; scheme: FaviconColorScheme }) =>
-    Atom.make(
-      Effect.tryPromise({
-        try: (signal) => loadFavicon(url, scheme, signal),
-        catch: (cause) => new FaviconLoadError({ cause }),
-      }).pipe(Effect.map((bytes) => new ImageLoader(async () => bytes, { allowCaching: true }))),
-    ).pipe(Atom.setIdleTTL(IDLE_TTL_MS), Atom.withLabel("project-favicon-loader")),
+const faviconLoader = Atom.family(({ url, scheme }: { url: string; scheme: FaviconColorScheme }) =>
+  Atom.make(
+    Effect.tryPromise({
+      try: (signal) => loadFavicon(url, scheme, signal),
+      catch: (cause) => new FaviconLoadError({ cause }),
+    }).pipe(Effect.map((bytes) => new ImageLoader(async () => bytes, { allowCaching: true }))),
+  ).pipe(Atom.setIdleTTL(IDLE_TTL_MS), Atom.withLabel("project-favicon-loader")),
 );
 
 interface FaviconTarget {

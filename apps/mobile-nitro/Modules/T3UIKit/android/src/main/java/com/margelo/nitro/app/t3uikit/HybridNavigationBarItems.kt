@@ -643,7 +643,7 @@ private constructor(
       append(filterCustomized).append('|')
       filters.forEach { append(it.id).append(':').append(it.on).append(',') }
       append('|')
-      actions.forEach { append(it.id).append(':').append(it.title).append(':').append(it.systemImage).append(':').append(it.tintColor ?: "").append(',') }
+      actions.forEach { append(it.id).append(':').append(it.title).append(':').append(it.systemImage).append(',') }
       append('|')
       menuItems.forEach {
         append(it.id).append(':').append(it.title).append(':').append(it.subtitle ?: "").append(':')
@@ -676,8 +676,7 @@ private constructor(
           onActionSelected?.callAndForget(action.id)
         }
       }
-      val tint = action.tintColor?.let { HybridComposerEditorView.parseColor(it) } ?: iconTint
-      val icon = actionIconName(action.systemImage)?.let { tintedIcon(context, it, tint) }
+      val icon = actionIconName(action.systemImage)?.let { tintedIcon(context, it, iconTint) }
       if (icon != null) group.addIcon(icon, action.title, onPress) else group.addText(action.title, onPress)
     }
     leading.forEach(::addAction)

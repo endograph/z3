@@ -79,7 +79,6 @@ class MainActivity : NitroActivity() {
     val url = intent.dataString
     if (url != null) {
       if (
-        url.startsWith("z3://") ||
         url.startsWith("t3nitro://") ||
         url.startsWith("t3nitro-dev://") ||
         url.startsWith("t3code://") ||

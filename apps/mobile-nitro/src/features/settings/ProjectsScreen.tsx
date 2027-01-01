@@ -25,7 +25,7 @@ import type { StackNavigationProp } from "nitro-ui-navigation";
 
 import { m as mNow, type MessageResolver, useMessages } from "../../i18n/messages.ts";
 import type { AddProjectRoutes, SettingsRoutes } from "../../routes.ts";
-import { ownPresentationsAtom, environmentShell } from "../../state/environments.ts";
+import { environmentPresentations, environmentShell } from "../../state/environments.ts";
 import { moveUnsentNewChats } from "../../state/newChat.ts";
 import { projectEnvironment, projectGroupsAtom } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
@@ -54,7 +54,7 @@ const checkoutCount = (count: number, m: MessageResolver) =>
     msg`${plural({ count }, { one: part`${{ count }} checkout`, other: part`${{ count }} checkouts` })}`,
   );
 
-type Presentations = Atom.Type<typeof ownPresentationsAtom>;
+type Presentations = Atom.Type<typeof environmentPresentations.presentationsAtom>;
 
 const isConnected = (presentations: Presentations, project: EnvironmentProject) =>
   presentations.get(project.environmentId)?.connection.phase === "connected";
@@ -63,7 +63,7 @@ const isConnected = (presentations: Presentations, project: EnvironmentProject) 
 const removableEnvironmentIdsAtom = Atom.make(
   (get) =>
     new Set(
-      [...get(ownPresentationsAtom)].flatMap(([id, { connection }]) =>
+      [...get(environmentPresentations.presentationsAtom)].flatMap(([id, { connection }]) =>
         connection.phase === "connected" &&
         sessionHasScope(get(environmentSession.sessionStateAtom(id)), AuthOrchestrationOperateScope)
           ? [id]
@@ -137,7 +137,7 @@ async function confirmRemoveProject(group: ProjectGroup<EnvironmentProject>): Pr
   const removal = planRemoval(
     group,
     members,
-    appAtomRegistry.get(ownPresentationsAtom),
+    appAtomRegistry.get(environmentPresentations.presentationsAtom),
     appAtomRegistry.get(environmentThreadShells.threadShellsAtom),
     mNow,
   );
@@ -151,7 +151,7 @@ async function confirmRemoveProject(group: ProjectGroup<EnvironmentProject>): Pr
     });
     if (!confirmed) return false;
     // A machine can drop while the alert is open; stopping here keeps the project whole.
-    const presentations = appAtomRegistry.get(ownPresentationsAtom);
+    const presentations = appAtomRegistry.get(environmentPresentations.presentationsAtom);
     const offline = members.find((member) => !isConnected(presentations, member));
     if (offline !== undefined) {
       const host = presentations.get(offline.environmentId)?.entry.target.label;
@@ -280,7 +280,7 @@ export function ProjectScreen() {
 function ProjectOverview(props: { readonly group: ProjectGroup<EnvironmentProject> }) {
   const navigation = useNavigation<Navigation>();
   const m = useMessages();
-  const presentations = useAtomValue(ownPresentationsAtom);
+  const presentations = useAtomValue(environmentPresentations.presentationsAtom);
   const threads = useAtomValue(environmentThreadShells.threadShellsAtom);
   const members = props.group.members.map((member) => member.project);
   const displayName = deriveProjectGroupLabel({

@@ -1,5 +1,3 @@
-import { needsPersonalSignIn } from "@t3tools/client-runtime/provider-instance-settings";
-import { providerNames } from "@t3tools/client-runtime/provider-sign-in";
 import { useAtomValue } from "@effect/atom-react";
 import {
   environmentDraftAtom,
@@ -39,13 +37,12 @@ import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "rea
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { copyText, openUrl } from "../../platform/native.ts";
-import type { DetailRoutes, SettingsRoutes } from "../../routes.ts";
+import type { SettingsRoutes } from "../../routes.ts";
 import { relayEnvironmentDiscovery } from "../../state/cloud.ts";
 import { environmentCatalog, environmentPresentations } from "../../state/environments.ts";
-import { multiplayerEnvironment, useIsInvited } from "../../state/multiplayer.ts";
 import { peerLinkEnvironment } from "../../state/peerLinks.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
-import { serverEnvironment, useEnvironmentScope } from "../../state/server.ts";
+import { useEnvironmentScope } from "../../state/server.ts";
 import { ActivityIndicator } from "../../ui/ActivityIndicator.tsx";
 import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
@@ -54,7 +51,6 @@ import { Switch } from "../../ui/Switch.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { rem, useTextRoles } from "../../ui/typography.ts";
 import { dismissKeyboard, showAlert } from "../../ui/uikit.ts";
-import { CommonsLinksSection, CommonsPurposeSection } from "./CommonsPurpose.tsx";
 import { Note, SETTINGS_SECTION_GAP, SettingsPage } from "./controls.tsx";
 import {
   reconnectEnvironment,
@@ -98,13 +94,8 @@ const BEFORE: ReadonlyArray<PageBlock> = [
   { key: "update", node: <UpdateBlock />, gap: 0 },
   { key: "problem", node: <ProblemBlock />, gap: 0 },
   { key: "use", node: <UseBlock /> },
-  { key: "commons", node: <CommonsBlock />, gap: 0 },
   { key: "routes-title", node: <RoutesTitle />, gap: rem(0.5) },
 ];
-const BEFORE_INVITED: ReadonlyArray<PageBlock> = BEFORE.filter(({ key }) =>
-  ["header", "problem", "use"].includes(key),
-);
-const NO_BLOCKS: ReadonlyArray<PageBlock> = [];
 const ADD_ROUTE: PageBlock = { key: "add-route", node: <AddRouteRow /> };
 const AFTER: ReadonlyArray<PageBlock> = [
   { key: "routes-footer", node: <RoutesFooter /> },
@@ -114,8 +105,6 @@ const AFTER: ReadonlyArray<PageBlock> = [
 function Environment({ presentation }: { readonly presentation: EnvironmentPresentation }) {
   const { entry } = presentation;
   const { environmentId, label } = entry.target;
-  // For someone invited to a thread here, only the connection is theirs to manage.
-  const isInvited = useIsInvited(environmentId);
   const access = useEnvironmentAccess(presentation);
   const { state, diagnosis } = useConnectionDiagnosis(presentation);
   const update = useEnvironmentUpdate({
@@ -153,13 +142,11 @@ function Environment({ presentation }: { readonly presentation: EnvironmentPrese
       <View ref={pageRef} layout={{ flex: 1 }}>
         <EnvironmentBar />
         <ReorderPage
-          before={isInvited ? BEFORE_INVITED : BEFORE}
-          rows={
-            isInvited ? [] : routes.ids.map((id) => ({ key: id, node: <RouteRow routeId={id} /> }))
-          }
+          before={BEFORE}
+          rows={routes.ids.map((id) => ({ key: id, node: <RouteRow routeId={id} /> }))}
           rowHeight={ROUTE_ROW_HEIGHT}
-          {...(isInvited ? {} : { lastRow: ADD_ROUTE })}
-          after={isInvited ? NO_BLOCKS : AFTER}
+          lastRow={ADD_ROUTE}
+          after={AFTER}
           sectionGap={SETTINGS_SECTION_GAP}
           onMove={routes.move}
         />
@@ -255,7 +242,7 @@ function OptionalBlock(props: { readonly children: ReactNode }) {
 
 function UpdateBlock() {
   const m = useMessages();
-  const { view, check, install, decide } = useEnvironmentPage().update;
+  const { view, check, install } = useEnvironmentPage().update;
   const { offer } = view;
   if (offer === null) return null;
   const press = () => {
@@ -277,16 +264,6 @@ function UpdateBlock() {
             ? { disabled: true, accessory: <ActivityIndicator /> }
             : { onPress: press })}
         />
-        {decide ? (
-          <GroupedRow icon="xmark" title={m(msg("Cancel"))} onPress={() => void decide("cancel")} />
-        ) : null}
-        {decide ? (
-          <GroupedRow
-            icon="arrow.up.circle"
-            title={m(msg("Interrupt work and update now"))}
-            onPress={() => void decide("interrupt-waiting")}
-          />
-        ) : null}
       </GroupedSection>
     </OptionalBlock>
   );
@@ -322,7 +299,7 @@ function ProblemBlock() {
         onPress={() => navigation.push("EnvironmentDiagnosis", { environmentId })}
       />,
     );
-  } else if (error !== null && entry.enabled && !connected && !outdated && !access.accessEnded) {
+  } else if (error !== null && entry.enabled && !connected && !outdated) {
     rows.push(
       <ProblemLine
         key="error"
@@ -387,64 +364,6 @@ function UseBlock() {
         onChange={(pinned) => setEnvironmentPinned(environmentId, pinned)}
       />
     </GroupedSection>
-  );
-}
-
-/** What a commons is for and this person's devices and computers in it. Empty anywhere else. */
-function CommonsBlock() {
-  const m = useMessages();
-  const navigation = useNavigation<StackNavigationProp<SettingsRoutes & DetailRoutes>>();
-  const { presentation, access } = useEnvironmentPage();
-  const { environmentId } = presentation.entry.target;
-  const commons = useAtomValue(multiplayerEnvironment.stateAtom(environmentId));
-  const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
-  if (!commons) return null;
-  const signIns = providers?.filter(needsPersonalSignIn) ?? [];
-  return (
-    <OptionalBlock>
-      <View layout={{ gap: SETTINGS_SECTION_GAP }}>
-        <CommonsPurposeSection environmentId={environmentId} />
-        <GroupedSection separated title={m(msg("People"))}>
-          <GroupedRow
-            icon="person.badge.plus"
-            title={m(msg({ context: "verb, lets people into a commons" })`Share`)}
-            chevron
-            disabled={!access.connected}
-            onPress={() => navigation.push("ShareCommons", { environmentId })}
-          />
-          {commons.people.members
-            .filter((member) => !member.removed)
-            .map((member) => (
-              <GroupedRow
-                key={member.id}
-                icon="person"
-                title={member.name}
-                chevron
-                onPress={() =>
-                  navigation.push("MemberProfile", { environmentId, memberId: member.id })
-                }
-              />
-            ))}
-        </GroupedSection>
-        {signIns.length > 0 ? (
-          <GroupedSection separated>
-            {signIns.map((provider) => (
-              <GroupedRow
-                key={provider.instanceId}
-                icon="person.crop.circle"
-                title={m(msg`Sign in to ${{ provider: providerNames(provider).name }}`)}
-                disabled={!access.connected}
-                chevron
-                onPress={() =>
-                  navigation.push("Provider", { environmentId, instanceId: provider.instanceId })
-                }
-              />
-            ))}
-          </GroupedSection>
-        ) : null}
-        <CommonsLinksSection environmentId={environmentId} />
-      </View>
-    </OptionalBlock>
   );
 }
 

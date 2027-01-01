@@ -170,8 +170,6 @@ export interface ThreadRowItemContent {
   readonly tone?: { readonly foreground: string; readonly tertiary: string; readonly time: string };
   readonly environmentId: EnvironmentId;
   readonly title: string;
-  /** Whose thread it is. */
-  readonly beforeTitle?: ReactNode;
   readonly titleColor?: string;
   readonly titleDimmed?: boolean;
   /** The list's search; the title shows its matches bold. */
@@ -195,9 +193,6 @@ export interface ThreadRowItemContent {
   readonly pr: ThreadRowPrDisplay | null;
   readonly environmentLabel: string | null;
   readonly environmentMachine: EnvironmentMachineKind | undefined;
-  /** Marks a thread other people can see, at the end of its last line. */
-  readonly sharedMark?: ReactNode;
-  readonly watching?: boolean | undefined;
   readonly agents: {
     readonly instance: ThreadRowProviderInstance;
     readonly historyDrivers: ReadonlyArray<string>;
@@ -240,21 +235,6 @@ function WorktreeIcon(props: {
   );
 }
 
-/** Marks a thread other people can see. */
-export function SharedThreadMark(props: { readonly color: string; readonly opacity?: number }) {
-  return <Icon name="person.2" size={14} color={props.color} opacity={props.opacity ?? 1} />;
-}
-
-export function withBeforeTitle(before: ReactNode, title: ReactNode) {
-  if (!before) return title;
-  return (
-    <View layout={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
-      {before}
-      <View layout={{ flexShrink: 1 }}>{title}</View>
-    </View>
-  );
-}
-
 /** Null when the thread has nothing to show for the item. */
 export function renderThreadRowToken(
   token: SidebarRowToken,
@@ -272,17 +252,16 @@ export function renderThreadRowToken(
     case "title": {
       const parts = searchTitleParts(content.title, content.searchQuery);
       if (parts !== null) {
-        return withBeforeTitle(
-          content.beforeTitle,
+        return (
           <HighlightedTitle
             parts={parts}
             color={foreground}
             style={content.titleDimmed || fade ? FADE_STYLE : undefined}
-          />,
+          />
         );
       }
-      return withBeforeTitle(
-        content.beforeTitle,
+      return (
+        // One weight in every state: a heavier selected or unread title can wrap and resize the row.
         <Text
           fontSize={16}
           lineHeight={TITLE_LINE_HEIGHT}
@@ -293,7 +272,7 @@ export function renderThreadRowToken(
           style={content.titleDimmed || fade ? FADE_STYLE : undefined}
         >
           {content.title}
-        </Text>,
+        </Text>
       );
     }
     case "projectIcon":
@@ -382,31 +361,15 @@ export function renderThreadRowToken(
     case "pullRequest": {
       if (content.pr === null) return null;
       const pr = content.pr;
-      const iconOnly = token.form === "compact";
       const badge = (
         <View layout={INLINE_ROW_LAYOUT}>
           <Icon name={pr.icon} size={12} color={pr.color} opacity={opacity} />
-          {iconOnly ? null : (
-            <Text fontSize={13} lineHeight={METADATA_LINE_HEIGHT} color={pr.color} style={dimStyle}>
-              {pr.label}
-            </Text>
-          )}
+          <Text fontSize={13} lineHeight={METADATA_LINE_HEIGHT} color={pr.color} style={dimStyle}>
+            {pr.label}
+          </Text>
         </View>
       );
-      return pr.onPress ? (
-        // The icon alone is too small to tap.
-        <Pressable
-          onPress={pr.onPress}
-          {...(iconOnly && {
-            accessibilityTitle: `${m(msg("Pull request"))}, ${pr.label}`,
-            layout: BADGE_PRESSABLE_LAYOUT,
-          })}
-        >
-          {badge}
-        </Pressable>
-      ) : (
-        badge
-      );
+      return pr.onPress ? <Pressable onPress={pr.onPress}>{badge}</Pressable> : badge;
     }
     case "issues": {
       const issues = content.issues;
@@ -443,12 +406,12 @@ export function renderThreadRowToken(
           {historyDrivers.map((driver, index) => (
             // oxlint-disable-next-line react/no-array-index-key -- positional history slots
             <View key={index} layout={HISTORY_ICON_LAYOUT}>
-              <ProviderIcon driver={driver} size={10} opacity={0.3 * opacity} />
+              <ProviderIcon driver={driver} size={12} opacity={0.3 * opacity} />
             </View>
           ))}
           <ProviderInstanceIcon
             driver={instance.driverKind}
-            size={12}
+            size={14}
             iconUrl={iconUrl}
             displayName={instance.displayName}
             accentColor={instance.accentColor}
@@ -516,20 +479,6 @@ export function ThreadRowLines(props: {
   const m = useMessages();
   const { content, layout } = props;
   const status = props.status ?? null;
-  const withWatch = (value: ReactNode) =>
-    content.watching ? (
-      <View layout={METADATA_TRAILING_LAYOUT}>
-        <Icon
-          name="eye"
-          size={14}
-          color={content.tone?.time ?? theme.tertiary}
-          opacity={content.fade ? FADE_OPACITY : 1}
-        />
-        {value}
-      </View>
-    ) : (
-      value
-    );
   const titleLine =
     VISIBLE_ROW_LINES.find((line) => layout[line].some((token) => token.id === "title")) ?? "top";
   const titleLineIndex = VISIBLE_ROW_LINES.indexOf(titleLine);
@@ -537,8 +486,8 @@ export function ThreadRowLines(props: {
   const itemNode = (token: SidebarRowToken) => {
     if (nodes.has(token)) return nodes.get(token);
     const node =
-      token.id === "time"
-        ? withWatch(status ?? renderThreadRowToken(token, content, theme, m))
+      token.id === "time" && status !== null
+        ? status
         : token.id === "projectIcon" &&
             props.projectIconReplacement !== undefined &&
             content.project !== null
@@ -567,9 +516,8 @@ export function ThreadRowLines(props: {
   const timeShown = VISIBLE_ROW_LINES.some((line) =>
     layout[line].some((token) => token.id === "time"),
   );
-  const trailing = slotTime ? itemNode(slotTime) : timeShown ? null : withWatch(status);
-  const showsTopTrailing =
-    trailing !== null || Boolean(props.topTrailing) || Boolean(content.sharedMark);
+  const trailing = slotTime ? itemNode(slotTime) : timeShown ? null : status;
+  const showsTopTrailing = trailing !== null || Boolean(props.topTrailing);
   // Lines under the title start where the title text does.
   const hasLeadingProjectIcon = layout[titleLine]
     .slice(
@@ -652,7 +600,6 @@ export function ThreadRowLines(props: {
               {line === "top" && showsTopTrailing ? (
                 <View layout={isTitleLine ? TITLE_TRAILING_LAYOUT : METADATA_TRAILING_LAYOUT}>
                   {props.topTrailing}
-                  {content.sharedMark}
                   {trailing}
                 </View>
               ) : null}

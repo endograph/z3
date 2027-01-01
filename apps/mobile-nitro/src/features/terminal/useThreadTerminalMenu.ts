@@ -66,7 +66,6 @@ const NO_SERVERS = Atom.make(AsyncResult.initial<never, never>(false));
  * access.
  */
 export function useThreadTerminalMenu(input: {
-  readonly enabled: boolean;
   readonly threadRef: ScopedThreadRef;
   readonly navigation: StackNavigationProp<DetailRoutes>;
   readonly onOpenTerminal?: (terminalId?: string) => void;
@@ -86,8 +85,7 @@ export function useThreadTerminalMenu(input: {
   const settings = config?.settings;
   const { sessions } = useKnownTerminalSessions({ environmentId, threadId });
   const workspaceRoot = project?.workspaceRoot ?? null;
-  const visible =
-    input.enabled && workspaceRoot !== null && project !== null && (canRead || canOperate);
+  const visible = workspaceRoot !== null && project !== null && (canRead || canOperate);
   const connected = useAtomValue(
     environmentPresentations.presentationAtom(environmentId),
     (presentation) => presentation?.connection.phase === "connected",

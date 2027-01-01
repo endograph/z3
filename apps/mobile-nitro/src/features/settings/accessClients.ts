@@ -27,7 +27,7 @@ import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { useIsFocused } from "../../lib/screenState.ts";
 import { useSecondClock } from "../../lib/useSecondClock.ts";
 import { authEnvironment } from "../../state/auth.ts";
-import { ownPresentationsAtom } from "../../state/environments.ts";
+import { environmentPresentations } from "../../state/environments.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { environmentSession, readEnvironmentScope } from "../../state/server.ts";
 import { alert, confirmAlert, showAlert } from "../../ui/uikit.ts";
@@ -49,7 +49,7 @@ const accessReads = {
 };
 
 export const accessEnvironmentsAtom = createAccessEnvironmentsAtom({
-  presentationsAtom: ownPresentationsAtom,
+  presentationsAtom: environmentPresentations.presentationsAtom,
   ...accessReads,
 });
 
@@ -104,7 +104,8 @@ export const refreshAccess = (environmentId: EnvironmentId) =>
 
 const revokeChecks = {
   isConnected: (environmentId: EnvironmentId) =>
-    appAtomRegistry.get(ownPresentationsAtom).get(environmentId)?.connection.phase === "connected",
+    appAtomRegistry.get(environmentPresentations.presentationsAtom).get(environmentId)?.connection
+      .phase === "connected",
   canWrite: (environmentId: EnvironmentId) =>
     readEnvironmentScope(environmentId, AuthAccessWriteScope),
 };

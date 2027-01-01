@@ -9,7 +9,6 @@ import * as Atom from "effect/reactivity/Atom";
 import { useMemo } from "react";
 
 import { useMessages } from "../../i18n/messages.ts";
-import { environmentOriginsAtom } from "../../state/copyLinks.ts";
 import { orchestrationEnvironment } from "../../state/orchestration.ts";
 import { peerLinkEnvironment } from "../../state/peerLinks.ts";
 import { serverEnvironment } from "../../state/server.ts";
@@ -98,8 +97,7 @@ export function useThreadLinkChips(
   const theme = useTheme();
   const typography = useAppearanceTypography();
   const m = useMessages();
-  const origins = useAtomValue(environmentOriginsAtom);
-  const parsed = useAtomValue(useMemo(() => createThreadLinksAtom(text, origins), [text, origins]));
+  const parsed = useAtomValue(useMemo(() => createThreadLinksAtom(text), [text]));
   const key = useMemo(
     () =>
       JSON.stringify([
@@ -115,8 +113,7 @@ export function useThreadLinkChips(
     const entries = threadLinkEntries(live, {
       color: messageChipColor(theme, THREAD_CHIP_ACCENT, messageTextColor(theme, variant)),
       fontFamily: medium === regular ? "" : medium,
-      origins,
     });
     return { text: live, linksJson: entries.length === 0 ? "" : JSON.stringify(entries) };
-  }, [parsed, text, environmentId, titles, m, theme, variant, regular, medium, origins]);
+  }, [parsed, text, environmentId, titles, m, theme, variant, regular, medium]);
 }

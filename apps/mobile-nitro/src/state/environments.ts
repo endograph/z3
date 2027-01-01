@@ -8,11 +8,9 @@ import {
 import { createMcpFailuresAtom } from "@t3tools/client-runtime/tools-settings";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
-import * as Atom from "effect/reactivity/Atom";
 
 import { connectionAtomRuntime } from "../connection/runtime.ts";
 import { environmentCatalog } from "./environmentCatalog.ts";
-import { invitations, readOwnEnvironmentIds } from "./multiplayer.ts";
 import { serverEnvironment } from "./server.ts";
 
 export { environmentCatalog };
@@ -21,15 +19,6 @@ export const environmentPresentations = createEnvironmentPresentationAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   stateAtom: environmentCatalog.stateAtom,
   serverConfigValueAtom: serverEnvironment.configValueAtom,
-});
-
-/** Without those this person has only invitations to, where they can set nothing. */
-export const ownPresentationsAtom = Atom.make((get) => {
-  const presentations = get(environmentPresentations.presentationsAtom);
-  const invited = get(invitations.environmentsAtom);
-  return invited.size === 0
-    ? presentations
-    : new Map([...presentations].filter(([environmentId]) => !invited.has(environmentId)));
 });
 
 export const mcpFailuresByEnvironmentAtom = createMcpFailuresAtom(environmentPresentations);
@@ -57,9 +46,7 @@ export const connectPairingUrl = createRuntimeCommand(connectionAtomRuntime, {
   concurrency: { mode: "singleFlight", key: (pairingUrl: string) => pairingUrl },
   execute: (pairingUrl: string) =>
     ConnectionOnboarding.ConnectionOnboarding.pipe(
-      Effect.flatMap((onboarding) =>
-        onboarding.registerPairing({ pairingUrl, ownEnvironmentIds: readOwnEnvironmentIds() }),
-      ),
+      Effect.flatMap((onboarding) => onboarding.registerPairing({ pairingUrl })),
     ),
 });
 
@@ -78,17 +65,6 @@ export const connectExpectedPairingUrl = createRuntimeCommand(connectionAtomRunt
       Effect.flatMap((onboarding) => onboarding.registerPairing(input)),
     ),
 });
-
-/** What answers at an address someone is asked to join. Only the question is sent. */
-export const environmentAtAddressAtom = Atom.family((host: string) =>
-  connectionAtomRuntime
-    .atom(
-      ConnectionOnboarding.ConnectionOnboarding.pipe(
-        Effect.flatMap((onboarding) => onboarding.describe(host)),
-      ),
-    )
-    .pipe(Atom.withLabel("nitro:environment-at-address")),
-);
 
 export const reachesEnvironment = createRuntimeCommand(connectionAtomRuntime, {
   label: "nitro:connection:reaches-environment",

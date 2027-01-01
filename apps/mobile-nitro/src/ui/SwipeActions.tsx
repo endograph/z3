@@ -50,7 +50,6 @@ export type SwipeActionSpec = {
   readonly accessibilityLabel: string;
   readonly systemImage: string;
   readonly tone: "primary" | "secondary" | "danger";
-  readonly leading?: boolean;
   readonly fullSwipe?: "dismiss" | "close" | "none";
   readonly menu?: { readonly title?: string; readonly items: ReadonlyArray<MenuEntry> };
 };
@@ -91,7 +90,6 @@ function toNativeActions(actions: ReadonlyArray<SwipeActionSpec>, theme: Theme):
     ...toneColors(theme, action.tone),
     menu: flattenedSwipeMenu(action.menu),
     menuTitle: action.menu?.title ?? "",
-    leading: action.leading ?? false,
     fullSwipe: action.fullSwipe ?? "dismiss",
   }));
 }

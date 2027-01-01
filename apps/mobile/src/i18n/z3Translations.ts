@@ -17,7 +17,7 @@ const Z3_TRANSLATIONS: Readonly<
   sv: () => import("./translations-z3/sv.json"),
 };
 
-/** One of upstream's catalogs with Z3's texts, for both phone apps. */
+/** One of upstream's catalogs with Z3's texts. */
 export async function withZ3Translations(locale: string, upstream: unknown): Promise<unknown> {
   const load = Z3_TRANSLATIONS[locale];
   if (!load) return upstream;

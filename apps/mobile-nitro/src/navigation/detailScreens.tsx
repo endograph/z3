@@ -1,4 +1,3 @@
-import { ThreadFollowsScreen } from "../features/multiplayer/ThreadFollowsScreen.tsx";
 import { msg } from "gt-i18n";
 import { createStackNavigator } from "nitro-ui-navigation";
 
@@ -6,12 +5,6 @@ import { BrowserPreviewScreen } from "../features/browser/BrowserPreviewScreen.t
 import { LocalPreviewScreen } from "../features/browser/LocalPreviewScreen.tsx";
 import { DevicePreviewScreen } from "../features/devices/DevicePreviewScreen.tsx";
 import { ThreadGroupEditSheet } from "../features/home/ThreadGroupEditSheet.tsx";
-import { MemberProfileScreen } from "../features/multiplayer/MemberProfileScreen.tsx";
-import {
-  AddToCommonsScreen,
-  ShareCommonsScreen,
-} from "../features/multiplayer/ShareCommonsScreen.tsx";
-import { ThreadFiltersScreen } from "../features/home/WorkspacesScreen.tsx";
 import { ThreadArrangementSheet } from "../features/home/ThreadArrangementSheet.tsx";
 import { ThreadAttachmentScreen } from "../features/files/AttachmentScreen.tsx";
 import { ImagePreviewScreen } from "../features/files/FilePreviews.tsx";
@@ -54,7 +47,7 @@ import { McpAppScreen } from "../features/thread/McpApp.tsx";
 import { ThreadAgentsScreen } from "../features/thread/ThreadAgentsScreen.tsx";
 import { ThreadBackgroundWorkScreen } from "../features/thread/ThreadBackgroundWorkScreen.tsx";
 import { NativeChildWorkSheet } from "../features/thread/NativeChildWorkSheet.tsx";
-import { ShareThreadScreen } from "../features/multiplayer/ShareThreadScreen.tsx";
+import { ThreadGuestShareScreen } from "../features/thread/ThreadGuestShareScreen.tsx";
 import { ThreadHandoffSheet } from "../features/thread/ThreadHandoffSheet.tsx";
 import { ThreadPullRequestsScreen } from "../features/thread/ThreadPullRequestsScreen.tsx";
 import { ThreadScreen } from "../features/thread/ThreadScreen.tsx";
@@ -313,25 +306,9 @@ export function detailScreens(m: MessageResolver) {
         options={{ title: m(msg("Linked pull requests")) }}
       />
       <DetailStack.Screen
-        name="AddToCommons"
-        component={AddToCommonsScreen}
-        options={{ title: m(msg("Add people")) }}
-      />
-      <DetailStack.Screen name="ShareCommons" component={ShareCommonsScreen} />
-      <DetailStack.Screen
-        name="InviteToThread"
-        component={ShareThreadScreen}
-        options={{ title: m(msg("Invite someone")) }}
-      />
-      <DetailStack.Screen
-        name="ShareThread"
-        component={ShareThreadScreen}
-        options={{ title: m(msg("Share thread")) }}
-      />
-      <DetailStack.Screen
-        name="ThreadFollows"
-        component={ThreadFollowsScreen}
-        options={{ title: m(msg("Followed threads")) }}
+        name="ThreadGuestShare"
+        component={ThreadGuestShareScreen}
+        options={{ title: m(msg("Share with guest")) }}
       />
       <DetailStack.Screen
         name="ThreadHandoff"
@@ -367,16 +344,6 @@ export function detailScreens(m: MessageResolver) {
         name="ThreadGroupEdit"
         component={ThreadGroupEditSheet}
         options={{ title: m(msg("Edit group")) }}
-      />
-      <DetailStack.Screen
-        name="MemberProfile"
-        component={MemberProfileScreen}
-        options={{ title: m(msg("People")) }}
-      />
-      <DetailStack.Screen
-        name="ThreadFilters"
-        component={ThreadFiltersScreen}
-        options={{ title: m(msg("Filter threads")) }}
       />
       <DetailStack.Screen
         name="ThreadArrangement"

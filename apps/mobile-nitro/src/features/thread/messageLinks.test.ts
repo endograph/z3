@@ -20,14 +20,6 @@ const known = (...refs: ReadonlyArray<ScopedThreadRef>) => ({
 });
 
 describe("messageLinkTarget", () => {
-  it("opens a plain environment link in the app", () => {
-    const target = { kind: "environment", environmentId: "env-1" };
-    expect(messageLinkTarget("https://links.example/open#/environments/env-1")).toEqual(target);
-    const own = "https://work.example/environments/env-1";
-    expect(messageLinkTarget(own, false, ["https://work.example"])).toEqual(target);
-    expect(messageLinkTarget(own).kind).toBe("web");
-  });
-
   it("opens a thread route on the environment's own server as a thread", () => {
     const origins = ["https://t3.example.com:8443/"];
     expect(
@@ -61,8 +53,8 @@ describe("messageLinkTarget", () => {
             ? `file ${target.path} ${target.line}`
             : target.kind === "workflowRun"
               ? `workflowRun ${target.run.environmentId} ${target.run.runId}`
-              : target.kind === "none" || target.kind === "environment"
-                ? target.kind
+              : target.kind === "none"
+                ? "none"
                 : `${target.kind} ${target.url}`;
       }),
     ).toEqual([

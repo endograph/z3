@@ -24,7 +24,6 @@ import type { SourceControlProviderKind } from "@t3tools/contracts/sourceControl
 
 /** The root stack: just the tabs. `Tabs` params open a screen in a tab's stack. */
 export type RootRoutes = {
-  Workspaces: undefined;
   Tabs:
     | {
         readonly screen: keyof TabRoutes;
@@ -251,16 +250,11 @@ export type DetailRoutes = AddProjectRoutes & {
     readonly threadId: ThreadId;
     readonly confirmAction: DefaultBranchConfirmableAction;
   };
-  /** apps/mobile's thread sheets, pushed: this turn's agents, background work, linked PRs, sharing. */
+  /** apps/mobile's thread sheets, pushed: this turn's agents, background work, linked PRs, guest link. */
   ThreadAgents: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
   ThreadBackgroundWork: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
   ThreadPullRequests: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
-  InviteToThread: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
-  /** apps/mobile's ShareCommonsSheet and its step that adds people. */
-  ShareCommons: { readonly environmentId: EnvironmentId };
-  AddToCommons: { readonly environmentId: EnvironmentId; readonly withoutEmail: boolean };
-  ShareThread: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
-  ThreadFollows: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
+  ThreadGuestShare: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
   ThreadHandoff: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
   ThreadWorkspace: {
     readonly environmentId: EnvironmentId;
@@ -274,8 +268,6 @@ export type DetailRoutes = AddProjectRoutes & {
   };
   NativeChildWork: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
   ThreadGroupEdit: ThreadGroup;
-  MemberProfile: import("@t3tools/client-runtime/state/thread-watches").MemberProfileRef;
-  ThreadFilters: undefined;
   ThreadArrangement: undefined;
   /** apps/mobile's composer `/usage`: the limits behind the thread's current provider. */
   /** A linked environment's thread, read-only through `viaEnvironmentId`'s link. */
@@ -340,9 +332,6 @@ export type SettingsRoutes = {
   Settings: undefined;
   Environments: undefined;
   Environment: { readonly environmentId: EnvironmentId };
-  /** Where its owner writes what a commons is for. */
-  CommonsPeople: { readonly environmentId: EnvironmentId };
-  CommonsPurpose: { readonly environmentId: EnvironmentId };
   Access: undefined;
   AccessPermissions: undefined;
   /** One client, by its row's key; `everywhere` shows it past the Settings filter. */
@@ -484,7 +473,6 @@ export type SettingsRoutes = {
   OverflowChats: undefined;
   OverflowPullRequests: undefined;
   OverflowIssues: undefined;
-  OverflowExplore: undefined;
   OverflowUsage: undefined;
 };
 
@@ -510,7 +498,6 @@ export type TabRoutes = {
   Chats: undefined;
   PullRequests: undefined;
   IssuesTab: undefined;
-  ExploreTab: undefined;
   UsageTab: undefined;
   SettingsTab: undefined;
 };

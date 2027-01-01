@@ -11,8 +11,6 @@ import {
 
 import pullRequestIcon from "./assets/pull-request.png";
 import barChartFillIcon from "./ui/icons/pierre/bar-chart-fill.svg";
-import { WorkspacesScreen } from "./features/home/WorkspacesScreen.tsx";
-import compassIcon from "./assets/compass.svg";
 import barChartIcon from "./ui/icons/pierre/bar-chart.svg";
 import commentFillIcon from "./ui/icons/pierre/comment-fill.svg";
 import commentIcon from "./ui/icons/pierre/comment.svg";
@@ -23,22 +21,19 @@ import pierrePullRequestIcon from "./ui/icons/pierre/pull-request.svg";
 import squircleDotFillIcon from "./ui/icons/pierre/squircle-dot-fill.svg";
 import squircleDotIcon from "./ui/icons/pierre/squircle-dot.svg";
 import { installStoreUpdateChecks } from "./features/appStore/storeUpdate.ts";
-import { BetaGate } from "./features/connection/BetaGate.tsx";
 import { ConnectDeviceApprovalCoordinator } from "./features/connection/ConnectDeviceApprovalCoordinator.tsx";
 import { WelcomeCoordinator } from "./features/connection/WelcomeCoordinator.tsx";
-import { HomeScreen, reselectThreads } from "./features/home/HomeScreen.tsx";
+import { HomeScreen } from "./features/home/HomeScreen.tsx";
 import { IssuesScreen } from "./features/issues/IssuesScreen.tsx";
 import { HardwareKeyboardCommandProvider } from "./features/keyboard/HardwareKeyboardCommandProvider.tsx";
 import { ForgeListScreen } from "./features/forge/forgeList.tsx";
 import { SettingsTab } from "./features/settings/SettingsTab.tsx";
 import { installIncomingShareRuntime } from "./features/sharing/incomingShareRuntime.ts";
-import { installAgentPreferences } from "./features/home/agentPreferences.ts";
-import { botOrder } from "./features/home/botOrder.ts";
+import { installAgentThreadRowLayout } from "./features/home/agentThreadRowLayout.ts";
 import { installAppShortcuts } from "./features/shortcuts/appShortcutsRuntime.ts";
 import { installAppIntents } from "./features/intents/intentsRuntime.ts";
 import { GlobalVoiceInputControl } from "./features/voice/GlobalVoiceInputControl.tsx";
 import { UsageAccountScreen } from "./features/usage/UsageAccountScreen.tsx";
-import { ExploreScreen } from "./features/ExploreScreen.tsx";
 import { UsageScreen } from "./features/usage/UsageScreen.tsx";
 import { WrappedScreen } from "./features/wrapped/WrappedScreen.tsx";
 import { WidgetSyncCoordinator } from "./widgets/WidgetSyncCoordinator.tsx";
@@ -62,10 +57,8 @@ import {
 import { SplitEmptyDetail } from "./navigation/SplitEmptyDetail.tsx";
 import { subscribeTabSplitLayout } from "./navigation/splitView.ts";
 import type { RootRoutes, TabRoutes, TabStackRoutes, UsageRoutes } from "./routes.ts";
-import { invitations } from "./state/multiplayer.ts";
 import { beginNewChat, restoreUnsentNewChats } from "./state/newChat.ts";
 import { preferencesAtom, preferencesLoadedAtom } from "./state/preferences.ts";
-import { installImageWarmer } from "./state/imageWarmer.ts";
 import { installIdleThreadPages } from "./state/threads.ts";
 import { appAtomRegistry } from "./state/registry.ts";
 import { workspaceConnections } from "./state/threadList.ts";
@@ -84,12 +77,9 @@ const UsageStack = createStackNavigator<UsageRoutes>();
 const TabStack = createSheetSplitNavigator<TabStackRoutes>();
 
 /** Selector-scoped visible tab list so unrelated preference changes never re-render TabsScreen. */
-const visibleTabsKeyAtom = Atom.make((get) => {
-  // The other lists are about environments of this person's own.
-  if (get(invitations.hasOnlyInvitationsAtom)) return "threads";
-  const prefs = get(preferencesAtom);
-  return visibleNavigationTabs(prefs.navigationTabOrder, prefs.hiddenNavigationTabs).join(",");
-}).pipe(Atom.keepAlive);
+const visibleTabsKeyAtom = Atom.map(preferencesAtom, (prefs) =>
+  visibleNavigationTabs(prefs.navigationTabOrder, prefs.hiddenNavigationTabs).join(","),
+).pipe(Atom.keepAlive);
 
 function ChatsTab() {
   const m = useMessages();
@@ -175,21 +165,10 @@ const ROUTE_FOR_TAB: Readonly<Record<NavigationTab, keyof TabRoutes>> = {
   threads: "Chats",
   pullRequests: "PullRequests",
   issues: "IssuesTab",
-  explore: "ExploreTab",
   usage: "UsageTab",
 };
 
 export function App() {
-  return (
-    <RegistryContext.Provider value={appAtomRegistry}>
-      <BetaGate>
-        <OpenApp />
-      </BetaGate>
-    </RegistryContext.Provider>
-  );
-}
-
-function OpenApp() {
   // Restore unsent threads once navigation mounts.
   useEffect(() => {
     installAppLinks();
@@ -203,20 +182,16 @@ function OpenApp() {
     const stopIntents = installAppIntents();
     const stopShares = installIncomingShareRuntime();
     const stopSplitSync = subscribeTabSplitLayout(syncComposeTabVisibility);
-    const stopAgentPreferences = installAgentPreferences();
+    const stopAgentRowLayout = installAgentThreadRowLayout();
     const stopMovedThreadDrafts = installMovedThreadDrafts();
     const stopIdleThreadPages = installIdleThreadPages();
-    const stopBotOrder = botOrder.start();
-    const stopImageWarmer = installImageWarmer();
     const stopStoreUpdateChecks = installStoreUpdateChecks();
     return () => {
       stopMovedThreadDrafts();
       stopIdleThreadPages();
-      stopBotOrder();
-      stopImageWarmer();
       stopStoreUpdateChecks();
       stopDraftFlush();
-      stopAgentPreferences();
+      stopAgentRowLayout();
       stopShortcuts();
       stopIntents();
       stopShares();
@@ -225,7 +200,7 @@ function OpenApp() {
   }, []);
 
   return (
-    <>
+    <RegistryContext.Provider value={appAtomRegistry}>
       <ConnectDeviceApprovalCoordinator />
       <WidgetSyncCoordinator />
       <NavigationContainer
@@ -240,17 +215,12 @@ function OpenApp() {
       >
         <RootStack.Navigator initialRouteName="Tabs">
           <RootStack.Screen name="Tabs" component={TabsScreen} options={{ headerShown: false }} />
-          <RootStack.Screen
-            name="Workspaces"
-            component={WorkspacesScreen}
-            options={{ presentation: "modal", headerShown: true }}
-          />
         </RootStack.Navigator>
       </NavigationContainer>
       <WelcomeCoordinator />
       <GlobalVoiceInputControl />
       <HardwareKeyboardCommandProvider />
-    </>
+    </RegistryContext.Provider>
   );
 }
 
@@ -331,7 +301,6 @@ function TabsScreen() {
                   name="Chats"
                   component={ChatsTab}
                   options={{
-                    onReselect: reselectThreads,
                     title: m(NAVIGATION_TAB_LABELS.threads),
                     tabBarIcon: Platform.select({
                       ios: { sfSymbol: "text.bubble" },
@@ -378,21 +347,6 @@ function TabsScreen() {
                     tabBarSelectedIcon: Platform.select({
                       ios: undefined,
                       android: squircleDotFillIcon,
-                    }),
-                  }}
-                />
-              );
-            case "explore":
-              return (
-                <Tabs.Screen
-                  key="ExploreTab"
-                  name="ExploreTab"
-                  component={ExploreScreen}
-                  options={{
-                    title: m(NAVIGATION_TAB_LABELS.explore),
-                    tabBarIcon: Platform.select({
-                      ios: { sfSymbol: "safari" },
-                      android: compassIcon,
                     }),
                   }}
                 />

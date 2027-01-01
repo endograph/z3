@@ -10,7 +10,7 @@ import { msg } from "gt-i18n";
 import { Text, View } from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
-import { ownPresentationsAtom } from "../../state/environments.ts";
+import { environmentPresentations } from "../../state/environments.ts";
 import {
   preferencesAtom,
   preferencesLoadedAtom,
@@ -42,7 +42,7 @@ const updateSettings = (environmentId: EnvironmentId, patch: ServerSettingsPatch
   });
 
 function useConnectedEnvironments(): ReadonlyArray<LabsEnvironment> {
-  const presentations = useAtomValue(ownPresentationsAtom);
+  const presentations = useAtomValue(environmentPresentations.presentationsAtom);
   const environments: LabsEnvironment[] = [];
   for (const [environmentId, presentation] of presentations) {
     if (presentation.connection.phase !== "connected" || presentation.serverConfig === null) {

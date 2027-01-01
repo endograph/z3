@@ -1,8 +1,4 @@
-import { supportsFollows } from "../../state/threadFollows.ts";
-import { watchLabel } from "@t3tools/client-runtime/state/thread-watches";
-import { canShareThreadAtom } from "../../state/threadSharing.ts";
-import { invitations, sharedEnvironmentIdsAtom } from "../../state/multiplayer.ts";
-import { threadWatches } from "../../state/threadWatches.ts";
+import { canShareWithGuest } from "@t3tools/client-runtime/state/guest-share";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { threadCanChangeProject } from "@t3tools/client-runtime/state/peerLinks";
 import { homeProjectGroupOrder } from "@t3tools/client-runtime/state/home-project-scopes";
@@ -130,7 +126,6 @@ const ACTION_ICONS: Readonly<Record<string, string>> = {
   threadRows: "text.alignleft",
   environments: "desktopcomputer",
   scheduledTasks: "clock",
-  explore: "globe",
   usage: "chart.bar.xaxis",
   wrapped: "star",
   archive: "archivebox",
@@ -388,14 +383,14 @@ function OpenCommandPaletteContent() {
     appAtomRegistry.get(serverEnvironment.configValueAtom(triageEnvironmentId))?.environment
       .capabilities.triage === true;
   const canTriage = triagePermitted && triageCapable;
-  const commons = useAtomValue(sharedEnvironmentIdsAtom);
-  const canShare = useAtomValue(canShareThreadAtom(activeThreadRef?.environmentId ?? null));
-  const isInvited = useAtomValue(
-    invitations.environmentsAtom,
-    (invited) => activeThreadRef !== null && invited.has(activeThreadRef.environmentId),
+  const guestSharePermitted = useAtomValue(
+    serverEnvironment.createGuestShare.permissionAtom(activeThreadRef?.environmentId ?? null),
   );
-  const canFollow = useAtomValue(supportsFollows);
-  const watching = useAtomValue(threadWatches.watching(activeThreadRef));
+  // Selected, so a provider status push that replaces the config leaves the palette alone.
+  const shareWithGuestAllowed = useAtomValue(
+    serverEnvironment.configValueAtom(activeThreadRef?.environmentId ?? null),
+    (config) => canShareWithGuest(guestSharePermitted, config ?? undefined),
+  );
   const canMoveWorkspace = useCanMoveThreadWorkspace(activeThreadRef?.environmentId ?? null);
 
   const contentMatchByKey = useMemo(
@@ -491,13 +486,6 @@ function OpenCommandPaletteContent() {
         run: () => openAppLink({ kind: "wrapped" }),
       },
       {
-        key: "explore",
-        kind: "action",
-        title: m(msg("Explore")),
-        searchTerms: ["people", "environments", "projects"],
-        run: () => openAppLink({ kind: "explore" }),
-      },
-      {
         key: "usage",
         kind: "action",
         title: m(msg({ context: "command, opens usage settings" })`Usage`),
@@ -588,51 +576,16 @@ function OpenCommandPaletteContent() {
       });
     }
 
-    for (const environmentId of commons) {
-      const environment = labelByEnvironmentId.get(environmentId) ?? environmentId;
-      actions.push({
-        key: `shareCommons:${environmentId}`,
-        kind: "action",
-        title: m(msg`Share ${{ environment }}…`),
-        searchTerms: ["share", "commons", "people", "invite", "add", "email", "link"],
-        run: () => openTabDetail("Chats", "ShareCommons", { environmentId }),
-      });
-    }
-
     if (activeThreadRef) {
-      if (canFollow)
-        actions.push({
-          key: "threadFollows",
-          kind: "action",
-          title: m(msg("Followed threads")),
-          searchTerms: ["follow", "unfollow"],
-          run: () => openTabDetail("Chats", "ThreadFollows", activeThreadRef),
-        });
-      if (watching !== null)
-        actions.push({
-          key: "threadWatch",
-          kind: "action",
-          title: m(watchLabel(watching)),
-          searchTerms: ["watch", "unwatch"],
-          run: () =>
-            appAtomRegistry.set(
-              threadWatches.status(activeThreadRef),
-              watching ? "unwatch" : "watch",
-            ),
-        });
       const threadActions = [
         ["agents", m(msg("Agents")), ["agents", "subagents", "workers"]],
         ["files", m(msg("Go to file")), ["open", "files", "browse", "search"]],
         ["terminal", m(msg("Open terminal")), ["shell", "console"]],
         ["review", m(msg("Review changes")), ["diff", "git", "pull request", "merge request"]],
-        [
-          "copyThreadReference",
-          m(msg("Copy PR link or thread link")),
-          ["mr", "reference", "clipboard"],
-        ],
+        ["copyThreadReference", m(msg("Copy PR link or thread")), ["mr", "reference", "clipboard"]],
       ] as const;
       actions.push(
-        ...(isInvited ? [] : threadActions).map(([command, title, searchTerms]) => ({
+        ...threadActions.map(([command, title, searchTerms]) => ({
           key: command,
           kind: "action" as const,
           title,
@@ -640,13 +593,13 @@ function OpenCommandPaletteContent() {
           run: () => runCommand(command),
         })),
       );
-      if (canShare) {
+      if (shareWithGuestAllowed) {
         actions.push({
-          key: "shareThread",
+          key: "shareWithGuest",
           kind: "action",
-          title: m(msg("Share…")),
+          title: m(msg("Share with guest")),
           searchTerms: ["share", "guest", "invite", "link", "teammate"],
-          run: () => openTabDetail("Chats", "ShareThread", activeThreadRef),
+          run: () => openTabDetail("Chats", "ThreadGuestShare", activeThreadRef),
         });
       }
       if (
@@ -727,13 +680,9 @@ function OpenCommandPaletteContent() {
   }, [
     activeThread,
     activeThreadRef,
-    watching,
-    canFollow,
     boringSidebarEnabled,
     canMoveWorkspace,
-    canShare,
-    commons,
-    isInvited,
+    shareWithGuestAllowed,
     canTriage,
     labelByEnvironmentId,
     m,

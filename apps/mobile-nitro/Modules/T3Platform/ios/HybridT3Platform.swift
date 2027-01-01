@@ -1,4 +1,3 @@
-internal import AuthenticationServices
 internal import CoreMotion
 internal import CoreText
 internal import CryptoKit
@@ -308,13 +307,6 @@ final class HybridT3Platform: HybridT3PlatformSpec {
     return .async { @MainActor in
       guard let target = URL(string: url), UIApplication.shared.canOpenURL(target) else { return false }
       return await UIApplication.shared.open(target)
-    }
-  }
-
-  func openAuthURL(url: String, scheme: String) throws -> any Promise<String?> {
-    return .async { @MainActor in
-      guard let target = URL(string: url) else { throw URLError(.badURL) }
-      return try await AuthSession(url: target, scheme: scheme).run()
     }
   }
 
@@ -779,48 +771,5 @@ private final class AccelerometerSignal: @unchecked Sendable {
       next.callAndForget(
         data.acceleration.x, data.acceleration.y, data.acceleration.z, data.timestamp * 1_000)
     }
-  }
-}
-
-/// One sign-in page over the app. The session has to stay referenced until it ends.
-@MainActor
-private final class AuthSession: NSObject, ASWebAuthenticationPresentationContextProviding {
-  private let url: URL
-  private let scheme: String
-  private var session: ASWebAuthenticationSession?
-
-  init(url: URL, scheme: String) {
-    self.url = url
-    self.scheme = scheme
-  }
-
-  func run() async throws -> String? {
-    defer { session = nil }
-    return try await withCheckedThrowingContinuation { continuation in
-      let session = ASWebAuthenticationSession(url: url, callbackURLScheme: scheme) {
-        @Sendable callback, error in
-        if let callback {
-          continuation.resume(returning: callback.absoluteString)
-        } else if let error, (error as? ASWebAuthenticationSessionError)?.code != .canceledLogin {
-          continuation.resume(throwing: error)
-        } else {
-          continuation.resume(returning: nil)
-        }
-      }
-      session.presentationContextProvider = self
-      guard session.canStart else {
-        continuation.resume(
-          throwing: ASWebAuthenticationSessionError(.presentationContextInvalid))
-        return
-      }
-      self.session = session
-      session.start()
-    }
-  }
-
-  func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
-    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-    let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
-    return scene?.keyWindow ?? ASPresentationAnchor()
   }
 }

@@ -104,10 +104,7 @@ import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 import { Text, View, type ViewRef } from "nitro-ui-renderer";
 
 import { useIsSplitExpanded } from "../../navigation/splitView.ts";
-import { needsPersonalSignIn } from "@t3tools/client-runtime/provider-instance-settings";
-import { providerNames } from "@t3tools/client-runtime/provider-sign-in";
-import { Button } from "../../ui/Button.tsx";
-import { openTabDetail, openAppLink } from "../../navigation/rootNavigation.ts";
+import { openAppLink } from "../../navigation/rootNavigation.ts";
 import { useIOSChromePosture, usesLargeIOSComposerControls } from "../../ui/chromePosture.ts";
 
 import { openModelPicker, useModelSummary, useThreadPicks } from "../modelPicker/ModelPicker.tsx";
@@ -217,8 +214,6 @@ import {
   useComposerLocalCommands,
 } from "./composerLocalCommands.ts";
 import { ComposerFeedback } from "./ComposerFeedback.tsx";
-import { composerSharingLabel } from "@t3tools/client-runtime/state/thread-access";
-import { ComposerThreadPlace, THREAD_PLACE_RESERVE } from "./ComposerThreadPlace.tsx";
 import { ComposerUsageLimits } from "./ComposerUsageLimits.tsx";
 import { useDictation } from "./dictation.ts";
 import { globalVoiceSession } from "../voice/voiceSession.ts";
@@ -245,27 +240,8 @@ const TEXT_INSET = (BUTTON - LINE_HEIGHT) / 2;
 const MIN_MEASURABLE_WIDTH = 3 * FONT_SIZE;
 // An expanded draft's text clears the pill's rounded edge.
 const EXPANDED_TEXT_INSET = 14;
-const ANDROID_EXPANDED_LAYOUT = {
-  flex: 1,
-  marginRight: THREAD_PLACE_RESERVE,
-  paddingTop: TEXT_INSET,
-} as const;
-// Every line stops short of the thread's icon in the corner.
-const EDITOR_FILL_LAYOUT = { flex: 1, marginRight: THREAD_PLACE_RESERVE } as const;
-const TEXT_CORNER_LAYOUT = {
-  position: "absolute",
-  top: 0,
-  right: 0,
-  bottom: 0,
-  width: THREAD_PLACE_RESERVE,
-} as const;
-const COMPOSER_CORNER_LAYOUT = {
-  position: "absolute",
-  top: 2,
-  right: EXPANDED_TEXT_INSET,
-  width: THREAD_PLACE_RESERVE,
-  height: BUTTON,
-} as const;
+const EDITOR_FILL_LAYOUT = { flex: 1 } as const;
+const ANDROID_EXPANDED_LAYOUT = { flex: 1, paddingTop: TEXT_INSET } as const;
 
 type Selection = { readonly start: number; readonly end: number };
 
@@ -280,7 +256,6 @@ function triggerAt(
 }
 
 function RoundButton(props: {
-  readonly shared?: boolean;
   readonly icon: string;
   readonly title: string;
   readonly onPress: () => void;
@@ -348,26 +323,6 @@ function RoundButton(props: {
               }
             />
           )}
-          {props.shared ? (
-            <View
-              isUserInteractionEnabled={false}
-              layout={{
-                position: "absolute",
-                right: -1,
-                bottom: -1,
-                width: 12,
-                height: 12,
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-              style={{ background: theme.composerSurface, cornerRadius: 6 }}
-            >
-              <View
-                layout={{ width: 8, height: 8 }}
-                style={{ background: theme.request, cornerRadius: 4 }}
-              />
-            </View>
-          ) : null}
         </View>
       ) : busy ? (
         <ActivityIndicator layout={{ width: iconSize, height: iconSize }} />
@@ -405,7 +360,6 @@ function RoundButton(props: {
 
 /** Send, with apps/mobile's long-press menu of follow-up modes while a turn runs. */
 function SendButton(props: {
-  readonly sharingLabel: string | null;
   readonly presentation: ComposerSendPresentation;
   readonly large?: boolean;
   readonly enabled: boolean;
@@ -413,17 +367,14 @@ function SendButton(props: {
   readonly onSend: (followUp?: ActiveTurnComposerAction) => void;
 }) {
   const m = useMessages();
-  const { presentation, sharingLabel } = props;
-  // Nitro exposes a single spoken title on both the button and its long-press menu.
-  const describe = (title: string) => (sharingLabel ? `${title} · ${sharingLabel}` : title);
+  const { presentation } = props;
   const actions = [presentation.action, presentation.alternate].filter(
     (action): action is ActiveTurnComposerAction => action !== null,
   );
   return (
     <RoundButton
       icon={presentation.icon}
-      title={describe(presentation.label)}
-      shared={sharingLabel !== null}
+      title={presentation.label}
       onPress={() => props.onSend()}
       filled
       large={props.large}
@@ -432,7 +383,7 @@ function SendButton(props: {
       menu={
         props.enabled && props.busy !== true && presentation.alternate !== null ? (
           <MenuOverlay
-            accessibilityTitle={describe(m(msg("Choose how to send this message")))}
+            accessibilityTitle={m(msg("Choose how to send this message"))}
             items={actions.map((action) => ({
               id: action,
               title: m(FOLLOW_UP_ACTION_LABEL[action]),
@@ -742,8 +693,6 @@ export function appendComposerTemplate(
 export const Composer = memo(function Composer(props: {
   readonly threadRef: ScopedThreadRef;
   readonly bottomInset: number;
-  /** Others can read the thread, or will once a new one is sent. */
-  readonly isShared: boolean;
   /**
    * Sends somewhere other than the thread (a new-thread draft); resolves an error or null. The
    * attachments are not uploaded yet, and on null their files belong to the receiver.
@@ -1796,7 +1745,7 @@ export const Composer = memo(function Composer(props: {
       : handle.measurePlaceholder(
           offeredPromptSuggestion,
           suggestionHint,
-          row.getFrame().width - 2 * EXPANDED_TEXT_INSET - THREAD_PLACE_RESERVE,
+          row.getFrame().width - 2 * EXPANDED_TEXT_INSET,
         );
     setSuggestionSize({ runId: offerId, height: measured.height, expanded: !fitsInline });
   }, [offeredPromptSuggestion, offerId, suggestionHint, textSize.inlineWidth]);
@@ -1962,7 +1911,6 @@ export const Composer = memo(function Composer(props: {
       }
     />
   );
-  const sharingLabel = composerSharingLabel(props.isShared, props.run === undefined, m);
   const compactControl =
     compaction.tokens === null ? null : (
       <CompactBeforeSendControl
@@ -2000,7 +1948,6 @@ export const Composer = memo(function Composer(props: {
       ) : null}
       {dictating ? (
         <SendButton
-          sharingLabel={sharingLabel}
           presentation={presentation}
           large={usesLargeControls}
           enabled={canSendDictation}
@@ -2029,7 +1976,6 @@ export const Composer = memo(function Composer(props: {
         />
       ) : (
         <SendButton
-          sharingLabel={sharingLabel}
           presentation={presentation}
           large={usesLargeControls}
           enabled={canSend}
@@ -2039,11 +1985,6 @@ export const Composer = memo(function Composer(props: {
       )}
     </>
   );
-  // The corner's press focuses the draft, as it does anywhere else in the text area.
-  const focusDraft = () => {
-    if (editable) editor.current?.focus();
-  };
-  const threadPlace = <ComposerThreadPlace environmentId={environmentId} lineHeight={BUTTON} />;
   const outerLayout = useMemo(
     () => ({
       position: "absolute" as const,
@@ -2201,21 +2142,6 @@ export const Composer = memo(function Composer(props: {
           onClose={() => setUsageOpenedAt(null)}
         />
       )}
-      {(local.provider ? [local.provider] : (picks.config?.providers ?? []))
-        .filter(needsPersonalSignIn)
-        .map((provider) => (
-          <Button
-            key={provider.instanceId}
-            label={m(msg`Sign in to ${{ provider: providerNames(provider).name }}`)}
-            tone="secondary"
-            onPress={() =>
-              openTabDetail("SettingsTab", "Provider", {
-                environmentId,
-                instanceId: provider.instanceId,
-              })
-            }
-          />
-        ))}
       <ComposerFeedback composerKey={composerKey} />
       {dictation.state.error !== null ? (
         dictation.state.errorCode === "no-speech" ? (
@@ -2240,14 +2166,7 @@ export const Composer = memo(function Composer(props: {
       )}
       <ComposerSurface radius={pillRadius}>
         {showAttachmentStrip ? (
-          <View
-            layout={{
-              paddingLeft: 14,
-              paddingRight: 14 + THREAD_PLACE_RESERVE,
-              paddingTop: 12,
-              paddingBottom: 2,
-            }}
-          >
+          <View layout={{ paddingLeft: 14, paddingRight: 14, paddingTop: 12, paddingBottom: 2 }}>
             <AttachmentStrip
               environmentId={environmentId}
               attachments={attachments}
@@ -2387,10 +2306,6 @@ export const Composer = memo(function Composer(props: {
                     : EDITOR_FILL_LAYOUT
                 }
               />
-              {/* On one row the composer's corner is Send's, so the icon ends the text. */}
-              <Pressable onPress={focusDraft} layout={TEXT_CORNER_LAYOUT}>
-                {showAttachmentStrip ? null : threadPlace}
-              </Pressable>
             </View>
             {expanded ? null : (
               <>
@@ -2420,11 +2335,6 @@ export const Composer = memo(function Composer(props: {
             </View>
           ) : null}
         </View>
-        {showAttachmentStrip ? (
-          <Pressable onPress={focusDraft} layout={COMPOSER_CORNER_LAYOUT}>
-            {threadPlace}
-          </Pressable>
-        ) : null}
       </ComposerSurface>
       {operateDenied ? (
         <Text fontSize={12} color={theme.muted} layout={{ paddingLeft: 16, paddingRight: 16 }}>

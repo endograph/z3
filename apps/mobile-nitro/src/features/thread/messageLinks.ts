@@ -1,6 +1,5 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import { parseWebDestinationLink } from "@t3tools/shared/destinationLinks";
 import {
   normalizeMarkdownLinkDestination,
   parseMarkdownFileLink,
@@ -21,8 +20,6 @@ const EXTERNAL_URL = /^(?:mailto|tel):/i;
 /** What a link in a thread's markdown opens, in the order apps/mobile's message links try them. */
 export type MessageLinkTarget =
   | { readonly kind: "thread"; readonly link: ThreadLink }
-  /** A plain link to an environment, which opens its threads. */
-  | { readonly kind: "environment"; readonly environmentId: EnvironmentId }
   /** The web app's relative workflow run route, which opens the run screen. */
   | { readonly kind: "workflowRun"; readonly run: WorkflowRunLink }
   /** One of the environment's own localhost pages, which this device reaches through the tunnel. */
@@ -35,7 +32,7 @@ export type MessageLinkTarget =
 
 /**
  * `tunnelOff`: the environment's preview tunnel is disabled, so its localhost pages open as web.
- * `appOrigins`: the saved environments' own servers, whose routes open in the app.
+ * `appOrigins`: the environment's own server, whose thread routes open in the app.
  */
 export function messageLinkTarget(
   href: string,
@@ -46,8 +43,6 @@ export function messageLinkTarget(
   // Before web links: a hosted thread link is an https URL that opens the thread in the app.
   const link = parseThreadLinkHref(url, appOrigins);
   if (link !== null) return { kind: "thread", link };
-  const destination = parseWebDestinationLink(url, appOrigins);
-  if (destination?.kind === "environment") return destination;
   const run = parseWorkflowRunHref(url);
   if (run !== null) return { kind: "workflowRun", run };
   if (WEB_URL.test(url)) {

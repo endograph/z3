@@ -185,13 +185,6 @@ export declare class T3Platform extends HybridObject {
   /** Opens `url` with the system (Safari or the app that claims it); resolves whether it opened. */
   openURL(url: string): Promise<boolean>;
 
-  /**
-   * Opens a sign-in page that ends at a `scheme://` link. iOS shows it over the app and resolves that
-   * link, or `undefined` once closed, so no other app with the scheme gets it. Android opens the
-   * browser and resolves `undefined` at once; the link arrives like any other.
-   */
-  openAuthURL(url: string, scheme: string): Promise<string | undefined>;
-
   /** Opens this app's page in the Settings app, e.g. after a permission was denied. */
   openAppSettings(): void;
 

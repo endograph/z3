@@ -178,9 +178,8 @@ commons has no other. Everything else, personal machines included, goes through 
 `https://<join host>/open#/threads/<environment>/<thread>` or
 `…/open#/environments/<environment>`, so a personal machine's address never gets into a link. The launcher
 page opens the same path as `z3://`. For the iPhone app to take these links, the association file of
-the join host lists `/open`, and that of the shared host `/threads/*` and `/environments/*`. The
-Nitro app gets both hosts when it is bundled, through `bundler/linkHostValues.ts`; its iOS
-entitlements don't list them. Without a join host, threads are linked at `app.t3.codes` and
+the join host lists `/open`, and that of the shared host `/threads/*` and `/environments/*`.
+Without a join host, threads are linked at `app.t3.codes` and
 environments as `z3://`. The formats are in `packages/shared/src/destinationLinks.ts`.
 
 `/pair` never joins a commons by itself. It asks the server, whose public
@@ -188,9 +187,9 @@ environments as `z3://`. The formats are in `packages/shared/src/destinationLink
 newer than their server still go by `shared=1`. **Open the app** is only offered on iPhone, iPad and
 Mac: Z3 has no build for other systems, so add them in `z3App.ts` when it does.
 
-The web page and both phone apps share their note and error texts in
-`packages/client-runtime/src/memberJoin.ts`. The phone apps read the name of the commons from the same
-public address and send the code only on **Join**.
+The web page and the phone app share their note and error texts in
+`packages/client-runtime/src/memberJoin.ts`. The phone app reads the name of the commons from the same
+public address and sends the code only on **Join**.
 
 ## The private beta
 

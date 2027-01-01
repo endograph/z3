@@ -221,11 +221,7 @@ function EnvironmentRow(props: {
       ? { text: m(msg("Update required")), tone: "warning" }
       : freeze !== null
         ? { text: freeze.title, tone: "warning" }
-        : environmentListLine(
-            { ...presentation, accessEnded: access.accessEnded },
-            access.route,
-            m,
-          );
+        : environmentListLine(presentation, access.route, m);
   const run = (action: EnvironmentAction) =>
     runEnvironmentAction(action, environmentId, { onRename: onOpen });
   const swipeTitles: Partial<Record<EnvironmentAction, string>> = {

@@ -21,8 +21,6 @@ const SETTINGS_ROUTE_ROW_ID: Readonly<
   ConnectOnboarding: null,
   Environments: "environments",
   Environment: "environments",
-  CommonsPurpose: "environments",
-  CommonsPeople: "environments",
   AddEnvironment: "environments",
   LinkEnvironment: "environments",
   LinkedEnvironments: "environments",
@@ -99,7 +97,6 @@ const SETTINGS_ROUTE_ROW_ID: Readonly<
   OverflowChats: "overflow-threads",
   OverflowPullRequests: "overflow-pullRequests",
   OverflowIssues: "overflow-issues",
-  OverflowExplore: "overflow-explore",
   OverflowUsage: "overflow-usage",
 };
 

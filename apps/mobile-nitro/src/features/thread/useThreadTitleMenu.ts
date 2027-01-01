@@ -1,9 +1,3 @@
-import { otherMemberOf } from "@t3tools/client-runtime/state/multiplayer";
-import { multiplayerEnvironment, useIsInvited } from "../../state/multiplayer.ts";
-import { supportsFollows } from "../../state/threadFollows.ts";
-import { openTabDetail } from "../../navigation/rootNavigation.ts";
-import { watchLabel } from "@t3tools/client-runtime/state/thread-watches";
-import { threadWatches } from "../../state/threadWatches.ts";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
@@ -21,52 +15,20 @@ import { useNowAfter, useThreadListNow } from "../../state/threadList.ts";
 import { environmentThreadShells } from "../../state/threads.ts";
 import { alert, chooseOption } from "../../ui/uikit.ts";
 import * as Actions from "../home/threadListActions.ts";
-import { viewEnvironment } from "../home/viewEnvironment.ts";
 
 export function useThreadTitleMenu(
   environmentId: EnvironmentId,
   thread: EnvironmentThreadShell | null,
-  sharing: { readonly title: string; readonly onPress: () => void } | null,
 ) {
   const m = useMessages();
   const denied = useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
-  const other = useAtomValue(
-    multiplayerEnvironment.stateAtom(environmentId),
-    (state) => thread && otherMemberOf(state, thread.id),
-  );
-  const readOnly = useIsInvited(environmentId) || !!other;
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const listNow = useThreadListNow(thread ? [thread] : []);
   const gateNow = useNowAfter(threadTitleDeadline(thread));
   const now = new Date(Math.max(Date.parse(listNow), gateNow)).toISOString();
-  const ref = thread && { environmentId, threadId: thread.id };
-  const watching = useAtomValue(threadWatches.watching(ref));
-  const canFollow = useAtomValue(supportsFollows);
-  const readerItems = [
-    ...(canFollow
-      ? [{ id: "follows", title: m(msg("Followed threads")), group: "thread", on: false }]
-      : []),
-    ...(sharing ? [{ id: "thread-share", title: sharing.title, group: "thread", on: false }] : []),
-    ...(watching === null
-      ? []
-      : [{ id: "watch", title: m(watchLabel(watching)), group: "thread", on: false }]),
-    {
-      id: "view-environment",
-      title: m(msg("View environment")),
-      group: "thread",
-      on: false,
-    },
-  ];
-  const selectReaderItem = (id: string) => {
-    if (id === "thread-share") return sharing?.onPress();
-    if (id === "follows" && ref) return openTabDetail("Chats", "ThreadFollows", ref);
-    if (id === "view-environment") viewEnvironment(environmentId);
-    else if (id === "watch" && ref && watching !== null)
-      appAtomRegistry.set(threadWatches.status(ref), watching ? "unwatch" : "watch");
-  };
-  const menu = thread && threadTitleActions(thread, now);
-  if (!thread) return undefined;
-  if (denied || !config || !menu) return { items: readerItems, onSelect: selectReaderItem };
+  if (!thread || denied || !config) return undefined;
+  const menu = threadTitleActions(thread, now);
+  if (!menu) return undefined;
   const pin = {
     id: menu.pin,
     title:
@@ -93,25 +55,15 @@ export function useThreadTitleMenu(
     ...(menu.snooze ? [snooze] : []),
     primary,
     ...(menu.settleSnoozed ? [settle] : []),
-    ...(readOnly ? [] : [Actions.botAction(thread)]),
   ];
   return {
-    items: [
-      ...items.map(({ id, title }) => ({ id, title, group: "thread", on: false })),
-      ...readerItems,
-    ],
+    items: items.map(({ id, title }) => ({ id, title, group: "thread", on: false })),
     onSelect: async (id: string) => {
-      if (readerItems.some((item) => item.id === id)) return selectReaderItem(id);
-      if (!readOnly && id === "toggle-bot") return void Actions.toggleBot(thread);
       if (id === pin.id) return void Actions[pin.id](thread);
       if (id === primary.id) return void Actions[primary.id](thread);
       if (id === settle.id) return void Actions.settleThread(thread);
       if (id !== snooze.id || !menu.snooze) return;
-      const choices = threadTitleSnoozes(
-        new Date(),
-        { presets: config.settings.snoozePresets, random: config.settings.snoozeRandomOption },
-        m,
-      );
+      const choices = threadTitleSnoozes(new Date(), { presets: config.settings.snoozePresets }, m);
       const index = await chooseOption(snooze.title, [
         ...choices.map(({ title, subtitle }) => ({
           title: [title, subtitle].filter(Boolean).join(" · "),

@@ -390,12 +390,11 @@ export function LicenseDetailScreen() {
   );
 }
 
-const LEGAL_URL = "https://github.com/endograph/z3/blob/main/PRIVACY.md";
+const LEGAL_URL = "https://t3.codes/legal";
 
 // apps/mobile's legal-document-url allow list: the legal index and the pages it links to.
 const LEGAL_DOCUMENT_URLS = [
   LEGAL_URL,
-  "https://t3.codes/legal",
   "https://t3.codes/privacy-policy",
   "https://t3.codes/terms-of-service",
   "https://t3.codes/security-policy",

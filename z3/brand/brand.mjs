@@ -39,8 +39,7 @@ const APPS = {
   web: ["apps/web"],
   desktop: ["apps/web"],
   server: ["apps/server"],
-  // Both phone apps share one set of translations, so both sources have to change.
-  mobile: ["apps/mobile", "apps/mobile-nitro/src"],
+  mobile: ["apps/mobile"],
 };
 const TEXT = /\.(?:ts|tsx|js|mjs|cjs|html|css|svg|webmanifest|template|swift)$/u;
 // Instructions Z3 gives to agents, which upstream has none of.

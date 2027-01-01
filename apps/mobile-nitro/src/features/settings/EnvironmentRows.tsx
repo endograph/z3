@@ -8,7 +8,6 @@ import {
 } from "@t3tools/client-runtime/connection";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import type { Discovery } from "@t3tools/client-runtime/relay";
-import { ACCESS_ENDED } from "@t3tools/client-runtime/state/thread-access";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
 import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
@@ -26,7 +25,6 @@ import {
   relayEnvironmentDiscovery,
 } from "../../state/cloud.ts";
 import { environmentCatalog } from "../../state/environments.ts";
-import { useAccessEnded } from "../../state/multiplayer.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
@@ -87,16 +85,13 @@ function useConnectionStatus(presentation: EnvironmentPresentation) {
   const environmentId = presentation.entry.target.environmentId;
   const m = useMessages();
   const state = connectionState(useAtomValue(environmentCatalog.stateAtom(environmentId)));
-  const accessEnded = useAccessEnded(environmentId);
   const phase = presentation.connection.phase;
   const unsupported = phase === "unsupported";
   const enabled = presentation.entry.enabled && !unsupported;
   return {
     unsupported,
     enabled,
-    accessEnded,
-    // Nothing is broken, so there is nothing to look into either.
-    diagnosis: accessEnded ? null : connectionDiagnosis(presentation, state, m),
+    diagnosis: connectionDiagnosis(presentation, state, m),
     canRetry: hasSavedBearerRoute(presentation.entry),
     dotPhase: enabled || unsupported ? phase : ("available" as const),
   };
@@ -190,17 +185,15 @@ function ConnectedCloudRow({ presentation }: { readonly presentation: Environmen
   const awaitingApproval = status.enabled && connection.awaitingApproval === true;
   const statusText = !live
     ? m(msg({ context: "environment is switched off" })`Off`)
-    : status.accessEnded
-      ? m(ACCESS_ENDED)
-      : status.diagnosis !== null
-        ? status.diagnosis.headline
-        : environmentStatusText(
-            {
-              ...connection,
-              ...(awaitingApproval ? { awaitingApproval: true as const } : {}),
-            },
-            m,
-          );
+    : status.diagnosis !== null
+      ? status.diagnosis.headline
+      : environmentStatusText(
+          {
+            ...connection,
+            ...(awaitingApproval ? { awaitingApproval: true as const } : {}),
+          },
+          m,
+        );
   return (
     <CloudRowShell
       label={presentation.entry.target.label}

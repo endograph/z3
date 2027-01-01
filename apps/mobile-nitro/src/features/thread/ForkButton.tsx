@@ -12,7 +12,6 @@ import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { randomUUID } from "../../platform/native.ts";
 import type { DetailRoutes } from "../../routes.ts";
-import { useIsInvited } from "../../state/multiplayer.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import {
   environmentThreadDetails,
@@ -59,7 +58,6 @@ export const ForkButton = memo(function ForkButton(props: {
   /** Precomputed from the current thread's projection to avoid per-row threadAtom subscriptions. */
   readonly canFork?: boolean | undefined;
 }) {
-  if (useIsInvited(props.threadRef.environmentId)) return null;
   if (props.canFork !== undefined) {
     if (!props.canFork || props.projectedItem.item.runId === null) return null;
     return <ForkButtonAction threadRef={props.threadRef} projectedItem={props.projectedItem} />;
