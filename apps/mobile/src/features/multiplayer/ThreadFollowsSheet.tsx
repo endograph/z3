@@ -30,6 +30,7 @@ import * as Schema from "effect/Schema";
 import { T, useGT, useMessages, Var } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
+import { ConnectionGraph } from "./ConnectionGraph";
 import { useOpenThread } from "../threads/thread-inspector-navigation";
 
 import { AppText, AppTextInput } from "../../components/ui/AppText";
@@ -427,6 +428,7 @@ export function ThreadFollowsSheet({ route }: StaticScreenProps<ScopedThreadRef>
   const current = route.params;
   const gt = useGT();
   const navigation = useNavigation();
+  const [expanded, setExpanded] = useState(false);
   const [page, setPage] = useState<FollowDirection | "budget" | null>(null);
   const rows = useAtomValue(followReach.rowsAtom(current));
   const title = useQuietThreadShell(current)?.title || gt`Untitled thread`;
@@ -442,6 +444,7 @@ export function ThreadFollowsSheet({ route }: StaticScreenProps<ScopedThreadRef>
     follows.budgetAtom(mine && rows?.follows.length ? current : null, "details"),
   );
   const pause = followPause(budget ?? null, now);
+  const until = pause?.until;
   const back = () => setPage(null);
   if (page === "budget" && canBudget && budget)
     return <BudgetEditor current={current} budget={budget} onClose={back} />;
@@ -455,6 +458,9 @@ export function ThreadFollowsSheet({ route }: StaticScreenProps<ScopedThreadRef>
       />
     );
   const groups = rows && groupConnections(rows);
+  const count = groups
+    ? groups.joined.length + groups.follows.length + groups.followedBy.length
+    : 0;
   const group = (outgoing: boolean, items: readonly FollowRow[], add: boolean, joined = false) =>
     items.length || add ? (
       <ListSection
@@ -493,37 +499,51 @@ export function ThreadFollowsSheet({ route }: StaticScreenProps<ScopedThreadRef>
         <AppText>{gt`Loading…`}</AppText>
       ) : (
         <>
-          {!canReceive &&
-          rows.follows.length === 0 &&
-          rows.followedBy.length === 0 &&
-          !(mine && canEdit && ownGraph !== null) ? (
-            <AppText className="text-foreground-muted">{gt`No followed threads`}</AppText>
-          ) : null}
-          {group(true, groups.joined, false, true)}
-          {group(true, groups.follows, mine && canEdit && ownGraph !== null)}
-          {budget && canBudget ? (
-            <ListSection title={gt`Started by news in 24 hours`}>
+          {count ? (
+            <>
+              <ConnectionGraph threadRef={current} groups={groups} />
               <ListActionRow
-                label={gt`Change the budget`}
-                icon="slider.horizontal.3"
-                description={gt`${{ usedTurns: budget.usedTurns }} of ${{ turns: budget.limits.turns }} turns, ${{ usedTokens: budget.usedTokens }} of ${{ tokens: budget.limits.tokens }} tokens`}
-                onPress={() => setPage("budget")}
+                label={gt`Details`}
+                icon={expanded ? "chevron.up" : "chevron.down"}
+                onPress={() => setExpanded(!expanded)}
               />
-            </ListSection>
+            </>
           ) : null}
-          {pause ? (
-            <AppText className="text-sm text-foreground-muted">
-              {pause.until === null ? (
-                <T>The budget starts no work by itself. News waits for your next message.</T>
-              ) : (
-                <T>
-                  The budget is used up until <Var>{new Date(pause.until).toLocaleString()}</Var>.
-                  News waits until then, or for your next message.
-                </T>
-              )}
-            </AppText>
+          {expanded || !count ? (
+            <>
+              {!canReceive &&
+              rows.follows.length === 0 &&
+              rows.followedBy.length === 0 &&
+              !(mine && canEdit && ownGraph !== null) ? (
+                <AppText className="text-foreground-muted">{gt`No followed threads`}</AppText>
+              ) : null}
+              {group(true, groups.joined, false, true)}
+              {group(true, groups.follows, mine && canEdit && ownGraph !== null)}
+              {budget && canBudget ? (
+                <ListSection title={gt`Started by news in 24 hours`}>
+                  <ListActionRow
+                    label={gt`Change the budget`}
+                    icon="slider.horizontal.3"
+                    description={gt`${{ usedTurns: budget.usedTurns }} of ${{ turns: budget.limits.turns }} turns, ${{ usedTokens: budget.usedTokens }} of ${{ tokens: budget.limits.tokens }} tokens`}
+                    onPress={() => setPage("budget")}
+                  />
+                </ListSection>
+              ) : null}
+              {until !== undefined ? (
+                <AppText className="text-sm text-foreground-muted">
+                  {until === null ? (
+                    <T>The budget starts no work by itself. News waits for your next message.</T>
+                  ) : (
+                    <T>
+                      The budget is used up until <Var>{new Date(until).toLocaleString()}</Var>.
+                      News waits until then, or for your next message.
+                    </T>
+                  )}
+                </AppText>
+              ) : null}
+              {group(false, groups.followedBy, canReceive)}
+            </>
           ) : null}
-          {group(false, groups.followedBy, canReceive)}
         </>
       )}
     </FitSheet>

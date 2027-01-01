@@ -1,12 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import {
-  Dialog,
-  DialogPanel,
-  DialogPopup,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-} from "../ui/dialog";
+import { Dialog, DialogPanel, DialogPopup, DialogHeader, DialogTitle } from "../ui/dialog";
 import {
   groupConnections,
   actingNeedsAcceptance,
@@ -21,6 +14,7 @@ import { formatTokens } from "@t3tools/shared/usageFormat";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useMessages, Var } from "gt-react";
 import {
+  ChevronDownIcon,
   ArrowLeftIcon,
   CirclePauseIcon,
   EyeIcon,
@@ -53,6 +47,7 @@ import { NumberField, NumberFieldGroup, NumberFieldInput } from "../ui/number-fi
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Switch } from "../ui/switch";
+import { ConnectionGraph } from "./ConnectionGraph";
 import { AcceptFollowDialog } from "./AcceptFollowDialog";
 
 export function ConnectionsDialogHost() {
@@ -80,6 +75,7 @@ export function FollowControls({
   const otherPerson = useOtherPersonsThread(threadRef);
   const environment = useEnvironmentLabel(threadRef.environmentId);
   const nowMs = Date.parse(`${useNowMinute()}:00Z`);
+  const [expanded, setExpanded] = useState(false);
   const [open, setOpen] = useState(Boolean(closeDialog));
   const close = closeDialog ?? (() => setOpen(false));
   const [review, setReview] = useState<FollowRow | null>(null);
@@ -168,16 +164,29 @@ export function FollowControls({
           if (!value) closeDialog();
         }}
       >
-        <DialogPopup className="max-w-md">
+        <DialogPopup className="max-w-2xl">
           <DialogHeader>
             <DialogTitle>
               <T>Connections</T>
             </DialogTitle>
-            <DialogDescription>
-              <ConnectionTitle threadRef={threadRef} />
-            </DialogDescription>
           </DialogHeader>
-          <DialogPanel>{content}</DialogPanel>
+          <DialogPanel>
+            {count > 0 ? (
+              <>
+                <ConnectionGraph threadRef={threadRef} groups={groups} close={closeDialog} />
+                <Button
+                  variant="ghost-muted"
+                  size="sm"
+                  aria-expanded={expanded}
+                  onClick={() => setExpanded(!expanded)}
+                >
+                  <ChevronDownIcon aria-hidden className={expanded ? "rotate-180" : undefined} />
+                  <T>Details</T> <span className="tabular-nums">{count}</span>
+                </Button>
+              </>
+            ) : null}
+            {expanded || !count ? content : null}
+          </DialogPanel>
         </DialogPopup>
       </Dialog>
     );
@@ -526,9 +535,4 @@ function FollowBudget({
       ) : null}
     </section>
   );
-}
-
-function ConnectionTitle({ threadRef }: { threadRef: ScopedThreadRef }) {
-  const gt = useGT();
-  return useThreadShell(threadRef)?.title || gt`Untitled thread`;
 }

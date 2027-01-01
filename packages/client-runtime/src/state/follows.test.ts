@@ -30,6 +30,7 @@ import {
   createFollowedActivityAtom,
   createFollowReachAtoms,
   groupConnections,
+  connectionLayout,
   followEnvironments,
   followersOf,
   followNeedsAcceptance,
@@ -469,6 +470,32 @@ describe("follows across environments", () => {
       follows: rows.follows.slice(1),
       followedBy: [],
     });
+  });
+
+  it("keeps connection targets separate from the current thread and each other as the graph grows", () => {
+    const row = followRows({ environmentId: laptop, threadId: mine }, graphs).follows[0]!;
+    for (const compact of [true, false]) {
+      for (const count of [1, 2, 3, 4, 5, 6, 7, 8, 9, 14]) {
+        const follows = Array.from({ length: count }, (_, i) => ({
+          ...row,
+          other: { environmentId, threadId: ThreadId.make(`peer-${i}`) },
+        }));
+        const graph = connectionLayout({ joined: [], followedBy: [], follows }, compact);
+        const targets = [{ x: graph.centerX, y: graph.centerY }, ...graph.nodes];
+        expect(graph.nodes).toHaveLength(count);
+        for (const [i, { x, y }] of targets.entries()) {
+          expect(Math.min(x, graph.width - x)).toBeGreaterThanOrEqual(graph.nodeWidth / 2);
+          expect(Math.min(y, graph.height - y)).toBeGreaterThanOrEqual(34);
+          expect(
+            targets
+              .slice(0, i)
+              .some(
+                (other) => Math.abs(other.x - x) < graph.nodeWidth && Math.abs(other.y - y) < 68,
+              ),
+          ).toBe(false);
+        }
+      }
+    }
   });
 
   it("applies a linked status change and removal without disturbing a local thread of the same id", () => {

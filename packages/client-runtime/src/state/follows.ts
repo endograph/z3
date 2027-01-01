@@ -204,6 +204,84 @@ export function groupConnections(rows: ThreadFollowRows) {
   };
 }
 
+export type ConnectionKind = keyof ReturnType<typeof groupConnections>;
+
+/** Positions in a shared SVG view box. Native and web place real thread links over the edges. */
+export function connectionLayout(groups: ReturnType<typeof groupConnections>, compact: boolean) {
+  const width = compact ? 340 : 620;
+  const nodeWidth = compact ? 140 : 166;
+  const centerX = width / 2;
+  const peers = (["joined", "followedBy", "follows"] as const).flatMap((kind) =>
+    groups[kind].map((row) => ({ kind, row })),
+  );
+  const count = peers.length;
+  const vertical = compact && count > 1;
+  const top = !vertical && count >= 3 && count <= 6 && count % 2 === 1;
+  const sideCount = Math.ceil((count - Number(top)) / 2);
+  const bands = Math.max(2, Math.ceil(count / 2));
+  const height = vertical ? 120 + bands * 92 : Math.max(top ? 326 : 214, sideCount * 96 + 32);
+  const centerY = vertical ? 60 + Math.ceil(bands / 2) * 92 : height / 2;
+  const nodes = peers.map(({ row, kind }, index) => {
+    let x: number;
+    let y: number;
+    let bend = "";
+    let startX = centerX;
+    if (vertical) {
+      // Route additional rows down the central aisle, clear of the nearer labels.
+      const above = index % 4 < 2;
+      const solo = index % 2 === 0 && index === count - 1;
+      x = solo && index < 4 ? centerX : index % 2 === 0 ? 80 : width - 80;
+      y = centerY + (above ? -1 : 1) * (105 + Math.floor(index / 4) * 92);
+      if (index >= 4) bend = `V${y}`;
+      if (count === 2) {
+        x = centerX;
+        y = centerY + (index === 0 ? -105 : 105);
+      }
+    } else if (top && index === 0) {
+      x = centerX;
+      y = 52;
+    } else {
+      const i = index - Number(top);
+      const left = i % 2 === 0;
+      const rows = left ? sideCount : Math.floor((count - Number(top)) / 2);
+      x = left ? nodeWidth / 2 + 7 : width - nodeWidth / 2 - 7;
+      y = centerY + (Math.floor(i / 2) - (rows - 1) / 2) * 96 + (top ? 54 : 0);
+      if (count > 6) {
+        startX = centerX + (left ? -100 : 100);
+        bend = `H${startX}V${y}`;
+      }
+    }
+    const originX = count === 1 ? width - x : centerX;
+    const startY = bend ? y : centerY;
+    if (count === 1) startX = originX;
+    const arrowX = bend
+      ? (startX + x + (Math.sign(startX - x) * nodeWidth) / 2) / 2
+      : (originX + x) / 2;
+    const angle = (Math.atan2(y - startY, x - startX) * 180) / Math.PI;
+    const arrows = (kind === "joined" ? [0, 180] : [kind === "follows" ? 0 : 180]).map(
+      (turn) =>
+        `translate(${arrowX} ${(startY + y) / 2}) rotate(${angle + turn}) translate(${kind === "joined" ? 5 : 0} 0)`,
+    );
+    return {
+      row,
+      kind,
+      key: `${kind}:${threadKey(row.other)}`,
+      x,
+      y,
+      arrows,
+      path: `M${originX} ${centerY}${bend}L${x} ${y}`,
+    };
+  });
+  return {
+    width,
+    height,
+    nodeWidth,
+    centerX: count === 1 ? width - nodeWidth / 2 - 7 : centerX,
+    centerY,
+    nodes,
+  };
+}
+
 /** Until when the budget holds automatic turns back: null for as long as it stays as it is. */
 export const followPause = (
   budget: { readonly paused?: ThreadFollowBudget["paused"] } | null,
