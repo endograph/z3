@@ -167,8 +167,10 @@ describe("placed bots", () => {
 });
 
 describe("layoutBotRow", () => {
-  it("counts what the row can't hold in its last slot", () => {
-    expect(layoutBotRow(4, 4)).toEqual({ visibleCount: 4, overflowCount: 0 });
-    expect(layoutBotRow(5, 4)).toEqual({ visibleCount: 3, overflowCount: 2 });
+  it("fits faces beside the button, which grows with its count", () => {
+    const phone = { width: 370, faceSize: 34, gap: 14, toggleGap: 6 };
+    expect(layoutBotRow(7, phone)).toEqual({ visibleCount: 7, overflowCount: 0 });
+    expect(layoutBotRow(9, phone)).toEqual({ visibleCount: 7, overflowCount: 2 });
+    expect(layoutBotRow(20, phone)).toEqual({ visibleCount: 6, overflowCount: 14 });
   });
 });

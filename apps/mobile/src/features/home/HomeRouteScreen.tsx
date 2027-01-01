@@ -1,10 +1,9 @@
-import { useThreadWorkspaces, useHomeListOptions } from "./home-list-options";
 import { uuidv4 } from "../../lib/uuid";
 import { use, useEffect } from "react";
 import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
 import { useNavigation } from "@react-navigation/native";
 import { useState } from "react";
-import { Platform, View } from "react-native";
+import { Platform } from "react-native";
 import { useGT } from "gt-react-native";
 
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
@@ -29,7 +28,8 @@ import {
 } from "../layout/AdaptiveWorkspaceLayout";
 import { reviewPrompt } from "../app-store/reviewPrompt";
 
-import { HomeScreen } from "./HomeScreen";
+import { HomeScreen } from "./WorkspaceHomeScreen";
+import { useHomeListOptions, useThreadWorkspaces } from "./home-list-options";
 import { useHomeThreadFilters } from "./useHomeThreadFilters";
 import {
   runWhenHomeCovered,
@@ -74,7 +74,6 @@ export function HomeRouteScreen() {
   useThreadListOnScreen(
     visible && !searching && (!layout.usesSplitView || Boolean(nativePrimaryColumn)),
   );
-  const { filter, index } = useThreadWorkspaces();
   const threads = useLaunchingThreads(
     useAtomValueWhileVisible(
       searching ? searchThreadShellsAtom : steadyNavigationThreadShellsAtom,
@@ -134,6 +133,7 @@ export function HomeRouteScreen() {
   const pendingTasks = usePendingNewTasks();
   const { openPendingTask, confirmDeletePendingTask } =
     usePendingTaskListActions(selectThreadRoute);
+  const { filter, index } = useThreadWorkspaces();
   const { projects, environments } = useHomeThreadFilters();
   const { options: listOptions } = useHomeListOptions();
 
@@ -174,66 +174,64 @@ export function HomeRouteScreen() {
         customized={index !== 0}
       />
 
-      <View key={index} className="flex-1 overflow-hidden">
-        <HomeScreen
-          bulkActions={threadListActions}
-          catalogState={catalogState}
-          environments={environments}
-          onAddConnection={() => openSettings(navigation, "SettingsEnvironmentNew")}
-          onArchiveThread={archiveThread}
-          onDeleteThread={confirmDeleteThread}
-          onSettleThread={settleThread}
-          onSnoozeThread={snoozeThread}
-          onUnsnoozeThread={unsnoozeThread}
-          onUnsettleThread={unsettleThread}
-          onPinThread={pinThread}
-          onUnpinThread={unpinThread}
-          onSetThreadAutoSettle={setThreadAutoSettle}
-          onMoveThread={moveThread}
-          onRenameThread={renameThread}
-          onRegenerateThreadTitle={regenerateThreadTitle}
-          onOpenSettings={() => selectTab("settings")}
-          onOpenThread={selectThreadRoute}
-          onSearchQueryChange={setSearchQuery}
-          onSelectThread={handleSelectThread}
-          onSelectPendingTask={openPendingTask}
-          onDeletePendingTask={confirmDeletePendingTask}
-          onNewThreadOnBranch={handleNewThreadOnBranch}
-          onNewThreadInGroup={(group, projectRef) =>
-            selectThreadRoute({
-              draft: {
-                requestId: uuidv4(),
-                environmentId: String(projectRef.environmentId),
-                projectId: String(projectRef.projectId),
-                group,
-              },
-            })
-          }
-          onNewThreadInProject={(folderProject) => {
-            const project = readNewThreadProject(folderProject);
-            selectThreadRoute({
-              draft: {
-                requestId: uuidv4(),
-                environmentId: String(project.environmentId),
-                projectId: String(project.id),
-                title: project.title,
-              },
-            });
-          }}
-          onSelectionChange={setSelection}
-          onStartNewTask={startNewTask}
-          pendingTasks={pendingTasks}
-          projectGroupingMode={listOptions.projectGroupingMode}
-          projects={projects}
-          projectSortOrder={listOptions.projectSortOrder}
-          searchActive={searchActive}
-          searchQuery={searchQuery}
-
-          selection={effectiveSelection}
-          threads={threads}
-          visible={visible}
-        />
-      </View>
+      <HomeScreen
+        key={index}
+        bulkActions={threadListActions}
+        catalogState={catalogState}
+        environments={environments}
+        onAddConnection={() => openSettings(navigation, "SettingsEnvironmentNew")}
+        onArchiveThread={archiveThread}
+        onDeleteThread={confirmDeleteThread}
+        onSettleThread={settleThread}
+        onSnoozeThread={snoozeThread}
+        onUnsnoozeThread={unsnoozeThread}
+        onUnsettleThread={unsettleThread}
+        onPinThread={pinThread}
+        onUnpinThread={unpinThread}
+        onSetThreadAutoSettle={setThreadAutoSettle}
+        onMoveThread={moveThread}
+        onRenameThread={renameThread}
+        onRegenerateThreadTitle={regenerateThreadTitle}
+        onOpenSettings={() => selectTab("settings")}
+        onOpenThread={selectThreadRoute}
+        onSearchQueryChange={setSearchQuery}
+        onSelectThread={handleSelectThread}
+        onSelectPendingTask={openPendingTask}
+        onDeletePendingTask={confirmDeletePendingTask}
+        onNewThreadOnBranch={handleNewThreadOnBranch}
+        onNewThreadInGroup={(group, projectRef) =>
+          selectThreadRoute({
+            draft: {
+              requestId: uuidv4(),
+              environmentId: String(projectRef.environmentId),
+              projectId: String(projectRef.projectId),
+              group,
+            },
+          })
+        }
+        onNewThreadInProject={(folderProject) => {
+          const project = readNewThreadProject(folderProject);
+          selectThreadRoute({
+            draft: {
+              requestId: uuidv4(),
+              environmentId: String(project.environmentId),
+              projectId: String(project.id),
+              title: project.title,
+            },
+          });
+        }}
+        onSelectionChange={setSelection}
+        onStartNewTask={startNewTask}
+        pendingTasks={pendingTasks}
+        projectGroupingMode={listOptions.projectGroupingMode}
+        projects={projects}
+        projectSortOrder={listOptions.projectSortOrder}
+        searchActive={searchActive}
+        searchQuery={searchQuery}
+        selection={effectiveSelection}
+        threads={threads}
+        visible={visible}
+      />
     </>
   );
 }

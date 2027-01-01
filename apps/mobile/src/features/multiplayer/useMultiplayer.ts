@@ -1,4 +1,5 @@
 import { workspaceRows, type ThreadFilter } from "@t3tools/client-runtime/state/thread-workspaces";
+import { botsEnabledAtom } from "../../state/botsAndTide";
 import { threadWatches } from "../../state/threadWatches";
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -65,16 +66,21 @@ export const useOwnSignIn = (environmentId: EnvironmentId) =>
     (config) => config?.environment.ownSignIn === true,
   );
 
+const NO_BOTS: readonly EnvironmentThreadShell[] = [];
+
 export function useThreadsOfInterest(
   threads: readonly EnvironmentThreadShell[],
   filter: ThreadFilter,
 ) {
-  return workspaceRows(
+  const botsEnabled = useAtomValue(botsEnabledAtom);
+  const rows = workspaceRows(
     filter,
     useOwn(threads),
     useAtomValue(sharedEnvironmentsAtom),
     useAtomValue(threadWatches.rowsAtom),
   );
+  // With no candidates every list keeps its bots among the other threads.
+  return botsEnabled ? rows : { ...rows, botCandidates: NO_BOTS };
 }
 
 /** Only this person's own agents wait on them. */
