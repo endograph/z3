@@ -77,17 +77,13 @@ import {
 import { THEME_GUIDE } from "@t3tools/shared/themeCss";
 import { bareThreadLinkHref, formatThreadLink } from "@t3tools/shared/threadLinks";
 import { buildCodexAdditionalContext } from "../../apps/server/src/provider/CodexDeveloperInstructions.ts";
-import { t3AcpPromptWithInstructions } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
 import { makeSideChatContext } from "../../apps/server/src/orchestration-v2/ContextHandoffService.ts";
 import {
   scheduledResponseContext,
   withInlineContext,
 } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
-import {
-  FOLLOW_TURN_TEXT,
-  formatFollowedUpdates,
-} from "../../apps/server/src/orchestration-v2/followedUpdates.ts";
+import { Followed, withFollowed, withAcpPrompt } from "./followed.ts";
 import { AttachmentToolkit } from "../../apps/server/src/mcp/toolkits/attachment/tools.ts";
 import { DeviceToolkit } from "../../apps/server/src/mcp/toolkits/device/tools.ts";
 import { FeedbackToolkit } from "../../apps/server/src/mcp/toolkits/feedback/tools.ts";
@@ -432,19 +428,6 @@ const McpToolUseWorld = Schema.StructWithRest(
     ),
   }),
   Rest,
-);
-
-/** What followed threads said since the turn before, oldest first. T3's own formatter quotes it. */
-const Followed = Schema.Array(
-  Schema.Struct({
-    title: Schema.String,
-    /** Defaults to one id for every update. */
-    threadId: Schema.optional(ThreadId),
-    environment: Schema.optional(Schema.Struct({ id: EnvironmentId, label: Schema.String })),
-    role: Schema.Literals(["user", "assistant"]),
-    person: Schema.optional(Schema.String),
-    text: Schema.String,
-  }),
 );
 
 /** One fake thread, one JSON object per line in a case file. */
@@ -1468,27 +1451,6 @@ const loadTools = (tools: Array<ApiTool>, id: string, found: ReadonlyArray<ApiTo
 };
 
 /** Messages for a case: reminders, context, prior turns with real tool blocks, then the prompt. */
-const FOLLOWED_THREAD_ID = ThreadId.make("6d1f0c3a-52b7-4e8e-9a41-c7b2e05d9f16");
-const withFollowed = (
-  followed: typeof Followed.Type | undefined,
-  turn: number,
-  userText: string,
-) => {
-  if (followed === undefined) return userText;
-  const day = String(turn + 1).padStart(2, "0");
-  const news = formatFollowedUpdates(
-    followed.map(({ threadId = FOLLOWED_THREAD_ID, person = null, ...update }, at) => ({
-      ...update,
-      id: `followed-${turn}-${at}`,
-      threadId,
-      person,
-      createdAt: `2026-12-${day}T09:${String(at).padStart(2, "0")}:00.000Z`,
-    })),
-    `7c9e2b40-3f5d-4a18-8e6b-${String(turn).padStart(12, "0")}`,
-  );
-  return `${news}\n\n${userText || FOLLOW_TURN_TEXT}`;
-};
-
 export const buildMessages = (sample: Sample) => {
   const { testCase, base, tools } = sample;
   const messages: Array<ApiMessage> = [];
@@ -1573,17 +1535,7 @@ export const buildMessages = (sample: Sample) => {
     ? `${requestText}\n\n${SNOOZED_WAKE_NOTE}`
     : requestText;
   const plainText = withFollowed(followed, priorTurns.length, ownText);
-  const userText = testCase.setup.acpPrompt
-    ? t3AcpPromptWithInstructions({
-        prompt: plainText,
-        state: {
-          interactionMode: "default",
-          hasT3Mcp: true,
-          hasDeviceTools: false,
-          hasBrowserTools: false,
-        },
-      })
-    : plainText;
+  const userText = testCase.setup.acpPrompt ? withAcpPrompt(plainText) : plainText;
   const scheduled = testCase.setup.precedingScheduledResponse;
   const prompt = withInlineContext(
     sideChatContext ?? (scheduled === undefined ? "" : scheduledResponseContext(scheduled)),
