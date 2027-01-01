@@ -4,7 +4,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { memberIdentity } from "../multiplayer/memberDevice";
 import * as Clipboard from "expo-clipboard";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { COMMONS_NOTE, COMMONS_TRUST } from "@t3tools/client-runtime/member-join";
+import { COMMONS_JOIN_NOTE } from "@t3tools/client-runtime/member-join";
 import { isMemberPairingUrl, isThreadInviteUrl } from "@t3tools/client-runtime/member-link";
 import { useMessages, T, useGT } from "gt-react-native";
 import { Button } from "../../components/ui/Button";
@@ -104,6 +104,11 @@ function Pairing({
         pairingUrl={pairingUrl}
         onEnterDetails={() => {
           setEntering(false);
+          setJoining(false);
+        }}
+        onUseAnother={() => {
+          setPairingUrl("");
+          setEntering(true);
           setJoining(false);
         }}
       />
@@ -406,7 +411,7 @@ function PairingForm({
                 (linked
                   ? gt`Create a pairing code on ${{ environment: linked.label }}, in its Settings → Sharing & access or with \`t3 auth pairing create\`, and enter it here.`
                   : forShared
-                    ? `${m(COMMONS_NOTE)} ${m(COMMONS_TRUST)}`
+                    ? m(COMMONS_JOIN_NOTE)
                     : gt`For machines on your local network or tailnet. The machine keeps its own provider credentials.`)}
             </Text>
           </View>

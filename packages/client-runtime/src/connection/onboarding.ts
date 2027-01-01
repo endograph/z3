@@ -1,12 +1,12 @@
 import { isTailnetHost } from "@t3tools/shared/hostClassification";
-import { enrollmentRefusal } from "../memberJoin.ts";
+import { enrollmentFailure } from "../memberJoin.ts";
 import {
   MemberDevice,
   enrollMember,
   isEnrollmentCode,
   type MemberEnrollmentError,
 } from "../memberEnrollment.ts";
-import { SIGN_IN_NEEDS_DIRECT, signInFailure } from "../ownSignIn.ts";
+import { SIGN_IN_NEEDS_DIRECT } from "../ownSignIn.ts";
 import { msg } from "gt-i18n";
 import { detailFromError, translatableDetail } from "../errors/translatable.ts";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -287,13 +287,12 @@ const preparePairingRegistration = Effect.fn(
   let credential = target.credential;
   let threadId: ThreadId | undefined;
   if (isEnrollmentCode(credential)) {
-    const refusal = enrollmentRefusal(credential);
     const linksWork = descriptor.commons === true && !descriptor.ownSignIn && !isInvite;
     const device = yield* Effect.serviceOption(MemberDevice);
     const refused = (error?: MemberEnrollmentError) =>
       new ConnectionBlockedError({
         reason: "configuration",
-        ...translatableDetail(signInFailure(error, linksWork) ?? refusal),
+        ...translatableDetail(enrollmentFailure(error, credential, linksWork)),
       });
     if (Option.isNone(device) || Option.isNone(signer)) return yield* refused();
     const result = yield* enrollMember({

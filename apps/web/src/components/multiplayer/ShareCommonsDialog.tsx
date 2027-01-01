@@ -16,6 +16,7 @@ import {
   KEYS_FOR_ONE,
   knownEmails,
   MEMBER_NAME_MAX_LENGTH,
+  needsJoinLink,
   EMAIL_NEEDS_ADDRESS,
   NO_EMAIL_INVITES,
   NO_INVITES,
@@ -25,6 +26,7 @@ import {
   typeInvites,
   whoCanJoin,
 } from "@t3tools/client-runtime/commons-share";
+import { COMMONS_INVITE_NOTE } from "@t3tools/client-runtime/member-join";
 import { isMemberLinkUsed, type NewMemberLink } from "@t3tools/client-runtime/member-people";
 import type { ThreadAccess } from "@t3tools/client-runtime/state/multiplayer";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -52,7 +54,6 @@ import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { CommonsPeople, MemberLinkField, readCommonsLink } from "./CommonsPeople";
 import { shareCommonsDialog } from "./shareCommonsDialogState";
-import { SharedEnvironmentNote } from "./SharedEnvironmentNote";
 import { LocalOnly, ShareSection } from "./ShareParts";
 import { useMultiplayerAction } from "./useMultiplayerAction";
 
@@ -142,7 +143,8 @@ function ShareCommons({
   const run = useMultiplayerAction(environmentId, (reason) => {
     refusal.current = reason;
   });
-  const { copyToClipboard, isCopied } = useCopyToClipboard();
+  const [hasCopied, setHasCopied] = useState(false);
+  const { copyToClipboard, isCopied } = useCopyToClipboard({ onCopy: () => setHasCopied(true) });
   const ownSignIn = useOwnSignIn(environmentId);
   const byEmail = access?.canInvite === true;
   const [draft, setDraft] = useState(NO_INVITES);
@@ -160,6 +162,8 @@ function ShareCommons({
   const openLinks = links.filter((created) => !isMemberLinkUsed(people, created));
   // Without email sign-in, it lets in nobody who has a link of their own to use.
   const offersLink = byEmail || openLinks.length === 0;
+  // Nobody hears that they were added until they get the link.
+  const leadsWithLink = offersLink && !isAdding && !hasCopied && needsJoinLink(added);
 
   const enter = (next: InviteDraft) => {
     setDraft(next);
@@ -183,7 +187,10 @@ function ShareCommons({
       m,
     );
     onAdding(false);
-    if (result.names.length > 0) setAdded(result);
+    if (result.names.length > 0) {
+      setAdded(result);
+      setHasCopied(false);
+    }
     setLinks((before) => [...before, ...result.links]);
     return result;
   };
@@ -320,7 +327,7 @@ function ShareCommons({
                       {problem}
                     </p>
                   )}
-                  <SharedEnvironmentNote />
+                  <p className="text-xs text-muted-foreground">{m(COMMONS_INVITE_NOTE)}</p>
                 </>
               ) : byEmail && !ownSignIn ? (
                 <div className="-ms-2">
@@ -382,7 +389,7 @@ function ShareCommons({
         {offersLink ? (
           <div className="flex sm:me-auto">
             <Button
-              variant="outline"
+              variant={leadsWithLink ? "default" : "outline"}
               className="max-sm:grow"
               onClick={() => copyToClipboard(link.url)}
             >
@@ -411,7 +418,7 @@ function ShareCommons({
             </Button>
           </>
         ) : (
-          <Button onClick={onClose}>
+          <Button variant={leadsWithLink ? "ghost-muted" : "default"} onClick={onClose}>
             <T>Done</T>
           </Button>
         )}

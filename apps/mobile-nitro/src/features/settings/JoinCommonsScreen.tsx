@@ -2,7 +2,7 @@ import { unsupportedEnrollment } from "@t3tools/client-runtime/member-people";
 import { ToggleRow } from "./controls.tsx";
 import { useAtomValue } from "@effect/atom-react";
 import {
-  COMMONS_NOTE,
+  COMMONS_JOIN_NOTE,
   PERSONAL_TOOLS_NOTE,
   isPersonalInvitation,
   joinFailure,
@@ -233,7 +233,7 @@ export function JoinCommonsScreen({
           textAlign="center"
           numberOfLines={0}
         >
-          {m(COMMONS_NOTE)}
+          {m(COMMONS_JOIN_NOTE)}
         </Text>
         <View key="more" layout={{ alignItems: "center" }}>
           {isPersonalInvitation(effectiveCode) ? (

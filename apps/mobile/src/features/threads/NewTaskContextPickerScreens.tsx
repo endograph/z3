@@ -96,7 +96,11 @@ function EnvironmentPickerRow(props: {
               {props.title}
             </Text>
             <View className="flex-row items-center gap-1.5">
-              <ConnectionStatusDot state={connection?.phase ?? "offline"} pulse={false} size={6} />
+              <ConnectionStatusDot
+                state={connection?.signInRequired ? "available" : (connection?.phase ?? "offline")}
+                pulse={false}
+                size={6}
+              />
               <Text className="shrink text-xs text-foreground-muted" numberOfLines={2}>
                 {status}
               </Text>

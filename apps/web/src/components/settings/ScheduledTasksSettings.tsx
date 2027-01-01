@@ -694,7 +694,10 @@ function ScheduledTaskEnvironmentList({
                 }
               >
                 <ConnectionStatusDot
-                  dotClassName={connectionPhaseDotClassName(environment.connection.phase)}
+                  dotClassName={connectionPhaseDotClassName(
+                    environment.connection.phase,
+                    environment.connection.signInRequired,
+                  )}
                   tooltipText={connectionStatusTitle(environment.connection, messages)}
                 />
                 <span className="text-xs text-muted-foreground">
