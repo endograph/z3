@@ -32,7 +32,6 @@ import {
 import {
   createContext,
   type ReactNode,
-  use,
   useEffect,
   useEffectEvent,
   useRef,
@@ -57,7 +56,6 @@ import {
 import { useBotOrderKeyOf, useSidebarBots } from "../../sidebarBotsStore";
 import { usePromotingDraftThreadKeys } from "../../composerDraftStore";
 import { resolveThreadLastVisitedAt, useSnoozeWakeClock } from "../Sidebar.logic";
-import { useSidebarVisibility, useSidebarMobile } from "../ui/sidebar";
 import {
   useDelegatedUnderParent,
   useProjects,
@@ -89,11 +87,6 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SidebarProviderStack } from "./SidebarThreadRow";
 
 export const BotsDialogContext = createContext<DialogPrimitive.Handle<unknown> | null>(null);
-const TideContext = createContext<ReactNode>(null);
-
-export function SidebarTide() {
-  return use(TideContext);
-}
 
 export const STATUS_DOT_CLASS: Readonly<Record<BotStatusDot, string>> = {
   input: "bg-violet-500 dark:bg-violet-400",
@@ -212,8 +205,6 @@ function resolveStatusBadge(
 
 export function SidebarStatusDialogs({ children }: { children: ReactNode }) {
   const gt = useGT();
-  const { isMobile } = useSidebarMobile();
-  const expanded = useSidebarVisibility() && !isMobile;
   const allThreads = useMyThreads(useQuietThreadShells());
   const serverConfigs = useServerConfigEnvironmentIds();
   const { botThreadKeys } = useSidebarBots();
@@ -314,22 +305,17 @@ export function SidebarStatusDialogs({ children }: { children: ReactNode }) {
   const tide = (
     <SharedTooltipTrigger
       label={triggerTooltip}
-      side={expanded ? "bottom" : "right"}
+      side="left"
       render={
         <DialogTrigger
           handle={attentionHandle}
           aria-label={triggerTooltip}
-          data-testid="sidebar-tide"
+          data-testid="tide"
           render={
             <button
               type="button"
-              className={cn(
-                "flex shrink-0 cursor-pointer items-center rounded-md focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [-webkit-app-region:no-drag]",
-                expanded
-                  ? // Halfway between the middles of the title bar above and the 2rem search row below.
-                    "absolute top-[calc((var(--sidebar-content-inset)+1rem)/2-var(--workspace-topbar-height)/4)] left-1/2 h-[18px] w-[92px] -translate-1/2 justify-center [--tide-edge:10px]"
-                  : "absolute top-1/2 left-0 h-[92px] w-[18px] -translate-y-1/2 pl-0.5 [--tide-edge:-10px]",
-              )}
+              // Beside the scrollbar, so its thumb stays draggable.
+              className="fixed top-1/2 right-(--app-scrollbar-width) z-20 flex h-[92px] w-[18px] -translate-y-1/2 cursor-pointer items-center justify-end rounded-md pr-0.5 [--tide-edge:10px] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [-webkit-app-region:no-drag]"
             />
           }
         >
@@ -337,7 +323,6 @@ export function SidebarStatusDialogs({ children }: { children: ReactNode }) {
             aria-hidden
             className={cn(
               "relative flex items-center justify-center rounded-full",
-              expanded && "-rotate-90",
               ticks.length === 0 && "bg-sidebar-muted-foreground/35",
             )}
             style={{ width: TIDE_TICK.thickness, height: TIDE_TICK.length }}
@@ -358,8 +343,8 @@ export function SidebarStatusDialogs({ children }: { children: ReactNode }) {
 
   return (
     <BotsDialogContext value={botsHandle}>
-      <TideContext value={expanded ? tide : null}>{children}</TideContext>
-      {!expanded && <div className="relative z-20 w-0 shrink-0 self-stretch">{tide}</div>}
+      {children}
+      {tide}
       <Dialog handle={botsHandle} open={botsOpen} onOpenChange={handleBotsChange}>
         <DialogPortal>
           <StatusDialogBody
