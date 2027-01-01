@@ -42,6 +42,13 @@ Any machine with Linux or macOS works, such as a virtual machine or a server. Us
 
 Whoever pairs this way owns the commons.
 
+### Commons commands
+
+- `t3 commons-address` — Print the onz3.app address of a [commons](#get-an-address-below-onz3app). `--get` gets one if it has none. `--renew` replaces its key.
+- `t3 commons-sign-in` — Show how people sign in to this [commons](#change-how-people-sign-in), and the email of each person. `--to` changes the service, `--lasts` makes signing in the only way in, `--with-links` one of several, and `--email` changes an address. Nothing changes without `--confirm`, for which the server must be stopped.
+- `t3 serve` — Start the server without opening a browser (`--lan`, `--tailscale-serve`, `--host`, `--port`, `--base-dir`). `--commons --public-url <address>` starts a commons you share. `--sign-in`, `--sign-in-client`, `--sign-in-lasts` and `--sign-in-with-links` [choose how people sign in](#choose-how-people-sign-in) to a new one.
+- `t3 pair` — Generate a one-time pairing URL / QR code (`--tailscale`, `--scope <scope>`). In a commons where signing in is the only way in, the device stays paired for 24 hours.
+
 ### Get an address below onz3.app
 
 This needs a build with email sign-in, and an email address that may use it. Start the commons with `--public-url auto`:
@@ -230,7 +237,7 @@ To add someone without an email address, choose **Invite someone without an emai
 
 Everyone in the commons can open **Share** to see who is there and copy the join link, but only the owner can add and remove people.
 
-To point people who are already here to the commons or to one of its threads, choose [**Copy link**](./prompt-links.md#thread-and-environment-links) on its page or in the thread's menu instead. That link lets nobody in. Someone who is signed out signs in first and then lands on the page it names.
+To point people who are already here to the commons or to one of its threads, choose [**Copy link**](./z3-threads.md#thread-and-environment-links) on its page or in the thread's menu instead. That link lets nobody in. Someone who is signed out signs in first and then lands on the page it names.
 
 When you get such a link, open it. If the app doesn't open by itself, a page says which commons it is and what you need to get in. Nothing joins until you choose:
 
@@ -309,8 +316,8 @@ Every thread belongs to one person and runs their agent. You work in your own th
 - The sidebar and its search show your threads. For everyone's, open the environment from the row above the sidebar's search, or choose **View environment** from any thread's menu. On a computer, you can also hold `Cmd`/`Ctrl` and click the environment on a thread's row, or click its icon beside the model below the message box. A two-person icon marks your threads in a commons, because everyone there can read them, beside the time in the list and, on a computer or tablet, in the title bar. The send button shows a dot in the same color, even before you send a new thread's first message. The list leaves it out when you opened the commons at its own address. In a browser, the commons' own address opens it too. Its page shows the purpose and lists every thread there with its person. You can filter by person, search, or start a **New thread** in the project used last. Threads that follow each other stand together. Offline, it shows the list from when it was last in sync.
 - On the phone, open **Environments** and choose the commons to browse everyone’s threads, or choose **View environment** from a thread's menu.
 - Someone else's thread is read-only, and reading it is quiet. You can **Stop** what its agent is doing now, or fork it.
-- To work on the same thing, choose **Join**. You get a thread of your own in the same folder and branch, with your own agent, and the two threads [follow each other](./thread-sidebar.md#follow-another-thread): each shows what is said in the other, and each agent hears it the next time it starts to work. To let news start work by itself, turn that on in the list behind the link button at the top. While your thread and theirs follow each other in the same folder, however that came about, the button says **Open your thread** instead. A thread of yours that only follows theirs does not count. If either stops following, **Join** gives you a new one.
-- To keep up across your devices, choose [**Watch thread**](./thread-sidebar.md#watch-a-thread) from the thread's title menu. Watched threads appear alongside yours. An @name and an eye beside the provider mark a thread you’re watching that belongs to someone else. Watching never starts work, creates a thread or sends anything to your agent.
+- To work on the same thing, choose **Join**. You get a thread of your own in the same folder and branch, with your own agent, and the two threads [follow each other](./z3-threads.md#follow-another-thread): each shows what is said in the other, and each agent hears it the next time it starts to work. To let news start work by itself, turn that on in the list behind the link button at the top. While your thread and theirs follow each other in the same folder, however that came about, the button says **Open your thread** instead. A thread of yours that only follows theirs does not count. If either stops following, **Join** gives you a new one.
+- To keep up across your devices, choose [**Watch thread**](./z3-threads.md#watch-a-thread) from the thread's title menu. Watched threads appear alongside yours. An @name and an eye beside the provider mark a thread you’re watching that belongs to someone else. Watching never starts work, creates a thread or sends anything to your agent.
 - To bring updates into one of your threads and give your agent that context, choose **Follow a thread…** from its menu and pick which of yours should follow it. On mobile, tap the thread title and choose **Followed threads → Follow from another thread…**. That can also be a thread on your own computer, if it links here.
 - Your thread shows as unread when something new is said in a thread of someone else that it follows, until you open it.
 - Titles, settling, snoozing, pinning, archiving and deleting are each thread's own. When someone settles a thread that yours follows, you see a small line and yours stays open. To stop working beside someone, unfollow their thread, or settle or delete yours.
@@ -332,7 +339,11 @@ Start a project's servers with its actions, or in a terminal. Others can open th
 
 Only the owner can change the commons's own settings and MCP servers, install or update agents, and add and remove people.
 
-A commons sends no [telemetry](./telemetry.md#in-a-commons), and nobody can turn it on there. You still see your own usage.
+### Telemetry
+
+A commons sends no [telemetry](./telemetry.md) because one server setting cannot reflect every member’s choice. Telemetry is locked **Off** even if a saved setting or environment variable requests otherwise. This also stops [agent feedback](./telemetry.md#agent-feedback) from leaving the server.
+
+The **Usage** page still works. It reads your agents’ local history.
 
 ## Your own MCP servers
 

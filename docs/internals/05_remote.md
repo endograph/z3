@@ -13,34 +13,7 @@ across competing initializers.
   children and spawns. Only same-origin threads may be changed. No project, settings, schedule
   or link changes. Skip setup and layout commands. Refuse launches requiring a layout.
   Even Full access needs [layout approval](04_environment-auth.md#non-standard-principals).
-- Keep thread relay read-only. For client pairing, a personal target requires Full access.
-  A commons requires a member link with explicit enrollment permission. Enforce both rules
-  on the target. Check every delegated scope for new links.
-
-- **A commons receives Git through a full-access member link.** Only the personal environment
-  initiates transfers. The first send of each target branch on a link requires approval of the exact
-  commit, keyed to the link's `linkedAt` timestamp so unlinking and relinking withdraws prior
-  approval. Receiving creates a separate review ref and never grants send approval. Quarantine runs
-  the remote fetch without `alternates`, seeded only with shared anchor refs fetched locally, so
-  thin-pack delta resolution cannot reach unshared private objects; `alternates` is attached only
-  after fetch succeeds to compute merge-base and diffstat, then removed before promotion.
-  - **Send never guesses.** The default branch is the one checked out where the calling thread
-    works, never the main checkout's when the caller works elsewhere: a send cannot be retracted.
-  - **A review leaves out only what this machine already trusts:** HEAD, origin's default branch and
-    commits it sent. Commits received before are never a base, or a second receive would hide
-    unreviewed work. They only add "since last receive" beside the full review.
-  - **The commons chooses names and counts.** Never return a shell command built from them, and
-    cap every list with a total beside it.
-  - **Review refs are named by commit and never cleaned up.** The commons can rewrite a branch, so a
-    ref here may hold the only copy of its old commits. See
-    [`bridgeRefs`](../../apps/server/src/peer/gitBridge/bridgeRefs.ts).
-  - **The hub hides behind a forge URL.** The checkout there keeps the forge URL and rewrites it with
-    `insteadOf`, so agents and the Git menu must be told that `origin` is the hub.
-
-- **Personal tools travel the link backwards, and only as tool calls.** The personal environment holds
-  open a stream to a commons it linked, receives calls on it and posts results, so the commons needs no
-  address or credential for it. See [members of a commons](./04_environment-auth.md#members-of-a-commons)
-  for whose calls it accepts.
+- Keep thread relay read-only. Enforce Full access for personal client pairing and [Z3’s enrollment rules for a commons](z3.md#peer-links) on the target. Check every delegated scope for new links.
 
 ## Route traps
 
