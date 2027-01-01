@@ -232,13 +232,24 @@ number.
    git fetch upstream main tag vV
    git worktree add --no-track -b nightly/<build> ../z3-nightly-<build> main
    cd ../z3-nightly-<build>
-   git merge --no-ff vV
+   git merge --no-ff --no-commit vV
    ```
 
-2. Resolve the conflicts ([patterns](#conflict-patterns)) and commit. `git merge --abort` starts over.
-   Put later corrections in commits of their own, where a reviewer can see them. Then run
-   `z3/scripts/z3-features.py check`: it lists the features whose files the merge edited. Add them to its
-   message as a `Z3-Feature` line with `git commit --amend`, before anything is pushed.
+2. Resolve the source conflicts ([patterns](#conflict-patterns)), including manifests and patches.
+   With the release's Node and the repo's pnpm, start both generated files from upstream.
+   The script updates the lockfile, verifies it with a frozen install, and uses the server's
+   budget test to measure and verify the merged tools. Review both files before staging them.
+
+   ```sh
+   git restore --source=vV -- pnpm-lock.yaml apps/server/src/provider/agentContextBudget.json
+   node z3/scripts/regenerate.mjs
+   git diff vV -- pnpm-lock.yaml apps/server/src/provider/agentContextBudget.json
+   git add pnpm-lock.yaml apps/server/src/provider/agentContextBudget.json
+   ```
+
+   If the budget test changes how it reports measurements, follow its failure message and rerun
+   the script. `git merge --abort` starts over.
+
 3. Read what merged without a conflict too. That is where mistakes hide, because Git compares lines
    and not meaning:
    - Upstream renamed, moved or un-exported something Z3's own files use. Typechecking finds most of
@@ -251,15 +262,17 @@ number.
 4. Never change, reorder or renumber a migration that has already run, on either side. Databases
    remember what ran and don't run it again. Keep upstream's migrations intact and create Z3's
    separate tables with `CREATE TABLE IF NOT EXISTS`.
-5. Regenerate what is generated instead of resolving it by hand:
-   - Translations: take upstream's catalogs (`src/i18n/translations`) exactly as they are, with
-     `git checkout vV -- <folder>` in each app. Then run `vp run i18n:generate` in `apps/web` and
-     `apps/mobile`, resolve what it reports in `translations-z3`, and run `vp run i18n:check`. See
-     [Z3's own texts](../../docs/internals/z3.md#z3s-own-texts).
-   - `pnpm-lock.yaml` with `pnpm install`, and `agentContextBudget.json` as described below.
-6. Check. With the release's Node version, run `corepack pnpm install --frozen-lockfile`, then
-   `node_modules/.bin/effect-tsgo tsc -p apps/<server|web|mobile|mobile-nitro>/tsconfig.json --noEmit`
-   for each app, and compare with the known errors below. Run the tests of what conflicted and
+5. Take upstream's catalogs (`src/i18n/translations`) exactly as they are with
+   `git checkout vV -- <folder>` in each app. Run `vp run i18n:generate` in `apps/web`,
+   `apps/desktop` and `apps/mobile`, resolve what it reports in `translations-z3`, then run
+   `vp run i18n:check`. See [Z3's own texts](../../docs/internals/z3.md#z3s-own-texts).
+   Rerun the regeneration script if the review changed dependencies or agent context.
+   Stage the resolutions and commit. Put later corrections in commits of their own.
+6. Run `python3 z3/scripts/z3-features.py check`. It lists the features whose files the merge
+   edited. Add missing `Z3-Feature` lines with `git commit --amend` before pushing.
+   Run `node_modules/.bin/effect-tsgo tsc -p <folder>/tsconfig.json --noEmit` for
+   `apps/server`, `apps/web`, `apps/desktop`, `apps/mobile`, `apps/mobile-nitro` and
+   `packages/client-runtime`. Run the tests of what conflicted and
    `python3 -m unittest discover -s z3/scripts/tests`.
 7. Build in that worktree: `z3/scripts/t3-mcp-build.py prepare V`, then `desktop-prepare V`.
    `T3_MCP_TESTS=1` also runs Z3's focused tests. If the brand step stops, upstream changed a text it
@@ -275,7 +288,7 @@ number.
 To go back to an older build after `main` has moved on, build its commit with `Z3_STACK`. The
 `deployed/*` tags name the rollouts until 2026-12-30.
 
-**Known type errors** (`.6911`): web has five in `threadAvatars.ts` and
+**Historical type errors** (`.6911`, all six checks passed on Z3 based on `.7124`): web has five in `threadAvatars.ts` and
 `ThreadAvatarDialog.tsx`, plus upstream's own in
 `packages/client-runtime/src/connection/routes.ts`; mobile has only the last one.
 The server has four: one in `WorkflowStore.ts` and three in
@@ -313,9 +326,6 @@ upstream's diff (`git diff <old release> vV`) for:
 
 Then run the lab in `scripts/multiplayer/README.md`, on a disposable
 Linux machine.
-
-`agentContextBudget.json` conflicts whenever upstream edits a tool. Take either side,
-run `src/provider/AgentContextBudget.test.ts`, and put in the number it measured.
 
 `.6885` was a fit, plus one place where new upstream code needed the same rules:
 the guest-link list shows a person only their own threads.
