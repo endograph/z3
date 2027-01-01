@@ -42,7 +42,7 @@ vi.mock(import("../state/threadStatusSummary"), async (original) => ({
 import { useQuietThreadShells } from "../state/entities";
 import { requestThreadStatusSummaries } from "../state/threadStatusSummary";
 import { AppSidebarLayout } from "./AppSidebarLayout";
-import { SidebarStatusDialogs, SidebarTide } from "./sidebar/StatusRailPopover";
+import { SidebarStatusDialogs } from "./sidebar/StatusRailPopover";
 import { SidebarBotsHeader } from "./sidebar/SidebarBotsHeader";
 
 it.each([true, false])("keeps Bots separate from Attention (collapsed: %s)", async (collapsed) => {
@@ -61,9 +61,7 @@ it.each([true, false])("keeps Bots separate from Attention (collapsed: %s)", asy
     >
       <SidebarStatusDialogs>
         <Sidebar resizable={{ collapseOnResize: true }}>
-          <div data-testid="title-row" className="h-(--workspace-topbar-height) shrink-0" />
           <SidebarGroup>
-            <SidebarTide />
             <input className="h-8" type="search" aria-label="Search threads" />
           </SidebarGroup>
           <ul className="flex flex-col">
@@ -96,15 +94,14 @@ it.each([true, false])("keeps Bots separate from Attention (collapsed: %s)", asy
   expect(faces.scrollWidth).toBe(faces.clientWidth);
   await userEvent.click(screen.getByRole("button", { name: "Open Agent 0" }));
   expect(onSelectThread).toHaveBeenCalledOnce();
-  const tide = screen.getByTestId("sidebar-tide");
+  const tide = screen.getByTestId("tide");
   const tick = () => tide.element().querySelector("span")!.getBoundingClientRect();
-  const search = screen.getByRole("searchbox").element().getBoundingClientRect();
-  expect(tick().width).toBe(8);
-  expect(tick().height).toBe(2);
-  expect((tick().left + tick().right) / 2).toBeCloseTo((search.left + search.right) / 2);
-  const middle = (box: DOMRect) => (box.top + box.bottom) / 2;
-  const titleRow = screen.getByTestId("title-row").element().getBoundingClientRect();
-  expect(middle(tick())).toBeCloseTo((middle(titleRow) + middle(search)) / 2);
+  const expectAtRightEdge = () => {
+    expect([tick().width, tick().height]).toEqual([2, 8]);
+    expect(tick().right).toBeGreaterThan(window.innerWidth - 12);
+    expect((tick().top + tick().bottom) / 2).toBeCloseTo(window.innerHeight / 2);
+  };
+  expectAtRightEdge();
   await userEvent.click(screen.getByTestId("sidebar-bots-toggle"));
   expect(dialog()).toBeNull();
   await userEvent.click(screen.getByTestId("sidebar-bots-facepile-overflow"));
@@ -122,10 +119,7 @@ it.each([true, false])("keeps Bots separate from Attention (collapsed: %s)", asy
   await userEvent.keyboard("{Control>}/{/Control}");
   await vi.waitFor(() => expect(dialog()).toBeNull());
   await userEvent.click(screen.getByRole("button", { name: "Toggle Sidebar" }));
-  expect(tide.element().getBoundingClientRect().left).toBeCloseTo(0);
-  expect(tick().left).toBeCloseTo(2);
-  expect(tick().height).toBe(8);
-  expect(tick().width).toBe(2);
+  expectAtRightEdge();
   await userEvent.click(tide);
   await vi.waitFor(() => expect(dialog()?.textContent).toContain("Attention"));
   await userEvent.keyboard("{Escape}");
@@ -157,12 +151,10 @@ it("requests subagent summaries only while their Attention branch is open", asyn
   try {
     await using screen = await render(
       <SidebarProvider>
-        <SidebarStatusDialogs>
-          <SidebarTide />
-        </SidebarStatusDialogs>
+        <SidebarStatusDialogs>{null}</SidebarStatusDialogs>
       </SidebarProvider>,
     );
-    await userEvent.click(screen.getByTestId("sidebar-tide"));
+    await userEvent.click(screen.getByTestId("tide"));
     const summaryRows = () =>
       vi.mocked(requestThreadStatusSummaries).mock.lastCall?.[0].map((t) => t.id);
     await vi.waitFor(() => expect(summaryRows()).toEqual([parent.id]));
