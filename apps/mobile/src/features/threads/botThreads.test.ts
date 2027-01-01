@@ -15,7 +15,6 @@ import {
   computePinnedBotsBarHeight,
   computeStatusRailCurtainMetrics,
   DEFAULT_STATUS_ORB_POSITION,
-  pinnedBotsBarSlotCapacity,
   resolveStatusOrbBounds,
   resolveStatusOrbCoordinates,
   settleStatusOrbPosition,
@@ -212,7 +211,6 @@ describe("mobile bots", () => {
 
   it("computes Bots header dimensions and free global status orb positioning", () => {
     expect(computePinnedBotsBarHeight(30)).toBe(50);
-    expect(pinnedBotsBarSlotCapacity(390, 30)).toBe(8);
     expect(computeStatusRailCurtainMetrics(844, 3).maxCurtainHeight).toBeGreaterThan(150);
 
     const bounds = resolveStatusOrbBounds({

@@ -179,10 +179,30 @@ export function createBotMovePlanner(input: {
   };
 }
 
-/** Faces for the bot row. When they don't all fit, the last slot holds the `+N` count. */
-export function layoutBotRow(total: number, maxSlots: number) {
-  const slots = Math.max(1, Math.floor(maxSlots));
-  const visibleCount = total <= slots ? total : slots - 1;
+/** The button at the bot row's end. It holds the caret, and the count of bots that don't fit. */
+export function botsToggleWidth(overflowCount: number): number {
+  return overflowCount > 0 ? 32 + 8 * String(overflowCount).length : 28;
+}
+
+/** How many faces fit in the bot row beside its button. */
+export function layoutBotRow(
+  total: number,
+  row: {
+    readonly width: number;
+    readonly faceSize: number;
+    readonly gap: number;
+    /** The least room between the last face and the button. */
+    readonly toggleGap: number;
+  },
+) {
+  const fitting = (overflowCount: number) =>
+    Math.floor(
+      (row.width - botsToggleWidth(overflowCount) - row.toggleGap + row.gap) /
+        (row.faceSize + row.gap),
+    );
+  // A longer count takes more room, so start from the most bots it could hide.
+  const visibleCount =
+    total <= fitting(0) ? total : Math.max(1, Math.min(total - 1, fitting(total - 1)));
   return { visibleCount, overflowCount: total - visibleCount };
 }
 

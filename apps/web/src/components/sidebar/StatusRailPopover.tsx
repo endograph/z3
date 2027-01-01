@@ -30,8 +30,8 @@ import {
   XIcon,
 } from "lucide-react";
 import {
-  createContext,
   type ReactNode,
+  type DragEvent,
   useEffect,
   useEffectEvent,
   useRef,
@@ -42,18 +42,19 @@ import {
 } from "react";
 
 import { useNowMinute } from "~/hooks/useNowMinute";
+import { useClientSettings } from "~/hooks/useSettings";
 import { useThreadRouteRef } from "~/hooks/useThreadRouteTarget";
+import { navigateWithFileDrop } from "~/lib/navigateWithFileDrop";
 import { cn, isMacPlatform } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { useNativeTitlebarHeight } from "~/lib/windowControlsOverlay";
 import {
   resolveBotStatusDot,
   sidebarBotsThreadKey,
-  selectDesktopBotThreads,
   selectDesktopActivity,
   type BotStatusDot,
 } from "../../sidebarBots";
-import { useBotOrderKeyOf, useSidebarBots } from "../../sidebarBotsStore";
+import { useSidebarBots } from "../../sidebarBotsStore";
 import { usePromotingDraftThreadKeys } from "../../composerDraftStore";
 import { resolveThreadLastVisitedAt, useSnoozeWakeClock } from "../Sidebar.logic";
 import {
@@ -77,6 +78,8 @@ import { resolveThreadAvatar, useThreadAvatars } from "../../threadAvatars";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import { useUiStateStore } from "../../uiStateStore";
+import { onDragEndInAnyWindow } from "../../threadPopoutStore";
+import { splitTransferredFiles } from "../chat/workspaceFileDrop";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { ThreadAvatar } from "../ThreadAvatar";
@@ -85,8 +88,6 @@ import { DIALOG_POPUP_CLASS } from "../ui/dialog-styles";
 import { Kbd } from "../ui/kbd";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SidebarProviderStack } from "./SidebarThreadRow";
-
-export const BotsDialogContext = createContext<DialogPrimitive.Handle<unknown> | null>(null);
 
 export const STATUS_DOT_CLASS: Readonly<Record<BotStatusDot, string>> = {
   input: "bg-violet-500 dark:bg-violet-400",
@@ -204,6 +205,30 @@ function resolveStatusBadge(
 }
 
 export function SidebarStatusDialogs({ children }: { children: ReactNode }) {
+  const tideEnabled = useClientSettings((settings) => settings.tideEnabled);
+  return (
+    <>
+      {children}
+      {tideEnabled ? <AttentionDialog /> : null}
+    </>
+  );
+}
+
+function acceptImageDrag(event: DragEvent) {
+  if (
+    !Array.from(event.dataTransfer.items).some(
+      (item) => item.kind === "file" && item.type.startsWith("image/"),
+    )
+  ) {
+    return false;
+  }
+  event.preventDefault();
+  event.dataTransfer.dropEffect = "copy";
+  return true;
+}
+
+/** Tide with the Attention dialog. */
+function AttentionDialog() {
   const gt = useGT();
   const allThreads = useMyThreads(useQuietThreadShells());
   const serverConfigs = useServerConfigEnvironmentIds();
@@ -225,16 +250,15 @@ export function SidebarStatusDialogs({ children }: { children: ReactNode }) {
   const wakeClock = useSnoozeWakeClock(threads);
   const minute = useNowMinute();
   const now = new Date(Math.max(wakeClock, Date.parse(`${minute}:00.000Z`))).toISOString();
-  const selection = { threads, serverConfigs, now, delegatedUnderParent };
-  const { threads: activeThreads, groups, ticks, available } = selectDesktopActivity(selection);
-  const orderKeyOf = useBotOrderKeyOf();
-  const botThreads = selectDesktopBotThreads({ ...selection, botThreadKeys, orderKeyOf });
-  const [botsHandle] = useState(() => DialogPrimitive.createHandle());
+  const {
+    threads: activeThreads,
+    groups,
+    ticks,
+    available,
+  } = selectDesktopActivity({ threads, serverConfigs, now, delegatedUnderParent });
   const [attentionHandle] = useState(() => DialogPrimitive.createHandle());
-  const [dialog, setDialog] = useState<"bots" | "attention" | null>(null);
+  const [attentionOpen, setAttentionOpen] = useState(false);
   const [latchedActiveKeys, setLatchedActiveKeys] = useState<readonly string[]>([]);
-  const attentionOpen = dialog === "attention";
-  const botsOpen = dialog === "bots";
   const latchedActiveRows: EnvironmentThreadShell[] = [];
   if (attentionOpen && latchedActiveKeys.length > 0) {
     const seen = new Set<string>();
@@ -260,12 +284,9 @@ export function SidebarStatusDialogs({ children }: { children: ReactNode }) {
 
   const handleAttentionChange = (nextOpen: boolean) => {
     setLatchedActiveKeys(nextOpen ? activeThreads.map(sidebarBotsThreadKey) : []);
-    setDialog(nextOpen ? "attention" : null);
+    setAttentionOpen(nextOpen);
   };
-  const handleBotsChange = (nextOpen: boolean) => setDialog(nextOpen ? "bots" : null);
-  const toggleAttention = useEffectEvent(() => {
-    if (!botsOpen) handleAttentionChange(!attentionOpen);
-  });
+  const toggleAttention = useEffectEvent(() => handleAttentionChange(!attentionOpen));
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- global Cmd+/ (Ctrl+/) shortcut toggling the Attention modal
   useEffect(() => {
@@ -290,6 +311,25 @@ export function SidebarStatusDialogs({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  const [imageHover, setImageHover] = useState(false);
+  const hoverTide = (event: DragEvent) => {
+    if (acceptImageDrag(event)) setImageHover(true);
+  };
+  const openAttention = useEffectEvent(() => {
+    setImageHover(false);
+    handleAttentionChange(true);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancel the drag dwell timer on exit or drag cancellation
+  useEffect(() => {
+    if (!imageHover || attentionOpen) return;
+    const timer = window.setTimeout(openAttention, 500);
+    const unsubscribe = onDragEndInAnyWindow(() => setImageHover(false));
+    return () => {
+      window.clearTimeout(timer);
+      unsubscribe();
+    };
+  }, [imageHover, attentionOpen]);
+
   const breakdown = [
     groups.input.length && gt`${{ count: groups.input.length }} need input`,
     groups.attention.length && gt`${{ count: groups.attention.length }} need attention`,
@@ -311,6 +351,17 @@ export function SidebarStatusDialogs({ children }: { children: ReactNode }) {
           handle={attentionHandle}
           aria-label={triggerTooltip}
           data-testid="tide"
+          onDragEnter={hoverTide}
+          onDragOver={hoverTide}
+          onDragLeave={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+              setImageHover(false);
+            }
+          }}
+          onDrop={(event) => {
+            if (acceptImageDrag(event)) setImageHover(false);
+          }}
+          className={imageHover ? "bg-accent ring-1 ring-inset ring-primary/70" : undefined}
           render={
             <button
               type="button"
@@ -342,35 +393,23 @@ export function SidebarStatusDialogs({ children }: { children: ReactNode }) {
   );
 
   return (
-    <BotsDialogContext value={botsHandle}>
-      {children}
+    <>
       {tide}
-      <Dialog handle={botsHandle} open={botsOpen} onOpenChange={handleBotsChange}>
-        <DialogPortal>
-          <StatusDialogBody
-            open={botsOpen}
-            rows={botThreads}
-            closeModal={() => handleBotsChange(false)}
-          />
-        </DialogPortal>
-      </Dialog>
       <Dialog handle={attentionHandle} open={attentionOpen} onOpenChange={handleAttentionChange}>
         <DialogPortal>
-          <StatusDialogBody
+          <AttentionDialogBody
             open={attentionOpen}
             rows={latchedActiveRows}
             closeModal={() => handleAttentionChange(false)}
-            attention={{
-              shells: threads,
-              latchedActiveKeys,
-              botThreadKeys,
-              shortcutLabel,
-              running: groups.working.length > 0,
-            }}
+            shells={threads}
+            latchedActiveKeys={latchedActiveKeys}
+            botThreadKeys={botThreadKeys}
+            shortcutLabel={shortcutLabel}
+            running={groups.working.length > 0}
           />
         </DialogPortal>
       </Dialog>
-    </BotsDialogContext>
+    </>
   );
 }
 
@@ -390,22 +429,24 @@ function ExpandedAgents({ thread, empty }: { thread: EnvironmentThreadShell; emp
   );
 }
 
-function StatusDialogBody({
+function AttentionDialogBody({
   open,
   rows: roots,
   closeModal,
-  attention,
+  shells,
+  latchedActiveKeys,
+  botThreadKeys,
+  shortcutLabel,
+  running,
 }: {
   open: boolean;
   rows: readonly EnvironmentThreadShell[];
   closeModal: () => void;
-  attention?: {
-    shells: readonly EnvironmentThreadShell[];
-    latchedActiveKeys: readonly string[];
-    botThreadKeys: ReadonlySet<string>;
-    shortcutLabel: string;
-    running: boolean;
-  };
+  shells: readonly EnvironmentThreadShell[];
+  latchedActiveKeys: readonly string[];
+  botThreadKeys: ReadonlySet<string>;
+  shortcutLabel: string;
+  running: boolean;
 }) {
   const gt = useGT();
   const router = useRouter();
@@ -434,9 +475,9 @@ function StatusDialogBody({
   const rowRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
-  const tree = attention && open ? attentionTree(roots, attention.shells, expanded) : null;
+  const tree = open ? attentionTree(roots, shells, expanded) : null;
   const rows = tree?.rows ?? roots;
-  const latchedKeySet = new Set(attention?.latchedActiveKeys);
+  const latchedKeySet = new Set(latchedActiveKeys);
   const clampedHighlight = rows.length === 0 ? -1 : Math.min(highlightedIndex, rows.length - 1);
 
   const isAnyVisibleLoading = rows.some((thread) => {
@@ -456,12 +497,26 @@ function StatusDialogBody({
     rowRefs.current[clampedHighlight]?.scrollIntoView({ block: "nearest" });
   }, [open, clampedHighlight]);
 
-  const handleSelectRow = (thread: EnvironmentThreadShell) => {
+  const [dropKey, setDropKey] = useState<string | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Escape can end a drag without a final dragleave
+  useEffect(() => {
+    if (dropKey !== null) return onDragEndInAnyWindow(() => setDropKey(null));
+  }, [dropKey]);
+
+  const handleSelectRow = (thread: EnvironmentThreadShell, files?: File[]) => {
     closeModal();
-    void router.navigate({
+    const target = scopeThreadRef(thread.environmentId, thread.id);
+    const location = {
       to: "/$environmentId/$threadId",
-      params: buildThreadRouteParams(scopeThreadRef(thread.environmentId, thread.id)),
-    });
+      params: buildThreadRouteParams(target),
+    } as const;
+    if (files) {
+      void navigateWithFileDrop(router, target, files, (state) =>
+        router.navigate({ ...location, state }),
+      );
+    } else {
+      void router.navigate(location);
+    }
   };
 
   const handleRefreshSummaries = () => {
@@ -540,18 +595,18 @@ function StatusDialogBody({
             ref={modalBodyRef}
             tabIndex={-1}
             onKeyDown={handleModalKeyDown}
-            data-testid={attention ? "attention-dialog" : "bots-dialog"}
+            data-testid="attention-dialog"
             className="flex min-h-0 flex-1 flex-col outline-none"
           >
             <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/70 px-3.5 py-2.5">
               <div className="flex items-center gap-2">
-                {attention ? (
-                  <CircleDashedIcon
-                    aria-hidden
-                    className={cn("size-4 shrink-0", attention.running && "text-info-foreground")}
-                  />
-                ) : null}
-                <DialogTitle size="sm">{attention ? <T>Attention</T> : <T>Bots</T>}</DialogTitle>
+                <CircleDashedIcon
+                  aria-hidden
+                  className={cn("size-4 shrink-0", running && "text-info-foreground")}
+                />
+                <DialogTitle size="sm">
+                  <T>Attention</T>
+                </DialogTitle>
                 <span className="text-xs text-muted-foreground tabular-nums">{roots.length}</span>
               </div>
               <div className="flex items-center gap-1.5">
@@ -575,7 +630,7 @@ function StatusDialogBody({
                     }
                   />
                 ) : null}
-                {attention ? <Kbd aria-hidden>{attention.shortcutLabel}</Kbd> : null}
+                <Kbd aria-hidden>{shortcutLabel}</Kbd>
                 <button
                   type="button"
                   aria-label={gt`Close`}
@@ -590,7 +645,7 @@ function StatusDialogBody({
             <div className="min-h-0 flex-1 overflow-y-auto p-2">
               {rows.length === 0 ? (
                 <div className="px-4 py-10 text-center text-sm text-muted-foreground">
-                  {attention ? <T>No active threads</T> : <T>No bots pinned</T>}
+                  <T>No active threads</T>
                 </div>
               ) : (
                 <ul className="flex flex-col gap-1.5">
@@ -601,7 +656,7 @@ function StatusDialogBody({
                     const branch = tree?.branches.get(threadKey);
                     const isCurrentRoute = activeThreadKey === threadKey;
                     const isHighlighted = index === clampedHighlight;
-                    const isBot = attention?.botThreadKeys.has(threadKey);
+                    const isBot = botThreadKeys.has(threadKey);
                     const working = isThreadWorking(thread);
                     const dot = resolveBotStatusDot(thread);
                     const waiting = dot === "waiting";
@@ -654,8 +709,25 @@ function StatusDialogBody({
                       >
                         <div
                           onMouseEnter={() => setHighlightedIndex(index)}
+                          onDragOver={(event) => {
+                            if (acceptImageDrag(event)) setDropKey(threadKey);
+                          }}
+                          onDragLeave={(event) => {
+                            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                              setDropKey((key) => (key === threadKey ? null : key));
+                            }
+                          }}
+                          onDrop={(event) => {
+                            if (!acceptImageDrag(event)) return;
+                            setDropKey(null);
+                            const images = splitTransferredFiles(event.dataTransfer).files.filter(
+                              (file) => file.type.startsWith("image/"),
+                            );
+                            if (images.length) handleSelectRow(thread, images);
+                          }}
                           className={cn(
                             "relative flex w-full items-start gap-3 rounded-lg px-3 py-2.5 text-left transition-colors",
+                            dropKey === threadKey && "ring-1 ring-inset ring-primary/70",
                             isCurrentRoute
                               ? "bg-sidebar-row-selected/75 text-foreground"
                               : isHighlighted

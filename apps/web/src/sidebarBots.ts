@@ -5,12 +5,7 @@
 import { isBotThread, planBotTagChanges } from "@t3tools/contracts/botThreads";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import {
-  type BotOrderKeyOf,
-  type LocalBotOrder,
-  resolveTideStatus,
-  sortBotThreads,
-} from "@t3tools/client-runtime/state/bots";
+import { type LocalBotOrder, resolveTideStatus } from "@t3tools/client-runtime/state/bots";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import {
   isThreadWorking,
@@ -18,6 +13,8 @@ import {
 } from "@t3tools/client-runtime/state/thread-inbox";
 import {
   filterVisibleThreadListThreads,
+  partitionThreadList,
+  type PartitionThreadListInput,
   resolveThreadListSection,
 } from "@t3tools/client-runtime/state/thread-list";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
@@ -31,7 +28,6 @@ export const SIDEBAR_BOTS_STORAGE_KEY = "foxnet:sidebar-bots:v1";
 /** A pending bot tag write that never lands (thread deleted, permission gone) is dropped after this. */
 export const PENDING_BOT_ASSIGNMENT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 export const BOTS_STATUS_COOLDOWN_MS = 30 * 60 * 1000;
-export const DEFAULT_BOTS_FACEPILE_SLOTS = 6;
 
 export interface PendingBotAssignment {
   readonly isBot: boolean;
@@ -297,13 +293,6 @@ export function partitionBotStatusThreads<
   };
 }
 
-export function computeBotsFacepileSlotCapacity(width: number): number {
-  if (!Number.isFinite(width) || width <= 0) {
-    return DEFAULT_BOTS_FACEPILE_SLOTS;
-  }
-  return Math.max(1, Math.floor((width + 4) / 36));
-}
-
 const ACTIVITY_ORDER = ["input", "attention", "failed", "working", "waiting", "unread"] as const;
 export type BotStatusDot = (typeof ACTIVITY_ORDER)[number];
 
@@ -368,34 +357,72 @@ export function selectDesktopActivity(input: {
   return { threads: ACTIVITY_ORDER.flatMap((status) => groups[status]), groups, ticks, available };
 }
 
-/**
- * Cross-project standing Bot threads (same lifecycle exclusion rules as the sidebar: settled and
- * live pinned threads stay in their own sections), in the bot row's order.
- */
-export function selectDesktopBotThreads<T extends EnvironmentThreadShell>(input: {
-  readonly threads: readonly T[];
-  readonly botThreadKeys: ReadonlySet<string>;
-  readonly serverConfigs: ReadonlyMap<EnvironmentId, unknown> | ReadonlySet<EnvironmentId>;
-  readonly now: string;
-  readonly orderKeyOf: BotOrderKeyOf;
-  readonly delegatedUnderParent?: ReadonlySet<string> | undefined;
-}): T[] {
-  if (input.botThreadKeys.size === 0) return [];
-  const visible = filterVisibleThreadListThreads(input.threads, {
+/** Pinned and settled rows keep their place. Bots can come from outside the active workspace. */
+export function partitionWithSidebarBots(
+  input: PartitionThreadListInput<EnvironmentThreadShell> & {
+    readonly globalBots: readonly EnvironmentThreadShell[];
+    readonly serverConfigs: ReadonlySet<EnvironmentId>;
+    readonly optimisticDrop: { readonly key: string } | null;
+  },
+) {
+  const {
+    threads,
+    globalBots,
+    delegatedUnderParent,
+    serverConfigs,
+    optimisticDrop,
+    now: preciseNow,
+  } = input;
+  const botBucket: EnvironmentThreadShell[] = [];
+  const botLifecycle = new Map<string, ReturnType<typeof resolveThreadListSection>>();
+  for (const thread of filterVisibleThreadListThreads(globalBots, {
     scopedProjectKeys: null,
-    delegatedUnderParent: input.delegatedUnderParent,
-  });
-  const bots: T[] = [];
-  for (const thread of visible) {
-    if (!input.botThreadKeys.has(sidebarBotsThreadKey(thread))) continue;
-    const configLoaded = input.serverConfigs.has(thread.environmentId);
-    const section = resolveThreadListSection({
-      snoozed: configLoaded && effectiveSnoozed(thread, { now: input.now }),
+    delegatedUnderParent,
+  })) {
+    const threadKey = sidebarBotsThreadKey(thread);
+    if (optimisticDrop?.key === threadKey) continue;
+
+    const configLoaded = serverConfigs.has(thread.environmentId);
+    const lifecycleSection = resolveThreadListSection({
+      snoozed: configLoaded && effectiveSnoozed(thread, { now: preciseNow }),
       settled: configLoaded && thread.settledOverride === "settled",
       pinned: thread.pinnedAt != null,
     });
-    if (section === "pinned" || section === "settled") continue;
-    bots.push(thread);
+    // Settled and live Pinned threads win over Bots; otherwise Bots beats Active/Working/Snoozed.
+    if (lifecycleSection === "pinned" || lifecycleSection === "settled") continue;
+    botBucket.push(thread);
+    botLifecycle.set(threadKey, lifecycleSection);
   }
-  return sortBotThreads(bots, Date.parse(input.now), input.orderKeyOf);
+
+  // With no bots to separate, use the upstream partition's visibility pass.
+  if (!botLifecycle.size)
+    return {
+      ...partitionThreadList(input),
+      unsortedBotThreads: botBucket,
+      botLifecycleByKey: botLifecycle,
+    };
+  const visibleThreads = filterVisibleThreadListThreads(threads, input);
+  const partition = partitionThreadList({
+    ...input,
+    threads: visibleThreads.filter((thread) => !botLifecycle.has(sidebarBotsThreadKey(thread))),
+  });
+  return {
+    ...partition,
+    visibleThreads,
+    unsortedBotThreads: botBucket,
+    botLifecycleByKey: botLifecycle,
+  };
+}
+
+export function scopedBotSearch(
+  searchable: readonly EnvironmentThreadShell[],
+  visible: readonly EnvironmentThreadShell[],
+  lifecycle: ReadonlyMap<string, unknown>,
+) {
+  if (!lifecycle.size) return searchable;
+  const keys = new Set(visible.map(sidebarBotsThreadKey));
+  return searchable.filter(
+    (thread) =>
+      !lifecycle.has(sidebarBotsThreadKey(thread)) || keys.has(sidebarBotsThreadKey(thread)),
+  );
 }

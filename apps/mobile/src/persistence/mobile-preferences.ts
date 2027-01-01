@@ -208,6 +208,10 @@ export interface Preferences {
   readonly threadRowLayout?: Readonly<Record<string, ReadonlyArray<string>>>;
   /** When `threadRowLayout` was last set here or by an agent; only newer agent sets apply. */
   readonly threadRowLayoutSetAt?: string;
+  /** Unset means on; off, bots are listed with the other threads. Their tags and order stay. */
+  readonly botsEnabled?: boolean;
+  /** Unset means on. */
+  readonly tideEnabled?: boolean;
   readonly workingShelfEnabled?: boolean;
   readonly boringSidebarEnabled?: boolean;
   readonly foldBackgroundUpdates?: boolean;
@@ -345,6 +349,8 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     threadSwipes?: ThreadSwipePreferences;
     threadRowLayout?: Readonly<Record<string, ReadonlyArray<string>>>;
     threadRowLayoutSetAt?: string;
+    botsEnabled?: boolean;
+    tideEnabled?: boolean;
     workingShelfEnabled?: boolean;
     boringSidebarEnabled?: boolean;
     foldBackgroundUpdates?: boolean;
@@ -450,6 +456,8 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     preferences.diffFilesCollapsed = parsed.diffFilesCollapsed;
   if (parsed.diffColorScheme === "red-green" || parsed.diffColorScheme === "blue-orange")
     preferences.diffColorScheme = parsed.diffColorScheme;
+  if (typeof parsed.botsEnabled === "boolean") preferences.botsEnabled = parsed.botsEnabled;
+  if (typeof parsed.tideEnabled === "boolean") preferences.tideEnabled = parsed.tideEnabled;
   if (typeof parsed.usageLimitsShowUsed === "boolean")
     preferences.usageLimitsShowUsed = parsed.usageLimitsShowUsed;
   if (typeof parsed.usageLimitsShowOtherModels === "boolean")

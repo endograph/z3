@@ -15,7 +15,7 @@ import {
   type EnvironmentProject,
 } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { layoutBotRow } from "@t3tools/client-runtime/state/bots";
+import { botsToggleWidth, layoutBotRow } from "@t3tools/client-runtime/state/bots";
 import {
   botsAreaExtent,
   botsAreaOpensOnRelease,
@@ -83,6 +83,7 @@ import {
   extractInstantThreadPreview,
   type ThreadStatusSummaryEntry,
 } from "../../state/threadStatusSummary";
+import { botsEnabledAtom } from "../../state/botsAndTide";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
 import { useSavedEnvironmentLabels } from "../../state/use-remote-environment-registry";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
@@ -95,6 +96,7 @@ import {
   BOTS_AREA_FOOT,
   BOTS_AREA_LEFT_PADDING,
   BOTS_AREA_RIGHT_PADDING,
+  BOTS_TOGGLE_GAP,
   computeBotsAreaClosedHeight,
   computeBotsAreaRowsTop,
   computeHeaderRowAvatarOffsetY,
@@ -102,16 +104,16 @@ import {
   computeStatusRailCurtainMetrics,
   HEADER_FROST_FEATHER,
   MODAL_ROW_MIN_HEIGHT,
-  pinnedBotsBarSlotCapacity,
 } from "./statusRailMorph";
 import {
+  botRowHeight,
   threadRowItemNode,
   useThreadRowMetrics,
   type ThreadRowItemContent,
 } from "./thread-list-items";
 import { useBotMenu } from "./use-bot-menu";
 
-export { computePinnedBotsBarHeight, computeStatusRailCurtainMetrics, pinnedBotsBarSlotCapacity };
+export { computePinnedBotsBarHeight, computeStatusRailCurtainMetrics };
 
 export const CURTAIN_SPRING = {
   damping: 24,
@@ -217,11 +219,15 @@ export function usePinnedBotsBarLayout(botCount: number, activeRowsHeight: numbe
     setPaneHeight(event.nativeEvent.layout.height);
   }, []);
   const faceSize = Math.round(30 * Math.min(Math.max(fontScale, 1), 1.25));
-  const slotsPerRow = pinnedBotsBarSlotCapacity(paneWidth - 26, faceSize);
   return {
     paneHeight,
     faceSize,
-    slotsPerRow,
+    ...layoutBotRow(botCount, {
+      width: paneWidth - BOTS_AREA_LEFT_PADDING - BOTS_AREA_RIGHT_PADDING,
+      faceSize,
+      gap: BAR_FACE_GAP,
+      toggleGap: BOTS_TOGGLE_GAP,
+    }),
     closedHeight: botCount > 0 ? computeBotsAreaClosedHeight(faceSize, activeRowsHeight) : 0,
     onLayout,
   };
@@ -417,7 +423,7 @@ const StatusModalThreadRow = memo(function StatusModalThreadRow(props: StatusMod
   const resolve = useMessages();
   const { thread, project, summaryEntry, wasLatchedRunning } = props;
   const title = thread.title.trim() || gt`Untitled`;
-  const isBot = isBotThread(thread.source.tags);
+  const isBot = useAtomValue(botsEnabledAtom) && isBotThread(thread.source.tags);
   const working = isThreadWorking(thread);
   const dot = resolveBotStatusDot(thread);
   const waiting = dot === "waiting";
@@ -886,7 +892,8 @@ interface PinnedBotsBarProps<Row> {
   readonly bottomInset: number;
   readonly paneHeight: number;
   readonly faceSize: number;
-  readonly slotsPerRow: number;
+  readonly visibleCount: number;
+  readonly overflowCount: number;
   readonly closedHeight: number;
   readonly pane?: "screen" | "sidebar";
   readonly projectByKey: ReadonlyMap<string, EnvironmentProject>;
@@ -905,7 +912,8 @@ export const PinnedBotsBar = memo(function PinnedBotsBar<Row extends { readonly 
     rowHeight,
     topInset,
     faceSize,
-    slotsPerRow,
+    visibleCount,
+    overflowCount,
     closedHeight,
     projectByKey,
     onSelectThread,
@@ -994,7 +1002,6 @@ export const PinnedBotsBar = memo(function PinnedBotsBar<Row extends { readonly 
   const surfaceHeight = hiddenHeight + topInset + closedHeight;
   const rowsHeight = extent + closedHeight - rowsTop - BOTS_AREA_FOOT;
 
-  const { visibleCount, overflowCount } = layoutBotRow(bots.length, slotsPerRow);
   const hitSlop = { top: 8, bottom: 8, left: BAR_FACE_GAP / 2, right: BAR_FACE_GAP / 2 };
   const dotBorderClass = pane === "sidebar" ? "border-drawer" : "border-screen";
   return (
@@ -1091,7 +1098,7 @@ export const PinnedBotsBar = memo(function PinnedBotsBar<Row extends { readonly 
                 paddingBottom: 3,
               }}
             >
-              <View className="flex-row items-center" style={{ gap: BAR_FACE_GAP }}>
+              <View className="relative flex-row items-center" style={{ gap: BAR_FACE_GAP }}>
                 {bots.slice(0, visibleCount).map((bot) => {
                   const title = bot.title.trim() || gt`Untitled`;
                   const dot = resolveBotStatusDot(bot);
@@ -1129,42 +1136,42 @@ export const PinnedBotsBar = memo(function PinnedBotsBar<Row extends { readonly 
                     </View>
                   );
                 })}
-                {overflowCount > 0 ? (
-                  <View>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={
-                        expanded ? gt`Close Bots` : gt`Show ${{ overflowCount }} more bots`
-                      }
-                      hitSlop={hitSlop}
-                      onPress={toggle}
-                      disabled={!canOpen}
-                      className="items-center justify-center rounded-full bg-foreground/12"
-                      style={({ pressed }) => ({
-                        width: faceSize,
-                        height: faceSize,
-                        opacity: pressed ? 0.5 : 1,
-                      })}
-                    >
+                {canOpen || overflowCount > 0 ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      expanded
+                        ? gt`Close Bots`
+                        : overflowCount > 0
+                          ? gt`Show ${{ overflowCount }} more bots`
+                          : gt`Expand Bots (${{ count: bots.length }})`
+                    }
+                    hitSlop={{ top: 10, bottom: 10, left: 4, right: BOTS_AREA_RIGHT_PADDING }}
+                    onPress={toggle}
+                    disabled={!canOpen}
+                    className="absolute right-0 h-[26px] flex-row items-center justify-center gap-0.5 rounded-full bg-foreground/8"
+                    style={({ pressed }) => ({
+                      width: botsToggleWidth(overflowCount),
+                      opacity: pressed ? 0.5 : 1,
+                    })}
+                  >
+                    {overflowCount > 0 && !expanded ? (
                       <Text
                         allowFontScaling={false}
-                        style={{ fontSize: Math.round(faceSize * 0.44) }}
-                        className="font-t3-medium tabular-nums text-foreground-secondary"
+                        className="font-t3-medium text-[13px] tabular-nums text-foreground-secondary"
                       >
-                        {expanded ? "−" : `+${overflowCount}`}
+                        {`+${overflowCount}`}
                       </Text>
-                    </Pressable>
-                  </View>
-                ) : null}
-                {canOpen ? (
-                  <View className="ml-auto">
-                    <SymbolView
-                      name={expanded ? "chevron.up" : "chevron.down"}
-                      size={12}
-                      tintColorClassName="accent-foreground-secondary"
-                      type="monochrome"
-                    />
-                  </View>
+                    ) : null}
+                    {canOpen ? (
+                      <SymbolView
+                        name={expanded ? "chevron.up" : "chevron.down"}
+                        size={10}
+                        tintColorClassName="accent-foreground-secondary"
+                        type="monochrome"
+                      />
+                    ) : null}
+                  </Pressable>
                 ) : null}
               </View>
             </Pressable>
@@ -1186,3 +1193,16 @@ export const PinnedBotsBar = memo(function PinnedBotsBar<Row extends { readonly 
     </View>
   );
 }) as <Row extends { readonly key: string }>(props: PinnedBotsBarProps<Row>) => ReactNode;
+
+/** The two list surfaces use the same height for the overlay and the scroll inset. */
+export function useBotsPane(botCount: number, activeCount: number, searching: boolean) {
+  const rowHeight = botRowHeight(useThreadRowMetrics());
+  const { onLayout, ...layout } = usePinnedBotsBarLayout(botCount, activeCount * rowHeight);
+  const visible = !searching && botCount > 0;
+  return {
+    onLayout,
+    visible,
+    height: visible ? layout.closedHeight : 0,
+    bar: { ...layout, rowHeight },
+  };
+}

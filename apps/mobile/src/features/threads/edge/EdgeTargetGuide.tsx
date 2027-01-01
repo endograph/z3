@@ -19,27 +19,40 @@ export const EDGE_TARGET_ICONS = {
 } as const satisfies Record<EdgeTarget, AppSymbolName>;
 
 const TARGETS = ["bots", "attention", "workspaces"] as const satisfies ReadonlyArray<EdgeTarget>;
-const HEIGHT = EDGE_GUIDE_SLOT * TARGETS.length;
 const SCREEN_MARGIN = 8;
 const LIT_INSET = 4;
 
-export function EdgeTargetGuide(props: { readonly pull: EdgePull; readonly target: EdgeTarget }) {
+export function EdgeTargetGuide(props: {
+  readonly pull: EdgePull;
+  readonly target: EdgeTarget;
+  /** False leaves out the slot above Attention. */
+  readonly bots: boolean;
+}) {
   const { page, guideOpacity, startY } = props.pull;
   const { height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
+  const targets = props.bots ? TARGETS : TARGETS.slice(1);
+  const height = EDGE_GUIDE_SLOT * targets.length;
+  /** Slots above Attention's. */
+  const above = targets.length - 2;
   const minTop = insets.top + SCREEN_MARGIN;
-  const maxTop = windowHeight - insets.bottom - SCREEN_MARGIN - HEIGHT;
+  const maxTop = windowHeight - insets.bottom - SCREEN_MARGIN - height;
   const pillStyle = useAnimatedStyle(() => ({
     opacity: guideOpacity.get(),
     transform: [
       // Level with where the pull began, so each icon lies the way the finger has to go.
-      { translateY: Math.max(minTop, Math.min(maxTop, startY.get() - HEIGHT / 2)) },
+      {
+        translateY: Math.max(
+          minTop,
+          Math.min(maxTop, startY.get() - (above + 0.5) * EDGE_GUIDE_SLOT),
+        ),
+      },
     ],
   }));
   const litStyle = useAnimatedStyle(() => {
     const at = reduceMotion ? Math.round(page.get()) : page.get();
-    return { transform: [{ translateY: (at + 1) * EDGE_GUIDE_SLOT }] };
+    return { transform: [{ translateY: (at + above) * EDGE_GUIDE_SLOT }] };
   });
 
   return (
@@ -47,7 +60,7 @@ export function EdgeTargetGuide(props: { readonly pull: EdgePull; readonly targe
       pointerEvents="none"
       accessibilityElementsHidden
       className="absolute top-0 rounded-full border border-border bg-screen"
-      style={[{ left: EDGE_GUIDE_LEFT, width: EDGE_GUIDE_WIDTH, height: HEIGHT }, pillStyle]}
+      style={[{ left: EDGE_GUIDE_LEFT, width: EDGE_GUIDE_WIDTH, height }, pillStyle]}
     >
       <Reanimated.View
         className="absolute rounded-full bg-foreground"
@@ -63,7 +76,7 @@ export function EdgeTargetGuide(props: { readonly pull: EdgePull; readonly targe
         ]}
       />
       <View className="absolute" style={{ top: -1, left: -1 }}>
-        {TARGETS.map((target) => (
+        {targets.map((target) => (
           <View
             key={target}
             className="items-center justify-center"

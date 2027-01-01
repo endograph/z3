@@ -4,7 +4,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   BOTS_STATUS_COOLDOWN_MS,
-  computeBotsFacepileSlotCapacity,
   decodeLocalSidebarBotsState,
   isBotActiveInStatusMode,
   partitionBotStatusThreads,
@@ -12,7 +11,6 @@ import {
   resolveBotStatusDot,
   resolveIsBotThread,
   resolveRetainedBotThreads,
-  selectDesktopBotThreads,
   selectDesktopActivity,
   setLocalBotOrder,
   setPendingBotAssignments,
@@ -154,13 +152,6 @@ describe("sidebarBots", () => {
     });
     expect(expanded.visibleThreads.map((bot) => bot.id)).toEqual(["working", "recent", "quiet"]);
     expect(expanded.quietThreads).toEqual([]);
-  });
-
-  it("fits 32px bot avatars with 4px gaps in the space left by the controls", () => {
-    expect(computeBotsFacepileSlotCapacity(140)).toBe(4);
-    expect(computeBotsFacepileSlotCapacity(175)).toBe(4);
-    expect(computeBotsFacepileSlotCapacity(176)).toBe(5);
-    expect(computeBotsFacepileSlotCapacity(212)).toBe(6);
   });
 
   it("exposes only Mark/Unmark as bot in thread action menus (no custom group items)", () => {
@@ -362,23 +353,5 @@ describe("sidebarBots", () => {
     expect(activity.threads).toHaveLength(9);
     expect(activity.groups.waiting.map((thread) => thread.id)).toEqual(["waiting"]);
     expect(activity.groups.unread).toHaveLength(2);
-
-    const botThreadKeys = new Set(["env-1:run-proj-b-bot", "env-1:quiet-bot", "env-1:pinned-bot"]);
-    const bots = selectDesktopBotThreads({
-      threads,
-      botThreadKeys,
-      serverConfigs,
-      now,
-      orderKeyOf: () => null,
-    });
-    expect(bots.map((thread) => thread.id)).toEqual(["quiet-bot", "run-proj-b-bot"]);
-    const placed = selectDesktopBotThreads({
-      threads,
-      botThreadKeys,
-      serverConfigs,
-      now,
-      orderKeyOf: (thread) => (thread.id === "run-proj-b-bot" ? "n" : null),
-    });
-    expect(placed.map((thread) => thread.id)).toEqual(["run-proj-b-bot", "quiet-bot"]);
   });
 });
