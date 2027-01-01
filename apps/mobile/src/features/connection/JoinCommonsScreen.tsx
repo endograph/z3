@@ -5,13 +5,18 @@ import { applyFilter, defaultFilter } from "@t3tools/client-runtime/state/thread
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import {
+  COMMONS_JOIN_NOTE,
   COMMONS_NOTE,
-  COMMONS_TRUST,
   isPersonalInvitation,
   joinFailure,
+  joinIntro,
+  type JoinRemedy,
+  joinRemedy,
   PERSONAL_TOOLS_NOTE,
+  TRY_ANOTHER_EMAIL,
 } from "@t3tools/client-runtime/member-join";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { USE_ANOTHER_LINK_OR_CODE } from "@t3tools/client-runtime/own-sign-in";
 import { COMMONS_LINK_PATH, COMMONS_SIGN_IN_CODE } from "@t3tools/shared/remote";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
@@ -68,9 +73,12 @@ function useOpenEnvironmentThreads() {
 export function JoinCommonsScreen({
   pairingUrl,
   onEnterDetails,
+  onUseAnother,
 }: {
   readonly pairingUrl: string;
   readonly onEnterDetails: () => void;
+  /** Asks for a link or code in place of one that does not work any more. */
+  readonly onUseAnother: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -89,11 +97,13 @@ export function JoinCommonsScreen({
   );
   const [joining, setJoining] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const [remedy, setRemedy] = useState<JoinRemedy | null>(null);
   const [copied, setCopied] = useState(false);
 
   const join = async () => {
     setJoining(true);
     setFailure(null);
+    setRemedy(null);
     const outcome = await pairEnvironment(
       code ? buildPairingUrl(host, code) : `${host}${COMMONS_LINK_PATH}`,
     );
@@ -132,6 +142,7 @@ export function JoinCommonsScreen({
     const plain = joinFailure(outcome.cause);
     setJoining(false);
     setFailure(plain === null ? outcome.error : m(plain));
+    setRemedy(joinRemedy(outcome.cause));
   };
   const copyKey = () =>
     void memberIdentity()
@@ -141,7 +152,14 @@ export function JoinCommonsScreen({
 
   // There each device signs in for itself, and by email only.
   const ownSignIn = commons?.ownSignIn === true;
+  // Someone with an email needs no key, unless the owner let them in by it.
+  const offersKey =
+    isPersonalInvitation(effectiveCode) &&
+    !ownSignIn &&
+    (commons?.emailSignIn !== true || failure !== null);
   const showOpen = isIn && !joining && commons !== null;
+  // The link does nothing any more, so all that is left is what it said.
+  const isDead = remedy === "other-link" && !showOpen;
   return (
     <SettingsScreen title={gt`Join a commons`}>
       <ScreenScrollView
@@ -165,6 +183,11 @@ export function JoinCommonsScreen({
             <Text selectable className="text-center text-sm text-foreground-muted">
               {host.replace(/^https:\/\//, "")}
             </Text>
+            {commons === null || showOpen || isDead ? null : (
+              <Text className="pt-2 text-center leading-normal">
+                {joinIntro(effectiveCode, commons, m)}
+              </Text>
+            )}
           </View>
           {failure === null ? null : <Notice tone="danger" message={failure} />}
           {showOpen ? (
@@ -174,6 +197,13 @@ export function JoinCommonsScreen({
               label={gt({ context: "verb, goes to a commons" })`Open`}
               onPress={() => openThreads(commons.environmentId)}
             />
+          ) : isDead ? (
+            <Button
+              fullWidth
+              tone="text"
+              label={m(USE_ANOTHER_LINK_OR_CODE)}
+              onPress={onUseAnother}
+            />
           ) : (
             <Button
               fullWidth
@@ -181,13 +211,15 @@ export function JoinCommonsScreen({
               label={
                 joining
                   ? gt({ context: "progress, entering a commons" })`Joining…`
-                  : gt({ context: "verb, enters a commons" })`Join`
+                  : remedy === "other-email"
+                    ? m(TRY_ANOTHER_EMAIL)
+                    : gt({ context: "verb, enters a commons" })`Join`
               }
               loading={joining}
               onPress={() => void join()}
             />
           )}
-          {!showOpen && !ownSignIn && sources.length > 0 ? (
+          {!showOpen && !isDead && !ownSignIn && sources.length > 0 ? (
             <View className="gap-3">
               {sources.map((source) => (
                 <View key={source.environmentId} className="flex-row items-center gap-3">
@@ -204,30 +236,33 @@ export function JoinCommonsScreen({
               <Text className="text-sm text-foreground-muted">{m(PERSONAL_TOOLS_NOTE)}</Text>
             </View>
           ) : null}
-          <Text className="text-center text-sm leading-normal text-foreground-muted">
-            {m(COMMONS_NOTE)}
-          </Text>
-          <Text className="text-center text-sm leading-normal">{m(COMMONS_TRUST)}</Text>
-          <View>
-            {isPersonalInvitation(effectiveCode) && !ownSignIn ? (
-              <Button
-                tone="text"
-                fullWidth
-                size="compact"
-                label={copied ? gt`Copied` : gt`Copy my public key`}
-                disabled={joining}
-                onPress={copyKey}
-              />
-            ) : null}
-            <Button
-              fullWidth
-              tone="text"
-              size="compact"
-              label={gt`Enter the details yourself`}
-              disabled={joining}
-              onPress={onEnterDetails}
-            />
-          </View>
+          {isDead ? null : (
+            <>
+              <Text className="text-center leading-normal">
+                {m(showOpen ? COMMONS_NOTE : COMMONS_JOIN_NOTE)}
+              </Text>
+              <View>
+                {offersKey ? (
+                  <Button
+                    tone="text"
+                    fullWidth
+                    size="compact"
+                    label={copied ? gt`Copied` : gt`Copy my public key`}
+                    disabled={joining}
+                    onPress={copyKey}
+                  />
+                ) : null}
+                <Button
+                  fullWidth
+                  tone="text"
+                  size="compact"
+                  label={gt`Enter the details yourself`}
+                  disabled={joining}
+                  onPress={onEnterDetails}
+                />
+              </View>
+            </>
+          )}
         </View>
       </ScreenScrollView>
     </SettingsScreen>

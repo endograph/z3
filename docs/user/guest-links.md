@@ -40,10 +40,10 @@ If your thread [follows](./thread-sidebar.md#follow-another-thread) others:
 
 Open the link. The page says where you can open the thread:
 
-- **Open in Z3** opens the app on an iPhone, iPad or Mac. You can also paste the link into **Settings → Environments → Add environment**, or scan it there as a QR code on a phone.
-- **Continue in browser** works everywhere else.
+- **Continue in browser** works on any device.
+- **Open in Z3** opens the app on an iPhone, iPad or Mac; on an iPhone or iPad it comes first. You can also paste the link into **Settings → Environments → Add environment**, or scan it there as a QR code on a phone.
 
-Sign in with the email address you were invited with. The thread then stands under **Shared with you** in the sidebar, or in the list of threads on a phone. To read it on another device, open the same link there.
+Sign in with the email address you were invited with. If you used another one, choose **Try another email**. The thread then stands under **Shared with you** in the sidebar, or in the list of threads on a phone. To read it on another device, open the same link there.
 
 What you can do with it:
 

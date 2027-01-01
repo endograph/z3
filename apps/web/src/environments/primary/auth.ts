@@ -150,6 +150,8 @@ export interface CommonsLink {
   readonly url: string;
   /** This browser joined before, so a used link still has somewhere to go. */
   readonly joined: boolean;
+  /** People can sign in there with their email. */
+  readonly emailSignIn?: boolean;
   /** Signing in with an email is the only way in. */
   readonly ownSignIn?: boolean;
   /** The page is no invitation: it needs a sign-in, or its last one has ended. */
@@ -406,11 +408,17 @@ async function readWaitingLink(): Promise<{
       path === COMMONS_LINK_PATH ||
       (path === "/pair" && (url.searchParams.get("join") === "1" || isMarkedCommonsLink(url)));
     if (!wantsJoin) return null;
-    const { commons, label: name, ownSignIn = false } = await fetchEnvironmentDescriptor();
+    const {
+      commons,
+      emailSignIn = false,
+      label: name,
+      ownSignIn = false,
+    } = await fetchEnvironmentDescriptor();
     return commons === true || isMarkedCommonsLink(url)
       ? {
           commons: {
             name,
+            emailSignIn,
             ownSignIn,
             token: COMMONS_SIGN_IN_CODE,
             url: new URL(COMMONS_LINK_PATH, url.origin).href,
@@ -418,18 +426,23 @@ async function readWaitingLink(): Promise<{
         }
       : null;
   }
-  const { commons, label: name, ownSignIn = false } = await fetchEnvironmentDescriptor();
+  const {
+    commons,
+    emailSignIn = false,
+    label: name,
+    ownSignIn = false,
+  } = await fetchEnvironmentDescriptor();
   // An older invitation says nothing there: the sign-in alone tells who may come in.
   if (ownSignIn && isEnrollmentCode(token)) {
     const link = new URL(COMMONS_LINK_PATH, url.origin).href;
-    return { commons: { name, token: COMMONS_SIGN_IN_CODE, url: link, ownSignIn } };
+    return { commons: { name, token: COMMONS_SIGN_IN_CODE, url: link, emailSignIn, ownSignIn } };
   }
   if (isThreadInviteToken(token)) {
     return { threadInvite: { name, token, url: buildThreadInviteUrl(url.origin, token) } };
   }
   // The link says so itself where the server is from before `commons`.
   return commons === true || isMarkedCommonsLink(url)
-    ? { commons: { name, token, url: memberPairingUrl(url.origin, token) } }
+    ? { commons: { name, token, url: memberPairingUrl(url.origin, token), emailSignIn } }
     : null;
 }
 
@@ -446,7 +459,7 @@ async function readCommonsDestination(): Promise<CommonsLink | null> {
   if (descriptor === null) return null;
   const { commons, emailSignIn = false, label: name, ownSignIn = false } = descriptor;
   const url = new URL(COMMONS_LINK_PATH, window.location.origin).href;
-  const link = { name, token: COMMONS_SIGN_IN_CODE, url, joined: false };
+  const link = { name, token: COMMONS_SIGN_IN_CODE, url, emailSignIn, joined: false };
   // Without https a browser can only use a code, and someone invited to a thread needs their link.
   const canSignIn = emailSignIn && window.isSecureContext && !hadOnlyInvitations(descriptor);
   if (ownSignIn || canSignIn) {

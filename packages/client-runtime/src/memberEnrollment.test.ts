@@ -2,10 +2,14 @@ import { expect, it } from "@effect/vitest";
 import { MemberKeyProof } from "@t3tools/contracts/multiplayer";
 import { verifyMemberChallenge } from "@t3tools/shared/memberIdentity";
 import { COMMONS_SIGN_IN_CODE } from "@t3tools/shared/remote";
+import { mSource } from "gt-i18n";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
+import { ConnectionBlockedError, ConnectionTransientError } from "./connection/model.ts";
+import { translatableDetail } from "./errors/translatable.ts";
+import { enrollmentFailure, joinIntro, joinRemedy } from "./memberJoin.ts";
 import {
   acceptMemberCallback,
   enrollMember,
@@ -14,6 +18,7 @@ import {
   type SignInAttempt,
   secureMemberIdentity,
   type MemberDevice,
+  MemberEnrollmentError,
 } from "./memberEnrollment.ts";
 
 const origin = "https://work.example.com";
@@ -414,3 +419,45 @@ it.effect("finishes a sign-in the page left for, once and only for the commons i
     expect(sent).toHaveLength(1);
   }),
 );
+
+it("says what can help after a failed join, on the web and through a connection", () => {
+  const remedies = (code: string, error?: MemberEnrollmentError) => {
+    const words = enrollmentFailure(error, code);
+    const connection = new ConnectionBlockedError({
+      reason: "configuration",
+      ...translatableDetail(words),
+    });
+    return [joinRemedy(words), joinRemedy(connection)];
+  };
+  const failed = (reason: MemberEnrollmentError["reason"] & string) =>
+    new MemberEnrollmentError({ reason });
+  for (const code of [COMMONS_SIGN_IN_CODE, LINK, INVITATION]) {
+    expect(remedies(code, failed("not_invited"))).toEqual(["other-email", "other-email"]);
+    expect(remedies(code, failed("other_person"))).toEqual(["other-email", "other-email"]);
+    expect(remedies(code, failed("link_invalid"))).toEqual(["other-link", "other-link"]);
+    expect(remedies(code, failed("unavailable"))).toEqual(["retry", "retry"]);
+  }
+  // A one-time code that needs no email can only fail because it is spent.
+  expect(remedies(OPEN_LINK)).toEqual(["other-link", "other-link"]);
+  expect(remedies(LINK)).toEqual(["retry", "retry"]);
+  expect(joinRemedy(new ConnectionTransientError({ reason: "network", detail: "No" }))).toBe(
+    "retry",
+  );
+  // The link is for another email, or this device has another person's key.
+  expect(enrollmentFailure(failed("other_person"), LINK)).not.toBe(
+    enrollmentFailure(failed("other_person"), COMMONS_SIGN_IN_CODE),
+  );
+});
+
+it("mentions an email only to someone who needs one", () => {
+  const intro = (code: string, emailSignIn: boolean, ownSignIn = false) =>
+    joinIntro(code, { emailSignIn, ownSignIn }, mSource);
+  const invited = "You’re invited to work here with other people and their AI agents.";
+  const byEmail = `${invited} Sign in with the email address you were invited with.`;
+  const once = "This link lets in one device, once.";
+  expect(intro(COMMONS_SIGN_IN_CODE, true)).toBe(byEmail);
+  expect(intro(COMMONS_SIGN_IN_CODE, false, true)).toBe(byEmail);
+  expect(intro(COMMONS_SIGN_IN_CODE, false)).toBe(invited);
+  expect(intro(LINK, true)).toBe(`${byEmail} ${once}`);
+  expect(intro(OPEN_LINK, true)).toBe(`${invited} ${once}`);
+});

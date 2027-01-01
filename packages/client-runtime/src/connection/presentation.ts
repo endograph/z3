@@ -5,6 +5,7 @@ import * as Option from "effect/Option";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
+import { SIGNED_OUT } from "../ownSignIn.ts";
 import { type MarkedText, resolveMarkedText } from "../errors/translatable.ts";
 import type { ConnectionCatalogEntry } from "./catalog.ts";
 import type { ConnectionTarget, SupervisorConnectionState } from "./model.ts";
@@ -52,6 +53,11 @@ export interface EnvironmentPresentation {
   readonly refusedRouteIds: ReadonlyArray<string>;
 }
 
+/** Whether a connection only waits for the person to sign in again, which is no failure of it. */
+export const isSignedOut = (failure: SupervisorConnectionState["lastFailure"]): boolean =>
+  failure?.failureCause === "sign_in_required" ||
+  failure?.failureCause === "sign_in_or_link_required";
+
 function failureError(
   failure: SupervisorConnectionState["lastFailure"],
 ): Omit<EnvironmentConnectionPresentation, "phase" | "awaitingApproval"> {
@@ -60,10 +66,8 @@ function failureError(
     ...(failure?.i18nMessage !== undefined ? { i18nError: failure.i18nMessage } : {}),
     traceId: failure?.traceId ?? null,
     ...(failure?.failureCause === "sign_in_missing" ? { signInMissing: true } : {}),
-    ...(failure?.failureCause === "sign_in_required" ? { signInRequired: true } : {}),
-    ...(failure?.failureCause === "sign_in_or_link_required"
-      ? { signInRequired: true, linksWork: true }
-      : {}),
+    ...(isSignedOut(failure) ? { signInRequired: true } : {}),
+    ...(failure?.failureCause === "sign_in_or_link_required" ? { linksWork: true } : {}),
   };
 }
 
@@ -120,6 +124,7 @@ export function connectionStatusText(
   connection: EnvironmentConnectionPresentation,
   resolve: M = mSource,
 ): string {
+  if (connection.signInRequired) return resolve(SIGNED_OUT);
   const error = connectionErrorText(connection, resolve);
   switch (connection.phase) {
     case "available":
@@ -140,7 +145,6 @@ export function connectionStatusText(
     case "unsupported":
       return resolve(msg("Client not supported"));
     case "error":
-      if (connection.signInRequired && error) return error;
       return error
         ? resolve(msg`Connection failed. Reason: ${{ error }}`)
         : resolve(msg("Connection failed"));
@@ -154,7 +158,7 @@ export function connectionStatusTitle(
   if (connection.awaitingApproval) {
     return resolve(msg("Waiting for approval"));
   }
-  if (connection.phase === "reconnecting" && connection.error) {
+  if (connection.phase === "reconnecting" && connection.error && !connection.signInRequired) {
     return resolve(msg("Failed to connect. Reconnecting..."));
   }
   return connectionStatusText({ ...connection, error: null }, resolve);
@@ -165,6 +169,7 @@ export function connectionListStatus(
   connection: Pick<EnvironmentConnectionPresentation, "phase"> & {
     readonly error: string | null;
     readonly awaitingApproval?: boolean | undefined;
+    readonly signInRequired?: boolean | undefined;
   },
   enabled: boolean,
   resolve: M = mSource,
@@ -172,6 +177,7 @@ export function connectionListStatus(
   if (!enabled && connection.phase !== "unsupported") {
     return resolve(msg({ context: "environment is switched off" })`Off`);
   }
+  if (connection.signInRequired) return resolve(SIGNED_OUT);
   if (connection.error !== null && connection.awaitingApproval !== true) {
     if (connection.phase === "connecting" || connection.phase === "reconnecting") {
       return resolve(msg("Can't connect · trying again"));
