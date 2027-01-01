@@ -1,3 +1,15 @@
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import {
+  resolveThreadListRowStatus,
+  threadHasUnseenCompletion,
+} from "@t3tools/client-runtime/state/thread-list";
+import { threadListEnvironmentsAtom } from "../../state/presentation";
+import { resolveThreadProviderInstance } from "../threads/thread-provider-instance";
+import { threadRowStatusLabel } from "../threads/thread-list-items";
+import { ProjectFavicon } from "../../components/ProjectFavicon";
+import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
+import { ProviderInstanceIcon } from "../../components/ProviderIcon";
+import { SymbolView } from "../../components/ui/AppSymbol";
 import { useAtomValue } from "@effect/atom-react";
 import { followReach } from "../../state/threadFollows";
 import {
@@ -7,13 +19,80 @@ import {
   type groupConnections,
 } from "@t3tools/client-runtime/state/follows";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { Pressable, View } from "react-native";
 import Svg, { Path, G } from "react-native-svg";
 import { AppText } from "../../components/ui/AppText";
 import { useControlTheme } from "../../components/ui/useControlTheme";
-import { useQuietThreadShell } from "../../state/entities";
+import { useQuietThreadShell, useProject } from "../../state/entities";
 import { useOpenThread } from "../threads/thread-inspector-navigation";
+
+function ThreadContext({ thread }: { thread: EnvironmentThreadShell }) {
+  const m = useMessages();
+  const { environmentId, projectId } = thread;
+  const project = useProject({ environmentId, projectId });
+  const { machineByEnvironmentId, providersByEnvironmentId } = useAtomValue(
+    threadListEnvironmentsAtom,
+  );
+  const providers = providersByEnvironmentId.get(environmentId);
+  const provider = resolveThreadProviderInstance(providers, thread);
+  const iconUrl = providers?.find(
+    (p) =>
+      p.instanceId === (thread.runtime?.providerInstanceId ?? thread.modelSelection.instanceId),
+  )?.iconUrl;
+  const status = resolveThreadListRowStatus(thread);
+  const label = threadRowStatusLabel(status, {
+    goalActive: thread.goal?.status === "active",
+    unread: status === "ready" && threadHasUnseenCompletion(thread),
+  });
+  return (
+    <View className="h-4 flex-row items-center gap-1">
+      {project ? (
+        <ProjectFavicon
+          environmentId={environmentId}
+          projectTitle={project.title}
+          workspaceRoot={project.workspaceRoot}
+          projectIcon={project.projectIcon}
+          faviconPath={project.faviconPath}
+          size={14}
+        />
+      ) : null}
+      {provider ? (
+        <ProviderInstanceIcon
+          provider={provider.driverKind}
+          displayName={provider.displayName}
+          accentColor={provider.accentColor}
+          showBadge={provider.showBadge}
+          iconUrl={iconUrl}
+          size={12}
+        />
+      ) : null}
+      <EnvironmentMachineSymbol
+        kind={machineByEnvironmentId.get(environmentId) ?? "server"}
+        size={13}
+        tintColorClassName="accent-icon-muted"
+      />
+      {label ? (
+        <View className="ml-auto shrink flex-row items-center gap-0.5">
+          <SymbolView
+            name={label.icon}
+            size={12}
+            tintColorClassName={label.iconTintClassName}
+            type="monochrome"
+          />
+          {label.label ? (
+            <AppText
+              numberOfLines={1}
+              className={`shrink text-[11px] font-t3-medium ${label.className}`}
+            >
+              {m(label.label)}
+            </AppText>
+          ) : null}
+        </View>
+      ) : null}
+    </View>
+  );
+}
 
 function Neighbor({ row, kind }: { row: FollowRow; kind: ConnectionKind }) {
   const gt = useGT();
@@ -31,9 +110,10 @@ function Neighbor({ row, kind }: { row: FollowRow; kind: ConnectionKind }) {
       accessibilityRole="link"
       disabled={!shell}
       onPress={() => openThread(row.other)}
-      className="h-full justify-center rounded-xl border border-border bg-secondary px-2 active:opacity-60 disabled:opacity-60"
+      className="h-full pt-1.5 gap-1 rounded-xl border border-border bg-secondary px-2 active:opacity-60 disabled:opacity-60"
     >
-      <AppText numberOfLines={2} className="text-center text-sm font-t3-medium text-foreground">
+      {shell ? <ThreadContext thread={shell} /> : null}
+      <AppText numberOfLines={2} className="text-sm leading-4 font-t3-medium text-foreground">
         {shell?.title || row.title || gt`Untitled thread`}
       </AppText>
     </Pressable>
@@ -67,7 +147,8 @@ export function ConnectionGraph({
 }) {
   const gt = useGT();
   const nearby = useAtomValue(followReach.neighborhoodAtom(threadRef));
-  const title = useQuietThreadShell(threadRef)?.title || gt`Untitled thread`;
+  const current = useQuietThreadShell(threadRef);
+  const title = current?.title || gt`Untitled thread`;
   const { colorScheme, colors: theme } = useControlTheme();
   const colors =
     colorScheme === "dark"
@@ -78,8 +159,8 @@ export function ConnectionGraph({
   const position = (x: number, y: number) => ({
     width: `${(100 * nodeWidth) / width}%` as const,
     left: `${(100 * (x - nodeWidth / 2)) / width}%` as const,
-    top: y - 26,
-    height: 52,
+    top: y - 32,
+    height: 64,
   });
   return (
     <View style={{ height }}>
@@ -122,10 +203,11 @@ export function ConnectionGraph({
         </View>
       ))}
       <View
-        className="absolute justify-center rounded-xl bg-foreground px-2"
+        className="absolute pt-1 gap-1 rounded-xl border-2 border-foreground bg-secondary px-2"
         style={position(centerX, centerY)}
       >
-        <AppText numberOfLines={2} className="text-center text-sm font-t3-medium text-background">
+        {current ? <ThreadContext thread={current} /> : null}
+        <AppText numberOfLines={2} className="text-sm leading-4 font-t3-bold text-foreground">
           {title}
         </AppText>
       </View>
