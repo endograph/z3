@@ -207,10 +207,6 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   );
 }
 
-[data-slot="sidebar-wrapper"] > [data-slot="sidebar-restore-edge"] {
-  top: calc(50% + 88px);
-}
-
 @media (prefers-reduced-motion: no-preference) {
   [data-tide-tick] {
     animation: tide-arrive 380ms ease-out;
