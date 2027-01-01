@@ -106,6 +106,7 @@ import {
   pinnedBotsBarSlotCapacity,
 } from "./statusRailMorph";
 import {
+  botRowHeight,
   threadRowItemNode,
   useThreadRowMetrics,
   type ThreadRowItemContent,
@@ -1187,3 +1188,16 @@ export const PinnedBotsBar = memo(function PinnedBotsBar<Row extends { readonly 
     </View>
   );
 }) as <Row extends { readonly key: string }>(props: PinnedBotsBarProps<Row>) => ReactNode;
+
+/** The two list surfaces use the same height for the overlay and the scroll inset. */
+export function useBotsPane(botCount: number, activeCount: number, searching: boolean) {
+  const rowHeight = botRowHeight(useThreadRowMetrics());
+  const { onLayout, ...layout } = usePinnedBotsBarLayout(botCount, activeCount * rowHeight);
+  const visible = !searching && botCount > 0;
+  return {
+    onLayout,
+    visible,
+    height: visible ? layout.closedHeight : 0,
+    bar: { ...layout, rowHeight },
+  };
+}

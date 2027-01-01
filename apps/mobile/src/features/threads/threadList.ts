@@ -1,12 +1,14 @@
 import {
-  resolveThreadListSnoozePresets,
+  mobilePresets,
   THREAD_LIST_SETTLED_PAGE_COUNT,
   type ThreadListRowItem as SharedThreadListRowItem,
   type ThreadListVariant,
 } from "@t3tools/client-runtime/state/thread-list";
-import { type SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
+import type {
+  SnoozePreset,
+  SnoozeMenuSettings,
+} from "@t3tools/client-runtime/state/thread-settled";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { SnoozeMenuSettings } from "@t3tools/client-runtime/state/thread-settled";
 import { mSource, msg, part as gtPart, plural } from "gt-react-native";
 
 import type { MessageResolver } from "../../i18n/messages";
@@ -36,15 +38,13 @@ export function resolveThreadListSnoozePresetsByEnvironment(
 ): ReadonlyMap<EnvironmentId, ReadonlyArray<SnoozePreset>> {
   // By content: each machine decodes its own copy of settings that are mostly the same.
   const bySettings = new Map<string, ReadonlyArray<SnoozePreset>>();
+  const date = new Date(now);
   return new Map(
     Array.from(presetsByEnvironment, ([environmentId, settings]) => {
       const key = JSON.stringify(settings ?? null);
       let presets = bySettings.get(key);
       if (!presets) {
-        presets = resolveThreadListSnoozePresets(
-          { secondary: "snooze", now, presets: settings },
-          resolve,
-        );
+        presets = mobilePresets(date, settings, resolve);
         bySettings.set(key, presets);
       }
       return [environmentId, presets];

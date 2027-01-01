@@ -17,7 +17,6 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as Dialog from "../../components/ui/Dialog";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
-import { useIsInvited } from "../../state/invitations";
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
 import { createThreadVisitTracker } from "@t3tools/client-runtime/state/thread-visits";
@@ -31,7 +30,6 @@ import type { useMissingWorkspace } from "./useThreadWorkspace";
 import { UsageLimitRecoveryCard } from "./UsageLimitRecoveryCard";
 import { threadHandoffClosesComposer } from "@t3tools/client-runtime/state/peerLinks";
 import { ThreadHandoffCard } from "./ThreadHandoffCard";
-import { watchReader } from "../../state/threadWatches";
 import { useFocusEffect, useIsFocused, useNavigation } from "@react-navigation/native";
 import { useStableCallback } from "../../lib/useStableCallback";
 import { isAppActive, subscribeAppState, useAppActive } from "../../lib/appState";
@@ -181,9 +179,6 @@ import { editPendingThreadMessage } from "../../state/edit-pending-thread-messag
 import { environmentCatalog } from "../../connection/catalog";
 import { useThreadDevicePreviewCount } from "../../state/device";
 import { ThreadBrowserFloat } from "../browser/ThreadBrowserFloat";
-import { JoinBar } from "../multiplayer/JoinBar";
-import { InvitedBar } from "../multiplayer/InvitedBar";
-import { useOtherPersonsThread } from "../multiplayer/useMultiplayer";
 import { previewEnvironment, useThreadServerBrowserTabCount } from "../../state/preview";
 import { useHtmlRenderTheme } from "./HtmlRenderWebView";
 import type { QueuedThreadMessage } from "../../state/thread-outbox-model";
@@ -266,9 +261,11 @@ import { ComposerPopoverHost } from "./ComposerPopoverHost";
 import { ThreadFeed, type ThreadFeedHistoryControls } from "./ThreadFeed";
 import { WorkspaceMutationIdProvider } from "./WorkspaceMutationIdProvider";
 import { useThreadHasSubagents } from "./ThreadAgentsSheet";
-import { useEnvironmentConnection } from "../../state/presentation";
 import { ComposerQueuedEditBanner } from "./ComposerQueuedEdit";
 import { useThreadQueuedCount } from "./ThreadQueueControl";
+import { watchReader } from "../../state/threadWatches";
+import { useEnvironmentConnection } from "../../state/presentation";
+import { ThreadReaderBar, useThreadReader } from "../multiplayer/ThreadReaderBar";
 import { ThreadSideChatsRow } from "./ThreadSideChatsRow";
 import { ReadAloudBar } from "../read-aloud/ReadAloudBar";
 import type { ThreadContentPresentation } from "./threadContentPresentation";
@@ -627,7 +624,6 @@ function ThreadDetailBody(
   const openInspector = useOpenThreadInspector();
   const { session: voiceInputSession, pendingSendOwnerKey } = useGlobalVoiceInput();
   const reportedModelSelection = useThreadReportedModelSelection(props.selectedThreadDetailRef);
-  const otherPerson = useOtherPersonsThread(props.selectedThreadDetailRef);
   const deviceSupportEnabled =
     !props.draftMode && props.serverConfig?.settings.enableDeviceSupport === true;
   const devicePreviewCount = useThreadDevicePreviewCount({
@@ -720,9 +716,8 @@ function ThreadDetailBody(
   const openAtLastUserMessage = AsyncResult.isSuccess(preferences)
     ? preferences.value.openThreadsAtLastUserMessage === true
     : false;
-  const isInvited = useIsInvited(props.environmentId);
-  // Other threads and the queue are outside a single-thread invitation.
-  const agentThreadRef = isInvited ? null : props.selectedThreadDetailRef;
+  const reader = useThreadReader(props.environmentId, props.selectedThreadDetailRef);
+  const { readOnly, agentThreadRef } = reader;
   const queuedCount = useThreadQueuedCount(agentThreadRef);
   const hasSubagents = useThreadHasSubagents(agentThreadRef);
   const activeAgentCount = useAtomValue(threadActiveAgentCountAtom(agentThreadRef));
@@ -734,7 +729,6 @@ function ThreadDetailBody(
   const defaultComposerEditorRef = useRef<ComposerEditorHandle>(null);
   const composerEditorRef = props.draftMode?.editorRef ?? defaultComposerEditorRef;
   const isProviderSubagent = isProviderNativeSubagentThread(props.selectedThread.source);
-  const readOnly = isInvited || otherPerson !== null;
   const hasNoComposer = isProviderSubagent || readOnly;
   const editingRunId = props.queuedRunEdit?.runId ?? null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- focuses the composer editor on the next animation frame when a queued run edit starts
@@ -2318,32 +2312,16 @@ function ThreadDetailBody(
 
                 <View style={composerSlotHidden ? { display: "none" } : undefined}>
                   {readOnly ? (
-                    <View
-                      className="self-center px-3 pt-1.5"
-                      style={{
-                        width: "100%",
-                        maxWidth: contentMaxWidth,
-                        paddingBottom: composerBottomInset + 6,
+                    <ThreadReaderBar
+                      reader={reader}
+                      threadRef={{
+                        environmentId: props.environmentId,
+                        threadId: props.selectedThread.id,
                       }}
-                    >
-                      {otherPerson !== null && !isInvited ? (
-                        <JoinBar
-                          name={otherPerson.name}
-                          threadRef={{
-                            environmentId: props.environmentId,
-                            threadId: props.selectedThread.id,
-                          }}
-                        />
-                      ) : (
-                        <InvitedBar
-                          threadRef={{
-                            environmentId: props.environmentId,
-                            threadId: props.selectedThread.id,
-                          }}
-                          connected={props.connectionStateLabel === "connected"}
-                        />
-                      )}
-                    </View>
+                      connected={props.connectionStateLabel === "connected"}
+                      contentMaxWidth={contentMaxWidth}
+                      composerBottomInset={composerBottomInset}
+                    />
                   ) : isProviderSubagent ? (
                     <View
                       className="self-center px-3 pt-1.5"

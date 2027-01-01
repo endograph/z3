@@ -14,7 +14,14 @@ import {
   useState,
   type ComponentPropsWithRef,
 } from "react";
-import { Platform, ScrollView, type ScrollViewInstance } from "react-native";
+import { NativeScrollViewMarker } from "../../native/NativeScrollViewMarker";
+import {
+  Platform,
+  ScrollView,
+  View,
+  type ScrollViewProps,
+  type ScrollViewInstance,
+} from "react-native";
 import Reanimated, {
   scrollTo,
   type SharedValue,
@@ -106,4 +113,31 @@ export function BotsAreaListSpacer() {
   const { stretch, closedHeight } = area;
   const style = useAnimatedStyle(() => ({ height: closedHeight + stretch.get() }));
   return <Reanimated.View style={style} />;
+}
+
+export function BotsAreaPane({
+  area,
+  height,
+  ...props
+}: ComponentPropsWithRef<typeof View> & {
+  readonly area: BotsArea;
+  readonly height: number;
+}) {
+  return (
+    <BotsAreaContext value={{ ...area, closedHeight: height }}>
+      <View {...props} />
+    </BotsAreaContext>
+  );
+}
+function SidebarScrollView(props: ScrollViewProps) {
+  const scrollView = <BotsAreaScrollView {...props} />;
+  return Platform.OS === "ios" ? (
+    <NativeScrollViewMarker style={{ flex: 1 }}>{scrollView}</NativeScrollViewMarker>
+  ) : (
+    scrollView
+  );
+}
+
+export function renderSidebarScrollView(props: ScrollViewProps) {
+  return <SidebarScrollView {...props} />;
 }

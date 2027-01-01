@@ -1,12 +1,14 @@
-import { followedThreadLabel } from "@t3tools/client-runtime/state/follows";
-import { useIsInvited } from "../../state/invitations";
-import { useOtherPersonsThread } from "../multiplayer/useMultiplayer";
-import {
-  memberHandle,
-  watchingLabel,
-  threadByline,
-} from "@t3tools/client-runtime/state/thread-watches";
-import { threadWatches } from "../../state/threadWatches";
+import { resolveThreadAvatarFromTags } from "@t3tools/contracts/threadAvatarTag";
+import { BOT_DOT_CLASS_NAME, BOT_ROW_DOT_STYLE } from "./botStatusDot";
+import { resolveBotStatusDot } from "./botThreads";
+import { ThreadFace } from "./ThreadFace";
+import { showLinkCopied } from "../../lib/copyFeedback";
+import { writeCopyLink } from "../../state/copyLinks";
+import { useViewEnvironment } from "../home/useViewEnvironment";
+import { useBotMenu } from "./use-bot-menu";
+import { useQuickSnooze } from "../home/quick-snooze";
+import { useThreadRowSharing, followedThreadRows, withBeforeTitle } from "./ThreadRowSharing";
+export { browseThreadRowProps } from "./ThreadRowSharing";
 import {
   threadGroupRowLayout,
   type ThreadGroupDestination,
@@ -14,10 +16,6 @@ import {
 } from "@t3tools/client-runtime/state/thread-groups";
 import { useAtomValue } from "@effect/atom-react";
 import * as Dialog from "../../components/ui/Dialog";
-import { SHARED_THREAD } from "@t3tools/client-runtime/state/thread-access";
-import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import { useIsMarkedShared } from "../../state/threadSharing";
-import { SHARED_TINT_CLASS_NAME } from "./guestMessageStyle";
 import type { ThreadRowProviderInstance } from "./thread-provider-instance";
 import {
   THREAD_LIST_FOLDER_ROW_CONTENT_CLASS_NAME,
@@ -36,11 +34,7 @@ import { ThreadJumpHintBadge } from "../keyboard/ThreadJumpHintBadge";
 import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { threadArrangementOpenAtom } from "../../state/thread-order";
-import {
-  followedThreadLines,
-  staleThreadRowEnvironmentIdsAtom,
-  threadEnvironment,
-} from "../../state/threads";
+import { staleThreadRowEnvironmentIdsAtom, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useVisibleSecondClock } from "./use-visible-second-clock";
 import type { ThreadMoveDestination } from "./threadOrder";
@@ -107,10 +101,6 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Menu } from "../../components/ui/Menu";
 import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
 import { ThreadGroupIcon } from "./ThreadGroupEditSheet";
-import { resolveThreadAvatarFromTags } from "@t3tools/contracts/threadAvatarTag";
-import { BOT_DOT_CLASS_NAME, BOT_ROW_DOT_STYLE } from "./botStatusDot";
-import { resolveBotStatusDot } from "./botThreads";
-import { ThreadFace } from "./ThreadFace";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
 import { groupIconFallbacks, sameProjects } from "@t3tools/client-runtime/state/project-grouping";
 import type {
@@ -128,9 +118,7 @@ import {
 } from "../../components/ProviderIcon";
 import { useNowAfter } from "../../lib/clock";
 import { cn } from "../../lib/cn";
-import { showLinkCopied } from "../../lib/copyFeedback";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
-import { writeCopyLink } from "../../state/copyLinks";
 import { copyThreadReference } from "../../lib/copyThreadReference";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
 import { flattenThemeColor, themeColorWithAlpha } from "../../lib/mobileTheme";
@@ -149,11 +137,9 @@ import {
 } from "../../state/thread-pr-presentation";
 import { useLaunchFresh } from "../../state/launch-fresh";
 import { useThreadPr } from "../../state/use-thread-pr";
-import { useViewEnvironment } from "../home/useViewEnvironment";
 import { ThreadSwipeable, type ThreadSwipeAccessibility } from "../home/thread-swipe-actions";
 import { buildThreadTitleRegenerationMenuItems } from "./thread-title-regeneration-menu";
 import { useCanMoveThreadWorkspace } from "./useThreadWorkspace";
-import { useBotMenu } from "./use-bot-menu";
 import { canTurnThreadIntoProject, turnThreadIntoProject } from "./turnThreadIntoProject";
 import {
   addThreadToNewGroup,
@@ -1494,36 +1480,6 @@ export const ThreadListPendingRow = memo(function ThreadListPendingRow(props: {
   );
 }, rowPropsEqual);
 
-const noop = () => {};
-/** Rows that open a thread without offering swipe or long-press edits. */
-export const browseThreadRowProps = {
-  onOpenThreadPullRequests: noop,
-  onDeleteThread: noop,
-  onNewThreadOnBranch: noop,
-  onRenameThread: noop,
-  onRegenerateThreadTitle: noop,
-  onSettleThread: async () => false,
-  onSnoozeThread: noop,
-  onUnsnoozeThread: noop,
-  onUnsettleThread: noop,
-  onArchiveThread: noop,
-  onPinThread: noop,
-  onUnpinThread: noop,
-  onSetThreadAutoSettle: noop,
-  settlementSupported: false,
-  snoozeSupported: false,
-  snoozePresets: undefined,
-  pinningSupported: false,
-  autoSettleOptOutSupported: false,
-  titleRegenerationSupported: false,
-  canOperateThread: false,
-  triageOnly: false,
-  canShare: false,
-  canMoveThreads: false,
-  onSwipeableWillOpen: noop,
-  onSwipeableClose: noop,
-} as const;
-
 export const ThreadListRow = memo(function ThreadListRow(props: {
   readonly outline?: ThreadGroupRow | undefined;
   /** The last row under its group's heading: the connector ends here. */
@@ -1633,28 +1589,11 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     onStartMultiSelect,
     onToggleMultiSelect,
   } = props;
-  const ref = { environmentId: thread.environmentId, threadId: thread.id };
-  const owner = useOtherPersonsThread(ref);
-  const watch = useAtomValue(threadWatches.indicator(ref));
-  const { readOnly, watching, prefix } = threadByline(
-    owner,
-    useIsInvited(ref.environmentId),
-    watch,
-    gt`Read only`,
-  );
-  const displayTitle = prefix + thread.title;
-  const isShared = useIsMarkedShared(props.preview ? null : ref);
-  const links = useAtomValue(
-    followedThreadLines(props.preview || props.selectionMode ? null : ref),
-  );
   const snoozedRow = props.snoozed === true;
   const pinnedRow = props.pinned === true;
   const selectionMode = props.selectionMode === true;
   const multiSelected = selectionMode && props.multiSelected === true;
   const inFolder = variant === "folder";
-  const isCompact = variant === "compact";
-  /** One line that shows live status, as opposed to slim's settled look. */
-  const showsLiveStatus = inFolder || isCompact;
 
   const { providerStack, providerIconUrl } = useMemo(() => {
     const provider = props.providers?.find(
@@ -1747,12 +1686,21 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
             },
           )}`
         : null;
+  const navigation = useNavigation();
+  const {
+    readOnly,
+    watching,
+    links,
+    titleText,
+    sharedMark,
+    ownerPill,
+    openOwner,
+    accessibleTitle,
+    ownerAction,
+  } = useThreadRowSharing(props, metrics, gt, m, navigation);
   const baseAccessibilityLabel = threadListRowAccessibilityLabel(
     {
-      title:
-        (watching ? m(watchingLabel) + ", " : "") +
-        (isShared ? m(SHARED_THREAD) + ", " : "") +
-        displayTitle,
+      title: accessibleTitle,
       variant,
       woke: !pendingSync && showsWoke,
       statusLabel: pendingSync ? undefined : (statusLabel?.label ?? undefined),
@@ -1809,7 +1757,6 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     useCanMoveThreadWorkspace(thread.environmentId) &&
     threadCanChangeProject(thread) &&
     thread.archivedAt === null;
-  const navigation = useNavigation();
   const viewEnvironment = useViewEnvironment();
   const handleOpenIssues = useCallback(() => {
     const issues = thread.issues;
@@ -2450,30 +2397,12 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   }
   const primaryAction = swipeButton(buttons.primary ?? buttons.secondary);
   const secondaryAction = buttons.primary === null ? null : swipeButton(buttons.secondary);
-  // Only rows that offer Snooze. Random sits first when set, so this is the first Random option, else the first snooze option.
-  const quickSnoozePreset = swipeActions.secondary === "snooze" ? snoozePresets[0] : undefined;
-  const leadingAction = useMemo(
-    () =>
-      quickSnoozePreset === undefined
-        ? undefined
-        : {
-            accessibilityLabel: gt`Snooze ${{ title: thread.title }}: ${{ option: quickSnoozePreset.label }}`,
-            icon: quickSnoozePreset.id === "random" ? ("shuffle" as const) : ("clock" as const),
-            label: quickSnoozePreset.label,
-            onPress: () =>
-              handleMenuAction({ nativeEvent: { event: `snooze:${quickSnoozePreset.id}` } }),
-          },
-    [gt, handleMenuAction, quickSnoozePreset, thread.title],
-  );
-  const accessibilityActions = useMemo(
-    () =>
-      leadingAction === undefined
-        ? rowAccessibilityActions
-        : [
-            ...rowAccessibilityActions,
-            { name: "quickSnooze", label: leadingAction.accessibilityLabel },
-          ],
-    [leadingAction, rowAccessibilityActions],
+  const { leadingAction, accessibilityActions } = useQuickSnooze(
+    gt,
+    thread.title,
+    swipeActions.secondary === "snooze" ? snoozePresets[0] : undefined,
+    handleMenuAction,
+    rowAccessibilityActions,
   );
   const canUseMenu =
     canOperateThread || (triageOnly && TRIAGE_MENU_ACTION_IDS.has(swipeActions.primary));
@@ -2491,56 +2420,11 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     : muteTitle
       ? rowAppearance.mutedForegroundClassName
       : rowAppearance.foregroundClassName;
-  const openOwner =
-    owner && !props.preview && !selectionMode
-      ? () =>
-          navigation.navigate("MemberProfile", {
-            environmentId: thread.environmentId,
-            memberId: owner.id,
-          })
-      : null;
-  const ownerPill = owner ? (
-    <Pressable
-      accessibilityRole="link"
-      accessibilityLabel={memberHandle(owner.name)}
-      disabled={!openOwner}
-      onPress={openOwner ?? undefined}
-      hitSlop={{ top: 5, bottom: 5, left: 3, right: 3 }}
-      className={cn(
-        "max-w-[45%] flex-row items-center gap-1 rounded-full px-2 active:opacity-70",
-        selected ? "bg-thread-selected-foreground/15" : "bg-primary/10",
-      )}
-      style={{ minHeight: metrics.titleLineHeight }}
-    >
-      {watch === "unread" ? (
-        <View
-          className={cn(
-            "size-1.5 rounded-full",
-            selected ? "bg-thread-selected-foreground" : "bg-primary",
-          )}
-        />
-      ) : null}
-      <Text
-        numberOfLines={1}
-        className={cn(
-          "shrink text-sm font-t3-medium",
-          selected ? selectedThreadRowColors.foregroundClassName : "text-primary",
-        )}
-      >
-        {memberHandle(owner.name)}
-      </Text>
-    </Pressable>
-  ) : null;
-  const titleText = owner ? thread.title : displayTitle;
-  const sharedMark = isShared ? (
-    <SharedThreadMark
-      tintColorClassName={selected ? selectedThreadRowColors.iconTintClassName : undefined}
-    />
-  ) : null;
   const rowItemContent: ThreadRowItemContent = {
     environmentId: thread.environmentId,
     title: titleText,
     beforeTitle: ownerPill,
+    // One weight in every state: a heavier selected or unread title can wrap and resize the row.
     titleClassName: cn("text-base", titleColor, isRegeneratingTitle && "opacity-55"),
     project: props.project,
     projectDisplayName: props.projectDisplayName,
@@ -2613,6 +2497,9 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       }}
     />
   ) : undefined;
+  const isCompact = variant === "compact";
+  /** One line that shows live status, as opposed to slim's settled look. */
+  const showsLiveStatus = inFolder || isCompact;
   const botDot = isCompact ? resolveBotStatusDot(thread) : null;
   const compactContentHeight =
     botRowHeight(metrics) - 2 * Number(swipeContainerStyle?.marginVertical ?? 0);
@@ -2826,7 +2713,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   // iOS exposes the menu around the row to VoiceOver, not the row, so both carry the actions.
   const rowAccessibility = (swipe?: ThreadSwipeAccessibility) => ({
     accessibilityActions: [
-      ...(owner && openOwner ? [{ name: "memberProfile", label: memberHandle(owner.name) }] : []),
+      ...(ownerAction ? [ownerAction] : []),
       ...(variant === "card" || props.outline ? accessibilityActions : slimAccessibilityActions),
       ...(swipe?.accessibilityActions ?? []),
     ],
@@ -3076,53 +2963,17 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     ) : (
       <View>
         {row}
-        <View className={sidebarPane ? "pl-6 pr-3 pb-1" : "pl-11 pr-5 pb-1.5"}>
-          {links.map((line) => {
-            const target = line.thread;
-            const label = followedThreadLabel(line, gt`Untitled thread`);
-            return (
-              <Pressable
-                key={line.key}
-                accessibilityRole="button"
-                accessibilityLabel={gt`Followed threads` + ", " + label}
-                disabled={!target}
-                onPress={() => target && onSelectThread(target)}
-                className="min-h-9 flex-row items-center gap-2 active:opacity-60 disabled:opacity-50"
-              >
-                <SymbolView
-                  name="link"
-                  size={14}
-                  tintColorClassName={rowAppearance.mutedIconTintClassName}
-                />
-                <Text
-                  numberOfLines={1}
-                  className={cn("flex-1 text-sm", rowAppearance.mutedForegroundClassName)}
-                >
-                  {label}
-                </Text>
-                {target ? (
-                  <>
-                    <FollowedThreadSharedMark
-                      environmentId={target.environmentId}
-                      threadId={target.id}
-                    />
-                    <SymbolView
-                      name="chevron.right"
-                      size={11}
-                      tintColorClassName={rowAppearance.tertiaryIconTintClassName}
-                    />
-                  </>
-                ) : null}
-              </Pressable>
-            );
-          })}
-        </View>
-        {!sidebarPane &&
-        THREAD_LIST_ROW_DIVIDERS &&
-        props.showTrailingDivider !== false &&
-        (!grouped || props.groupEnd) ? (
-          <View className="ml-5 h-px bg-border-subtle" />
-        ) : null}
+        {followedThreadRows(
+          links,
+          sidebarPane,
+          rowAppearance,
+          onSelectThread,
+          !sidebarPane &&
+            THREAD_LIST_ROW_DIVIDERS &&
+            props.showTrailingDivider !== false &&
+            (!grouped || props.groupEnd === true),
+          gt,
+        )}
       </View>
     );
   if (props.preview || selectionMode || !canUseMenu)
@@ -3296,32 +3147,6 @@ function ThreadWorktreeSymbol(props: {
           type="monochrome"
         />
       </View>
-    </View>
-  );
-}
-
-/** Marks a thread other people can see. */
-function SharedThreadMark(props: { readonly tintColorClassName?: string | undefined }) {
-  return (
-    <SymbolView
-      name="person.2"
-      size={14}
-      tintColorClassName={props.tintColorClassName ?? SHARED_TINT_CLASS_NAME}
-      type="monochrome"
-    />
-  );
-}
-
-function FollowedThreadSharedMark(ref: ScopedThreadRef) {
-  return useIsMarkedShared(ref) ? <SharedThreadMark /> : null;
-}
-
-function withBeforeTitle(before: ReactNode, title: ReactNode) {
-  if (!before) return title;
-  return (
-    <View className="min-w-0 flex-row items-start gap-1.5">
-      {before}
-      <View className="min-w-0 shrink">{title}</View>
     </View>
   );
 }
