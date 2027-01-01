@@ -149,11 +149,6 @@ const runServerCommand = Effect.fnUntraced(
     if (options?.shared === true) {
       const { startShared } = yield* Effect.promise(() => import("../multiplayer/startShared.ts"));
       yield* startShared(config, { ...options, signIn });
-    } else if (signIn?.secret !== undefined) {
-      const { replaceClientSecret } = yield* Effect.promise(
-        () => import("../multiplayer/startShared.ts"),
-      );
-      yield* replaceClientSecret(config, signIn.secret);
     }
     const run = Effect.raceFirst(
       DatabaseMaintenance.withReclaimOnExit(
@@ -240,24 +235,26 @@ export const serveCommand = Command.make("serve", {
   ),
   signIn: Flag.String("sign-in").pipe(
     Flag.withDescription(
-      "For a new commons: the https:// address of the OpenID Connect service that signs people in, instead of Z3. It cannot change later. Register the client there with the redirect address https://<commons>/sign-in.",
+      "For a new commons: the https:// address of the OpenID Connect service that signs people in, instead of Z3. Later, t3 commons-sign-in changes it. Register the client there with the redirect address https://<commons>/sign-in.",
     ),
     Flag.optional,
   ),
   signInClient: Flag.String("sign-in-client").pipe(
-    Flag.withDescription("This commons's client ID at that service. It cannot change later."),
+    Flag.withDescription(
+      "This commons's client ID at that service. Later, t3 commons-sign-in changes it.",
+    ),
     Flag.optional,
   ),
   signInLasts: Flag.String("sign-in-lasts").pipe(
     Flag.withSchema(Schema.Union([Schema.Literal("token"), TtlFromString])),
     Flag.withDescription(
-      "How long a device stays signed in, whether it is used or not: a length such as `7d` or `365d`, or `token` for as long as the service's ID token says. Can change later, for new sign-ins.",
+      "How long a device stays signed in, whether it is used or not: a length such as `7d` or `365d`, or `token` for as long as the service's ID token says. Can change later for new sign-ins, but only together with --sign-in and --sign-in-client.",
     ),
     Flag.optional,
   ),
   signInSecretFile: Flag.String("sign-in-client-secret-file").pipe(
     Flag.withDescription(
-      "A file with the client secret, for a service that insists on one. T3CODE_SIGN_IN_CLIENT_SECRET does the same. The commons remembers it.",
+      "A file with the client secret, for a service that insists on one. T3CODE_SIGN_IN_CLIENT_SECRET does the same. The commons remembers it. Once it runs, a new secret counts only together with --sign-in and --sign-in-client.",
     ),
     Flag.optional,
   ),

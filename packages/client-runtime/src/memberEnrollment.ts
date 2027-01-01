@@ -250,7 +250,7 @@ const post = (
   path: string,
   body: unknown,
   headers: Readonly<Record<string, string>> = {},
-  credentials: RequestCredentials = "omit",
+  credentials: NonNullable<RequestInit["credentials"]> = "omit",
 ) =>
   Effect.tryPromise({
     try: async (signal) => {

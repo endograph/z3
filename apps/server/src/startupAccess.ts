@@ -361,7 +361,7 @@ export const headlessServeOutput = Effect.fn("headlessServeOutput")(function* (o
     return [
       "T3 Code server is ready.",
       `People you added join at ${readPublicOrigin(dbPath)}/join, and sign in there.`,
-      "If the sign-in service is out for good, `t3 pair` on this machine lets you in for 24 hours.",
+      "If the sign-in service is out for good, `t3 pair` on this machine lets you in for 24 hours, and `t3 commons-sign-in` changes to another.",
       "",
     ].join("\n");
   }
