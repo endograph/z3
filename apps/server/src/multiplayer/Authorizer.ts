@@ -1,5 +1,5 @@
 /**
- * The OpenID Connect service that a commons's owner chose to sign people in. It is trusted for who
+ * The OpenID Connect service that signs people in, Z3's or one the owner chose. It is trusted for who
  * someone is and for nothing else. What it answers is never logged, since it can hold tokens.
  */
 import { MemberSignInRefusalReason } from "@t3tools/contracts/multiplayer";
@@ -21,8 +21,6 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-
-import type { OwnSignIn } from "./signInRecords.ts";
 
 const REQUEST_TIMEOUT = "10 seconds";
 const MAX_RESPONSE_BYTES = 256 * 1024;
@@ -116,7 +114,7 @@ const emailOf = ({ email, email_verified }: typeof IdClaims.Type): Account["emai
 const formEncode = (value: string) => new URLSearchParams([["", value]]).toString().slice(1);
 
 export const makeAuthorizer = Effect.fn("Authorizer.make")(function* (
-  signIn: Pick<OwnSignIn, "issuer" | "clientId">,
+  signIn: { readonly issuer: string; readonly clientId: string },
   secret: string | undefined,
 ) {
   const { issuer, clientId } = signIn;

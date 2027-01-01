@@ -10,7 +10,7 @@ import {
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { MemberId, OWNER_MEMBER_ID } from "@t3tools/contracts/multiplayer";
 import { expect, it } from "@effect/vitest";
-import * as Clock from "effect/Clock";
+
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -32,9 +32,8 @@ import * as Sqlite from "../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as MemberLinks from "./MemberLinks.ts";
-import { MEMBER_SCOPES } from "./Multiplayer.ts";
 import * as MultiplayerStore from "./MultiplayerStore.ts";
-import { addGrant, admit, revokeKey } from "./grants.ts";
+import { addGrant, admit, MEMBER_SCOPES, revokeKey } from "./grants.ts";
 
 const layer = Layer.mergeAll(
   MemberLinks.layerOAuth.pipe(Layer.provide(McpOAuth.layer)),
@@ -198,8 +197,7 @@ const enroll = Effect.fnUntraced(function* (memberId: MemberId) {
   yield* share;
   const sql = yield* SqlClient.SqlClient;
   yield* addGrant(sql, memberId, { name: "Alice", email: null, keys: [laptopKey, desktopKey] });
-  const exp = (yield* Clock.currentTimeMillis) + 60_000;
-  yield* sql.withTransaction(admit(sql, { nonce: "enroll", exp, key: laptopKey }));
+  yield* sql.withTransaction(admit(sql, { key: laptopKey }));
 });
 
 /** The session of a link that Alice's own environment made. */

@@ -5,7 +5,7 @@ import * as PlatformCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import { AuthStandardClientScopes, MCP_PEER_LINK_SOFTWARE_ID } from "@t3tools/contracts/auth";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type AuthSessionId, EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   COMMONS_SIGN_IN_PATH,
   MEMBER_SIGN_IN_FINISH_PATH,
@@ -14,21 +14,25 @@ import {
   type MemberId,
   MemberSignInFinishRequest,
   MemberSignInStart,
+  type MemberKeyProof,
   type MultiplayerAction,
   NormalizedEmail,
   OWNER_MEMBER_ID,
 } from "@t3tools/contracts/multiplayer";
+import { threadInviteToken } from "@t3tools/shared/remote";
 import { SIGN_IN_CALLBACK } from "@t3tools/shared/signInCallback";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Queue from "effect/Queue";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
@@ -47,19 +51,25 @@ import { makeAuthorizer } from "./Authorizer.ts";
 import {
   enrollMember,
   type MemberDevice,
+  secureMemberIdentity,
 } from "../../../../packages/client-runtime/src/memberEnrollment.ts";
 import { changeSignIn } from "./changeSignIn.ts";
-import { attest, layerWith } from "./commons.testkit.ts";
+import { httpLayerOf, layerWith } from "./commons.testkit.ts";
 import * as CommonsSignIn from "./CommonsSignIn.ts";
-import * as EmailChecks from "./EmailChecks.ts";
 import * as Enrollment from "./Enrollment.ts";
-import { makeFakeAuthorizer } from "./fakeAuthorizer.testkit.ts";
+import { makeFakeAuthorizer, Z3_ISSUER, z3Subject } from "./fakeAuthorizer.testkit.ts";
 import { admit, provision } from "./grants.ts";
 import * as Multiplayer from "./Multiplayer.ts";
 import * as MultiplayerStore from "./MultiplayerStore.ts";
 import { invitedId } from "./threadInvites.ts";
-import { admitHostSession, admitRecovery, type OwnSignIn } from "./signInRecords.ts";
-import { issuer as attesterUrl } from "./signInService.testkit.ts";
+import {
+  admitHostSession,
+  admitRecovery,
+  type SignInLength,
+  type SignInSetting,
+} from "./signInRecords.ts";
+import type { SignInDefaults } from "./signInService.ts";
+import { upgradeSignIn } from "./upgradeSignIn.ts";
 
 const origin = "https://commons.example.com";
 const issuer = "https://id.example.com";
@@ -79,39 +89,38 @@ const requestWith = (path: string, headers: Record<string, string> = {}, method 
   );
 const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 
-const layerHttp = (answer: (request: Request) => Promise<Response>) => {
-  // The library checks where an answer came from, which a made-up one does not know.
-  const fetch: typeof globalThis.fetch = async (input, init) => {
-    let request = new Request(input, init);
+const layerHttp = (answer: (request: Request) => Promise<Response>) =>
+  httpLayerOf(async (request) => {
     if (request.url.startsWith(issuer)) {
       expect(request.headers.has("traceparent") || request.headers.has("b3")).toBe(false);
     }
-    const { redirect, signal } = request;
-    const first = await answer(request);
-    const location = first.headers.get("location");
-    if (location === null || redirect === "manual") {
-      return Object.defineProperty(first, "url", { value: request.url });
-    }
-    request = new Request(location, { signal });
-    return Object.defineProperty(await answer(request), "url", { value: request.url });
-  };
-  // Others share the usual one, which would keep the real `fetch`.
-  return Layer.fresh(FetchHttpClient.layer).pipe(
-    Layer.provideMerge(Layer.succeed(FetchHttpClient.Fetch, fetch)),
-  );
+    return answer(request);
+  });
+
+/** An invitation to a single thread, in the form its links have. */
+const inviteId = "i".repeat(43);
+/** Z3's service beside links and keys, which is what a commons has that nobody set anything for. */
+const z3: SignInSetting = { issuer: Z3_ISSUER, clientId: undefined, lasts: undefined };
+const defaults: SignInDefaults = {
+  issuer: Z3_ISSUER,
+  isInvalid: false,
+  leftovers: [],
+  attester: undefined,
+  namedAnother: false,
 };
 
-/** Its settings also name an email service, as a build may, which own sign-in has to ignore. */
 const layerCommons = (
-  signIn: OwnSignIn | undefined,
+  signIn: SignInSetting | undefined,
   answer: (request: Request) => Promise<Response>,
   prepare: (sql: SqlClient.SqlClient) => Effect.Effect<void, SqlError.SqlError>,
   database: SqlClient.SqlClient | undefined,
+  origins: ReadonlyArray<string>,
+  config: Record<string, string> | undefined,
 ) => {
   const layerNewDatabase = Layer.effectDiscard(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      yield* MultiplayerStore.recordShared(sql, [origin], signIn);
+      yield* MultiplayerStore.recordShared(sql, origins, signIn);
       yield* sql.withTransaction(
         provision(sql, [], [{ name: "Alice", email: alice, keys: [] }], "owner@example.com"),
       );
@@ -120,12 +129,17 @@ const layerCommons = (
   ).pipe(Layer.provideMerge(SqlitePersistence.layerMemory.pipe(Layer.provide(NodeServices.layer))));
   const layerDatabase =
     database === undefined ? layerNewDatabase : Layer.succeed(SqlClient.SqlClient, database);
-  return layerWith(layerDatabase, { T3CODE_EMAIL_ORIGINS: origin }, layerHttp(answer)).pipe(
+  return layerWith(layerDatabase, config, layerHttp(answer), origins).pipe(
     Layer.provideMerge(Layer.merge(NodeServices.layer, PlatformCrypto.layer)),
   );
 };
 
 type Key = ReturnType<typeof makeDpopKey>;
+/** What someone brings besides their email: a link, and a key that signs for this attempt. */
+interface SignInParts {
+  readonly inviteToken?: string;
+  readonly prove?: (attempt: string, device: Key) => Effect.Effect<MemberKeyProof>;
+}
 interface Returned {
   readonly status: number;
   readonly location: URL | undefined;
@@ -133,39 +147,40 @@ interface Returned {
   readonly text: string;
 }
 
-/** A commons with its own sign-in at a fake service, asked by HTTP the way apps do. */
+/** A commons whose people sign in at a fake service, asked by HTTP the way apps do. */
 const makeCommons = Effect.fnUntraced(function* (
   options: {
-    readonly lasts?: OwnSignIn["lasts"];
+    readonly lasts?: SignInLength;
+    /** At Z3's service, beside links and keys. */
     readonly isPlain?: boolean;
     readonly prepare?: Parameters<typeof layerCommons>[2];
     /** That of a commons from before, which starts again with it. */
     readonly database?: SqlClient.SqlClient;
     /** The client at the service, where it is another. */
     readonly client?: string;
+    /** The service does not answer yet when this starts. */
+    readonly isDown?: boolean;
+    readonly origins?: ReadonlyArray<string>;
+    readonly config?: Record<string, string>;
   } = {},
 ) {
   const clock = yield* Clock.Clock;
   const service = makeFakeAuthorizer({
-    issuer,
-    clientId: options.client ?? clientId,
+    ...(options.isPlain ? { issuer: Z3_ISSUER } : { issuer, clientId: options.client ?? clientId }),
     now: () => clock.currentTimeMillisUnsafe(),
   });
-  /** What the email service was asked. It knows no token, and answers as a current one does. */
-  const emailRequests: Array<string> = [];
+  service.isDown = options.isDown ?? false;
   /** Holds back what the token endpoint answers. */
   const hold = { until: Promise.resolve() };
   const answer = async (request: Request) => {
     if (request.url === `${issuer}/moved`) {
       return new Response(null, { status: 302, headers: { location: `${issuer}/jwks` } });
     }
-    if (!request.url.startsWith(attesterUrl)) {
-      const response = await service.fetch(request);
-      if (request.url === `${issuer}/token`) await hold.until;
-      return response;
-    }
-    emailRequests.push(request.url);
-    return Response.json({ error: "invalid_token" }, { status: 401 });
+    // Nobody but the chosen service is ever asked.
+    expect(request.url.startsWith(service.issuer), request.url).toBe(true);
+    const response = await service.fetch(request);
+    if (request.url === `${service.issuer}/token`) await hold.until;
+    return response;
   };
   // The server's own loops stay asleep: a year of them takes too long.
   const asleep: Clock.Clock = Object.assign(Object.create(clock), { sleep: () => Effect.never });
@@ -175,6 +190,8 @@ const makeCommons = Effect.fnUntraced(function* (
       answer,
       options.prepare ?? (() => Effect.void),
       options.database,
+      options.origins ?? [origin],
+      options.config,
     ),
   ).pipe(Effect.provideService(Clock.Clock, asleep));
   const web = yield* Effect.acquireRelease(
@@ -232,15 +249,23 @@ const makeCommons = Effect.fnUntraced(function* (
     const { location } = yield* open(back.pathname + back.search);
     return new URLSearchParams(location?.hash.slice(1));
   });
-  const finish = Effect.fnUntraced(function* (key: Key, code: string, state: string) {
-    return (yield* post(MEMBER_SIGN_IN_FINISH_PATH, key, { code, state })).answer;
+  const finish = Effect.fnUntraced(function* (
+    key: Key,
+    code: string,
+    state: string,
+    parts: object = {},
+  ) {
+    return (yield* post(MEMBER_SIGN_IN_FINISH_PATH, key, { code, state, ...parts })).answer;
   });
   /** The whole way, up to a pairing code or the reason there is none. */
-  const signIn = Effect.fnUntraced(function* (key: Key) {
-    const { url, state } = yield* start(key);
+  const signIn = Effect.fnUntraced(function* (key: Key, { inviteToken, prove }: SignInParts = {}) {
+    const { url, state, attempt } = yield* start(key);
     const answer = yield* visit(url);
     expect(answer.get("state")).toBe(state);
-    return yield* finish(key, answer.get("code") ?? "", state);
+    return yield* finish(key, answer.get("code") ?? "", state, {
+      ...(inviteToken === undefined ? {} : { inviteToken }),
+      ...(prove === undefined ? {} : { keyProof: yield* prove(attempt, key) }),
+    });
   });
 
   const auth = Context.get(context, EnvironmentAuth.EnvironmentAuth);
@@ -252,8 +277,8 @@ const makeCommons = Effect.fnUntraced(function* (
       { deviceType: "desktop" },
       key && { proofKeyThumbprint: key.thumbprint, consumeProof: Effect.void },
     );
-  const signInApp = Effect.fnUntraced(function* (key: Key) {
-    const person = yield* decodePerson(yield* signIn(key));
+  const signInApp = Effect.fnUntraced(function* (key: Key, parts?: SignInParts) {
+    const person = yield* decodePerson(yield* signIn(key, parts));
     const token = yield* exchange(person.pairingCredential, key);
     const session = yield* sessions.verify(token.access_token);
     return { ...person, token, sessionId: session.sessionId };
@@ -324,7 +349,6 @@ const makeCommons = Effect.fnUntraced(function* (
   });
   return {
     service,
-    emailRequests,
     hold,
     auth,
     sessions,
@@ -637,13 +661,13 @@ it.effect("nothing else opens it, and a refused code is not spent", () =>
 
     // Z3's own ways to join, and links for guests.
     const enrollment = Context.get(context, Enrollment.Enrollment);
-    const challenge = yield* enrollment.challenge({ origin });
-    expect(challenge).toMatchObject({ ownSignIn: true, methods: [] });
-    expect(challenge).not.toHaveProperty("attesterRequest");
+    const challenge = yield* enrollment.challenge();
+    expect(challenge).toMatchObject({ ownSignIn: true, methods: ["email"] });
     yield* Effect.flip(
       enrollment.enroll(
         { challengeToken: challenge.challengeToken },
         { thumbprint: key.thumbprint, consume: Effect.void },
+        new URL(origin),
       ),
     );
     const invitation = { type: "member.invite", name: "Bob", link: true } as const;
@@ -655,6 +679,13 @@ it.effect("nothing else opens it, and a refused code is not spent", () =>
     ]) {
       yield* Effect.flip(multiplayer.run(owner, action as MultiplayerAction));
     }
+    yield* sql`INSERT INTO shared_thread_people (person_id, email, name) VALUES ('ida', ${alice}, 'Ida')`;
+    yield* sql`
+      INSERT INTO shared_thread_invites (invite_id, person_id, thread_id, created_at)
+      VALUES (${inviteId}, 'ida', 'thread:1', '')`;
+    expect(yield* commons.signIn(key, { inviteToken: threadInviteToken(inviteId) })).toEqual({
+      reason: "link_invalid",
+    });
     expect(yield* multiplayer.run(owner, { type: "device.link" })).toEqual({ token: "z3m_auto" });
     expect(yield* guestLinkRefusal(context)).toBe("disabled");
   }).pipe(Effect.scoped),
@@ -715,7 +746,6 @@ it.effect("another commons cannot pass on a sign-in here to get in as its own pe
     const attacker = makeDpopKey();
     let returned = new URLSearchParams();
     const appWith = (fetch: MemberDevice["Service"]["fetch"]): MemberDevice["Service"] => ({
-      label: "App",
       callback: SIGN_IN_CALLBACK,
       identity: async () => expect.unreachable("A lasting key was used"),
       ask: async () => true,
@@ -778,6 +808,80 @@ it.effect("another commons cannot pass on a sign-in here to get in as its own pe
     // What it was after: with the code it would have been in.
     expect(yield* finish(attacker, code, returned.get("state") ?? "")).toMatchObject({
       memberName: "Alice",
+    });
+
+    // One that passes everything on as it is, to sit between the two from then on.
+    const passedOn = yield* Effect.exit(
+      join("https://evil.example", async (input, init) => {
+        const { pathname } = new URL(String(input));
+        if (pathname.endsWith("/challenge")) return challenge("here");
+        const headers = { ...(init?.headers as Record<string, string>), host: "evil.example" };
+        return run(send(pathname, { ...init, headers }));
+      }),
+    );
+    expect(Exit.isFailure(passedOn) && Cause.squash(passedOn.cause)).toMatchObject({
+      reason: "wrong_address",
+    });
+  }).pipe(Effect.scoped),
+);
+
+it.effect("a key alone lets someone in only at an address of this commons", () =>
+  Effect.gen(function* () {
+    const { context, multiplayer, service, signIn } = yield* makeCommons({ isPlain: true });
+    const key = yield* makeMemberKey();
+    const device = makeDpopKey();
+    yield* multiplayer.run(owner, {
+      type: "member.invite",
+      name: "Kay",
+      email: null,
+      keys: [key.id],
+      link: false,
+    });
+    const { challenge, enroll } = Context.get(context, Enrollment.Enrollment);
+    const joinAt = Effect.fnUntraced(function* (
+      address: string,
+      by: typeof key,
+      inviteToken?: string,
+    ) {
+      const { challengeToken, nonce } = yield* challenge();
+      const keyProof = yield* by.proveTo(context)(nonce, device);
+      const proof = { thumbprint: device.thumbprint, consume: Effect.void };
+      const invited = inviteToken === undefined ? {} : { inviteToken };
+      return yield* enroll({ challengeToken, keyProof, ...invited }, proof, new URL(address));
+    });
+    for (const address of [
+      "https://evil.example",
+      "http://commons.example.com",
+      "https://evil.tail1.ts.net:8443",
+      "https://evil.tail1.ts.net.",
+      "https://evil.tail1.ts.net..",
+    ]) {
+      yield* Effect.flip(joinAt(address, key));
+    }
+    for (const address of [origin, "http://100.64.0.7:3773", "http://box.tail1.ts.net:3773"]) {
+      expect((yield* joinAt(address, key)).memberName).toBe("Kay");
+    }
+
+    // With someone else's link it would become theirs, and Lee could not sign in any more.
+    const lees = yield* makeMemberKey();
+    yield* multiplayer.run(owner, {
+      type: "member.invite",
+      name: "Lee",
+      email: asEmail("lee@example.com"),
+      keys: [lees.id],
+      link: false,
+    });
+    const { token } = yield* multiplayer.run(owner, {
+      type: "member.invite",
+      name: "Mallory",
+      email: null,
+      keys: [],
+      link: true,
+    });
+    expect((yield* joinAt("https://evil.example", lees, token)).memberName).toBe("Mallory");
+    service.account = { email: "lee@example.com", email_verified: true };
+    expect(yield* signIn(device, { prove: lees.proveTo(context) })).toMatchObject({
+      memberName: "Lee",
     });
   }).pipe(Effect.scoped),
 );
@@ -1121,104 +1225,243 @@ it.effect("an email that nobody can be invited with counts as none", () =>
   }).pipe(Effect.scoped),
 );
 
-it.effect("a commons without the setting works as it always has", () =>
+/** Someone's lasting key, and how it signs for a sign-in. */
+const makeMemberKey = Effect.fnUntraced(function* () {
+  const random = () => crypto.getRandomValues(new Uint8Array(32));
+  const identity = yield* Effect.promise(
+    secureMemberIdentity({
+      read: async () => Buffer.from(random()).toString("base64url"),
+      write: async () => {},
+      random,
+    }),
+  );
+  return {
+    id: identity.id,
+    /** For a sign-in to this commons. */
+    proveTo: (context: Context.Context<Enrollment.Enrollment>) => (nonce: string, device: Key) =>
+      Effect.gen(function* () {
+        const { environmentId } = yield* Effect.orDie(
+          Context.get(context, Enrollment.Enrollment).challenge(),
+        );
+        return yield* Effect.promise(() =>
+          identity.sign({ environmentId, nonce, dpopJkt: device.thumbprint }),
+        );
+      }),
+  };
+});
+
+it.effect("an ordinary commons signs people in at Z3's service, beside links and keys", () =>
   Effect.gen(function* () {
-    const { auth, context, open, exchange, store, service } = yield* makeCommons({ isPlain: true });
-    expect(store.ownSignIn()).toBeUndefined();
-    expect((yield* open(COMMONS_SIGN_IN_PATH)).status).toBe(404);
-    const challenge = yield* Context.get(context, Enrollment.Enrollment).challenge({ origin });
-    expect(challenge).not.toHaveProperty("ownSignIn");
+    const plain = "http://box.example.com:3773";
+    const second = "https://second.example.com";
+    const commons = yield* makeCommons({ isPlain: true, origins: [plain, origin, second] });
+    const { auth, context, exchange, post, service, signIn, signInApp, sql, start, use } = commons;
+    expect(commons.store.isClosed()).toBe(false);
+    const asked = yield* Context.get(context, Enrollment.Enrollment).challenge();
+    expect(asked).toMatchObject({ methods: ["key", "email"] });
+    expect(asked).not.toHaveProperty("ownSignIn");
+
+    const key = makeDpopKey();
+    // A browser may start at any https address, and the service only ever knows the first.
+    const { url } = yield* start(key, `${second}/pair`);
+    expect(Object.fromEntries(new URL(url).searchParams)).toMatchObject({
+      client_id: origin,
+      redirect_uri: `${origin}${COMMONS_SIGN_IN_PATH}`,
+    });
+    expect(yield* post(MEMBER_SIGN_IN_START_PATH, key, { callback: `${plain}/pair` })).toEqual({
+      status: 403,
+      answer: { reason: "wrong_address" },
+    });
+
+    const device = yield* signInApp(key);
+    expect(device.memberName).toBe("Alice");
+    expect(device.token).not.toHaveProperty("session_expires_in");
+    yield* use(key, device.token.access_token);
+    expect(
+      yield* sql`SELECT verified_email_sub AS sub FROM shared_grants
+        WHERE member_id = ${device.memberId}`,
+    ).toEqual([{ sub: z3Subject(alice) }]);
+    service.account = { email: "eve@example.com", email_verified: true };
+    expect(yield* signIn(key)).toEqual({ reason: "not_invited" });
+
+    const before = service.requests.length;
     const { credential } = yield* auth.issuePairingCredential();
-    const { access_token, session_expires_in } = yield* exchange(credential);
-    expect(session_expires_in).toBeUndefined();
+    const { access_token } = yield* exchange(credential);
     yield* auth.authenticateHttpRequest(requestWith("/api/x", bearer(access_token)));
     expect(yield* guestLinkRefusal(context)).not.toBe("disabled");
-    expect(service.requests).toEqual([]);
+    expect(service.requests).toHaveLength(before);
   }).pipe(Effect.scoped),
 );
 
-/** What `verified-email` keeps about someone its service no longer lists. */
-const refuseAlice = (sql: SqlClient.SqlClient) =>
+it.effect("asks for everything a membership requires each time, and a link names the person", () =>
   Effect.gen(function* () {
-    yield* sql`UPDATE shared_environment SET email_issuer = ${attesterUrl}`;
-    yield* sql`INSERT INTO shared_email_checks (principal, email, issuer, sub, token, until, refused_at)
-      SELECT 'member:' || id, ${alice}, ${attesterUrl}, '7', 'token', 0, 0 FROM shared_members
-      WHERE name = 'Alice'`;
+    const commons = yield* makeCommons({ isPlain: true });
+    const { context, multiplayer, service, signIn } = commons;
+    const key = makeDpopKey();
+    const as = (email: string) => {
+      service.account = { email, email_verified: true };
+    };
+    const inviteWith = Effect.fnUntraced(function* (
+      name: string,
+      email: string | null,
+      keys: ReadonlyArray<string>,
+    ) {
+      const { token = "" } = yield* multiplayer.run(owner, {
+        type: "member.invite",
+        name,
+        email: email === null ? null : asEmail(email),
+        keys,
+        link: true,
+      });
+      return token;
+    });
+    const { memberId: aliceId } = yield* decodePerson(yield* signIn(key));
+    const bobs = yield* makeMemberKey();
+    const others = yield* makeMemberKey();
+    const inviteToken = yield* inviteWith("Bob", "bob@example.com", [bobs.id]);
+
+    as("bob@example.com");
+    expect(yield* signIn(key)).toEqual({ reason: "not_invited" });
+    expect(yield* signIn(key, { inviteToken })).toEqual({ reason: "key_required" });
+    const wrong = { inviteToken, prove: others.proveTo(context) };
+    expect(yield* signIn(key, wrong)).toEqual({ reason: "key_required" });
+    const replayed = { inviteToken, prove: () => bobs.proveTo(context)("another attempt", key) };
+    expect(yield* signIn(key, replayed)).toEqual({ reason: "invalid" });
+    // Alice has an account here, and Eve none. The link is for neither.
+    for (const email of [alice, "eve@example.com"]) {
+      as(email);
+      expect(yield* signIn(key, { inviteToken, prove: bobs.proveTo(context) }), email).toEqual({
+        reason: "other_person",
+      });
+    }
+    // None of that spent it.
+    as("bob@example.com");
+    const bob = yield* decodePerson(
+      yield* signIn(key, { inviteToken, prove: bobs.proveTo(context) }),
+    );
+    expect(bob.memberName).toBe("Bob");
+    expect(yield* signIn(key, { inviteToken, prove: bobs.proveTo(context) })).toEqual({
+      reason: "link_invalid",
+    });
+    // The account is known by now, and is not enough.
+    expect(yield* signIn(key)).toEqual({ reason: "key_required" });
+    expect(yield* signIn(key, { prove: others.proveTo(context) })).toEqual({
+      reason: "key_required",
+    });
+    expect(yield* signIn(key, { prove: bobs.proveTo(context) })).toMatchObject({
+      memberId: bob.memberId,
+    });
+    as(alice);
+    expect(yield* signIn(key, { prove: bobs.proveTo(context) })).toEqual({
+      reason: "other_person",
+    });
+    expect(yield* signIn(key)).toMatchObject({ memberId: aliceId });
+
+    // A link for whoever opens it still makes nobody here a second person.
+    const open = { inviteToken: yield* inviteWith("Kim", null, []) };
+    expect(yield* signIn(key, open)).toEqual({ reason: "other_person" });
+    as("kim@example.com");
+    const kim = yield* decodePerson(yield* signIn(key, open));
+    expect(kim.memberName).toBe("Kim");
+    expect(yield* signIn(key)).toMatchObject({ memberId: kim.memberId });
+  }).pipe(Effect.scoped),
+);
+
+it.effect("without a service, or with one that is out, links and keys go on", () =>
+  Effect.gen(function* () {
+    for (const config of [
+      { T3CODE_BETA_PASS_ISSUER: "" },
+      { T3CODE_BETA_PASS_ISSUER: "http://auth.example.com" },
+    ]) {
+      const commons = yield* makeCommons({ isPlain: true, config });
+      expect((yield* commons.open(COMMONS_SIGN_IN_PATH)).status).toBe(404);
+      const { challenge } = Context.get(commons.context, Enrollment.Enrollment);
+      expect((yield* challenge()).methods).toEqual(["key"]);
+      yield* commons.exchange((yield* commons.auth.issuePairingCredential()).credential);
+    }
+    const commons = yield* makeCommons({ isPlain: true, isDown: true });
+    yield* commons.exchange((yield* commons.auth.issuePairingCredential()).credential);
+    const key = makeDpopKey();
+    expect(
+      (yield* commons.post(MEMBER_SIGN_IN_START_PATH, key, { callback: SIGN_IN_CALLBACK })).answer,
+    ).toEqual({ reason: "unavailable" });
+    commons.service.isDown = false;
+    yield* TestClock.adjust("5 seconds");
+    expect(yield* commons.signIn(key)).toMatchObject({ memberName: "Alice" });
+  }).pipe(Effect.scoped),
+);
+
+it.effect("moves nobody to Z3's list while the settings of before name another service", () =>
+  Effect.gen(function* () {
+    const logged: Array<string> = [];
+    const layerLog = Logger.layer([
+      Logger.make(({ message }) => void logged.push(String(message))),
+    ]);
+    const before = yield* makeCommons({
+      isPlain: true,
+      config: { T3CODE_EMAIL_ATTESTER_URL: "https://mail.example.com" },
+    }).pipe(Effect.provide(layerLog));
+    const { sql } = before;
+    const methodsOf = ({ context }: typeof before) =>
+      Effect.map(Context.get(context, Enrollment.Enrollment).challenge(), ({ methods }) => methods);
+    expect(yield* methodsOf(before)).toEqual(["key"]);
+    expect((yield* before.open(COMMONS_SIGN_IN_PATH)).status).toBe(404);
+    yield* before.exchange((yield* before.auth.issuePairingCredential()).credential);
+    expect(logged.join("\n")).toContain("t3 commons-sign-in --to");
+    // Taking the setting out is no choice.
+    expect(yield* methodsOf(yield* makeCommons({ isPlain: true, database: sql }))).toEqual(["key"]);
+    yield* move(sql, { to: z3 });
+    const config = { T3CODE_EMAIL_ATTESTER_URL: "https://mail.example.com" };
+    const chosen = yield* makeCommons({ isPlain: true, database: sql, config });
+    expect(yield* methodsOf(chosen)).toEqual(["key", "email"]);
+
+    const same = { T3CODE_EMAIL_ATTESTER_URL: Z3_ISSUER, T3CODE_EMAIL_ORIGINS: origin };
+    expect(yield* methodsOf(yield* makeCommons({ isPlain: true, config: same }))).toEqual([
+      "key",
+      "email",
+    ]);
+  }).pipe(Effect.scoped),
+);
+
+/** What a server from before one service signed everyone in has in its database. */
+const asBefore = (sql: SqlClient.SqlClient) =>
+  Effect.gen(function* () {
+    yield* sql`ALTER TABLE shared_environment ADD COLUMN email_issuer TEXT`;
+    yield* sql`ALTER TABLE shared_environment DROP COLUMN must_choose_sign_in`;
+    yield* sql`ALTER TABLE shared_sign_in DROP COLUMN with_links`;
+    yield* sql`CREATE TABLE shared_email_checks (
+      principal TEXT PRIMARY KEY, email TEXT, issuer TEXT, sub TEXT, token TEXT,
+      until INTEGER NOT NULL, checked_at INTEGER NOT NULL DEFAULT 0, refused_at INTEGER)`;
   });
 
-it.effect("the rule for confirmed emails never applies to it and cannot be turned on", () =>
+it.effect("a commons that was closed before stays closed, whatever else its database says", () =>
   Effect.gen(function* () {
-    // Not even with what an ordinary commons would act on at its start.
-    const commons = yield* makeCommons({ prepare: refuseAlice });
-    const { auth, context, emailRequests, multiplayer, proving, signInApp, store, use } = commons;
+    const { auth, exchange, signInApp, store, use, context } = yield* makeCommons({
+      prepare: (sql) =>
+        Effect.gen(function* () {
+          yield* asBefore(sql);
+          // What an ordinary commons would act on at its start.
+          yield* sql`UPDATE shared_environment SET email_issuer = ${Z3_ISSUER}`;
+        }),
+    });
+    expect(store.isClosed()).toBe(true);
     const key = makeDpopKey();
     const { memberId, token } = yield* signInApp(key);
     yield* use(key, token.access_token);
     expect(yield* store.isActive(memberId)).toBe(true);
-    const path = "/api/auth/session";
-    const state = yield* auth.getSessionState(
-      requestWith(path, yield* proving(key, token.access_token, path)),
-    );
-    expect(state.authenticated).toBe(true);
-    expect(state).not.toHaveProperty("emailConfirmationRequired");
-
-    const checks = Context.get(context, EmailChecks.EmailChecks);
-    yield* Effect.flip(checks.setRequired(true));
-    for (const required of [true, false]) {
-      yield* Effect.flip(multiplayer.run(owner, { type: "email.require", required }));
-    }
-    expect(store.emailIssuer()).toBeUndefined();
-    expect(yield* checks.standing(memberId)).toBeUndefined();
-    for (const caller of [owner, { memberId, scopes: Multiplayer.MEMBER_SCOPES }]) {
-      expect(yield* multiplayer.people(caller)).not.toHaveProperty("emailRule");
-    }
-
-    // The email service of the settings is neither named, believed nor asked.
-    const enrollment = Context.get(context, Enrollment.Enrollment);
-    const { challengeToken, ...challenge } = yield* enrollment.challenge({
-      origin,
-      callback: SIGN_IN_CALLBACK,
-      device: "Phone",
-      dpopJkt: key.thumbprint,
-    });
-    expect(Object.keys(challenge).filter((name) => name.startsWith("attester"))).toEqual([]);
-    const emailJwt = yield* attest(challenge, alice, key.thumbprint).pipe(
-      Effect.provideContext(context),
-    );
-    yield* Effect.flip(enrollment.confirm({ challengeToken, emailJwt }, memberId, key.thumbprint));
-    expect(emailRequests).toEqual([]);
+    yield* Effect.flip(exchange((yield* auth.createPairingLink()).credential, key));
+    expect(yield* guestLinkRefusal(context)).toBe("disabled");
   }).pipe(Effect.scoped),
 );
 
-it.effect("the rule for confirmed emails holds in a commons without its own sign-in", () =>
-  Effect.gen(function* () {
-    const { auth, emailRequests, exchange, multiplayer, sql, store } = yield* makeCommons({
-      isPlain: true,
-    });
-    const { token: code } = yield* multiplayer.run(owner, { type: "member.add", name: "Bob" });
-    const { access_token } = yield* exchange(code ?? "");
-    const ask = auth.authenticateHttpRequest(requestWith("/api/x", bearer(access_token)));
-    const { subject } = yield* ask;
-    yield* multiplayer.run(owner, { type: "email.require", required: true });
-    expect(store.emailIssuer()).toBe(attesterUrl);
-    expect(emailRequests).toHaveLength(1);
-    expect((yield* multiplayer.people(owner)).emailRule?.required).toBe(true);
-    yield* ask;
-    yield* sql`UPDATE shared_email_checks SET until = 0 WHERE principal = ${subject}`;
-    expect(yield* Effect.flip(ask)).toMatchObject({
-      credentialFailureReason: "email_confirmation_required",
-    });
-  }).pipe(Effect.scoped),
-);
-
-const own: OwnSignIn = { issuer, clientId, lasts: Duration.days(7) };
+const own: SignInSetting = { issuer, clientId, lasts: Duration.days(7) };
 /** What `t3 commons-sign-in --confirm` does to the database while no server runs. */
 const move = (
   sql: SqlClient.SqlClient,
-  ...input: Parameters<typeof changeSignIn> extends [unknown, ...infer Rest] ? Rest : never
+  change: Omit<Parameters<typeof changeSignIn>[1], "defaults">,
 ) =>
   sql
-    .withTransaction(changeSignIn(sql, ...input))
+    .withTransaction(changeSignIn(sql, { ...change, defaults }))
     .pipe(Effect.tap(({ problems }) => Effect.sync(() => expect(problems).toEqual([]))));
 
 it.effect("no way in from before a change works again after changing back", () =>
@@ -1231,7 +1474,7 @@ it.effect("no way in from before a change works again after changing back", () =
     const key = makeDpopKey();
     yield* sql`INSERT INTO shared_thread_people (person_id, email, name) VALUES ('ida', 'ida@example.com', 'Ida')`;
     yield* sql`INSERT INTO shared_thread_invites (invite_id, person_id, thread_id, created_at)
-      VALUES ('invite', 'ida', 'thread:1', '')`;
+      VALUES (${inviteId}, 'ida', 'thread:1', '')`;
     const { token: bobCode = "" } = yield* multiplayer.run(owner, {
       type: "member.add",
       name: "Bob",
@@ -1289,7 +1532,7 @@ it.effect("no way in from before a change works again after changing back", () =
     yield* useApp;
 
     yield* move(sql, { to: own });
-    yield* move(sql, { to: "z3" });
+    yield* move(sql, { to: z3 });
     for (const token of tokens) yield* Effect.flip(ask(token));
     yield* Effect.flip(auth.renewAccessToken(phone.access_token, key.thumbprint, Effect.void));
     for (const { credential } of codes) {
@@ -1297,9 +1540,7 @@ it.effect("no way in from before a change works again after changing back", () =
       yield* Effect.flip(auth.createBrowserSession(credential, { deviceType: "desktop" }));
     }
     yield* Effect.flip(useLink);
-    yield* Effect.flip(
-      sql.withTransaction(admit(sql, { nonce: "n", exp: 1e15, token: invitation })),
-    );
+    yield* Effect.flip(sql.withTransaction(admit(sql, { token: invitation })));
     for (const table of [
       "shared_link_codes",
       "shared_thread_follow_codes",
@@ -1330,24 +1571,24 @@ it.effect("no way in from before a change works again after changing back", () =
 
 it.effect("people move to another sign-in and back with their email, and stay who they are", () =>
   Effect.gen(function* () {
-    const z3 = yield* makeCommons({
+    const atZ3 = yield* makeCommons({
       isPlain: true,
       prepare: (sql) => sql`DELETE FROM shared_grants WHERE member_id = ${OWNER_MEMBER_ID}`,
     });
-    const { sql } = z3;
+    const { sql } = atZ3;
     const aliceId = (yield* sql<{
       id: MemberId;
     }>`SELECT id FROM shared_members WHERE name = 'Alice'`)[0]!.id;
     const thread = { threadId: ThreadId.make("thread:alice"), memberId: aliceId };
-    yield* z3.store.claimThread(thread);
+    yield* atZ3.store.claimThread(thread);
     // Alice linked a computer with her key, and the owner one without.
     // She joined with a one-time link, her email and a key, and the link is still on record.
-    yield* sql`UPDATE shared_grants SET state = 'active', require_key = 1,
+    yield* sql`UPDATE shared_grants SET state = 'active',
       invite_token_hash = 'spent', invite_consumed_at = ''`;
     yield* sql`INSERT INTO shared_grant_keys (grant_id, member_id, key_id, source, added_at)
       SELECT grant_id, member_id, 'key:1', 'enrolled', '' FROM shared_grants`;
     const linkFor = Effect.fnUntraced(function* (memberId: MemberId, keyId?: string) {
-      const session = yield* z3.auth.issueMcpClientSession({
+      const session = yield* atZ3.auth.issueMcpClientSession({
         label: "Laptop",
         access: "approval-required",
         peerLink: true,
@@ -1360,12 +1601,15 @@ it.effect("people move to another sign-in and back with their email, and stay wh
         access: "approval-required",
         ...(keyId === undefined ? {} : { keyId }),
       } as const;
-      yield* z3.store.bindLinkSession(session.sessionId, binding);
+      yield* atZ3.store.bindLinkSession(session.sessionId, binding);
       return session;
     });
     const links = [yield* linkFor(aliceId, "key:1"), yield* linkFor(OWNER_MEMBER_ID)] as const;
     const isPaused = Effect.fnUntraced(function* (
-      { store, sessions }: Pick<typeof z3, "store" | "sessions">,
+      {
+        store,
+        sessions,
+      }: Pick<Effect.Success<ReturnType<typeof makeCommons>>, "store" | "sessions">,
       { sessionId }: { readonly sessionId: string },
     ) {
       yield* sessions.verifyActive(sessionId as never);
@@ -1376,6 +1620,7 @@ it.effect("people move to another sign-in and back with their email, and stay wh
     });
 
     // Nothing but the rule for confirmed emails, now off again, ever knew the owner's.
+    yield* asBefore(sql);
     yield* sql`INSERT INTO shared_email_checks (principal, email, until)
       VALUES (${MultiplayerStore.memberSubject(OWNER_MEMBER_ID)}, 'boss@example.com', 0)`;
     yield* move(sql, { to: own });
@@ -1403,112 +1648,287 @@ it.effect("people move to another sign-in and back with their email, and stay wh
     expect((yield* signInAs(elsewhere, "1", "boss@example.com")).memberId).toBe(OWNER_MEMBER_ID);
     expect((yield* signInAs(elsewhere, "2", "alice@new.example.com")).memberId).toBe(aliceId);
 
-    yield* move(sql, { to: "z3" });
+    yield* move(sql, { to: z3 });
     const back = yield* makeCommons({ isPlain: true, database: sql });
     for (const { sessionId } of links) yield* Effect.flip(back.sessions.verifyActive(sessionId));
-    const enrollment = Context.get(back.context, Enrollment.Enrollment);
-    const join = Effect.fnUntraced(function* (email: string) {
-      const key = makeDpopKey();
-      const { challengeToken, ...challenge } = yield* enrollment.challenge({ origin });
-      const emailJwt = yield* attest(challenge, email, key.thumbprint).pipe(
-        Effect.provideContext(back.context),
-      );
-      return yield* enrollment.enroll(
-        { challengeToken, emailJwt },
-        { thumbprint: key.thumbprint, consume: Effect.void },
-      );
-    });
-    expect((yield* join("alice@new.example.com")).memberId).toBe(aliceId);
-    expect((yield* join("boss@example.com")).memberId).toBe(OWNER_MEMBER_ID);
-    yield* Effect.flip(join(alice));
+    const join = (email: string) => {
+      back.service.account = { email, email_verified: true };
+      return back.signIn(makeDpopKey());
+    };
+    expect(yield* join("alice@new.example.com")).toMatchObject({ memberId: aliceId });
+    expect(yield* join("boss@example.com")).toMatchObject({ memberId: OWNER_MEMBER_ID });
+    expect(yield* join(alice)).toEqual({ reason: "not_invited" });
     expect(yield* back.store.memberThread(thread.threadId)).toEqual(thread);
   }).pipe(Effect.scoped),
 );
 
-it.effect(
-  "whom the rule for confirmed emails shuts out stays out until the new service decides",
-  () =>
-    Effect.gen(function* () {
-      const z3 = yield* makeCommons({ isPlain: true });
-      const { sql, multiplayer } = z3;
-      for (const name of ["Bob", "Kim", "Lee", "Max"]) {
-        yield* multiplayer.run(owner, { type: "member.add", name });
-      }
-      const idOf = Object.fromEntries(
-        (yield* sql<{ id: MemberId; name: string }>`SELECT id, name FROM shared_members`).map(
-          ({ id, name }) => [name, id],
-        ),
-      ) as Record<string, MemberId>;
-      yield* sql`UPDATE shared_grants SET state = 'active'`;
-      yield* refuseAlice(sql);
-      // Lee confirmed lately, and Bob did once. Nobody ever heard of an email of Kim's.
-      for (const [name, until] of [
-        ["Lee", 1e15],
-        ["Bob", 0],
-      ] as const) {
-        yield* sql`INSERT INTO shared_email_checks (principal, email, until)
-        VALUES (${MultiplayerStore.memberSubject(idOf[name]!)}, ${`${name.toLowerCase()}@example.com`}, ${until})`;
-      }
-      // The service could not be asked about Max for a while, which stops none of their work.
-      yield* sql`INSERT INTO shared_email_checks (principal, email, until, token, issuer)
-        SELECT ${MultiplayerStore.memberSubject(idOf.Max!)}, 'max@example.com', 0, 'token', email_issuer
-        FROM shared_environment`;
-      for (const name of ["Alice", "Max"]) {
-        const { sessionId } = yield* z3.auth.issueMcpClientSession({
-          label: "Laptop",
-          access: "approval-required",
-          peerLink: true,
-          client: { deviceType: "bot" },
-        });
-        yield* z3.store.bindLinkSession(sessionId, {
-          memberId: idOf[name]!,
-          environmentId: EnvironmentId.make("laptop"),
-          label: "Laptop",
-          access: "approval-required",
-        });
-      }
-      const activeIn = ({ store }: typeof z3) =>
-        Effect.filter(["Alice", "Bob", "Kim", "Lee", "Max"], (name) => store.isActive(idOf[name]!));
-      expect(yield* activeIn(yield* makeCommons({ isPlain: true, database: sql }))).toEqual([
-        "Lee",
-        "Max",
-      ]);
+/** A commons with "Require a confirmed email" on, as the last server with it left it. */
+const makeRuledCommons = Effect.fnUntraced(function* () {
+  const commons = yield* makeCommons({ isPlain: true });
+  const { auth, multiplayer, sql } = commons;
+  const rays = yield* makeMemberKey();
+  const nats = yield* makeMemberKey();
+  for (const name of ["Bob", "Kim", "Lee"]) {
+    yield* multiplayer.run(owner, { type: "member.add", name });
+  }
+  const tokens = new Map<string, string>();
+  for (const [name, email, keys] of [
+    ["Nat", null, [nats.id]],
+    ["Pat", "pat@example.com", []],
+    ["Ray", null, [rays.id]],
+  ] as const) {
+    const { token = "" } = yield* multiplayer.run(owner, {
+      type: "member.invite",
+      name,
+      email: email === null ? null : asEmail(email),
+      keys,
+      link: name !== "Nat",
+    });
+    tokens.set(name, token);
+  }
+  const ids = Object.fromEntries(
+    (yield* sql<{ id: MemberId; name: string }>`SELECT id, name FROM shared_members`).map(
+      ({ id, name }) => [name, id],
+    ),
+  ) as Record<string, MemberId>;
+  // Everyone but Pat has joined, Ray with a link and both with a key.
+  yield* sql`UPDATE shared_grants SET state = 'active', invite_consumed_at = '2026-01-01'
+    WHERE member_id != ${ids.Pat}`;
+  yield* sql`INSERT INTO shared_thread_people (person_id, email, name, verified_issuer, verified_sub)
+    VALUES ('ida', 'ida@example.com', 'Ida', ${Z3_ISSUER}, '9')`;
+  yield* sql`INSERT INTO shared_thread_invites (invite_id, person_id, thread_id, created_at)
+    VALUES (${inviteId}, 'ida', 'thread:1', '')`;
+  const sessions = new Map<string, AuthSessionId>();
+  // What they had to bring stands in the way of handing them a session without it.
+  const required = yield* sql<{ id: string; email: string | null; key: number }>`
+    SELECT member_id AS id, require_email AS email, require_key AS key FROM shared_grants`;
+  yield* sql`UPDATE shared_grants SET require_email = NULL, require_key = 0`;
+  for (const [name, subject] of [
+    ...Object.entries(ids).map(([name, id]) => [name, MultiplayerStore.memberSubject(id)] as const),
+    ["Ida", invitedId("ida")] as const,
+  ]) {
+    if (name === "Pat") continue;
+    sessions.set(name, (yield* auth.issueSession({ subject })).sessionId);
+  }
+  for (const { id, email, key } of required) {
+    yield* sql`UPDATE shared_grants SET require_email = ${email}, require_key = ${key}
+      WHERE member_id = ${id}`;
+  }
+  const code = yield* auth.createPairingLink({ subject: MultiplayerStore.memberSubject(ids.Bob!) });
+  const leesCode = yield* auth.createPairingLink({
+    subject: MultiplayerStore.memberSubject(ids.Lee!),
+  });
+  yield* asBefore(sql);
+  yield* sql`UPDATE shared_environment SET email_issuer = ${Z3_ISSUER}`;
+  // Alice was taken off the list, Bob's three days are over, and Lee confirmed lately. Ray's email
+  // is known from nowhere else. Nobody ever heard of one of Kim's or Nat's.
+  for (const [name, until, refused] of [
+    ["Alice", 1e15, 1],
+    ["Bob", 0, null],
+    ["Lee", 1e15, null],
+    ["Ray", 0, null],
+  ] as const) {
+    yield* sql`INSERT INTO shared_email_checks (principal, email, until, refused_at, token, issuer)
+      VALUES (${MultiplayerStore.memberSubject(ids[name]!)}, ${`${name.toLowerCase()}@example.com`},
+        ${until}, ${refused}, 'token', ${Z3_ISSUER})`;
+  }
+  const whoIsIn = (of: Pick<typeof commons, "sessions">) =>
+    Effect.filter([...sessions.keys()], (name) =>
+      Effect.isSuccess(of.sessions.verifyActive(sessions.get(name)!)),
+    );
+  return { commons, sql, ids, tokens, rays, nats, code, leesCode, whoIsIn };
+});
 
-      const plan = yield* move(sql, { to: own });
-      expect(plan.people.filter(({ isShutOut }) => isShutOut).map(({ name }) => name)).toEqual([
-        "Alice",
-        "Bob",
-        "Kim",
-      ]);
-      // A link of someone who is out would tell its computer to link again, and not pause.
-      expect(plan).toMatchObject({ linksKept: 1, linksEnded: 1 });
-      const there = yield* makeCommons({ database: sql });
-      expect(yield* activeIn(there)).toEqual(["Lee", "Max"]);
-      there.service.account = { sub: "b", email: "bob@example.com", email_verified: true };
-      expect((yield* there.signInApp(makeDpopKey())).memberId).toBe(idOf.Bob);
-      expect(yield* activeIn(there)).toEqual(["Bob", "Lee", "Max"]);
+it.effect("whom the rule for confirmed emails kept out has one way back, and others stay in", () =>
+  Effect.gen(function* () {
+    const ruled = yield* makeRuledCommons();
+    const { sql, ids, tokens, rays, nats, code, leesCode, whoIsIn } = ruled;
+    const commons = yield* makeCommons({ isPlain: true, database: sql });
+    const { context, exchange, multiplayer, service, signIn } = commons;
+    expect(yield* whoIsIn(commons)).toEqual(["Owner", "Lee"]);
+    // Nobody ever refused Bob, so what he started goes on.
+    expect(yield* commons.store.isActive(ids.Bob!)).toBe(true);
+    expect(yield* commons.store.isActive(ids.Alice!)).toBe(false);
+    yield* Effect.flip(exchange(code.credential));
+    yield* exchange(leesCode.credential);
+    expect(
+      yield* sql`SELECT guest_links_ended_at IS NOT NULL AS ended, email_issuer FROM shared_environment`,
+    ).toEqual([{ ended: 1, email_issuer: null }]);
+    expect(yield* sql`SELECT 1 FROM sqlite_master WHERE name = 'shared_email_checks'`).toEqual([]);
 
-      yield* move(sql, { to: "z3" });
-      const back = yield* makeCommons({ isPlain: true, database: sql });
-      expect(back.store.emailIssuer()).toBeUndefined();
-      expect(yield* activeIn(back)).toEqual(["Bob", "Lee", "Max"]);
-      for (const name of ["Alice", "Kim"]) {
-        const link = yield* Effect.result(
-          back.multiplayer.run(owner, { type: "device.link", memberId: idOf[name]! }),
-        );
-        // Alice has her email, which the ordinary join link asks for. Kim has nothing to show.
-        expect(link._tag === "Success" && link.success.token).toBe(
-          name === "Alice" ? "z3m_auto" : false,
-        );
-      }
-      yield* move(sql, { emails: ["Kim=kim@example.com"] });
-      expect(
-        yield* back.multiplayer.run(owner, { type: "device.link", memberId: idOf.Kim! }),
-      ).toEqual({
-        token: "z3m_auto",
+    const key = makeDpopKey();
+    const join = (email: string, parts: SignInParts = {}) => {
+      service.account = { email, email_verified: true };
+      return signIn(key, parts);
+    };
+    // The link that Ray once used and the one that Pat never did are over. Their emails are not.
+    for (const name of ["Ray", "Pat"]) {
+      const inviteToken = tokens.get(name) ?? "";
+      expect(yield* join(`${name.toLowerCase()}@example.com`, { inviteToken })).toEqual({
+        reason: "link_invalid",
       });
-      expect(yield* activeIn(back)).toEqual(["Bob", "Lee", "Max"]);
-    }).pipe(Effect.scoped),
+    }
+    expect(yield* join("ray@example.com")).toEqual({ reason: "key_required" });
+    for (const [name, parts] of [
+      ["Alice", {}],
+      ["Bob", {}],
+      ["Pat", {}],
+      ["Ray", { prove: rays.proveTo(context) }],
+    ] as const) {
+      expect(yield* join(`${name.toLowerCase()}@example.com`, parts), name).toMatchObject({
+        memberId: ids[name],
+      });
+    }
+    // Without an email there is no way, neither by a key nor by a link from the owner.
+    const { challenge, enroll } = Context.get(context, Enrollment.Enrollment);
+    const { challengeToken, nonce } = yield* challenge();
+    const keyProof = yield* nats.proveTo(context)(nonce, key);
+    const proof = { thumbprint: key.thumbprint, consume: Effect.void };
+    yield* Effect.flip(enroll({ challengeToken, keyProof }, proof, new URL(origin)));
+    for (const name of ["Nat", "Kim"]) {
+      const memberId = ids[name]!;
+      yield* Effect.flip(multiplayer.run(owner, { type: "device.link", memberId }));
+    }
+    // Someone invited to a thread comes back the same way, and as nobody else.
+    const invitation = { inviteToken: threadInviteToken(inviteId) };
+    expect(yield* join("eve@example.com", invitation)).toEqual({ reason: "other_person" });
+    expect(yield* join("ida@example.com", invitation)).toMatchObject({
+      memberId: invitedId("ida"),
+      threadId: "thread:1",
+    });
+    expect(yield* join("ida@example.com")).toEqual({ reason: "not_invited" });
+
+    // The next start finds nothing to do, and the owner can still give Kim an email.
+    const again = yield* makeCommons({ isPlain: true, database: sql });
+    expect(yield* whoIsIn(again)).toEqual(["Owner", "Lee"]);
+    yield* move(sql, { emails: ["Kim=kim@example.com"] });
+    expect(yield* join("kim@example.com")).toMatchObject({ memberId: ids.Kim });
+  }).pipe(Effect.scoped),
+);
+
+it.effect("a start that fails halfway through that leaves everything as it was", () =>
+  Effect.gen(function* () {
+    const { commons: before, sql, whoIsIn } = yield* makeRuledCommons();
+    const wereIn = yield* whoIsIn(before);
+    const grants = sql`SELECT * FROM shared_grants`;
+    const old = yield* grants;
+    yield* sql`CREATE TRIGGER crash BEFORE UPDATE OF email_issuer ON shared_environment
+      BEGIN SELECT RAISE(ABORT, 'crash'); END`;
+    expect((yield* Effect.exit(makeCommons({ isPlain: true, database: sql })))._tag).toBe(
+      "Failure",
+    );
+    expect(yield* whoIsIn(before)).toEqual(wereIn);
+    expect(yield* grants).toEqual(old);
+    expect(yield* sql`SELECT 1 FROM shared_email_checks`).toHaveLength(4);
+    yield* sql`DROP TRIGGER crash`;
+    const commons = yield* makeCommons({ isPlain: true, database: sql });
+    expect(yield* whoIsIn(commons)).toEqual(["Owner", "Lee"]);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("closing a commons before its next start ends the rule first", () =>
+  Effect.gen(function* () {
+    const { sql, ids, rays, whoIsIn } = yield* makeRuledCommons();
+    const plan = yield* move(sql, {
+      to: own,
+      emails: ["owner=owner@example.com", "Kim=kim@example.com"],
+    });
+    expect(plan).toMatchObject({ hadEmailRule: true, wasClosed: false });
+    expect(plan.people.flatMap(({ name, isShutOut }) => (isShutOut ? [name] : []))).toEqual([
+      "Alice",
+      "Kim",
+      "Nat",
+      "Pat",
+    ]);
+    const commons = yield* makeCommons({ database: sql });
+    expect(yield* whoIsIn(commons)).toEqual([]);
+    const join = (name: string, parts?: SignInParts) => {
+      const email = `${name.toLowerCase()}@example.com`;
+      commons.service.account = { sub: name, email, email_verified: true };
+      return commons.signIn(makeDpopKey(), parts);
+    };
+    for (const name of ["Alice", "Bob", "Kim"]) {
+      expect(yield* join(name), name).toMatchObject({ memberId: ids[name] });
+    }
+    // A required key stays required, also there and for someone known.
+    for (const _ of [1, 2]) {
+      expect(yield* join("Ray")).toEqual({ reason: "key_required" });
+      expect(yield* join("Ray", { prove: rays.proveTo(commons.context) })).toMatchObject({
+        memberId: ids.Ray,
+      });
+    }
+  }).pipe(Effect.scoped),
+);
+
+it.effect("forgets once who people were at the service that the old settings named", () =>
+  Effect.gen(function* () {
+    const { sql } = yield* makeCommons({ isPlain: true });
+    const upgrade = upgradeSignIn(sql, { ...defaults, attester: issuer, namedAnother: true });
+    const subs = sql<{ sub: string | null }>`SELECT verified_sub AS sub FROM shared_thread_people`;
+    yield* sql`INSERT INTO shared_thread_people (person_id, email, name, verified_issuer, verified_sub)
+      VALUES ('ida', 'ida@example.com', 'Ida', ${issuer}, 'cloudflare id')`;
+    yield* asBefore(sql);
+    yield* MultiplayerStore.createTables(sql);
+    yield* upgrade;
+    expect(yield* subs).toEqual([{ sub: null }]);
+    yield* sql`UPDATE shared_thread_people SET verified_issuer = ${issuer}, verified_sub = 'any id'`;
+    yield* upgrade;
+    expect(yield* subs).toEqual([{ sub: "any id" }]);
+
+    // Someone's own environment records no service, and its old setting may be gone already.
+    yield* sql`CREATE TABLE shared_email_checks (principal TEXT PRIMARY KEY)`;
+    yield* sql`DELETE FROM shared_environment`;
+    yield* upgradeSignIn(sql, { ...defaults, attester: undefined, namedAnother: false });
+    expect(yield* subs).toEqual([{ sub: null }]);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("finds people by email once more after an older server signed them in", () =>
+  Effect.gen(function* () {
+    const commons = yield* makeCommons({ isPlain: true });
+    const { sql } = commons;
+    const key = makeDpopKey();
+    const device = yield* commons.signInApp(key);
+    yield* asBefore(sql);
+    yield* sql`UPDATE shared_grants SET verified_email_sub = 'cloudflare id'
+      WHERE member_id = ${device.memberId}`;
+    yield* sql`INSERT INTO shared_thread_people (person_id, email, name, verified_issuer, verified_sub)
+      VALUES ('ida', 'ida@example.com', 'Ida', ${Z3_ISSUER}, 'other id'),
+        ('uma', 'uma@example.com', 'Uma', ${Z3_ISSUER}, 'email:hash'),
+        ('max', 'max@example.com', 'Max', ${issuer}, 'an account elsewhere')`;
+    const next = yield* makeCommons({ isPlain: true, database: sql });
+    yield* next.sessions.verifyActive(device.sessionId);
+    expect(
+      yield* sql`SELECT verified_sub AS sub FROM shared_thread_people ORDER BY person_id`,
+    ).toEqual([{ sub: null }, { sub: "an account elsewhere" }, { sub: "email:hash" }]);
+    expect(yield* next.signIn(key)).toMatchObject({ memberId: device.memberId });
+  }).pipe(Effect.scoped),
+);
+
+it.effect("opening a closed commons and closing it again brings nothing back", () =>
+  Effect.gen(function* () {
+    const closed = yield* makeCommons();
+    const { sql } = closed;
+    const key = makeDpopKey();
+    const device = yield* closed.signInApp(key);
+    yield* move(sql, { to: { ...own, lasts: undefined } });
+    const opened = yield* makeCommons({ database: sql });
+    expect(opened.store.isClosed()).toBe(false);
+    yield* Effect.flip(opened.use(key, device.token.access_token));
+    // The account is the same one, so nobody is asked for an invited email again.
+    opened.service.account = { sub: "account-1", email: "a@new.example.com", email_verified: true };
+    const again = yield* opened.signInApp(key);
+    expect(again.memberId).toBe(device.memberId);
+    const { credential } = yield* opened.auth.issuePairingCredential();
+    const paired = yield* opened.exchange(credential);
+
+    yield* move(sql, { to: own, emails: ["Alice=a@new.example.com"] });
+    const last = yield* makeCommons({ database: sql });
+    yield* Effect.flip(last.use(key, again.token.access_token));
+    yield* Effect.flip(
+      last.auth.authenticateHttpRequest(requestWith("/api/x", bearer(paired.access_token))),
+    );
+  }).pipe(Effect.scoped),
 );
 
 it.effect("a corrected email lets a new account in as the same person, and ends the old one", () =>

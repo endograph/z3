@@ -1,4 +1,4 @@
-import { signInPrompt } from "@t3tools/client-runtime/email-rule";
+import { signInPrompt } from "@t3tools/client-runtime/own-sign-in";
 import {
   acceptMemberCallback,
   MemberDevice,
@@ -28,13 +28,11 @@ async function openAttestation(url: string) {
 
 export const deviceLayer = Layer.succeed(MemberDevice, {
   identity: memberIdentity,
-  // oxlint-disable-next-line t3code/no-untranslated-copy -- Fixed client product name sent to the external attester.
-  label: "Z3-Mobile",
   callback: SIGN_IN_CALLBACK,
   fetch: betaPass.fetch,
   ask: (service) => {
     const { title, detail, confirm: confirmText } = signInPrompt(service, m);
     return confirm({ title, message: detail, confirmText });
   },
-  attest: (url, challenge) => openMemberCallback(url, openAttestation, challenge),
+  attest: (url, attempt) => openMemberCallback(url, openAttestation, attempt),
 });

@@ -12,9 +12,9 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { MailCheckIcon, WifiOffIcon } from "lucide-react";
-import { CONFIRM_EMAIL, confirmByText, EMAIL_REFUSED } from "@t3tools/client-runtime/email-rule";
-import { ConfirmEmailButton, HeldButton, useConfirmEmailBy } from "../multiplayer/EmailRule";
+import { WifiOffIcon } from "lucide-react";
+import { SIGN_IN_OR_LINK_REQUIRED } from "@t3tools/client-runtime/own-sign-in";
+import { SignInAgainButton } from "../multiplayer/SignInAgain";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { environmentCatalog } from "../../connection/catalog";
 import { retryClerkLoad } from "../clerk/clerkLoadFailure";
@@ -88,7 +88,6 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
   const setEnvironmentEnabled = useAtomCommand(environmentCatalog.setEnabled, {
     reportFailure: false,
   });
-  const confirmEmailBy = useConfirmEmailBy(activeEnvironment?.environmentId ?? null);
   const activeEnvironmentConnectionPhase = activeEnvironment?.connection.phase ?? "available";
   const activeReconnectingEnvironmentId =
     activeEnvironmentConnectionPhase === "connecting" ||
@@ -206,7 +205,6 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
         unavailableConnection.phase === "reconnecting");
     const awaitingApproval = unavailableConnection?.awaitingApproval === true;
     const signInMissing = unavailableConnection?.signInMissing === true;
-    const emailRequired = unavailableConnection?.emailRequired === true;
     const signInRequired = unavailableConnection?.signInRequired === true;
     const suppressUnavailableBanner =
       environmentReconnecting &&
@@ -226,21 +224,21 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
           ? gt`${{ environment: activeEnvironmentUnavailableState.label }} is waiting to approve this device`
           : signInMissing
             ? gt`T3 Connect sign-in did not load`
-            : emailRequired
-              ? gt`${{ environment: activeEnvironmentUnavailableState.label }} asks you to confirm your email`
-              : signInRequired
-                ? gt`Your sign-in to ${{ environment: activeEnvironmentUnavailableState.label }} has ended`
-                : environmentReconnecting
-                  ? gt`${{ environment: activeEnvironmentUnavailableState.label }} is reconnecting`
-                  : gt`${{ environment: activeEnvironmentUnavailableState.label }} is offline`,
+            : signInRequired
+              ? gt`Your sign-in to ${{ environment: activeEnvironmentUnavailableState.label }} has ended`
+              : environmentReconnecting
+                ? gt`${{ environment: activeEnvironmentUnavailableState.label }} is reconnecting`
+                : gt`${{ environment: activeEnvironmentUnavailableState.label }} is offline`,
         description: awaitingApproval ? (
           (unavailableConnection.error ?? undefined)
         ) : signInMissing ? (
           gt`Reload to reconnect ${{ environment: activeEnvironmentUnavailableState.label }}.`
-        ) : emailRequired ? (
-          messages(EMAIL_REFUSED)
         ) : signInRequired ? (
-          gt`Sign in again to go on here. Nothing is lost.`
+          unavailableConnection.linksWork ? (
+            messages(SIGN_IN_OR_LINK_REQUIRED)
+          ) : (
+            gt`Sign in again to go on here. Nothing is lost.`
+          )
         ) : activeEnvironment ? (
           <ConnectionDiagnosisHeadline environment={activeEnvironment} />
         ) : undefined,
@@ -270,28 +268,11 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
                     : gt`Reconnect`}
               </Button>
             )}
-            <HeldButton
+            <SignInAgainButton
               environmentId={activeEnvironmentUnavailableState.environmentId}
               variant="ghost"
             />
           </>
-        ),
-      });
-    }
-    if (
-      confirmEmailBy !== undefined &&
-      activeEnvironment !== null &&
-      !activeEnvironmentUnavailable
-    ) {
-      items.push({
-        id: `confirm-email:${activeEnvironment.environmentId}`,
-        variant: "warning",
-        group: "environment",
-        icon: <MailCheckIcon />,
-        title: messages(CONFIRM_EMAIL),
-        description: confirmByText(confirmEmailBy, messages),
-        actions: (
-          <ConfirmEmailButton environmentId={activeEnvironment.environmentId} variant="ghost" />
         ),
       });
     }

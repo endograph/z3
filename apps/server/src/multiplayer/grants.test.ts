@@ -24,9 +24,8 @@ const db = Sqlite.layerMemory.pipe(
   Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 const key = "key:mldsa65:" + "A".repeat(64);
-const identity = { email: "a+b@co.com", iss: "https://auth.example.com", sub: "sam" };
+const account = { email: "a+b@co.com", issuer: "https://auth.example.com", subject: "sam" };
 const input = parseMemberGrant("Sam=email:A+B@co.com;" + key);
-const proof = { nonce: "nonce", exp: 300000 };
 it.effect("consumes an invite only once and enforces both factors on every subsequent device", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
@@ -35,14 +34,14 @@ it.effect("consumes an invite only once and enforces both factors on every subse
     yield* sql`INSERT INTO shared_members(id,name) VALUES(${id},'Sam')`;
     yield* addGrant(sql, id, input, "secret");
     const enroll = (additional: Partial<Parameters<typeof admit>[1]>) =>
-      sql.withTransaction(admit(sql, { ...proof, ...additional }));
-    expect(yield* Effect.flip(enroll({ key, identity }))).toMatchObject({
+      sql.withTransaction(admit(sql, additional));
+    expect(yield* Effect.flip(enroll({ key, account }))).toMatchObject({
       _tag: "AdmissionDenied",
     });
     expect(yield* Effect.flip(enroll({ key, token: "secret" }))).toMatchObject({
       required: "email",
     });
-    expect(yield* Effect.flip(enroll({ identity, token: "secret" }))).toMatchObject({
+    expect(yield* Effect.flip(enroll({ account, token: "secret" }))).toMatchObject({
       required: "key",
     });
     expect(yield* Effect.flip(authorizeDeviceLink(sql, id))).toMatchObject({
@@ -50,7 +49,7 @@ it.effect("consumes an invite only once and enforces both factors on every subse
     });
     const results = yield* Effect.forEach(
       ["a", "b"],
-      (nonce) => Effect.option(enroll({ key, identity, nonce, token: "secret" })),
+      () => Effect.option(enroll({ key, account, token: "secret" })),
       { concurrency: 2 },
     );
     expect(results.map((r) => r._tag).sort()).toEqual(["None", "Some"]);
@@ -58,26 +57,23 @@ it.effect("consumes an invite only once and enforces both factors on every subse
     yield* authorizeDeviceLink(sql, id);
     expect(yield* Effect.flip(enroll({ key }))).toMatchObject({ required: "email" });
     expect(
-      yield* Effect.flip(enroll({ key, identity: { ...identity, sub: "other" } })),
+      yield* Effect.flip(enroll({ key, account: { ...account, subject: "other" } })),
     ).toMatchObject({ _tag: "AdmissionDenied" });
-    expect((yield* enroll({ key, identity })).memberId).toBe(id);
+    expect((yield* enroll({ key, account })).memberId).toBe(id);
     // The owner moved to another sign-in service. Its word on the same email is theirs.
-    const moved = { ...identity, iss: "https://login.example.com" };
+    const moved = { ...account, issuer: "https://login.example.com" };
     const other = { ...moved, email: "b@co.com" };
-    expect(yield* Effect.flip(enroll({ key, nonce: "c", identity: other }))).toMatchObject({
+    expect(yield* Effect.flip(enroll({ key, account: other }))).toMatchObject({
       _tag: "AdmissionDenied",
     });
-    const next = { ...moved, sub: "42" };
-    expect((yield* enroll({ key, nonce: "c", identity: next })).memberId).toBe(id);
-    expect(yield* Effect.flip(enroll({ key, nonce: "d", identity: moved }))).toMatchObject({
+    const next = { ...moved, subject: "42" };
+    expect((yield* enroll({ key, account: next })).memberId).toBe(id);
+    expect(yield* Effect.flip(enroll({ key, account: moved }))).toMatchObject({
       _tag: "AdmissionDenied",
     });
-    expect((yield* enroll({ key, nonce: "d", identity })).memberId).toBe(id);
-    expect(yield* Effect.flip(enroll({ key, identity }))).toMatchObject({
-      _tag: "AdmissionDenied",
-    });
+    expect((yield* enroll({ key, account })).memberId).toBe(id);
     expect(yield* sql`SELECT verified_email,verified_email_sub,state FROM shared_grants`).toEqual([
-      { verified_email: identity.email, verified_email_sub: "sam", state: "active" },
+      { verified_email: account.email, verified_email_sub: "sam", state: "active" },
     ]);
   }).pipe(Effect.provide(db)),
 );
@@ -104,20 +100,18 @@ it.effect("rotates a lost invite without losing factors and retires a single key
     yield* addGrant(sql, id, { ...input, keys: [key, second] }, "old");
     expect(yield* Effect.isFailure(enrollmentLink(sql, id, false))).toBe(true);
     const token = (yield* enrollmentLink(sql, id, true))!.token;
-    const use = (token: string) =>
-      sql.withTransaction(admit(sql, { ...proof, token, key, identity }));
+    const use = (token: string) => sql.withTransaction(admit(sql, { token, key, account }));
     expect(yield* Effect.isFailure(use("old"))).toBe(true);
-    expect(
-      yield* Effect.flip(sql.withTransaction(admit(sql, { ...proof, token, key }))),
-    ).toMatchObject({ required: "email" });
+    expect(yield* Effect.flip(sql.withTransaction(admit(sql, { token, key })))).toMatchObject({
+      required: "email",
+    });
     yield* use(token);
     // Active members fall through to ordinary device pairing instead of repeating enrollment.
     expect(yield* enrollmentLink(sql, id, false)).toBeUndefined();
     const removed = yield* sql.withTransaction(revokeKey(sql, id, key));
     expect(yield* sql.withTransaction(revokeKey(sql, id, key))).toEqual(removed);
     expect(yield* Effect.isFailure(sql.withTransaction(revokeKey(sql, id, second)))).toBe(true);
-    const next = (key: string) =>
-      sql.withTransaction(admit(sql, { ...proof, nonce: "another", key, identity }));
+    const next = (key: string) => sql.withTransaction(admit(sql, { key, account }));
     expect(yield* Effect.isFailure(next(key))).toBe(true);
     expect((yield* next(second)).memberId).toBe(id);
   }).pipe(Effect.provide(db)),
@@ -141,7 +135,7 @@ it.effect("ties a pairing to the key behind it, so none outlives the key's remov
     const isRefused = (pairing: string, keyId?: string) => Effect.isFailure(bind(pairing, keyId));
 
     expect(yield* isRefused("pending", key)).toBe(true);
-    yield* sql.withTransaction(admit(sql, { ...proof, key }));
+    yield* sql.withTransaction(admit(sql, { key }));
     yield* bind("first", key);
     yield* bind("other", second);
     yield* bind("keyless");
@@ -186,26 +180,28 @@ it.effect("lets someone in who was invited twice with the same email", () =>
     const older = yield* add("2026-01 older");
     const newer = yield* add("2026-02 newer");
     const [phone, laptop] = ["B", "C"].map((char) => "key:es384:" + char.repeat(64));
-    let attempt = 0;
     const enroll = (additional: Partial<Parameters<typeof admit>[1]>) =>
-      sql.withTransaction(admit(sql, { ...proof, nonce: `nonce ${++attempt}`, ...additional }));
+      sql.withTransaction(admit(sql, additional));
 
-    expect((yield* enroll({ identity, key: phone })).memberId).toBe(older);
-    expect((yield* enroll({ identity, key: laptop })).memberId).toBe(older);
+    expect((yield* enroll({ account, key: phone })).memberId).toBe(older);
+    expect((yield* enroll({ account, key: laptop })).memberId).toBe(older);
     // An active one wins over one that is only older.
-    yield* sql`UPDATE shared_grants SET state='pending' WHERE member_id=${older}`;
+    yield* sql`UPDATE shared_grants SET state='pending',verified_email_issuer=NULL,verified_email_sub=NULL
+      WHERE member_id=${older}`;
     yield* sql`UPDATE shared_grants SET state='active' WHERE member_id=${newer}`;
-    expect((yield* enroll({ identity })).memberId).toBe(newer);
+    expect((yield* enroll({ account })).memberId).toBe(newer);
 
     // Neither takes another account with that email, and a key two people list names neither.
-    yield* sql`UPDATE shared_grants SET verified_email_issuer=${identity.iss},verified_email_sub='sam'`;
-    expect(yield* Effect.isFailure(enroll({ identity: { ...identity, sub: "other" } }))).toBe(true);
+    yield* sql`UPDATE shared_grants SET verified_email_issuer=${account.issuer},verified_email_sub='sam'`;
+    expect(yield* Effect.isFailure(enroll({ account: { ...account, subject: "other" } }))).toBe(
+      true,
+    );
     for (const name of ["kim", "lee"]) {
       const id = MemberId.make(name);
       yield* sql`INSERT INTO shared_members(id,name) VALUES(${id},${name})`;
       yield* addGrant(sql, id, { name, email: null, keys: [key] });
     }
     expect(yield* Effect.isFailure(enroll({ key }))).toBe(true);
-    expect(yield* Effect.isFailure(enroll({ key, identity }))).toBe(true);
+    expect(yield* Effect.isFailure(enroll({ key, account }))).toBe(true);
   }).pipe(Effect.provide(db)),
 );

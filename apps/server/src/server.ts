@@ -234,7 +234,6 @@ import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import * as EnvironmentAuthPolicy from "./auth/EnvironmentAuthPolicy.ts";
 import * as CloudHttp from "./cloud/http.ts";
 import * as CommonsSignIn from "./multiplayer/CommonsSignIn.ts";
-import * as EmailChecks from "./multiplayer/EmailChecks.ts";
 import * as MemberLinks from "./multiplayer/MemberLinks.ts";
 import * as Multiplayer from "./multiplayer/Multiplayer.ts";
 import * as Enrollment from "./multiplayer/Enrollment.ts";
@@ -1023,16 +1022,10 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   Layer.provideMerge(CodexManagedTokenBroker.layer),
   Layer.provideMerge(layerServerEnvironment),
   Layer.provideMerge(
-    // Around `EmailChecks`, so whoever did not sign in is refused first. Only one of the two ever does
-    // anything: see `MultiplayerStore.ownSignIn` and `emailIssuer`.
     CommonsSignIn.layer.pipe(
       Layer.provide(MultiplayerStore.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
+      Layer.provide(ServerEnvironment.layerIdentity),
       Layer.provide(ManagedPolicy.layer),
-    ),
-  ),
-  Layer.provideMerge(
-    EmailChecks.layer.pipe(
-      Layer.provide(MultiplayerStore.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
     ),
   ),
   Layer.provideMerge(layerAuth),

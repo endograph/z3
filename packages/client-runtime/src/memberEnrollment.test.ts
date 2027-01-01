@@ -1,6 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { MemberEnrollRequest } from "@t3tools/contracts/multiplayer";
+import { MemberKeyProof } from "@t3tools/contracts/multiplayer";
 import { verifyMemberChallenge } from "@t3tools/shared/memberIdentity";
 import { COMMONS_SIGN_IN_CODE } from "@t3tools/shared/remote";
 import * as Cause from "effect/Cause";
@@ -9,7 +8,6 @@ import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import {
   acceptMemberCallback,
-  confirmMemberEmail,
   enrollMember,
   openMemberCallback,
   readSignInReturn,
@@ -18,357 +16,87 @@ import {
   type MemberDevice,
 } from "./memberEnrollment.ts";
 
-const decodeRequest = Schema.decodeUnknownSync(MemberEnrollRequest);
+const origin = "https://work.example.com";
+const START = "/api/auth/member/sign-in/start";
+const FINISH = "/api/auth/member/sign-in/finish";
+const ENROLL = "/api/auth/member/enroll";
+const LINK = `z3e_${"a".repeat(43)}`;
+const OPEN_LINK = `z3i_${"a".repeat(43)}`;
+const INVITATION = `z3t_${"a".repeat(43)}`;
+const ENROLLED = { pairingCredential: "credential", memberId: "sam", memberName: "Sam" };
+const refuse = (body: object) => Response.json(body, { status: 403 });
+const needsEmail = () => refuse({ reason: "additional_factor_required", required: "email" });
 
-it.effect(
-  "uses one persistent identity across the key and email steps and refuses unrelated callbacks",
-  () =>
-    Effect.gen(function* () {
-      let seed: string | undefined;
-      const storage = {
-        read: async () => seed,
-        write: async (_: string, value: string) => {
-          seed = value;
-        },
-        random: () => crypto.getRandomValues(new Uint8Array(32)),
-      };
-      const first = yield* Effect.promise(secureMemberIdentity(storage));
-      const identity = secureMemberIdentity(storage);
-      const origin = "https://work.example.com";
-      const binding = { environmentId: "work", nonce: "nonce", dpopJkt: "transport" };
-      const requestOf = (claims: object) =>
-        ["{}", JSON.stringify(claims), "signature"]
-          .map((part) => Buffer.from(part).toString("base64url"))
-          .join(".");
-      const own = { envId: "work", nonce: "nonce", callback: "z3://attest", jkt: "transport" };
-      let attesterUrl = "https://auth.example.com/attest";
-      let attesterRequest = requestOf(own);
-      const observed: string[] = [];
-      const asked: unknown[] = [];
-      const device: MemberDevice["Service"] = {
-        label: "Mobile",
-        callback: "z3://attest",
-        identity,
-        ask: async (service) => {
-          asked.push(service);
-          return true;
-        },
-        attest: async (url) => {
-          expect(new URL(url).searchParams.get("req")).toBe(attesterRequest);
-          return "z3://attest#nonce=nonce&emailJwt=attestation";
-        },
-        fetch: async (url, init) => {
-          const request = new Request(url, init);
-          if (request.url === origin + "/api/auth/member/challenge") {
-            expect(await request.json()).toEqual({
-              callback: "z3://attest",
-              device: "Mobile",
-              dpopJkt: binding.dpopJkt,
-            });
-            return Response.json({
-              ...binding,
-              methods: ["key", "email"],
-              keyAlgorithms: ["mldsa65"],
-              challengeToken: "signed",
-              attesterUrl,
-              attesterName: `\u202e Example\n Co\u200b ${"!".repeat(100)}`,
-              attesterRequest,
-            });
-          }
-          expect(request.headers.get("DPoP")).toBe("proof");
-          const body = decodeRequest(await request.json());
-          observed.push(await verifyMemberChallenge(body.keyProof!, binding));
-          return body.emailJwt === "attestation"
-            ? Response.json({ pairingCredential: "credential", memberId: "sam", memberName: "Sam" })
-            : Response.json(
-                { reason: "additional_factor_required", required: "email" },
-                { status: 403 },
-              );
-        },
-      };
-      const input = {
-        baseUrl: origin,
-        code: "z3m_key",
-        device,
-        signer: {
-          thumbprint: Effect.succeed(binding.dpopJkt),
-          createProof: () => Effect.succeed("proof"),
-        },
-      };
-      expect((yield* enrollMember(input)).pairingCredential).toBe("credential");
-      expect(observed).toEqual([first.id, first.id]);
-      // The name is the environment's word, so the host comes with it and nothing in it can hide.
-      expect(asked).toEqual([{ name: `Example Co ${"!".repeat(49)}`, host: "auth.example.com" }]);
-      const back = yield* Effect.exit(
-        enrollMember({
-          ...input,
-          code: "z3m_email",
-          device: {
-            ...device,
-            ask: async () => false,
-            attest: async () => expect.unreachable("The browser opened"),
-          },
-        }),
-      );
-      expect(back._tag === "Failure" && Cause.hasInterruptsOnly(back.cause)).toBe(true);
-      // Nobody is even asked for a request made for another environment or device, or for an
-      // address that is no sign-in service's.
-      const unasked = enrollMember({
-        ...input,
-        code: "z3m_email",
-        device: { ...device, ask: async () => expect.unreachable("The person was asked") },
-      });
-      for (const foreign of [
-        { envId: "other" },
-        { nonce: "other" },
-        { callback: "https://work.example.com/pair" },
-        { jkt: "other" },
-      ]) {
-        attesterRequest = requestOf({ ...own, ...foreign });
-        expect(yield* Effect.flip(unasked)).toMatchObject({ _tag: "MemberEnrollmentError" });
-      }
-      attesterRequest = "not a request";
-      expect(yield* Effect.flip(unasked)).toMatchObject({ _tag: "MemberEnrollmentError" });
-      attesterRequest = requestOf(own);
-      for (const url of ["https://[", "https://good.example@auth.example.com/attest"]) {
-        attesterUrl = url;
-        expect(yield* Effect.flip(unasked)).toMatchObject({ _tag: "MemberEnrollmentError" });
-      }
-      attesterUrl = "https://auth.example.com/attest";
-      expect(yield* Effect.isFailure(enrollMember({ ...input, environmentId: "other" }))).toBe(
-        true,
-      );
-      expect(
-        yield* Effect.isFailure(
-          enrollMember({
-            ...input,
-            code: "z3m_email",
-            device: {
-              ...device,
-              attest: async () => "z3://attest#nonce=other&emailJwt=attestation",
-            },
-          }),
-        ),
-      ).toBe(true);
-      expect(observed).toHaveLength(2);
-
-      const code = `z3t_${"a".repeat(43)}`;
-      const sent: unknown[] = [];
-      const invited = yield* enrollMember({
-        ...input,
-        code,
-        device: {
-          ...device,
-          fetch: async (url, init) => {
-            if (String(url).endsWith("/challenge")) return device.fetch(url, init);
-            sent.push(await new Request(url, init).json());
-            return Response.json({
-              pairingCredential: "credential",
-              memberId: "invited:sam",
-              memberName: "Sam",
-              threadId: "thread",
-            });
-          },
-        },
-      });
-      expect(invited.threadId).toBe("thread");
-      // Email only, and never sent without it.
-      expect(sent).toEqual([
-        { challengeToken: "signed", inviteToken: code, emailJwt: "attestation" },
-      ]);
-
-      const confirmed: Request[] = [];
-      const confirm = {
-        ...input,
-        device: {
-          ...device,
-          fetch: async (url: RequestInfo | URL, init?: RequestInit) => {
-            if (String(url).endsWith("/challenge")) return device.fetch(url, init);
-            confirmed.push(new Request(url, init));
-            return Response.json({});
-          },
-        },
-      };
-      yield* confirmMemberEmail(confirm);
-      yield* confirmMemberEmail({
-        ...confirm,
-        authorize: () => Effect.succeed({ authorization: "DPoP token" }),
-      });
-      // A page has its cookie and proves its key. An app has its token, and sends no cookie.
-      expect(
-        confirmed.map(({ url, credentials, headers }) => [
-          url,
-          credentials,
-          headers.get("DPoP") ?? headers.get("authorization"),
-        ]),
-      ).toEqual([
-        [origin + "/api/auth/member/confirm", "same-origin", "proof"],
-        [origin + "/api/auth/member/confirm", "omit", "DPoP token"],
-      ]);
-      expect(yield* Effect.promise(() => confirmed[0]!.json())).toEqual({
-        challengeToken: "signed",
-        emailJwt: "attestation",
-      });
-    }),
-);
-
-it.effect(
-  "another app learns that a commons does not know it, instead of a failed invitation",
-  () =>
-    Effect.gen(function* () {
-      const fetched: string[] = [];
-      const attempt = (callback: string, code: string) =>
-        Effect.flip(
-          enrollMember({
-            baseUrl: "https://work.example.com",
-            code,
-            signer: {
-              thumbprint: Effect.succeed("transport"),
-              createProof: () => Effect.succeed("proof"),
-            },
-            device: {
-              label: "Desktop",
-              callback,
-              identity: secureMemberIdentity({
-                read: async () => Buffer.alloc(32, 1).toString("base64url"),
-                write: async () => {},
-                random: () => new Uint8Array(32),
-              }),
-              ask: async () => expect.unreachable("The person was asked"),
-              attest: async () => expect.unreachable("The browser opened"),
-              fetch: async (url) => {
-                fetched.push(String(url));
-                return String(url).endsWith("/challenge")
-                  ? Response.json({
-                      environmentId: "work",
-                      nonce: "nonce",
-                      methods: ["key"],
-                      keyAlgorithms: ["mldsa65"],
-                      challengeToken: "signed",
-                      attesterUrl: "https://auth.example.com/attest",
-                    })
-                  : Response.json({ reason: "denied" }, { status: 403 });
-              },
-            },
-          }),
-        );
-      for (const code of [`z3t_${"a".repeat(43)}`, "z3m_email", COMMONS_SIGN_IN_CODE]) {
-        expect((yield* attempt("acme-desk://attest", code)).reason, code).toBe("app_not_accepted");
-        expect((yield* attempt("z3://attest", code)).reason, code).toBeUndefined();
-      }
-      // Refused for another reason than the email.
-      expect(
-        (yield* attempt("acme-desk://attest", `z3i_${"a".repeat(43)}`)).reason,
-      ).toBeUndefined();
-      expect(fetched).not.toHaveLength(0);
-    }),
-);
-
-it("takes a finished sign-in only at this app's own address", () => {
-  expect(acceptMemberCallback("z3://attest#nonce=a")).toBe(true);
-  for (const url of [
-    "acme-desk://attest#nonce=a",
-    "t3code://attest#nonce=a",
-    "z3://attest/x#nonce=a",
-    "https://attest#nonce=a",
-  ])
-    expect(acceptMemberCallback(url), url).toBe(false);
+const identity = secureMemberIdentity({
+  read: async () => Buffer.alloc(32, 1).toString("base64url"),
+  write: async () => {},
+  random: () => new Uint8Array(32),
 });
 
-it("leaves a sign-in waiting for its own return, whatever else comes back", async () => {
-  const attempt: SignInAttempt = {
-    state: "own",
-    jkt: "transport",
-    environmentId: "work",
-    origin: "https://work.example.com",
-    callback: "z3://attest",
-    expiresAtEpochMs: 300_000,
-  };
-  const challenge = {
-    environmentId: EnvironmentId.make("work"),
-    nonce: "own",
-    methods: [],
-    keyAlgorithms: [],
-    challengeToken: "signed",
-  };
-  const settled: string[] = [];
-  const wait = (name: string, pending: Parameters<typeof openMemberCallback>[2]) =>
-    openMemberCallback("https://id.example.com", () => {}, pending).then((url) => {
-      settled.push(name);
-      return url;
-    });
-  const signIn = wait("sign-in", attempt);
-  const email = wait("email", challenge);
-  for (const url of [
-    "z3://attest",
-    "Z3://ATTEST#code=a&state=own&key=transport",
-    "z3://attest?code=a&state=own&key=transport",
-    "z3://attest#code=a&state=own",
-    "z3://attest#code=a&state=own&key=other",
-    "z3://attest#state=own&key=transport",
-    "z3://attest#nonce=own",
-    "z3://attest#nonce=own&state=own&emailJwt=a",
-    "z3://attest#nonce=other&emailJwt=a",
-    "z3://attest#%",
-  ])
-    expect(acceptMemberCallback(url), url).toBe(true);
-  await Promise.resolve();
-  expect(settled).toEqual([]);
-  acceptMemberCallback("z3://attest#nonce=own&emailJwt=a");
-  expect(await email).toBe("z3://attest#nonce=own&emailJwt=a");
-  expect(settled).toEqual(["email"]);
-  acceptMemberCallback("z3://attest#code=a&state=own&key=transport");
-  expect(await signIn).toBe("z3://attest#code=a&state=own&key=transport");
-});
-
-const ownService = (overrides: {
-  readonly callback?: string;
-  readonly url?: string;
-  readonly refusal?: string;
-  readonly attest?: (attempt: SignInAttempt) => Promise<string>;
-  readonly ask?: MemberDevice["Service"]["ask"];
-}) => {
-  const origin = "https://work.example.com";
+/** A commons and the browser someone signs in with, as far as an app sees them. */
+const commons = (
+  options: {
+    readonly callback?: string;
+    readonly challenge?: object;
+    readonly start?: () => Response;
+    readonly enroll?: () => Response;
+    readonly finish?: (attempt: number) => Response;
+    readonly attest?: (attempt: SignInAttempt) => Promise<string>;
+    readonly ask?: MemberDevice["Service"]["ask"];
+  } = {},
+) => {
   const sent: Array<{
     readonly path: string;
-    readonly body: unknown;
+    readonly body: Record<string, unknown>;
     readonly proof: string | null;
   }> = [];
   const opened: string[] = [];
+  const asked: unknown[] = [];
+  const count = (path: string) => sent.filter((request) => request.path === path).length;
   const device: MemberDevice["Service"] = {
-    label: "Mobile",
-    callback: overrides.callback ?? "z3://attest",
-    identity: async () => expect.unreachable("A lasting key was used"),
-    ask: overrides.ask ?? (async () => true),
+    callback: options.callback ?? "z3://attest",
+    identity,
+    ask:
+      options.ask ??
+      (async (service) => {
+        asked.push(service);
+        return true;
+      }),
     attest: async (url, attempt) => {
       opened.push(url);
-      if (!("state" in attempt)) return expect.unreachable("This is no email sign-in");
       return (
-        overrides.attest ??
+        options.attest ??
         (async ({ callback, state, jkt }) => `${callback}#code=a%2Bcode&state=${state}&key=${jkt}`)
       )(attempt);
     },
     fetch: async (url, init) => {
       const request = new Request(url, init);
       const path = request.url.slice(origin.length);
-      if (path === "/api/auth/member/challenge")
+      const body = await request.json();
+      if (path === "/api/auth/member/challenge") {
         return Response.json({
           environmentId: "work",
           nonce: "nonce",
-          methods: [],
-          keyAlgorithms: [],
+          methods: ["key", "email"],
+          keyAlgorithms: ["mldsa65"],
           challengeToken: "signed",
-          ownSignIn: true,
+          ...options.challenge,
         });
-      sent.push({ path, body: await request.json(), proof: request.headers.get("DPoP") });
-      if (path === "/api/auth/member/sign-in/start")
-        return Response.json({
-          url: overrides.url ?? "https://id.example.com/authorize?x=1",
-          state: "own-state",
-        });
-      return overrides.refusal === undefined
-        ? Response.json({ pairingCredential: "credential", memberId: "sam", memberName: "Sam" })
-        : Response.json({ reason: overrides.refusal }, { status: 403 });
+      }
+      sent.push({ path, body, proof: request.headers.get("DPoP") });
+      if (path === START) {
+        const number = count(START);
+        return (
+          options.start?.() ??
+          Response.json({
+            url: "https://id.example.com/authorize?x=1",
+            state: `state-${number}`,
+            attempt: `attempt-${number}`,
+          })
+        );
+      }
+      if (path === ENROLL) return options.enroll?.() ?? refuse({ reason: "invalid" });
+      return options.finish?.(count(FINISH)) ?? Response.json(ENROLLED);
     },
   };
   const input = {
@@ -381,56 +109,221 @@ const ownService = (overrides: {
       createProof: ({ url }: { readonly url: string }) => Effect.succeed(`proof for ${url}`),
     },
   };
-  return { input, sent, opened, origin };
+  const paths = () => sent.map(({ path }) => path.slice(path.lastIndexOf("/") + 1));
+  return { input, sent, opened, asked, paths };
 };
 
-it.effect("signs in at the service of a commons's owner and hands its answer only to that", () =>
+const decodeProof = Schema.decodeUnknownSync(MemberKeyProof);
+/** Who signed a request, for the nonce it had to sign. */
+const signerOf = (body: Record<string, unknown> | undefined, nonce: string) => {
+  const keyProof = decodeProof(body?.keyProof);
+  return verifyMemberChallenge(keyProof, {
+    environmentId: "work",
+    nonce,
+    dpopJkt: "transport",
+  });
+};
+
+it.effect("lets a key or an open link in without the browser", () =>
   Effect.gen(function* () {
-    const asked: unknown[] = [];
-    const { input, sent, opened, origin } = ownService({
-      ask: async (service) => {
-        asked.push(service);
-        return true;
-      },
-    });
-    expect((yield* enrollMember(input)).pairingCredential).toBe("credential");
-    expect(asked).toEqual([{ name: "", host: "id.example.com", commons: "work.example.com" }]);
-    expect(opened).toEqual(["https://id.example.com/authorize?x=1"]);
-    const start = "/api/auth/member/sign-in/start";
-    const finish = "/api/auth/member/sign-in/finish";
-    expect(sent).toEqual([
-      { path: start, body: { callback: "z3://attest" }, proof: `proof for ${origin}${start}` },
-      {
-        path: finish,
-        body: { code: "a+code", state: "own-state" },
-        proof: `proof for ${origin}${finish}`,
-      },
-    ]);
+    const own = yield* Effect.promise(identity);
+    for (const code of [COMMONS_SIGN_IN_CODE, "z3m_key", OPEN_LINK]) {
+      const { input, sent, paths } = commons({ enroll: () => Response.json(ENROLLED) });
+      expect((yield* enrollMember({ ...input, code })).pairingCredential).toBe("credential");
+      expect(paths(), code).toEqual(["enroll"]);
+      expect(sent[0]?.body.inviteToken).toBe(code === OPEN_LINK ? OPEN_LINK : undefined);
+      expect(yield* Effect.promise(() => signerOf(sent[0]?.body, "nonce"))).toBe(own.id);
+    }
+    const plain = commons({ enroll: () => Response.json(ENROLLED) });
+    const unsigned = { ...plain.input, signer: undefined, code: OPEN_LINK };
+    expect((yield* Effect.flip(enrollMember(unsigned))).reason).toBe("wrong_address");
+    const elsewhere = { ...plain.input, environmentId: "other" };
+    expect((yield* Effect.flip(enrollMember(elsewhere))).reason).toBeUndefined();
+    expect(plain.sent).toEqual([]);
   }),
 );
 
+it.effect("takes a link and the key along when its person has to sign in with an email", () =>
+  Effect.gen(function* () {
+    const own = yield* Effect.promise(identity);
+    const { input, sent, asked, opened } = commons({ enroll: needsEmail });
+    expect((yield* enrollMember({ ...input, code: LINK })).pairingCredential).toBe("credential");
+    expect(asked).toEqual([
+      { host: "id.example.com", commons: "work.example.com", isAgain: false },
+    ]);
+    expect(opened).toEqual(["https://id.example.com/authorize?x=1"]);
+    expect(sent.map(({ path, proof }) => [path, proof])).toEqual(
+      [ENROLL, START, FINISH].map((path) => [path, `proof for ${origin}${path}`]),
+    );
+    expect(sent[1]?.body).toEqual({ callback: "z3://attest" });
+    expect(sent[2]?.body).toMatchObject({
+      code: "a+code",
+      state: "state-1",
+      inviteToken: LINK,
+    });
+    expect(yield* Effect.promise(() => signerOf(sent[2]?.body, "attempt-1"))).toBe(own.id);
+
+    // A recorded key whose person needs an email too. The internal code stays here.
+    const keyed = commons({ enroll: needsEmail });
+    yield* enrollMember(keyed.input);
+    expect(keyed.sent[2]?.body.inviteToken).toBeUndefined();
+    expect(yield* Effect.promise(() => signerOf(keyed.sent[2]?.body, "attempt-1"))).toBe(own.id);
+  }),
+);
+
+it.effect("signs in by email alone where the key is unknown or an invitation is for a thread", () =>
+  Effect.gen(function* () {
+    const unknown = commons();
+    yield* enrollMember(unknown.input);
+    expect(unknown.paths()).toEqual(["enroll", "start", "finish"]);
+    expect(unknown.sent[2]?.body).toEqual({ code: "a+code", state: "state-1" });
+
+    const invited = commons({
+      challenge: { methods: ["email"] },
+      finish: () => Response.json({ ...ENROLLED, threadId: "thread" }),
+    });
+    const result = yield* enrollMember({ ...invited.input, code: INVITATION });
+    expect(result.threadId).toBe("thread");
+    expect(invited.paths()).toEqual(["start", "finish"]);
+    expect(invited.sent[1]?.body).toEqual({
+      code: "a+code",
+      state: "state-1",
+      inviteToken: INVITATION,
+    });
+
+    // Where it is the only way in, the account says who someone is, whatever link they have.
+    for (const code of [COMMONS_SIGN_IN_CODE, LINK, INVITATION]) {
+      const closed = commons({ challenge: { ownSignIn: true } });
+      yield* enrollMember({ ...closed.input, code });
+      expect(closed.sent[1]?.body, code).toEqual({ code: "a+code", state: "state-1" });
+    }
+  }),
+);
+
+it.effect("asks for a second sign-in where the key turns out to be needed, and only then", () =>
+  Effect.gen(function* () {
+    const keyRequired = () => refuse({ reason: "key_required" });
+    const closed = commons({
+      challenge: { ownSignIn: true },
+      finish: (attempt) => (attempt === 1 ? keyRequired() : Response.json(ENROLLED)),
+    });
+    yield* enrollMember(closed.input);
+    expect(closed.paths()).toEqual(["start", "finish", "start", "finish"]);
+    expect(closed.asked).toMatchObject([{ isAgain: false }, { isAgain: true }]);
+    expect(closed.sent[1]?.body.keyProof).toBeUndefined();
+    const own = yield* Effect.promise(identity);
+    expect(yield* Effect.promise(() => signerOf(closed.sent[3]?.body, "attempt-2"))).toBe(own.id);
+
+    const without = commons({ challenge: { ownSignIn: true }, finish: keyRequired });
+    expect((yield* Effect.flip(enrollMember(without.input))).reason).toBe("key_required");
+    expect(without.paths()).toEqual(["start", "finish", "start", "finish"]);
+    // The commons has just said that it does not know the key.
+    const unknown = commons({ finish: keyRequired });
+    expect((yield* Effect.flip(enrollMember(unknown.input))).reason).toBe("key_required");
+    expect(unknown.paths()).toEqual(["enroll", "start", "finish"]);
+  }),
+);
+
+it.effect("says plainly what an older server or one without a service cannot do", () =>
+  Effect.gen(function* () {
+    const older = {
+      "has no such path": () => new Response("Not Found", { status: 404 }),
+      "names no attempt": () =>
+        Response.json({ url: "https://id.example.com/authorize", state: "state" }),
+    };
+    for (const [what, start] of Object.entries(older)) {
+      for (const code of [COMMONS_SIGN_IN_CODE, LINK, INVITATION]) {
+        const { input, opened } = commons({ enroll: needsEmail, start });
+        expect((yield* Effect.flip(enrollMember({ ...input, code }))).reason, what).toBe(
+          "outdated",
+        );
+        expect(opened).toEqual([]);
+      }
+      const keyed = commons({ enroll: () => Response.json(ENROLLED), start });
+      expect((yield* enrollMember(keyed.input)).memberId).toBe("sam");
+    }
+    for (const code of [LINK, INVITATION]) {
+      const { input } = commons({ challenge: { methods: ["key"] }, enroll: needsEmail });
+      expect((yield* Effect.flip(enrollMember({ ...input, code }))).reason).toBe("no_service");
+    }
+    // A link that has ended never gets as far as an email.
+    const ended = commons();
+    expect((yield* Effect.flip(enrollMember({ ...ended.input, code: LINK }))).reason).toBe(
+      "link_invalid",
+    );
+    expect(ended.paths()).toEqual(["enroll"]);
+  }),
+);
+
+it("takes a finished sign-in only at this app's own address", () => {
+  expect(acceptMemberCallback("z3://attest#state=a")).toBe(true);
+  // From a browser that was still open when the app was updated.
+  expect(acceptMemberCallback("z3://attest#nonce=a&emailJwt=b")).toBe(true);
+  for (const url of [
+    "acme-desk://attest#state=a",
+    "t3code://attest#state=a",
+    "z3://attest/x#state=a",
+    "https://attest#state=a",
+  ])
+    expect(acceptMemberCallback(url), url).toBe(false);
+});
+
+const waitingAttempt: SignInAttempt = {
+  state: "own",
+  attempt: "attempt",
+  jkt: "transport",
+  environmentId: "work",
+  origin,
+  callback: "z3://attest",
+  expiresAtEpochMs: 300_000,
+};
+
+it("leaves a sign-in waiting for its own return, whatever else comes back", async () => {
+  const settled: string[] = [];
+  const signIn = openMemberCallback("https://id.example.com", () => {}, waitingAttempt).then(
+    (url) => {
+      settled.push(url);
+      return url;
+    },
+  );
+  for (const url of [
+    "z3://attest",
+    "Z3://ATTEST#code=a&state=own&key=transport",
+    "z3://attest?code=a&state=own&key=transport",
+    "z3://attest#code=a&state=own",
+    "z3://attest#code=a&state=own&key=other",
+    "z3://attest#state=own&key=transport",
+    "z3://attest#nonce=own&emailJwt=a",
+    "z3://attest#%",
+  ])
+    expect(acceptMemberCallback(url), url).toBe(true);
+  await Promise.resolve();
+  expect(settled).toEqual([]);
+  acceptMemberCallback("z3://attest#code=a&state=own&key=transport");
+  expect(await signIn).toBe("z3://attest#code=a&state=own&key=transport");
+});
+
 it.effect("sends nothing on when a sign-in did not come back as it should", () =>
   Effect.gen(function* () {
-    const reasonOf = Effect.fnUntraced(function* (overrides: Parameters<typeof ownService>[0]) {
-      const { input, sent } = ownService(overrides);
+    const reasonOf = Effect.fnUntraced(function* (options: Parameters<typeof commons>[0]) {
+      const { input, sent } = commons(options);
       const { reason } = yield* Effect.flip(enrollMember(input));
-      return [reason, sent.filter(({ path }) => path.endsWith("/finish")).length];
+      return [reason, sent.filter(({ path }) => path === FINISH).length];
     });
     const back = (hash: string) => ({
       attest: async ({ callback }: SignInAttempt) => `${callback}#${hash}`,
     });
-    const own = "state=own-state&key=transport";
+    const own = "state=state-1&key=transport";
     for (const hash of [
       "code=a&state=other&key=transport",
       "code=a&key=transport",
       "code=a",
       `code=a&${own}&state=other`,
       // Started with someone else's key, or by a server that does not say whose.
-      "code=a&state=own-state&key=other",
-      "code=a&state=own-state",
+      "code=a&state=state-1&key=other",
+      "code=a&state=state-1",
       `code=a&${own}&key=other`,
-      "error=access_denied&state=own-state&key=other",
-      `code=a&${own}&emailJwt=x`,
+      "error=access_denied&state=state-1&key=other",
     ])
       expect(yield* reasonOf(back(hash)), hash).toEqual(["not_finished", 0]);
     expect(yield* reasonOf(back(`error=access_denied&${own}`))).toEqual(["declined", 0]);
@@ -443,9 +336,25 @@ it.effect("sends nothing on when a sign-in did not come back as it should", () =
       "not_finished",
       0,
     ]);
-    for (const reason of ["not_invited", "email_missing", "email_unverified", "expired"])
-      expect(yield* reasonOf({ refusal: reason })).toEqual([reason, 1]);
-    expect(yield* reasonOf({ refusal: "something new" })).toEqual(["unavailable", 1]);
+    for (const reason of [
+      "not_invited",
+      "link_invalid",
+      "other_person",
+      "email_missing",
+      "email_unverified",
+      "expired",
+    ])
+      expect(yield* reasonOf({ finish: () => refuse({ reason }) })).toEqual([reason, 1]);
+    expect(yield* reasonOf({ finish: () => refuse({ reason: "something new" }) })).toEqual([
+      "unavailable",
+      1,
+    ]);
+    const { input } = commons({
+      ask: async () => false,
+      attest: async () => expect.unreachable("The browser opened"),
+    });
+    const exit = yield* Effect.exit(enrollMember(input));
+    expect(exit._tag === "Failure" && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
   }),
 );
 
@@ -457,54 +366,48 @@ it.effect("opens only a web address over https, and only from the commons's own 
       "javascript:alert(1)",
       "https://good.example@id.example.com/authorize",
       "z3://attest",
+      `https://id.example.com/?x=${"a".repeat(8192)}`,
     ]) {
-      const { input, opened } = ownService({
-        url,
+      const { input, opened } = commons({
+        start: () => Response.json({ url, state: "state", attempt: "attempt" }),
         ask: async () => expect.unreachable("The person was asked"),
       });
       expect((yield* Effect.flip(enrollMember(input))).reason, url).toBe("unavailable");
       expect(opened).toEqual([]);
     }
-    const long = ownService({ url: `https://id.example.com/?x=${"a".repeat(8192)}` });
-    expect((yield* Effect.flip(enrollMember(long.input))).reason).toBe("unavailable");
-    const page = ownService({ callback: "https://work.example.com/pair" });
+    const page = commons({ callback: `${origin}/pair` });
     expect((yield* enrollMember(page.input)).pairingCredential).toBe("credential");
-    const elsewhere = ownService({ callback: "https://app.example.com/pair" });
+    const elsewhere = commons({ callback: "https://app.example.com/pair" });
     expect((yield* Effect.flip(enrollMember(elsewhere.input))).reason).toBe("wrong_address");
-    expect(elsewhere.sent).toEqual([]);
+    expect(elsewhere.paths()).toEqual(["enroll"]);
   }),
 );
 
 it.effect("finishes a sign-in the page left for, once and only for the commons it began at", () =>
   Effect.gen(function* () {
-    const { input, sent, opened, origin } = ownService({
-      callback: "https://work.example.com/pair",
-    });
+    const { input, sent, opened } = commons({ callback: `${origin}/pair` });
     const attempt: SignInAttempt = {
+      ...waitingAttempt,
       state: "kept",
-      jkt: "transport",
-      environmentId: "work",
-      origin,
-      callback: "https://work.example.com/pair",
-      expiresAtEpochMs: 300_000,
+      callback: `${origin}/pair`,
+      inviteToken: LINK,
+      key: "sent",
     };
     const response = `${attempt.callback}#code=a&state=kept&key=transport`;
     const resumed = (kept: SignInAttempt) =>
       enrollMember({ ...input, resume: { attempt: kept, response } });
     expect((yield* resumed(attempt)).pairingCredential).toBe("credential");
-    expect(sent.map(({ body }) => body)).toEqual([{ code: "a", state: "kept" }]);
+    expect(sent).toMatchObject([{ body: { code: "a", state: "kept", inviteToken: LINK } }]);
+    yield* Effect.promise(() => signerOf(sent[0]?.body, "attempt"));
     expect(opened).toEqual([]);
 
-    expect(
-      (yield* Effect.flip(resumed({ ...attempt, origin: "https://other.example.com" }))).reason,
-    ).toBe("not_finished");
-    expect((yield* Effect.flip(resumed({ ...attempt, environmentId: "other" }))).reason).toBe(
-      "not_finished",
-    );
-    // Kept by this page before its key changed.
-    expect((yield* Effect.flip(resumed({ ...attempt, jkt: "earlier" }))).reason).toBe(
-      "not_finished",
-    );
+    for (const foreign of [
+      { origin: "https://other.example.com" },
+      { environmentId: "other" },
+      // Kept by this page before its key changed.
+      { jkt: "earlier" },
+    ])
+      expect((yield* Effect.flip(resumed({ ...attempt, ...foreign }))).reason).toBe("not_finished");
     expect(readSignInReturn(response, attempt)).toEqual({ code: "a" });
     yield* TestClock.adjust("5 minutes");
     expect((yield* Effect.flip(resumed(attempt))).reason).toBe("expired");

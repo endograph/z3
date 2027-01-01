@@ -25,7 +25,7 @@ import * as HttpApiClient from "effect/http-api/HttpApiClient";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import { authorizeDeviceLink, bindActiveGrantPairing } from "../multiplayer/grants.ts";
-import { MEMBER_SCOPES } from "../multiplayer/Multiplayer.ts";
+import { MEMBER_SCOPES } from "../multiplayer/grants.ts";
 import { hashLinkCode, memberSubject, MultiplayerStore } from "../multiplayer/MultiplayerStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as PeerLinks from "./PeerLinks.ts";
@@ -119,7 +119,7 @@ const makeIssuer = Effect.gen(function* () {
         message: "This link cannot issue that pairing.",
       });
     }
-    if (memberDevice && sharedStore.ownSignIn() !== undefined) {
+    if (memberDevice && sharedStore.isClosed()) {
       return yield* new PeerClientPairingRefused({
         reason: "policy",
         message: "Each device signs in to this commons for itself. Open its join link there.",

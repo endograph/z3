@@ -112,6 +112,14 @@ export class ServerConfig extends Context.Service<
           readonly replacesRecorded: boolean;
         }
       | undefined;
+    /** Who checks emails for a personal environment, from `--sign-in`. A commons remembers its own. */
+    readonly signIn?:
+      | {
+          readonly issuer: string;
+          readonly clientId: string | undefined;
+          readonly secret: Redacted.Redacted | undefined;
+        }
+      | undefined;
     readonly startupPresentation: StartupPresentation;
     readonly desktopBootstrapToken: string | undefined;
     readonly desktopBootstrapSecret?: string | undefined;

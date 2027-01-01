@@ -4,6 +4,8 @@ import * as NodeSqlite from "node:sqlite";
 
 import { OWNER_MEMBER_ID } from "@t3tools/contracts/multiplayer";
 
+import { isClosed, settingOf, type SignInRow, type SignInSetting } from "./signInRecords.ts";
+
 /** Whether the environment with this database is a commons. It becomes one before it starts, for good. */
 export function isCommons(databasePath: string): boolean {
   try {
@@ -19,23 +21,37 @@ export function isCommons(databasePath: string): boolean {
   }
 }
 
-/** Who signs people in to this commons, if its owner chose a service. Only changes while no server runs. */
-export function readOwnSignIn(
-  databasePath: string,
-): { readonly issuer: string; readonly clientId: string } | undefined {
+/** How a commons's owner set signing in with an email. Only changes while no server runs. */
+export function readSignInSetting(databasePath: string): SignInSetting | undefined {
   try {
     const db = new NodeSqlite.DatabaseSync(databasePath, { readOnly: true, timeout: 5_000 });
     try {
-      const row = db.prepare("SELECT issuer, client_id FROM shared_sign_in").get();
-      return typeof row?.issuer === "string" && typeof row.client_id === "string"
-        ? { issuer: row.issuer, clientId: row.client_id }
-        : undefined;
+      const row = db.prepare("SELECT * FROM shared_sign_in").get();
+      return row === undefined ? undefined : settingOf(row as unknown as SignInRow);
     } finally {
       db.close();
     }
   } catch {
     // No database yet, or one from before this.
     return undefined;
+  }
+}
+
+/** Whether signing in with an email is the only way into this commons. */
+export const readIsClosed = (databasePath: string) => isClosed(readSignInSetting(databasePath));
+
+/** Whether its owner has to choose a service before anyone signs in with an email. */
+export function readMustChoose(databasePath: string): boolean {
+  try {
+    const db = new NodeSqlite.DatabaseSync(databasePath, { readOnly: true, timeout: 5_000 });
+    try {
+      const row = db.prepare("SELECT must_choose_sign_in FROM shared_environment").get();
+      return row?.must_choose_sign_in === 1;
+    } finally {
+      db.close();
+    }
+  } catch {
+    return false;
   }
 }
 

@@ -14,7 +14,7 @@ import {
   renamingAtom,
   savingNameAtom,
 } from "@t3tools/client-runtime/environment-editing";
-import { admissionLabel } from "../multiplayer/EmailRule";
+import { signInAgainLabel, useTakeLinkOrCode } from "../multiplayer/signInAgain";
 import { environmentNameToSave } from "@t3tools/client-runtime/environment-identity";
 import {
   ENVIRONMENT_ACTIONS,
@@ -22,6 +22,7 @@ import {
   environmentPageActions,
 } from "@t3tools/client-runtime/environment-page";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
+import { USE_LINK_OR_CODE } from "@t3tools/client-runtime/own-sign-in";
 import { firstSentence } from "@t3tools/client-runtime/provider-page-text";
 import { AuthAccessReadScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -90,6 +91,7 @@ function Environment({ presentation }: { readonly presentation: EnvironmentPrese
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
   const connections = useRemoteConnections();
+  const takeLinkOrCode = useTakeLinkOrCode();
   const showReason = useReasonAlert();
   const runAction = useEnvironmentActions();
   const saveIdentity = useSaveEnvironmentIdentity();
@@ -246,10 +248,20 @@ function Environment({ presentation }: { readonly presentation: EnvironmentPrese
       <ListActionRow
         key="retry"
         icon="arrow.clockwise"
-        label={admissionLabel(connection, m) ?? gt`Try now`}
+        label={signInAgainLabel(connection, m) ?? gt`Try now`}
         onPress={() => connections.onReconnectEnvironment(environmentId)}
       />,
     );
+    if (connection.linksWork) {
+      problemRows.push(
+        <ListActionRow
+          key="link-or-code"
+          icon="link"
+          label={m(USE_LINK_OR_CODE)}
+          onPress={() => takeLinkOrCode(environmentId)}
+        />,
+      );
+    }
   }
 
   return (

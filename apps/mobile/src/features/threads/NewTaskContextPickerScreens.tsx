@@ -43,7 +43,7 @@ import { filterNewTaskBranches } from "./new-task-context-presentation";
 import { useDebouncedValue, usePaginatedBranches } from "../../state/queries";
 import { setPendingConnectionError } from "../../state/use-remote-environment-registry";
 
-import { admissionLabel } from "../multiplayer/EmailRule";
+import { signInAgainLabel } from "../multiplayer/signInAgain";
 import { useEnvironmentPresentation } from "../../state/presentation";
 import { useRemoteConnections } from "../../state/use-remote-environment-registry";
 import { ConnectionStatusDot } from "../connection/ConnectionStatusDot";
@@ -156,7 +156,7 @@ function EnvironmentPickerRow(props: {
           {connection?.phase !== "connected" ? (
             <Button
               label={
-                (connection ? admissionLabel(connection, messages) : null) ?? gt`Reconnect now`
+                (connection ? signInAgainLabel(connection, messages) : null) ?? gt`Reconnect now`
               }
               onPress={() => onReconnectEnvironment(props.environmentId)}
             />

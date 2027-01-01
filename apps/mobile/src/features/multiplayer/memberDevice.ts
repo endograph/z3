@@ -1,4 +1,4 @@
-import { signInPrompt } from "@t3tools/client-runtime/email-rule";
+import { signInPrompt } from "@t3tools/client-runtime/own-sign-in";
 import { MemberDevice, secureMemberIdentity } from "@t3tools/client-runtime/member-enrollment";
 import { SIGN_IN_CALLBACK } from "@t3tools/shared/signInCallback";
 import * as Layer from "effect/Layer";
@@ -19,8 +19,6 @@ export const memberIdentity = secureMemberIdentity({
 });
 export const deviceLayer = Layer.succeed(MemberDevice, {
   identity: memberIdentity,
-  // oxlint-disable-next-line t3code/no-untranslated-copy -- Fixed client product name sent to the external attester.
-  label: "Z3-Mobile",
   callback: SIGN_IN_CALLBACK,
   fetch: betaPass.fetch,
   ask: async (service) => {
