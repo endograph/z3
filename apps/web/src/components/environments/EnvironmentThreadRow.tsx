@@ -1,8 +1,7 @@
-import { useAtomValue } from "@effect/atom-react";
-import { followedThreadLines } from "~/state/threads";
+import { ConnectionsButton } from "../sidebar/SidebarRowSharing";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentPageRow } from "@t3tools/client-runtime/state/environment-page";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { Link2Icon } from "lucide-react";
 
@@ -20,11 +19,7 @@ import {
   PullRequestRowLines,
 } from "../pullRequest/PullRequestListRow";
 import { resolveThreadLastVisitedAt } from "../Sidebar.logic";
-import {
-  FollowedThreadLines,
-  resolveSidebarThreadStatus,
-  ThreadTopStatusLabel,
-} from "../sidebar/SidebarThreadRow";
+import { resolveSidebarThreadStatus, ThreadTopStatusLabel } from "../sidebar/SidebarThreadRow";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -37,8 +32,6 @@ export function EnvironmentThreadRow({
   const gt = useGT();
   const { environmentId } = thread;
   const threadRef = { environmentId, threadId: thread.id };
-  const navigate = useNavigate();
-  const links = useAtomValue(followedThreadLines(threadRef));
   const canFollow = useThreadFollows(threadRef) !== null;
   const project = useProject({ environmentId, projectId: thread.projectId });
   const localVisit = useUiStateStore(
@@ -95,6 +88,7 @@ export function EnvironmentThreadRow({
             layout="page"
           />
         </Link>
+        <ConnectionsButton threadRef={threadRef} />
         <WatchButton threadRef={threadRef} compact />
         {canFollow ? (
           <SharedTooltipTrigger
@@ -112,14 +106,6 @@ export function EnvironmentThreadRow({
           </SharedTooltipTrigger>
         ) : null}
       </div>
-      {links.length ? (
-        <FollowedThreadLines
-          lines={links}
-          open={(ref) =>
-            void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) })
-          }
-        />
-      ) : null}
     </>
   );
 }

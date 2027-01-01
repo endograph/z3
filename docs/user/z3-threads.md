@@ -45,11 +45,11 @@ A dot marks a new message or result. Open the thread to clear your dot. Your age
 
 Let one thread keep up with another. Its agent hears what happened in the followed thread the next time it works, so you don't have to retell it. If you want, news can also start work by itself: tell a thread "when the API changes there, update the client here", and it does so when the news comes.
 
-In the thread list, each thread that sends updates appears on its own line below the thread receiving them. Select a line to open that thread when it’s available on your device.
+In the thread list, a small graph icon marks each thread that follows another or is followed. Select it to see **Connections**: the thread in the middle, those it is connected to around it, and arrows pointing from the thread that follows to the one it follows. Small gray dots are threads those are connected to, up to five for each. Select any of them to open it when it’s available on your device. **Details** lists the same threads with their settings.
 
 On web and desktop, choose **Follow a thread…** from the thread's menu, the link button at its top or the command palette, or the link button on a row of an environment's page. Pick which thread follows which, then an existing thread or **New thread that follows it**. You can also ask an agent to do it.
 
-On mobile, tap the thread title and choose **Followed threads**, or open it from the command palette. Choose **Follow a thread…** to bring updates here, or **Follow from another thread…** to send this thread’s updates to one of yours. Tap the × beside a thread to unfollow it.
+On mobile, tap the thread title and choose **Followed threads**, or open it from the command palette. If it already has connections, open **Details** first. Choose **Follow a thread…** to bring updates here, or **Follow from another thread…** to send this thread’s updates to one of yours. Tap the × beside a thread to unfollow it.
 
 - **What arrives**: What is asked in the followed thread and what its agent answers. It appears between your messages with that thread's title, and your agent reads it as information. It never counts as a request from you.
 - **When**: News waits and comes along with your next message. It starts nothing.
@@ -62,7 +62,7 @@ An agent that you ask to follow a thread turns this on only when you want someth
 
 Where news starts work, each thread may start 20 turns a day from news and read about 50,000 tokens of it in them. Every turn also reads the thread's own conversation again, so the number of turns matters as much as the amount of news. When either is used up, news waits for your next message, and the link button's list says until when. Change both there, and how long a thread has to be quiet. An agent can lower its budget but not raise it.
 
-On mobile, open **Followed threads** in the thread receiving updates. Turn on **Start work on news** beside a thread you follow. Choose **Change the budget** to adjust the limits and quiet time. Set turns or tokens to zero to pause automatic work without unfollowing.
+On mobile, open **Followed threads** in the thread receiving updates, then **Details**. Turn on **Start work on news** beside a thread you follow. Choose **Change the budget** to adjust the limits and quiet time. Set turns or tokens to zero to pause automatic work without unfollowing.
 
 ### Threads on other machines
 
