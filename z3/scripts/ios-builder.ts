@@ -116,23 +116,13 @@ function stamp(file: string, inputs: string, outputs: string[]) {
   return () => NodeFS.writeFileSync(file, digest);
 }
 
-export const installArgs = [
-  "--filter",
-  "@t3tools/mobile...",
-  "--filter",
-  "@t3tools/mobile-nitro...",
-  "install",
-  "--frozen-lockfile",
-];
+export const installArgs = ["--filter", "@t3tools/mobile...", "install", "--frozen-lockfile"];
 
 export function dependencies(builder: string) {
   return stamp(
     NodePath.resolve(builder, "../dependencies"),
     git(builder, ["ls-files", "-s", "--", "pnpm-lock.yaml", "patches"]),
-    [
-      NodePath.join(builder, "apps/mobile/node_modules/expo"),
-      NodePath.join(builder, "apps/mobile-nitro/node_modules/.bin/nitro-ui"),
-    ],
+    [NodePath.join(builder, "apps/mobile/node_modules/expo")],
   );
 }
 

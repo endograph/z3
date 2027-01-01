@@ -3,7 +3,7 @@ import {
   resolveThreadListSnoozePresets,
 } from "@t3tools/client-runtime/state/thread-list";
 import type { BulkThreadActionsPlan } from "@t3tools/client-runtime/state/thread-selection";
-import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
+import type { SnoozeMenuSettings } from "@t3tools/client-runtime/state/thread-settled";
 import { msg, part, plural } from "gt-i18n";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { Application, Text, View } from "nitro-ui-renderer";
@@ -28,7 +28,7 @@ export function ThreadListSelectionBar(props: {
   readonly allVisibleSelected: boolean;
   readonly busy?: boolean;
   readonly now: string;
-  readonly snoozePresetSettings: ReadonlyArray<SnoozePresetSetting> | undefined;
+  readonly snoozePresetSettings: SnoozeMenuSettings | undefined;
   readonly onCancel: () => void;
   readonly onToggleSelectAll: () => void;
   readonly onSettle: () => void;

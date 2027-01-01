@@ -54,16 +54,6 @@ export function botsAreaOpensOnRelease(input: {
 }
 
 /**
- * How far the area pushes the threads down. The list starts with `previewHeight` of rows for bots
- * that need attention. The area shows those bots too, so its edge covers them before it reaches
- * the first thread.
- */
-export function botsAreaListShift(stretch: number, previewHeight: number): number {
-  "worklet";
-  return Math.max(0, stretch - previewHeight);
-}
-
-/**
  * The scroll offset that keeps a list with its top at `-inset - shift` right under the area as
  * `shift` changes. A list at its top moves along; one scrolled further stays put until its top
  * would leave a gap.
