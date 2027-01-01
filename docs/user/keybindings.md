@@ -16,11 +16,6 @@ In the command palette on web and desktop, `mod+c` copies the highlighted thread
 
 Set **Settings → Chat → Send shortcut** for Enter. Shift+Enter inserts a newline. See [queueing and steering](./composer.md#send-while-the-agent-is-working).
 
-## Copy references
-
-Use `mod+shift+c` for the open PR URL or the thread link and `mod+shift+k` for the PR number.
-Remap **Copy Link or Thread** and **Copy Number** in **Settings → Keybindings**.
-
 ## Hardware keyboards on iPad and Android
 
 Mobile lets you change Return behavior. The web and desktop shortcut editor and F6 navigation are unavailable here.

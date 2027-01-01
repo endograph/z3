@@ -2,7 +2,7 @@
 
 To let another app control T3 Code, run **Use T3 Code in another app (MCP)** from the command palette. For the reverse direction see [MCP servers and skills](./tools.md).
 
-A [commons](./share-with-people.md), an environment you share with people, accepts no outside agents, because it could not tell whose work they start. Connect the agent to your own environment, which can reach the commons through your link.
+Z3 accepts outside agents only on a personal environment. You can also [connect one to an existing thread](./z3-mcp.md).
 
 **Access covers the environment.** A project ID selects a target without restricting access to it. Don't authorize a client that should only see one project.
 

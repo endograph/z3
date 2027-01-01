@@ -4,7 +4,7 @@ In **Settings → Tools**, select the environment and **All projects**. Choose *
 
 Mark credentials **Secret**. Supply keys and sign in again on each host. To connect another app to T3 Code see [Outside agents](./outside-agents.md).
 
-Command servers normally start on demand. Enable **Start with every session** for file watchers or ports. Codex picks up changes on the next message after background work finishes. For stale tools or startup failures run **Restart agent session** in the command palette.
+Command servers normally start on demand. Enable **Start with every session** for file watchers or ports. Codex and Claude pick up changes on the next message after background work finishes. Claude also waits for a one-time scheduled wakeup. For stale tools or startup failures run **Restart agent session** in the command palette.
 
 ## MCP servers
 
@@ -40,9 +40,6 @@ exact name. Only Claude, Codex, Grok Build, OpenCode and GitHub Copilot apply it
 have no way to hide one skill, so they can still use it.
 
 ## Per project
-
-A hosted server you add to one project on your own computer also works in all your threads for that
-project [in a commons you linked](./share-with-people.md#your-own-mcp-servers).
 
 Select a project in **Settings → Tools** to edit, remove or sign in to its existing servers. To add a server manually, use the project ID under `projectSettingsOverrides` in `settings.json`.
 

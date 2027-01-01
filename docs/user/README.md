@@ -21,6 +21,7 @@ To work from a [phone or browser](./remote-access.md), keep that computer awake.
 
 ### Everyday workflow
 
+- [Threads in Z3](./z3-threads.md) — Workspaces, bots, links, watches and follows
 - [Start, move, group or snooze threads](./thread-sidebar.md)
 - [Messages, attachments, activity log and rewind](./composer.md)
 - [Permission modes](./permission-modes.md)
@@ -70,6 +71,7 @@ To work from a [phone or browser](./remote-access.md), keep that computer awake.
 - [Remote access, guest links, mobile alerts and moving threads](./remote-access.md)
 - [T3 Connect troubleshooting](./t3-connect-troubleshooting.md)
 - [Home Screen widgets](./home-screen-widgets.md)
+- [Connect an external agent to a Z3 thread](./z3-mcp.md)
 - [Connect outside agents over MCP](./outside-agents.md)
 - [Secrets and headless 1Password](./secrets.md)
 
