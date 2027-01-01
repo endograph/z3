@@ -17,12 +17,14 @@ svg~* h1,svg~h1{margin-top:24px}
 h1{font-size:20px;line-height:1.25;font-weight:600}
 p{margin-top:8px;color:var(--muted);overflow-wrap:anywhere}
 b{color:var(--foreground);font-weight:500}
+a{color:var(--primary)}
 button{width:100%;height:44px;margin-top:24px;border:0;border-radius:8px;background:var(--primary);color:#fff;font:inherit;font-size:16px;font-weight:500;cursor:pointer}
+button+button{margin-top:8px;border:1px solid var(--border);background:transparent;color:var(--foreground)}
 button:hover{opacity:.9}
 button:focus-visible{outline:2px solid var(--primary);outline-offset:2px}`;
 
 // The app opens over this page, which the browser leaves as it was. So the page says what is next.
-const SCRIPT = `document.querySelector("form").addEventListener("submit",()=>{document.getElementById("confirm").hidden=true;document.getElementById("sent").hidden=false;document.title="Continue in the app"})`;
+const SCRIPT = `document.querySelector("form").addEventListener("submit",()=>{document.getElementById("confirm").hidden=true;document.getElementById("sent").hidden=false;document.title=document.querySelector("#sent h1").textContent})`;
 
 const sourceHash = async (source: string) => {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(source));
@@ -46,7 +48,8 @@ export async function page(
   body: string,
   init: {
     readonly status?: number;
-    readonly formAction?: string;
+    /** Where forms may lead besides here. False leaves the limit out. */
+    readonly formAction?: string | false;
     readonly script?: string;
     readonly service?: string;
   },
@@ -55,7 +58,9 @@ export async function page(
     "default-src 'none'",
     "frame-ancestors 'none'",
     "base-uri 'none'",
-    `form-action 'self'${init.formAction === undefined ? "" : ` ${init.formAction}`}`,
+    ...(init.formAction === false
+      ? []
+      : [`form-action 'self'${init.formAction === undefined ? "" : ` ${init.formAction}`}`]),
     `style-src ${await sourceHash(STYLE)}`,
     ...(init.script === undefined ? [] : [`script-src ${await sourceHash(init.script)}`]),
   ];
@@ -92,6 +97,29 @@ export const confirmPage = (input: {
       service: input.service,
       formAction: input.target,
       ...(input.target.startsWith("https:") ? {} : { script: SCRIPT }),
+    },
+  );
+};
+
+/** Asks someone whether a site may learn who they are. Either answer goes back to that site. */
+export const authorizePage = (input: {
+  readonly service: string;
+  readonly email: string;
+  /** The address of the site that asks. */
+  readonly client: string;
+  readonly csrf: string;
+  /** Asks for an email again, and leads back here. */
+  readonly otherEmail: string;
+}) => {
+  const title = `Confirm ${escape(input.service)} sign-in`;
+  return page(
+    title,
+    `<div id="confirm"><h1>${title}</h1><p>Sign in to <b>${escape(input.client)}</b> as <b>${escape(input.email)}</b>? That site will learn your email address.</p><p>Only continue if you started this sign-in yourself and know the address of the site.</p><form method="post"><input type="hidden" name="csrf" value="${input.csrf}"><button name="answer" value="confirm">Confirm sign-in</button><button name="answer" value="cancel">Cancel</button></form><p><a href="${escape(input.otherEmail)}">Use another email</a></p></div><div id="sent" role="status" hidden><h1>Continue where you started</h1><p>If your browser asks, let it open the app. You can then close this tab.</p><p>Nothing happened? Go back to where you started and sign in again.</p></div>`,
+    {
+      service: input.service,
+      // Chrome applies it to every hop after the form, and the site may go on into an app.
+      formAction: false,
+      script: SCRIPT,
     },
   );
 };
