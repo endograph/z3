@@ -1,4 +1,4 @@
-/** One tick of Tide, in CSS px or points. The desktop trigger lays the strip on its side. */
+/** One tick of Tide, in CSS px or points. */
 export const TIDE_TICK = { length: 8, thickness: 2, gap: 4 } as const;
 export const TIDE_TICK_PITCH = TIDE_TICK.length + TIDE_TICK.gap;
 

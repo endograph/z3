@@ -161,7 +161,6 @@ import { moveSidebarBot, useSidebarBots } from "../sidebarBotsStore";
 import { SidebarBotsHeader } from "./sidebar/SidebarBotsHeader";
 import type { ThreadMoveDestination } from "@t3tools/client-runtime/state/thread-order";
 import { type MoveBot, SidebarBotList, SortableBotRow } from "./sidebar/SidebarBotSorting";
-import { SidebarTide } from "./sidebar/StatusRailPopover";
 import {
   useEnvironmentIdentities,
   useConnectedEnvironmentIds,
@@ -4270,7 +4269,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               if (showRecentSearches) clearSearchHighlight();
             }}
           >
-            <SidebarTide />
             <SidebarThreadHeader
               projectScope={
                 <SidebarProjectScopeMenu
