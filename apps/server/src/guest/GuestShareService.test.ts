@@ -353,8 +353,17 @@ it.effect(
         clientId: "commons",
         lasts: "token",
       } as const;
-      yield* sql.withTransaction(changeSignIn(sql, { to: own, emails: ["owner=me@example.com"] }));
-      yield* sql.withTransaction(changeSignIn(sql, { to: "z3" }));
+      const defaults = {
+        issuer: "https://auth.example.com",
+        isInvalid: false,
+        leftovers: [],
+        attester: undefined,
+        namedAnother: false,
+      };
+      const open = { issuer: defaults.issuer, clientId: undefined, lasts: undefined };
+      for (const change of [{ to: own, emails: ["owner=me@example.com"] }, { to: open }]) {
+        yield* sql.withTransaction(changeSignIn(sql, { ...change, defaults }));
+      }
       assert.isFalse(yield* check(before));
 
       yield* TestClock.adjust("1 second");

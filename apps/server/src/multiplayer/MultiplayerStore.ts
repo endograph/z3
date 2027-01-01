@@ -23,40 +23,26 @@ import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import type { AuthenticatedSession } from "../auth/EnvironmentAuth.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ServerConfig from "../config.ts";
 import { commentsTable } from "./appComments.ts";
 import { CurrentPerson, type Person, runAs } from "./CurrentPerson.ts";
-import { emailCheckTable, forgetEmail, mayWork, readCheck } from "./emailRule.ts";
 import { grantTables, revokeGrants } from "./grants.ts";
 import {
+  isClosed,
   lastSignInEnd,
-  type OwnSignIn,
   readSignIn,
   recordSignIn,
+  type SignInSetting,
   signInTables,
 } from "./signInRecords.ts";
+import { signInDefaults } from "./signInService.ts";
 import { alreadyUsed, NEEDS_PUBLIC_URL } from "./publicUrl.ts";
+import { memberOfSession, memberSubject, NOBODY } from "./subjects.ts";
 import { inviteTables, invitedThreads, isInvitedId } from "./threadInvites.ts";
+import { upgradeSignIn } from "./upgradeSignIn.ts";
 
-const MEMBER_SUBJECT_PREFIX = "member:";
-
-export const memberSubject = (id: MemberId) => `${MEMBER_SUBJECT_PREFIX}${id}`;
-/** Work nobody can be named for. It is refused instead of guessed at. */
-export const NOBODY = MemberId.make("nobody");
-
-// Only environment sessions carry this grant. A guest share or a person's ID cannot select
-// an account. Someone invited to single threads is nobody else here, and owns nothing. Ordinary
-// paired devices and custom CLI subjects belong to the owner.
-export const memberOfSession = ({ subject }: Pick<AuthenticatedSession, "subject">) =>
-  subject.startsWith(MEMBER_SUBJECT_PREFIX)
-    ? MemberId.make(subject.slice(MEMBER_SUBJECT_PREFIX.length))
-    : isInvitedId(subject)
-      ? MemberId.make(subject)
-      : subject === "mcp-client"
-        ? NOBODY
-        : OWNER_MEMBER_ID;
+export { memberOfSession, memberSubject, NOBODY };
 
 /** An outside app that the owner let in: what it is called here, and whether it may comment. */
 export interface AppBinding {
@@ -121,15 +107,14 @@ export const createTables = Effect.fn("MultiplayerStore.createTables")(function*
     [
       ...grantTables,
       ...inviteTables,
-      emailCheckTable,
       ...signInTables,
       `CREATE TABLE IF NOT EXISTS thread_watches (
         member_id TEXT NOT NULL, thread_id TEXT NOT NULL, seen INTEGER NOT NULL,
         PRIMARY KEY (member_id, thread_id))`,
       `CREATE TABLE IF NOT EXISTS shared_environment (
         id INTEGER PRIMARY KEY CHECK (id = 1), instructions TEXT NOT NULL DEFAULT '',
-        purpose TEXT NOT NULL DEFAULT '', public_url TEXT, email_issuer TEXT,
-        guest_links_ended_at INTEGER)`,
+        purpose TEXT NOT NULL DEFAULT '', public_url TEXT, guest_links_ended_at INTEGER,
+        must_choose_sign_in INTEGER NOT NULL DEFAULT 0)`,
       `CREATE TABLE IF NOT EXISTS shared_members (
         id TEXT PRIMARY KEY, name TEXT NOT NULL, removed INTEGER NOT NULL DEFAULT 0)`,
       `CREATE TABLE IF NOT EXISTS shared_threads (thread_id TEXT PRIMARY KEY, member_id TEXT NOT NULL)`,
@@ -169,11 +154,16 @@ export const createTables = Effect.fn("MultiplayerStore.createTables")(function*
   if (!columns.some(({ name }) => name === "public_url")) {
     yield* sql`ALTER TABLE shared_environment ADD COLUMN public_url TEXT`;
   }
-  if (!columns.some(({ name }) => name === "email_issuer")) {
-    yield* sql`ALTER TABLE shared_environment ADD COLUMN email_issuer TEXT`;
-  }
   if (!columns.some(({ name }) => name === "guest_links_ended_at")) {
     yield* sql`ALTER TABLE shared_environment ADD COLUMN guest_links_ended_at INTEGER`;
+  }
+  if (!columns.some(({ name }) => name === "must_choose_sign_in")) {
+    yield* sql`ALTER TABLE shared_environment
+      ADD COLUMN must_choose_sign_in INTEGER NOT NULL DEFAULT 0`;
+  }
+  const signInFields = yield* sql<{ name: string }>`PRAGMA table_info(shared_sign_in)`;
+  if (!signInFields.some(({ name }) => name === "with_links")) {
+    yield* sql`ALTER TABLE shared_sign_in ADD COLUMN with_links INTEGER NOT NULL DEFAULT 0`;
   }
 });
 
@@ -181,7 +171,7 @@ export const createTables = Effect.fn("MultiplayerStore.createTables")(function*
 export const recordShared = Effect.fn("MultiplayerStore.recordShared")(function* (
   sql: SqlClient.SqlClient,
   publicOrigins?: ReadonlyArray<string>,
-  ownSignIn?: OwnSignIn,
+  signIn?: SignInSetting,
 ) {
   yield* createTables(sql);
   yield* sql.withTransaction(
@@ -189,7 +179,7 @@ export const recordShared = Effect.fn("MultiplayerStore.recordShared")(function*
       yield* sql`INSERT INTO shared_environment (id, public_url)
         VALUES (1, ${publicOrigins?.join(",") ?? null})`;
       yield* sql`INSERT INTO shared_members (id, name) VALUES (${OWNER_MEMBER_ID}, 'Owner')`;
-      if (ownSignIn !== undefined) yield* recordSignIn(sql, ownSignIn);
+      if (signIn !== undefined) yield* recordSignIn(sql, signIn);
     }),
   );
 });
@@ -199,7 +189,7 @@ export const startShared = Effect.fn("MultiplayerStore.startShared")(function* (
   sql: SqlClient.SqlClient,
   baseDir: string,
   publicOrigins: ReadonlyArray<string> | undefined,
-  ownSignIn?: OwnSignIn,
+  signIn?: SignInSetting,
 ) {
   yield* createTables(sql);
   if ((yield* sql`SELECT 1 FROM shared_environment`).length > 0) return null;
@@ -208,7 +198,7 @@ export const startShared = Effect.fn("MultiplayerStore.startShared")(function* (
     return alreadyUsed(baseDir);
   }
   if (publicOrigins === undefined) return NEEDS_PUBLIC_URL;
-  yield* recordShared(sql, publicOrigins, ownSignIn);
+  yield* recordShared(sql, publicOrigins, signIn);
   return null;
 });
 
@@ -218,20 +208,26 @@ const make = Effect.gen(function* () {
   const changes = yield* PubSub.unbounded<StoreChange>();
 
   yield* createTables(sql);
-  const ownSignIn = yield* readSignIn(sql);
+  // Before anything else reads who may be here: this is built before the server listens or runs a
+  // schedule.
+  const rule = yield* sql.withTransaction(upgradeSignIn(sql, yield* signInDefaults));
+  if (rule !== undefined) {
+    yield* Effect.logWarning(
+      `"Require a confirmed email" has ended. Signed out because it kept them out: ${rule.signedOut.size}. Each can come back with the email known for them. Invite anyone without one again. Links, keys and added devices let people in without an email now, so look through People for anyone who has left. Or have each device sign in again after some time, with t3 commons-sign-in --lasts.`,
+    );
+  }
+  const signIn = yield* readSignIn(sql);
 
   const [environment] = yield* sql<{
     instructions: string;
     purpose: string;
     public_url: string | null;
-    email_issuer: string | null;
     guest_links_ended_at: number | null;
-  }>`SELECT instructions, purpose, public_url, email_issuer, guest_links_ended_at FROM shared_environment`;
+    must_choose_sign_in: number;
+  }>`SELECT instructions, purpose, public_url, guest_links_ended_at, must_choose_sign_in FROM shared_environment`;
   const isShared = environment !== undefined;
   let instructions = environment?.instructions ?? "";
   let purpose = environment?.purpose ?? "";
-  // The owner's own service already decides who has which email.
-  let emailIssuer = ownSignIn === undefined ? (environment?.email_issuer ?? undefined) : undefined;
   // Tests build this without a server.
   const given = Option.getOrUndefined(
     yield* Effect.serviceOption(ServerConfig.ServerConfig),
@@ -357,10 +353,7 @@ const make = Effect.gen(function* () {
       INSERT INTO shared_members (id, name, removed)
       VALUES (${member.id}, ${member.name}, ${member.removed ? 1 : 0})
       ON CONFLICT(id) DO UPDATE SET name = excluded.name, removed = excluded.removed`;
-        if (member.removed) {
-          yield* revokeGrants(sql, member.id);
-          yield* forgetEmail(sql, memberSubject(member.id));
-        }
+        if (member.removed) yield* revokeGrants(sql, member.id);
       }),
     );
     members.set(member.id, member);
@@ -372,16 +365,13 @@ const make = Effect.gen(function* () {
     const now = yield* DateTime.now;
     const blocked = yield* sql`SELECT 1 FROM shared_grants WHERE member_id=${memberId} AND
       (revoked_at IS NOT NULL OR state!='active' OR membership_expires_at<=${DateTime.formatIso(now)})`;
-    if (blocked.length) return false;
-    if (emailIssuer === undefined || memberId === OWNER_MEMBER_ID) return true;
-    const row = yield* readCheck(sql, memberSubject(memberId));
-    return mayWork(row, emailIssuer, now.epochMilliseconds);
+    return blocked.length === 0;
   }, Effect.orDie);
 
   const hasCurrentSignIn = Effect.fn("MultiplayerStore.hasCurrentSignIn")(function* (
     memberId: MemberId,
   ) {
-    if (ownSignIn === undefined) return true;
+    if (!isClosed(signIn)) return true;
     return (yield* lastSignInEnd(sql, memberId)) > (yield* Clock.currentTimeMillis);
   }, Effect.orDie);
 
@@ -458,18 +448,15 @@ const make = Effect.gen(function* () {
       yield* peopleChanged;
     }, Effect.orDie),
     publicOrigins: () => publicOrigins,
-    ownSignIn: () => ownSignIn,
+    signIn: () => signIn,
+    isClosed: () => isClosed(signIn),
+    mustChooseSignIn: () => environment?.must_choose_sign_in === 1,
     guestLinksEndedAt: () => environment?.guest_links_ended_at ?? undefined,
     purpose: () => purpose,
     setPurpose: Effect.fn("MultiplayerStore.setPurpose")(function* (text) {
       purpose = text;
       yield* sql`UPDATE shared_environment SET purpose = ${text}`;
       yield* peopleChanged;
-    }, Effect.orDie),
-    emailIssuer: () => emailIssuer,
-    setEmailIssuer: Effect.fn("MultiplayerStore.setEmailIssuer")(function* (issuer) {
-      yield* sql`UPDATE shared_environment SET email_issuer = ${issuer ?? null}`;
-      emailIssuer = issuer;
     }, Effect.orDie),
     changes,
     peopleChanged,
@@ -563,16 +550,17 @@ export class MultiplayerStore extends Context.Service<
     readonly setInstructions: (text: string) => Effect.Effect<void>;
     /** The addresses people open a commons at. Undefined until its owner has named them. */
     readonly publicOrigins: () => ReadonlyArray<string> | undefined;
-    /** The service this commons's owner chose to sign people in. Undefined where Z3 does it. */
-    readonly ownSignIn: () => OwnSignIn | undefined;
+    /** How its owner set signing in with an email. Undefined for Z3's service beside links and keys. */
+    readonly signIn: () => SignInSetting | undefined;
+    /** Whether signing in at that service is the only way in. Never in a personal environment. */
+    readonly isClosed: () => boolean;
+    /** Whether email sign-in waits for its owner to choose a service with `t3 commons-sign-in`. */
+    readonly mustChooseSignIn: () => boolean;
     /** When the commons last changed its sign-in. Guest links from before then let nobody in. */
     readonly guestLinksEndedAt: () => number | undefined;
     /** What the commons is for. No agent session gets it; empty when the owner wrote none. */
     readonly purpose: () => string;
     readonly setPurpose: (text: string) => Effect.Effect<void>;
-    /** The sign-in service that has to know everyone's email here. Undefined while none has to. */
-    readonly emailIssuer: () => string | undefined;
-    readonly setEmailIssuer: (issuer: string | undefined) => Effect.Effect<void>;
     readonly watches: (
       memberId: MemberId,
       threadId?: ThreadId,
@@ -606,11 +594,11 @@ export class MultiplayerStore extends Context.Service<
     readonly takeLinkCode: (codeHash: string) => Effect.Effect<LinkBinding | undefined>;
     readonly dropLinkCodes: (memberId: MemberId) => Effect.Effect<void>;
     readonly bindLinkSession: (sessionId: string, binding: LinkBinding) => Effect.Effect<void>;
-    /** Where people sign in at the owner's own service, only while its person has a sign-in. */
+    /** Where signing in is the only way in, only while its person has a sign-in. */
     readonly isLinkActive: (binding: LinkBinding) => Effect.Effect<boolean>;
     /** Whether a new sign-in of its person is all that this link is missing. */
     readonly isLinkPaused: (binding: LinkBinding) => Effect.Effect<boolean>;
-    /** Always true where Z3 signs people in itself, as sign-ins have no fixed end there. */
+    /** Always true where links and keys work too, as sign-ins have no fixed end there. */
     readonly hasCurrentSignIn: (memberId: MemberId) => Effect.Effect<boolean>;
     /** Kept once the session ends, so its threads stay their person's. */
     readonly linkSession: (sessionId: string) => LinkBinding | undefined;

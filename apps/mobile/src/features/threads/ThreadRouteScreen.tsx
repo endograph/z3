@@ -5,8 +5,12 @@ import type {
   EnvironmentConnectionPhase,
   EnvironmentConnectionPresentation,
 } from "@t3tools/client-runtime/connection";
-import { SIGN_IN_REQUIRED, signInToAgain } from "@t3tools/client-runtime/own-sign-in";
-import { admissionLabel } from "../multiplayer/EmailRule";
+import {
+  SIGN_IN_OR_LINK_REQUIRED,
+  SIGN_IN_REQUIRED,
+  signInToAgain,
+} from "@t3tools/client-runtime/own-sign-in";
+import { signInAgainLabel } from "../multiplayer/signInAgain";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useRememberThreadProject } from "./useRememberThreadProject";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
@@ -425,7 +429,7 @@ function ThreadConnectionWaitScreen(props: {
   const gt = useGT();
   const m = useMessages();
   const signInRequired = props.connection?.signInRequired === true;
-  const admission = props.connection === undefined ? null : admissionLabel(props.connection, m);
+  const admission = props.connection === undefined ? null : signInAgainLabel(props.connection, m);
   return (
     <ThreadRouteMessage
       title={
@@ -435,7 +439,11 @@ function ThreadConnectionWaitScreen(props: {
             ? gt`Connecting to ${{ environment: props.environment }}`
             : gt`Can't reach ${{ environment: props.environment }}`
       }
-      detail={signInRequired ? m(SIGN_IN_REQUIRED) : gt`The thread opens once it connects.`}
+      detail={
+        !signInRequired
+          ? gt`The thread opens once it connects.`
+          : m(props.connection?.linksWork ? SIGN_IN_OR_LINK_REQUIRED : SIGN_IN_REQUIRED)
+      }
       subtitle={props.environment}
     >
       <ThreadRouteButton

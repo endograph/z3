@@ -386,15 +386,11 @@ const make = Effect.gen(function* () {
     );
   });
   // A beta: while it is off, no link opens and every guest request is refused. Nor does one where
-  // everyone needs a confirmed email, or signs in at the owner's own service. Nobody behind a link
-  // does either.
-  const hasOwnSignIn = access.ownSignIn() !== undefined;
+  // signing in is the only way in.
+  const isClosed = access.isClosed();
   const linksEndedAt = access.guestLinksEndedAt() ?? -Infinity;
   const sharingEnabled = serverSettings.getSettings.pipe(
-    Effect.map(
-      (settings) =>
-        settings.guestSharingEnabled && !hasOwnSignIn && access.emailIssuer() === undefined,
-    ),
+    Effect.map((settings) => settings.guestSharingEnabled && !isClosed),
     Effect.orElseSucceed(() => false),
   );
 

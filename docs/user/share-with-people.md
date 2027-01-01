@@ -26,7 +26,7 @@ Any machine with Linux or macOS works, such as a virtual machine or a server. Us
    sudo -iu t3code t3 serve --commons --public-url https://commons.example.com
    ```
 
-   A new commons does not start without it, because inviting people by email only works at an address the server knows. Give the scheme, the host and any unusual port, but no path. For several addresses, separate them with commas or repeat the option. If people reach the commons only through [T3 Connect](./remote-access.md), or only you use it on the machine itself, pass `--public-url none`. You can still invite people with one-time links then.
+   A new commons does not start without it, because signing in with an email only works at an `https://` address the server knows. Give the scheme, the host and any unusual port, but no path. For several addresses, separate them with commas or repeat the option, and put the one that everybody can open first: the sign-in service sends people back there. If people reach the commons only through [T3 Connect](./remote-access.md), or only you use it on the machine itself, pass `--public-url none`. You can still invite people with one-time links then. A key alone lets someone in only on your local network or tailnet.
 
    Have the machine run the same command whenever it starts, for example from a systemd service with `User=t3code`.
 
@@ -61,15 +61,48 @@ It prints a link and a code. Open the link on any device, check that the page sh
 - **Only one machine may use the address.** Stop the old machine before you move its data to another.
 - **This is a beta.** An address can be turned off, for example after a report of abuse. Uploads over 100 MB do not go through. For a commons that must stay up, use an address of your own.
 
+### Choose how people sign in
+
+Two settings decide this. You can leave both alone.
+
+**Who checks people's emails?** `--sign-in` names an OpenID Connect service. Without it that is Z3's, if your build names one. Who belongs to the commons is always your own list of people: the service only says which email someone has. It needs an `https://` address to send people back to. Without one, people join with links and keys.
+
+**Is that the only way in?**
+
+- **With links**, `--sign-in-with-links`, is how a commons at Z3's service starts. Links, keys, T3 Connect and adding a device from a signed-in one let people in too, and whoever is in stays until you remove them. A device that was signed out offers **Sign in again**, for those with an email here, and **Use a link or code**.
+- **Only by signing in**, `--sign-in-lasts 7d`. Each device signs in for itself, and again after that time. Someone who can no longer sign in at the service is out when their last sign-in ends. Choose this if people come and go.
+
+For example, a commons at Z3's service where signing in is the only way in:
+
+```sh
+t3 serve --commons --public-url https://commons.example.com \
+  --sign-in-lasts 7d --owner email:me@example.com
+```
+
+With a service other than Z3's you have to say which of the two you want. The commons remembers both settings, so later starts can leave the options out. A start can change the length, but nothing else: for that, [use `t3 commons-sign-in`](#change-how-people-sign-in).
+
+At Z3's service, whoever has the mailbox is the person. If an address goes to someone else, remove the person who had it.
+
+#### If signing in is the only way in
+
+`--sign-in-lasts` says how long a device stays signed in, counted from its sign-in and whether it is used or not. Give a length such as `7d` or `365d`. There is no maximum, but a browser may forget a sign-in after 400 days. To change it, start the commons once with the new value, together with its `--sign-in` and `--sign-in-client` if the service is not Z3's. It applies to new sign-ins. When the time is up, the person signs in again. If the service still remembers them, it may let them through without asking for anything. To have it ask every time, set that at the service.
+
+- **The owner needs an email too**, from `--owner email:me@example.com`, and so does everyone in `--allow`.
+- **People join with the plain `/join` link**, in a browser or in the app. Another web app, such as one you host elsewhere, cannot add the commons: open its own address instead.
+- **When a sign-in ends, its device shows Sign in again** on the environment, in open threads and above the composer. Drafts and settings stay, and a browser returns to the page it was on.
+- **Pairing codes, one-time links, public keys alone, T3 Connect, guest links and invitations to single threads let nobody in.**
+- **A linked computer works while its person is signed in on any device.** After that it says **Sign in to … again**, and goes on by itself once they do, unless the link was unused for 30 days.
+- **Agents, schedules and terminals go on** when a sign-in ends.
+- **Removing someone here works at once.** Removing them only at the service works when their sign-ins end, and their schedules go on until you remove them here.
+- **`t3 pair` on the machine is the way in if the service fails.** It makes one owner device for 24 hours. If the service is gone for good, [change to another](#change-how-people-sign-in).
+
 ### Use your own sign-in service
 
-You can have a service of your choice sign people in, instead of Z3. It decides what someone has to show, such as a passkey, and Z3 trusts it fully for who they are. It must support OpenID Connect with PKCE. Who belongs to the commons is still your list of people: everyone needs an invitation by email.
-
-These steps are for a new commons. One that exists already can [change its sign-in service](#change-the-sign-in-service) later.
+A service of your own decides what someone has to show, such as a passkey. Z3 trusts it fully for who they are. It must support OpenID Connect with PKCE. These steps are for a new commons. One that exists already can [change](#change-how-people-sign-in) later.
 
 1. Settle on one `https://` address. For one below onz3.app, run `t3 commons-address --get` first.
 2. Register the commons at the service as a client that is used for nothing else, with the redirect address `https://commons.example.com/sign-in`. A public client, without a secret, is best.
-3. Have the service put `email` and `email_verified` in the ID token for the scope `email`. The first time someone signs in, their invitation is found by that email, so it must be marked as verified there.
+3. Have the service put `email` and `email_verified` in the ID token for the scope `email`. The first time someone signs in, they are found by that email, so it must be marked as verified there.
 4. Start the commons:
 
    ```sh
@@ -78,11 +111,13 @@ These steps are for a new commons. One that exists already can [change its sign-
      --sign-in-lasts 7d --owner email:me@example.com
    ```
 
-   This asks the service whether it fits, and changes nothing if something is wrong. The commons remembers the settings, so later starts can leave these options out.
+   This asks the service whether it fits, and changes nothing if something is wrong. To let links and keys in too, use `--sign-in-with-links` in place of `--sign-in-lasts 7d`. The commons then starts even if the service does not answer.
 
 5. Open `https://commons.example.com/join` and sign in with the email from `--owner`. [Add people](#add-people) by email and send them the same address. You can also pass them as `--allow "Sam=email:sam@example.com"`.
 
-`--sign-in-lasts` says how long a device stays signed in, counted from its sign-in and whether it is used or not. Give a length such as `7d` or `365d`, or `token` for as long as the service's ID token is valid, which is often an hour or less. There is no maximum, but a browser may forget a sign-in after 400 days. To change it later, start the commons once with the new value together with the `--sign-in` and `--sign-in-client` it has now. By itself the option is ignored. A new value applies to new sign-ins. When the time is up, Z3 sends the person back to the service. If the service still remembers them, it may let them through without asking for anything. To have it ask every time, set that at the service.
+Without `--sign-in-client`, the client ID is the commons's own first `https://` address.
+
+`--sign-in-lasts token` lets a sign-in last as long as the service's ID token is valid, which is often an hour or less. Z3's service does not take it.
 
 If the service insists on a client secret, pass it with `--sign-in-client-secret-file <file>` or in `T3CODE_SIGN_IN_CLIENT_SECRET`. The commons remembers it. A later start can replace it, but only together with the `--sign-in` and `--sign-in-client` that the commons has now. Otherwise it is ignored. Everyone in the commons can read it, which is why the client must serve only this commons.
 
@@ -93,24 +128,15 @@ For example, passkeys with [Pocket ID](https://pocket-id.org) 3.6:
 - Mark each person's email as verified. Pocket ID puts the email in the ID token by itself.
 - Give `--sign-in` exactly the value of Pocket ID's `APP_URL`.
 
-What is different in such a commons:
-
-- **People join with the plain `/join` link**, in a browser or in the app. The app names the sign-in page before it opens it. Another web app, such as one you host elsewhere, cannot add the commons: open its own address instead.
-- **When a sign-in ends, its device shows Sign in again** on the environment, in open threads and above the composer. Drafts and settings stay, and a browser returns to the page it was on.
-- **Each device signs in for itself.** Pairing codes, one-time links, public keys, T3 Connect and links to single threads let nobody in.
-- **A linked computer works while its person is signed in on any device.** After that it says **Sign in to … again**, and goes on by itself once they do, unless the link was unused for 30 days.
-- **[Require a confirmed email](#require-a-confirmed-email) does not exist there.** Your service already decides who can sign in.
-- **Agents, schedules and terminals go on** when a sign-in ends.
-- **Removing someone here works at once.** Removing them only at the service works when their sign-ins end, and their schedules go on until you remove them here.
-- **People are tied to their account at the service.** They can replace a passkey there or change their email. If their account is deleted and made anew, they are refused until you [let the new account in](#change-the-sign-in-service) with `--email`.
-- **`t3 pair` on the machine is the way in if the service fails.** It makes one owner device for 24 hours. If the service is gone for good, [change to another](#change-the-sign-in-service).
-- **Older apps cannot join.** They say that the invitation could not be verified, and have to be updated. During the private beta, the apps also ask for the beta sign-in first. People outside the beta can use the browser.
+People are tied to their account at the service. They can replace a passkey there or change their email. If their account is deleted and made anew, they are refused until you [let the new account in](#change-how-people-sign-in) with `--email`.
 
 Run the service on another machine. Everyone in the commons can change what runs on this one. If someone cannot get in, look in the server's log: it says when an email is missing or not verified, without naming anyone.
 
-### Change the sign-in service
+An environment that is not a commons can use a service of your own too, for [inviting someone to a single thread](./guest-links.md). It remembers nothing, so give `t3 serve` the options `--public-url`, `--sign-in` and `--sign-in-client` on every start.
 
-You can move a commons from Z3's sign-in to a service of your own, to another service, or back to Z3's. People, threads, agents and schedules stay. Everyone signs in again.
+### Change how people sign in
+
+You can move a commons to another sign-in service, and change whether signing in is the only way in. People, threads, agents and schedules stay. Everyone signs in again.
 
 Do this on the machine of the commons, as its account:
 
@@ -122,30 +148,45 @@ Do this on the machine of the commons, as its account:
 
    **Check every address.** Whoever has it at the new service becomes that person here, and an old one may belong to someone else by now. First remove people who should not come along, under **People**.
 
-2. For a service of your own, register the commons there as in steps 1 to 3 [above](#use-your-own-sign-in-service). Then see what would happen. This changes nothing, and the server can keep running:
+2. See what would happen. This changes nothing, and the server can keep running. For example:
 
    ```sh
+   # Signing in where people do now becomes the only way in
+   t3 commons-sign-in --lasts 7d
+   # Links and keys let people in too
+   t3 commons-sign-in --with-links
+   # To a service of your own, where the commons is registered as in steps 1 to 3 above
    t3 commons-sign-in --to https://id.example.com --client <client ID> --lasts 7d
+   # Back to Z3's service
+   t3 commons-sign-in --to z3 --with-links
    ```
 
-   If the service insists on a secret, add `--client-secret-file <file>`. To go back to Z3's sign-in, use `--to z3` alone. To correct an address, or give one to someone without, add `--email "Sam=sam@example.com"`, once for each person. You yourself need one: `--email "owner=me@example.com"`.
+   If the service insists on a secret, add `--client-secret-file <file>`. To correct an address, or give one to someone without, add `--email "Sam=sam@example.com"`, once for each person. Where signing in is the only way in, you yourself need one: `--email "owner=me@example.com"`.
 
 3. Stop the server, and run the same command with `--confirm`.
-4. Remove the options of the old sign-in from the command or service settings that start the commons. The plan lists them: `--sign-in` and the options that begin with it, `T3CODE_SIGN_IN_CLIENT_SECRET`, and for a service of your own also `--owner` and every key in `--allow`. An old `--sign-in` stops the start and says so.
+4. Remove the options of the old sign-in from the command or service settings that start the commons. The plan lists them. An old one stops the start and says so.
 5. Start the server. Send everyone the `/join` link of the commons, and sign in there yourself first.
 
 What to expect:
 
-- **Linked computers** pause until their person has signed in at your service. They have to be linked again when you go back to Z3's sign-in, and if their person gets a corrected email, has none, or is kept out by **Require a confirmed email**.
+- **Linked computers** pause until their person has signed in, if signing in becomes or stays the only way in. Otherwise they have to be linked again. So do those of someone who gets a corrected email or has none.
 - **Pairing codes, one-time links, guest links and invitations to single threads** end for good, also if you change back later. Outside apps you let in stay.
-- **Apps offer "Sign in again"** after a change to a service of your own. After a change back to Z3's they say that the device's access was revoked: open the `/join` link then.
-- **People without an email** stay, but cannot get in until you give them one with `--email`.
-- **[Require a confirmed email](#require-a-confirmed-email)** is turned off, and going back does not turn it on again. People whose work it has stopped stay out until the new service lets them sign in.
-- **T3 Connect** is off at a service of your own, and works again after you go back.
+- **People without an email** stay. Give them one with `--email`. Where links work, you can also give them a new link under **People**.
+- **People who need a key** as well still need it.
+- **T3 Connect** is off where signing in is the only way in. Devices it let in before have to be let in again.
 
 If the new service does not work, `t3 pair` on the machine lets you in. The same command goes back, or elsewhere.
 
-`--email` also works alone, without `--to`. It signs that person out everywhere, ends their linked computers and lets them in again by the new email. Use it with the same address if someone's account at the service was deleted and made anew. That works for you as the owner too, and each device you let in through T3 Connect then has to be let in again. Someone who also needs a key to sign in still needs it.
+`--email` also works alone. It signs that person out everywhere, ends their linked computers and lets them in again by the new email. Use it with the same address if someone's account at the service was deleted and made anew. That works for you as the owner too, and each device you let in through T3 Connect then has to be let in again.
+
+### Update from an earlier version
+
+Email sign-in now works the same way with every service. This changes the following:
+
+- **Update the apps and the servers on the same day.** Between an old one and a new one, joining by email fails, and an old app only says that the invitation could not be verified. A new app says that the commons needs an update. Whoever is signed in stays in, and links and keys go on working.
+- **Email sign-in needs an `https://` address from `--public-url`,** in the apps too. At any other address a one-time link works. A key alone also works on your local network or tailnet, but not at an unlisted public address. An `https://` address that ends in `.ts.net` counts as public, so list it.
+- **Require a confirmed email is gone.** A commons that had it on signs out everyone it kept out at that moment. They get back in with their email, and with their key if they need one. If no email is known for them, invite them again. If the server was off for more than three days, that goes for everyone but you. Guest links from before end. From then on, links, keys and added devices let people in without an email, so look through **People** for anyone who has left, or make signing in the only way in with `t3 commons-sign-in --lasts 7d`.
+- **Remove these settings:** `T3CODE_EMAIL_ATTESTER_URL`, `T3CODE_EMAIL_ATTESTER_PUBLIC_KEY`, `T3CODE_EMAIL_ATTESTER_NAME` and `T3CODE_EMAIL_ORIGINS`. They do nothing any more. List every address in `--public-url`. If the first one named another service than Z3's, signing in with an email stays off until you choose a service with `t3 commons-sign-in --to`.
 
 ### Set up its logins
 
@@ -165,7 +206,7 @@ t3 serve --commons --public-url https://commons.example.com \
 
 Replace the placeholders with the copied identifiers. Commas let any listed device sign in. A semicolon requires both factors. Startup grants are initial provisions. Repeating a name, email or key does not change an existing grant or restore a removed person. Keep a second owner key for recovery.
 
-Send the host's `/join` URL to the owner, key holders, and email invitees. That URL contains no secret and automatically runs key or email sign-in. Email requires the address from `--public-url`, and a build with a sign-in service or [one of your own](../../infra/relay/email-attester.md). Before the browser opens, the app says which sign-in service asks. Its name comes from the host, so go by the hostname beside it. Check the email, hostname and device on the confirmation page before continuing.
+Send the host's `/join` URL to the owner, key holders, and email invitees. That URL contains no secret and automatically runs key or email sign-in. Email requires an `https://` address from `--public-url`, and [a sign-in service](#choose-how-people-sign-in). Before the browser opens, the app shows the address of that service. At Z3's, check the email and the address of the commons on the confirmation page before continuing.
 
 `--commons` only takes an environment nobody has worked in, and it stays a commons from then on. `--shared`, its earlier name, still works. If something is in the way, the command ends and says what to do.
 
@@ -183,7 +224,7 @@ Then choose **Share**. It is at the top of the commons's page, in **People** and
 2. Check the suggested names, which everyone here sees, and add them. If someone could not be added, they stay in the list with the reason.
 3. Choose **Copy join link** and send it to them. No email is sent. The link is the commons's `/join` URL: it is the same for everyone, keeps working, and lets in only people you added, so you can post it in a group chat.
 
-To add someone without an email address, choose **Invite someone without an email**. They get a link of their own, which works once for a day; send it privately. If email sign-in is not set up on the commons, this is the way to add everyone. If the app says that email invitations need the address people open, start the server once with [`--public-url`](#set-up-the-machine), or set `T3CODE_PUBLIC_URL` for its service. A restart interrupts everyone who is working there. Under **More options** you can also require such a link in addition to the email, or pin the public keys of one person.
+To add someone without an email address, choose **Invite someone without an email**. They get a link of their own, which works once for a day; send it privately. If email sign-in is not set up on the commons, this is the way to add everyone. If the app says that email invitations need the address people open, start the server once with its `https://` address as [`--public-url`](#set-up-the-machine), or set `T3CODE_PUBLIC_URL` for its service. A restart interrupts everyone who is working there. Under **More options** you can also require such a link in addition to the email, or pin the public keys of one person.
 
 **People with access** lists everyone. Until someone joins, they show as **Not connected yet**. Only the owner sees the email addresses there. Each address belongs to one person, so remove that person before you add it again under another name. What you can do with someone is in the menu beside their name; on the phone, tap them. **New link** replaces a one-time link that got lost.
 
@@ -219,23 +260,6 @@ Before your first message, [sign in to your own coding agents](#coding-agent-acc
 
 - Programs their agents or terminals left running in the background. End them in a terminal, or restart the machine.
 - Logins they added for something other than a coding agent. Sign those out, and change what they could have copied.
-
-## Require a confirmed email
-
-By default, whoever you added stays until you remove them. If your organization runs [a sign-in service of its own](../../infra/relay/email-attester.md), you can let its list decide instead. As the owner, turn on **Require a confirmed email** in **Settings → Sharing & access → People** of the commons. The setting only appears where email sign-in is set up, and not in a commons that [uses your own sign-in service](#use-your-own-sign-in-service).
-
-While it is on:
-
-- Everyone but the owner needs an email address that the sign-in service lists. That goes for every way in, also for one-time links and people invited to single threads. Someone who confirmed once can add more devices as usual.
-- The commons asks the service about everyone again each hour. Someone who was taken off the list loses access, their agents stop, and their scheduled tasks and linked computers do nothing. Nothing of theirs is deleted, and if they are listed again, they get back in by themselves. To end it for good, choose **Remove**.
-- If the service cannot be reached, everyone stays in for up to three days. After that they have no access until it answers, but their agents and scheduled tasks go on.
-- [Guest links](./guest-links.md) stop working, because nobody confirms anything there.
-
-People who joined without an email are not cut off at once. Before you turn it on, you see who they are. They have three days to choose **Confirm your email**, which they find in the commons's threads and under **People**. After that they have no access, and their agents and scheduled tasks stop, until they do. If someone who never gave an email lost their only device, choose **Add a device** for them under **People**. Under **People** you also see who has not done it yet and who the service no longer lists.
-
-When a commons asks you to confirm your email and you already did, its sign-in service may no longer list you. Ask the owner.
-
-As the owner you always stay in and never need an email. Neither does an [app you let in](#let-claude-in-slack-read-and-comment). If you turn the setting off, everyone it kept out can come in again, so remove those who should not first.
 
 ## Start work there from your own computer
 

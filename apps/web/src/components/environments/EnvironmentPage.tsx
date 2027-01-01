@@ -36,7 +36,7 @@ import { useThreadSearch } from "~/state/queries";
 import { useEnvironmentScope } from "~/state/session";
 import { useEnvironmentShellHasSnapshot } from "~/state/shell";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
-import { HeldButton } from "../multiplayer/EmailRule";
+import { SignInAgainButton } from "../multiplayer/SignInAgain";
 import { MemberLinkSettings } from "../multiplayer/MemberLinkControls";
 import { shareCommonsDialog } from "../multiplayer/shareCommonsDialogState";
 import { SharedEnvironmentNote } from "../multiplayer/SharedEnvironmentNote";
@@ -150,7 +150,7 @@ export function EnvironmentPage({
           title={signInToAgain(label ?? "", m)}
           description={<T>Its threads show here once this app has reached it.</T>}
         >
-          <HeldButton environmentId={environmentId} />
+          <SignInAgainButton environmentId={environmentId} />
         </PageEmptyState>
       );
     }
@@ -361,7 +361,7 @@ export function EnvironmentPage({
                 </AlertDescription>
                 {signInRequired ? (
                   <AlertAction>
-                    <HeldButton environmentId={environmentId} />
+                    <SignInAgainButton environmentId={environmentId} />
                   </AlertAction>
                 ) : null}
               </Alert>

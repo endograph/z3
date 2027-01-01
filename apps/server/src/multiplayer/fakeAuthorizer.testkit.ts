@@ -13,12 +13,35 @@ interface IdToken {
   readonly key?: NodeCrypto.KeyObject;
 }
 
+/** Where tests have Z3's own service, which a build names. */
+export const Z3_ISSUER = "https://auth.example.com";
+
 const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
 const newKey = () => NodeCrypto.generateKeyPairSync("ec", { namedCurve: "P-256" });
 
+/** The account of whoever has this email, as Z3's service names it. */
+export const z3Subject = (email: string) =>
+  `email:${NodeCrypto.createHash("sha256").update(email).digest("base64url")}`;
+
+const isZ3Request = (params: URLSearchParams) => {
+  const client = params.get("client_id") ?? "";
+  const url = URL.parse(client);
+  return (
+    url?.protocol === "https:" &&
+    url.origin === client &&
+    params.get("redirect_uri") === `${client}/sign-in` &&
+    params.get("code_challenge_method") === "S256" &&
+    ["state", "nonce", "code_challenge"].every((name) => params.getAll(name).length === 1)
+  );
+};
+
 export const makeFakeAuthorizer = (options: {
   readonly issuer: string;
-  readonly clientId: string;
+  /**
+   * Without one it behaves as Z3's own service does: the client is the https address that the browser
+   * goes back to, nobody registers anything, and whoever has the email is the person.
+   */
+  readonly clientId?: string;
   /** Asks for this one, in a header or as `discovery` says. */
   readonly clientSecret?: string;
   readonly now: () => number;
@@ -32,11 +55,12 @@ export const makeFakeAuthorizer = (options: {
   const fake = {
     issuer,
     /** Who signs in next, as the ID token's claims. */
-    account: { sub: "account-1", email: "alice@example.com", email_verified: true } as Record<
-      string,
-      unknown
-    >,
-    tokenLastsMs: 60 * 60_000,
+    account: {
+      ...(clientId === undefined ? {} : { sub: "account-1" }),
+      email: "alice@example.com",
+      email_verified: true,
+    } as Record<string, unknown>,
+    tokenLastsMs: (clientId === undefined ? 5 : 60) * 60_000,
     /** Changes the next ID tokens before they are signed. */
     forge: (token: IdToken): IdToken => token,
     /** What the service says about itself, on top of the usual. */
@@ -71,6 +95,9 @@ export const makeFakeAuthorizer = (options: {
             ],
           });
         case "/authorize": {
+          if (clientId === undefined && !isZ3Request(url.searchParams)) {
+            return new Response("<h1>Wrong request</h1>", { status: 400 });
+          }
           const code = NodeCrypto.randomBytes(16).toString("base64url");
           url.searchParams.set("account", JSON.stringify(fake.account));
           codes.set(code, url.searchParams);
@@ -102,7 +129,8 @@ export const makeFakeAuthorizer = (options: {
       options.clientSecret === undefined || isPosted
         ? [form.get("client_id"), form.get("client_secret")]
         : basic;
-    if (id !== clientId || (secret ?? undefined) !== options.clientSecret) {
+    const client = clientId ?? codes.get(form.get("code") ?? "")?.get("client_id") ?? id;
+    if (id !== client || (secret ?? undefined) !== options.clientSecret) {
       return refuse("invalid_client", 401);
     }
     const code = form.get("code") ?? "";
@@ -113,22 +141,24 @@ export const makeFakeAuthorizer = (options: {
       .digest("base64url");
     if (
       asked === undefined ||
-      asked.get("client_id") !== clientId ||
+      asked.get("client_id") !== client ||
       asked.get("redirect_uri") !== form.get("redirect_uri") ||
       asked.get("code_challenge") !== challenge
     ) {
       return refuse("invalid_grant");
     }
     const iat = Math.floor(options.now() / 1000);
+    const account = JSON.parse(asked.get("account") ?? "{}") as Record<string, unknown>;
     const token = fake.forge({
       header: { typ: "JWT", alg: "ES256", kid: `key-${count}` },
       claims: {
         iss: issuer,
-        aud: clientId,
+        aud: client,
         nonce: asked.get("nonce"),
         iat,
         exp: iat + fake.tokenLastsMs / 1000,
-        ...(JSON.parse(asked.get("account") ?? "{}") as Record<string, unknown>),
+        ...(clientId === undefined ? { sub: z3Subject(String(account.email)) } : {}),
+        ...account,
       },
     });
     const signed = `${encode(token.header)}.${encode(token.claims)}`;

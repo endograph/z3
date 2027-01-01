@@ -313,7 +313,7 @@ export const make = Effect.gen(function* () {
     }
     // A page cannot see why its socket is refused, and would go on trying after its sign-in ended.
     if (
-      descriptor.ownSignIn === true &&
+      (descriptor.ownSignIn === true || descriptor.emailSignIn === true) &&
       target._tag === "PrimaryConnectionTarget" &&
       prepared.httpAuthorization === null
     ) {
@@ -324,7 +324,7 @@ export const make = Effect.gen(function* () {
         Effect.provideService(FetchHttpClient.RequestInit, { credentials: "include" }),
         Effect.provideService(HttpClient.HttpClient, httpClient),
       );
-      if (!authenticated) return yield* signInRequired({ via: "direct" });
+      if (!authenticated) return yield* signInRequired(descriptor, { via: "direct" });
     }
     // The descriptor fetch takes time, and the user can turn telemetry off during it.
     const socketUrl = yield* currentClientAnalyticsParams(prepared.socketUrl);

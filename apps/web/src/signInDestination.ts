@@ -5,10 +5,12 @@ import {
 } from "@t3tools/shared/destinationLinks";
 
 /**
- * Where a signed-out visitor was going, kept through sign-in and the trip to confirm an email. It
+ * Where a signed-out visitor was going, kept through sign-in and the trip to its service. It
  * names a thread, an environment or a page of this app, and is checked again when read back.
  */
 const STORAGE_KEY = "z3:sign-in-destination";
+/** Opens `/pair` with its form for a code, where it would offer to sign in. */
+export const PAIR_WITH_CODE = "?use=code";
 /** Each part starts with a letter or digit, so it can never name another site. */
 const PAGE = /^(?:\/\w[\w.~:@%-]*)+$/;
 

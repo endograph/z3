@@ -1,14 +1,12 @@
 import { isTailnetHost } from "@t3tools/shared/hostClassification";
 import { enrollmentRefusal } from "../memberJoin.ts";
-import { EMAIL_APP_NOT_ACCEPTED, EMAIL_NEEDS_DIRECT, EMAIL_NOT_CONFIRMED } from "../emailRule.ts";
 import {
   MemberDevice,
-  confirmMemberEmail,
   enrollMember,
   isEnrollmentCode,
   type MemberEnrollmentError,
 } from "../memberEnrollment.ts";
-import { SIGN_IN_FAILURES, SIGN_IN_NEEDS_DIRECT } from "../ownSignIn.ts";
+import { SIGN_IN_NEEDS_DIRECT, signInFailure } from "../ownSignIn.ts";
 import { msg } from "gt-i18n";
 import { detailFromError, translatableDetail } from "../errors/translatable.ts";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -33,7 +31,6 @@ import {
   bootstrapRemoteBearerSession,
   exchangeRemoteDpopAccessToken,
 } from "../authorization/remote.ts";
-import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import {
   deriveWsBaseUrl,
   environmentEndpointUrl,
@@ -69,7 +66,6 @@ import { orchestrationProtocolCompatibilityError } from "./compatibility.ts";
 import {
   connectionRouteId,
   connectionRoutes,
-  directAddresses,
   isRelayLearnedRoute,
   routeEntry,
   signInAddresses,
@@ -144,13 +140,9 @@ export class ConnectionOnboarding extends Context.Service<
     readonly updateBearer: (
       input: BearerConnectionUpdateInput,
     ) => Effect.Effect<void, ConnectionAttemptError | Persistence.ConnectionPersistenceError>;
-    /** Confirms the person's email in a commons that asks for it, then connects again. */
-    readonly confirmEmail: (
-      environmentId: EnvironmentId,
-    ) => Effect.Effect<void, ConnectionAttemptError | Persistence.ConnectionPersistenceError>;
     /**
-     * Signs the person in again at a commons with its own service. The environment stays the same
-     * record, with the same key on this device.
+     * Signs the person in again at a commons with this device's key or their email. The environment
+     * stays the same record, with the same key on this device.
      */
     readonly signInAgain: (
       environmentId: EnvironmentId,
@@ -296,17 +288,12 @@ const preparePairingRegistration = Effect.fn(
   let threadId: ThreadId | undefined;
   if (isEnrollmentCode(credential)) {
     const refusal = enrollmentRefusal(credential);
+    const linksWork = descriptor.commons === true && !descriptor.ownSignIn && !isInvite;
     const device = yield* Effect.serviceOption(MemberDevice);
     const refused = (error?: MemberEnrollmentError) =>
       new ConnectionBlockedError({
         reason: "configuration",
-        ...translatableDetail(
-          error?.reason === undefined
-            ? refusal
-            : error.reason === "app_not_accepted"
-              ? EMAIL_APP_NOT_ACCEPTED
-              : SIGN_IN_FAILURES[error.reason],
-        ),
+        ...translatableDetail(signInFailure(error, linksWork) ?? refusal),
       });
     if (Option.isNone(device) || Option.isNone(signer)) return yield* refused();
     const result = yield* enrollMember({
@@ -560,63 +547,6 @@ const signInAgain = Effect.fn("clientRuntime.connection.onboarding.signInAgain")
   });
 });
 
-const confirmEnvironmentEmail = Effect.fn("clientRuntime.connection.onboarding.confirmEmail")(
-  function* (environmentId: EnvironmentId) {
-    const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
-    const credentials = yield* ConnectionCredentialStore.ConnectionCredentialStore;
-    const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
-    const device = yield* Effect.serviceOption(MemberDevice);
-    const signer = yield* Effect.serviceOption(ManagedRelay.ManagedRelayDpopSigner);
-    const saved = (yield* SubscriptionRef.get(registry.entries)).get(environmentId);
-    const refused = (detail: string) => (error?: MemberEnrollmentError) =>
-      new ConnectionBlockedError({
-        reason: "configuration",
-        ...translatableDetail(
-          error?.reason === "app_not_accepted" ? EMAIL_APP_NOT_ACCEPTED : detail,
-        ),
-      });
-    if (Option.isNone(device) || Option.isNone(signer)) return yield* refused(EMAIL_NEEDS_DIRECT)();
-    const direct = [];
-    // Only a session of the commons's own says whose email this is.
-    const routes = saved === undefined ? [] : connectionRoutes(saved);
-    for (const { connectionId, httpBaseUrl } of directAddresses(routes)) {
-      const credential = Option.getOrNull(yield* credentials.get(connectionId));
-      if (credential !== null) direct.push({ connectionId, credential, httpBaseUrl });
-    }
-    for (const [index, { connectionId, credential, httpBaseUrl }] of direct.entries()) {
-      // The last one is tried in any case, for its own words about what went wrong.
-      if (
-        index < direct.length - 1 &&
-        (yield* describeEnvironment(httpBaseUrl))?.environmentId !== environmentId
-      )
-        continue;
-      yield* confirmMemberEmail({
-        baseUrl: httpBaseUrl,
-        environmentId,
-        device: device.value,
-        signer: signer.value,
-        authorize: Effect.fnUntraced(function* (url: string) {
-          if (credential._tag === "BearerConnectionCredential")
-            return {
-              authorization: `Bearer ${credential.token}`,
-              DPoP: yield* signer.value.createProof({ method: "POST", url }),
-            };
-          const { accessToken } = yield* remote.authorizeDirectDpopHttp({
-            connectionId,
-            httpBaseUrl,
-          });
-          return {
-            authorization: `DPoP ${accessToken}`,
-            DPoP: yield* signer.value.createProof({ method: "POST", url, accessToken }),
-          };
-        }),
-      }).pipe(Effect.mapError(refused(EMAIL_NOT_CONFIRMED)));
-      return yield* registry.retryNow(environmentId);
-    }
-    return yield* refused(EMAIL_NEEDS_DIRECT)();
-  },
-);
-
 const REACHABILITY_TIMEOUT_MS = 6_000;
 
 const describeEnvironment = Effect.fn("clientRuntime.connection.onboarding.describeEnvironment")(
@@ -795,7 +725,6 @@ export const make = Effect.gen(function* () {
   const httpClient = yield* HttpClient.HttpClient;
   const ssh = yield* ClientCapabilities.SshEnvironmentGateway;
   const credentials = yield* ConnectionCredentialStore.ConnectionCredentialStore;
-  const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
 
   // Provisioning retains the delegated onboarding operation spans.
   return ConnectionOnboarding.of({
@@ -828,15 +757,6 @@ export const make = Effect.gen(function* () {
       },
       Effect.provideService(EnvironmentRegistry.EnvironmentRegistry, registry),
       Effect.provideService(ConnectionCredentialStore.ConnectionCredentialStore, credentials),
-    ),
-    confirmEmail: Effect.fnUntraced(
-      function* (environmentId) {
-        return yield* confirmEnvironmentEmail(environmentId);
-      },
-      Effect.provideService(EnvironmentRegistry.EnvironmentRegistry, registry),
-      Effect.provideService(ConnectionCredentialStore.ConnectionCredentialStore, credentials),
-      Effect.provideService(RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization, remote),
-      Effect.provideService(HttpClient.HttpClient, httpClient),
     ),
     signInAgain: Effect.fnUntraced(
       function* (environmentId) {

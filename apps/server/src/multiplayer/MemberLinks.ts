@@ -1,8 +1,4 @@
-import {
-  MEMBER_CONFIRM_PATH,
-  type MemberId,
-  OWNER_MEMBER_ID,
-} from "@t3tools/contracts/multiplayer";
+import { type MemberId, OWNER_MEMBER_ID } from "@t3tools/contracts/multiplayer";
 import { AuthMcpTokenError } from "@t3tools/contracts/auth";
 import { PeerLinkError } from "@t3tools/contracts/peerLink";
 import * as Schema from "effect/Schema";
@@ -54,7 +50,6 @@ const INVITED_ROUTES: ReadonlySet<string> = new Set([
   "/api/auth/websocket-ticket",
   // Apps ask for a ticket by its use. The other uses stay closed.
   "/api/auth/websocket-ticket/rpc",
-  MEMBER_CONFIRM_PATH,
 ]);
 
 /** The orchestration routes check a scope each, so a client there learns that it lacks one. */
