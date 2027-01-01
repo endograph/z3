@@ -19,8 +19,10 @@ import {
 } from "../../environments/primary";
 import { readHostedPairingRequest } from "../../hostedPairing";
 import { resolveRemotePairingTarget } from "@t3tools/shared/remote";
+import { isLoopbackHostname } from "../../environments/primary/target";
+import { OpenChoices } from "../multiplayer/OpenChoices";
 import { serverPairingUrl } from "../multiplayer/pairingLinks";
-import { COMMONS_APP_NAME } from "../multiplayer/z3App";
+import { COMMONS_APP_NAME, commonsAppLink, readClientOs } from "../multiplayer/z3App";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { StandalonePage, StandalonePageHeader } from "../ui/standalone-page";
@@ -55,6 +57,14 @@ export function PairingRouteSurface({
   const gt = useGT();
   const messages = useMessages();
   const [autoPairToken] = useState(peekPairingTokenFromUrl);
+  const [os] = useState(readClientOs);
+  // Opening a link must not use it up where the app may be the one meant. An app link leads nowhere
+  // from this machine's own address, and elsewhere there is no app to choose.
+  const [appLink, setAppLink] = useState(() =>
+    autoPairToken === null || isCommons || isLoopbackHostname(window.location.hostname)
+      ? null
+      : commonsAppLink(window.location.href, os),
+  );
   const [credential, setCredential] = useState(autoPairToken ?? "");
   const [errorMessage, setErrorMessage] = useState(initialErrorMessage ?? "");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -106,16 +116,47 @@ export function PairingRouteSurface({
     void submitCredential(token);
   });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- strips the pairing token from the URL and submits it once when the route carries one
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- strips the pairing token from the URL and submits it once when the route carries one and the browser is where to use it
   useEffect(() => {
-    if (!autoPairToken || autoSubmitAttemptedRef.current) {
+    if (!autoPairToken || appLink !== null || autoSubmitAttemptedRef.current) {
       return;
     }
 
     autoSubmitAttemptedRef.current = true;
     stripPairingTokenFromUrl();
     autoSubmit(autoPairToken);
-  }, [autoPairToken]);
+  }, [appLink, autoPairToken]);
+
+  if (appLink !== null) {
+    return (
+      <StandalonePage>
+        <StandalonePageHeader
+          appName={COMMONS_APP_NAME}
+          title={<T>Where do you want to use this environment?</T>}
+          description={
+            <T>
+              This link signs in one browser or app to{" "}
+              <bdi>
+                <Var>{window.location.host}</Var>
+              </bdi>
+              , once.
+            </T>
+          }
+        />
+        <div className="mt-6 flex flex-col gap-2">
+          <OpenChoices
+            appLink={appLink}
+            os={os}
+            browserLabel={<T>Continue in browser</T>}
+            disabled={false}
+            onBrowser={() => setAppLink(null)}
+          >
+            <T>Then open this same link again. It works until something has signed in with it.</T>
+          </OpenChoices>
+        </div>
+      </StandalonePage>
+    );
+  }
 
   return (
     <StandalonePage>
