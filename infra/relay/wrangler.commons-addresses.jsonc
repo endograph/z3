@@ -3,6 +3,8 @@
   "name": "z3-commons-addresses",
   "main": "src/commonsAddresses.ts",
   "compatibility_date": "2026-01-01",
+  // Otherwise this Worker may not reach the sign-in service if that is in the same zone.
+  "compatibility_flags": ["global_fetch_strictly_public"],
   "workers_dev": false,
   "preview_urls": false,
   "d1_databases": [
@@ -20,9 +22,8 @@
   ],
   "vars": {
     "SERVICE_ORIGIN": "https://example.app",
+    // The sign-in service. SERVICE_ORIGIN is the client ID there.
     "ATTESTER_ORIGIN": "https://auth.example.com",
-    "ATTESTER_PUBLIC_KEY": "replace-with-public-pem",
-    "ATTESTER_SPARE_PUBLIC_KEY": "replace-with-spare-public-pem",
     "CLOUDFLARE_ACCOUNT_ID": "replace-with-account-id",
     "CLOUDFLARE_ZONE_ID": "replace-with-zone-id",
     "ABUSE_EMAIL": "abuse@example.app",

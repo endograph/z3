@@ -17,10 +17,14 @@ import {
 import { verifyRelayKeyManifest } from "@t3tools/shared/relayJwt";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as Layer from "effect/Layer";
 import * as Jwk from "effect/jose/Jwk";
 import * as Jws from "effect/jose/Jws";
 import * as Redacted from "effect/Redacted";
 import * as TestClock from "effect/testing/TestClock";
+
+import { makeAuthorizer } from "../../../apps/server/src/multiplayer/Authorizer.ts";
 import worker from "./emailAttester.ts";
 
 const encoded = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -745,3 +749,431 @@ it.effect("gives a listed device a pass it renews until its address leaves the l
     }
   }),
 );
+
+const CLIENT = "https://commons.example.com";
+const VERIFIER = "v".repeat(43);
+const sha256 = async (value: string) =>
+  Buffer.from(await crypto.subtle.digest("SHA-256", Buffer.from(value))).toString("base64url");
+const makeProvider = async () => {
+  const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, [
+    "sign",
+    "verify",
+  ]);
+  const env = {
+    ...makeEnv(),
+    OIDC_SIGNING_KEY: Buffer.from(await crypto.subtle.exportKey("pkcs8", pair.privateKey)).toString(
+      "base64url",
+    ),
+    OIDC_CODE_KEY: Buffer.alloc(32, 5).toString("base64url"),
+  } as ReturnType<typeof makeEnv>;
+  const access = await makeAccess(env);
+  const send = (path: string, init?: RequestInit) =>
+    worker.fetch(new Request(new URL(path, env.ATTESTER_ORIGIN), init), env);
+  const asked = {
+    response_type: "code",
+    client_id: CLIENT,
+    redirect_uri: `${CLIENT}/sign-in`,
+    scope: "openid email",
+    state: "a state.with & signs",
+    nonce: "n".repeat(43),
+    code_challenge: await sha256(VERIFIER),
+    code_challenge_method: "S256",
+  };
+  const pathOf = (params: Record<string, string> | URLSearchParams) =>
+    `/authorize?${new URLSearchParams(params)}`;
+  const open = async (path: string, email?: string) =>
+    send(path, { headers: { "Cf-Access-Jwt-Assertion": await access.sign("app", email) } });
+  /** Opens the page and answers on it, in one browser. */
+  const answer = async (
+    path: string,
+    choice = "confirm",
+    change: { headers?: Record<string, string>; email?: string } = {},
+  ) => {
+    const page = await open(path, change.email);
+    expect(page.status).toBe(200);
+    const csrf = (await page.text()).match(/name="csrf" value="([^"]+)"/u)![1]!;
+    return send(path, {
+      method: "POST",
+      headers: {
+        "Cf-Access-Jwt-Assertion": await access.sign("app", change.email),
+        cookie: page.headers.get("set-cookie")!.split(";")[0]!,
+        origin: env.ATTESTER_ORIGIN,
+        "content-type": "application/x-www-form-urlencoded",
+        ...change.headers,
+      },
+      body: new URLSearchParams({ csrf, answer: choice }).toString(),
+    });
+  };
+  const codeOf = (response: Response) => {
+    expect(response.status).toBe(303);
+    return new URL(response.headers.get("location")!).searchParams.get("code")!;
+  };
+  const exchange = (code: string) => ({
+    grant_type: "authorization_code",
+    code,
+    client_id: CLIENT,
+    redirect_uri: `${CLIENT}/sign-in`,
+    code_verifier: VERIFIER,
+  });
+  const token = async (form: Record<string, string> | URLSearchParams) => {
+    const response = await send("/token", { method: "POST", body: new URLSearchParams(form) });
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    return [response.status, (await response.json()) as Record<string, unknown>] as const;
+  };
+  return { env, access, send, asked, pathOf, open, answer, codeOf, exchange, token };
+};
+const partOf = (jwt: unknown, index: number) =>
+  JSON.parse(Buffer.from(String(jwt).split(".")[index]!, "base64url").toString()) as Record<
+    string,
+    unknown
+  >;
+
+it.effect("signs someone in for the server's own client, from the address to the account", () =>
+  Effect.gen(function* () {
+    const provider = yield* Effect.promise(makeProvider);
+    const { env, answer, codeOf } = provider;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now * 1000);
+    yield* TestClock.setTime(now * 1000);
+    const signIn = Effect.fnUntraced(function* (clientId: string, email?: string) {
+      const authorizer = yield* makeAuthorizer(
+        { issuer: env.ATTESTER_ORIGIN, clientId },
+        undefined,
+      );
+      const redirectUri = `${clientId}/sign-in`;
+      const [nonce, state] = ["a nonce", "payload.signature"];
+      const challenge = yield* Effect.promise(() => sha256(VERIFIER));
+      const url = new URL(
+        yield* authorizer.authorizationUrl({ redirectUri, state, nonce, challenge }),
+      );
+      expect(url.origin).toBe(env.ATTESTER_ORIGIN);
+      const response = yield* Effect.promise(() =>
+        answer(url.pathname + url.search, "confirm", email === undefined ? {} : { email }),
+      );
+      const target = new URL(response.headers.get("location")!);
+      expect(target.origin + target.pathname).toBe(redirectUri);
+      expect(target.searchParams.get("state")).toBe(state);
+      const input = { code: codeOf(response), redirectUri, nonce, verifier: VERIFIER };
+      return { authorizer, input, account: yield* authorizer.redeem(input) };
+    });
+    yield* Effect.gen(function* () {
+      const { authorizer, input, account } = yield* signIn(CLIENT);
+      expect(account).toEqual({
+        issuer: env.ATTESTER_ORIGIN,
+        subject: `email:${yield* Effect.promise(() => sha256("a+b@example.com"))}`,
+        email: { verified: "a+b@example.com" },
+        tokenEndsAt: (now + 300) * 1000,
+      });
+      // The same person at another commons, and however Access spells the address.
+      const other = yield* signIn("https://box.tail1234.ts.net:8443", "a+b@EXAMPLE.com");
+      expect(other.account.subject).toBe(account.subject);
+      for (const change of [{ verifier: "w".repeat(43) }, { code: "x" }]) {
+        const error = yield* Effect.flip(authorizer.redeem({ ...input, ...change }));
+        expect(error.reason).toBe("expired");
+      }
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.fresh(FetchHttpClient.layer).pipe(
+          Layer.provideMerge(
+            Layer.succeed(FetchHttpClient.Fetch, (input, init) =>
+              worker.fetch(new Request(input, init), env),
+            ),
+          ),
+        ),
+      ),
+      Effect.ensuring(
+        Effect.sync(() => {
+          provider.access.fetch.mockRestore();
+          clock.mockRestore();
+        }),
+      ),
+    );
+  }),
+);
+
+it("describes the provider, and is unavailable without its secrets while the rest goes on", async () => {
+  const { access, env, send, open, asked, pathOf, token, exchange } = await makeProvider();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(now * 1000);
+  try {
+    const issuer = env.ATTESTER_ORIGIN;
+    const discovery = await send("/.well-known/openid-configuration");
+    expect(await discovery.json()).toMatchObject({
+      issuer,
+      authorization_endpoint: `${issuer}/authorize`,
+      token_endpoint: `${issuer}/token`,
+      jwks_uri: `${issuer}/jwks`,
+      code_challenge_methods_supported: ["S256"],
+      token_endpoint_auth_methods_supported: ["none"],
+    });
+    const { keys } = (await (await send("/jwks")).json()) as { keys: Record<string, string>[] };
+    const { crv, kty, x, y } = keys[0]!;
+    expect(keys).toEqual([
+      {
+        crv,
+        kty,
+        x,
+        y,
+        alg: "ES256",
+        use: "sig",
+        kid: await sha256(JSON.stringify({ crv, kty, x, y })),
+      },
+    ]);
+    expect((await send("/token")).status).toBe(405);
+    expect((await send("/jwks", { method: "POST" })).status).toBe(405);
+
+    const { OIDC_SIGNING_KEY, OIDC_CODE_KEY } = env;
+    for (const wrong of [
+      { OIDC_SIGNING_KEY: undefined },
+      { OIDC_CODE_KEY: undefined },
+      { OIDC_SIGNING_KEY: "AAAA" },
+      { OIDC_CODE_KEY: "AAAA" },
+      // One secret for two things.
+      { OIDC_CODE_KEY: env.RENEWAL_KEY },
+      { OIDC_CODE_KEY: `${env.ATTESTER_SEED}=` },
+    ]) {
+      Object.assign(env, { OIDC_SIGNING_KEY, OIDC_CODE_KEY }, wrong);
+      for (const path of ["/.well-known/openid-configuration", "/jwks"]) {
+        const response = await send(path);
+        expect(response.status).toBe(503);
+        expect(await response.json()).toEqual({ error: "temporarily_unavailable" });
+      }
+      expect((await token(exchange("x")))[0]).toBe(503);
+      expect((await open(pathOf(asked))).status).toBe(503);
+      expect((await send("/keys")).status).toBe(200);
+      const body = JSON.stringify({ token: "none" });
+      expect((await send("/check", { method: "POST", body })).status).toBe(401);
+    }
+  } finally {
+    access.fetch.mockRestore();
+    clock.mockRestore();
+  }
+});
+
+it("shows a page and never a redirect for a request that is not exactly right", async () => {
+  const { access, env, send, open, asked, pathOf, answer } = await makeProvider();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(now * 1000);
+  const refused = async (path: string, status = 403, email?: string) => {
+    const response = await open(path, email);
+    expect([response.status, response.headers.get("location")], path).toEqual([status, null]);
+    expect(response.headers.has("set-cookie"), path).toBe(false);
+  };
+  try {
+    const page = await open(pathOf(asked));
+    const html = await page.text();
+    expect(html).toContain(`<b>${CLIENT}</b>`);
+    expect(html).toContain("<b>a+b@example.com</b>");
+    // Ends the session at Access, which then leads back to this request.
+    const other = new URL(
+      /<a href="([^"]+)">/u.exec(html)![1]!.replaceAll("&amp;", "&"),
+      "https://any.example.com",
+    );
+    expect(other.pathname).toBe("/cdn-cgi/access/logout");
+    expect(new URL(other.searchParams.get("returnTo")!).search).toBe(
+      new URL(pathOf(asked), "https://any.example.com").search,
+    );
+    // Chrome would stop the last hop, into an app that this does not know.
+    const policy = page.headers.get("content-security-policy")!;
+    expect(policy).not.toContain("form-action");
+    for (const rest of ["default-src 'none'", "frame-ancestors 'none'", "base-uri 'none'"])
+      expect(policy).toContain(rest);
+
+    const clientOf = (client_id: string) => ({ client_id, redirect_uri: `${client_id}/sign-in` });
+    for (const change of [
+      ...[
+        "http://commons.example.com",
+        "https://commons.example.com/",
+        "https://commons.example.com:443",
+        "https://Commons.example.com",
+        "https://me@commons.example.com",
+        "https://commons.example.com/path",
+        "https://commons.example.com?a",
+        "https://commons.example.com#a",
+        "https://bücher.example",
+        " https://commons.example.com",
+        "https:commons.example.com",
+        "z3://attest",
+        "javascript:alert(1)//",
+        "null",
+        env.ATTESTER_ORIGIN,
+      ].map(clientOf),
+      { redirect_uri: `${CLIENT}/sign-in/` },
+      { redirect_uri: `${CLIENT}/sign-in?a=b` },
+      { redirect_uri: `${CLIENT}/pair` },
+      { redirect_uri: "https://other.example.com/sign-in" },
+      { redirect_uri: "z3://attest" },
+      { response_type: "token" },
+      { response_type: "code id_token" },
+      { response_mode: "fragment" },
+      { scope: "email" },
+      { code_challenge_method: "plain" },
+      { code_challenge: "short" },
+      { code_challenge: `${"a".repeat(42)}=` },
+      { prompt: "none" },
+      { prompt: "login none" },
+      { request: "x" },
+      { request_uri: "https://other.example.com/request" },
+    ])
+      await refused(pathOf({ ...asked, ...change }));
+    for (const name of Object.keys(asked)) {
+      const missing = new URLSearchParams(asked);
+      missing.delete(name);
+      await refused(pathOf(missing));
+      await refused(pathOf({ ...asked, [name]: "" }));
+      const repeated = new URLSearchParams(asked);
+      repeated.append(name, repeated.get(name)!);
+      await refused(pathOf(repeated));
+    }
+    await refused(`${pathOf(asked)}&other=1&other=2`);
+    expect((await open(pathOf({ ...asked, prompt: "login", other: "1" }))).status).toBe(200);
+
+    // Nobody without an assertion, off the list, or whose address reads as somebody else's.
+    expect((await send(pathOf(asked))).status).toBe(403);
+    await refused(pathOf(asked), 403, "other@example.com");
+    access.setList(() => Response.json(groupOf("kim@example.com", "a+b@example.com")));
+    expect((await open(pathOf(asked), "KIM@example.com")).status).toBe(200);
+    for (const alike of ["Kim@example.com", "kim​@example.com", "kım@example.com", "kim"])
+      await refused(pathOf(asked), 403, alike);
+
+    // Cancelling has the same protection as confirming.
+    for (const choice of ["confirm", "cancel"]) {
+      for (const headers of [
+        { origin: "https://other.example.com" },
+        { origin: "null" },
+        { cookie: "" },
+        { cookie: `__Host-z3-confirm=${"a".repeat(43)}` },
+        { "content-type": "text/plain" },
+      ]) {
+        const response = await answer(pathOf(asked), choice, { headers });
+        expect([response.status, response.headers.get("location")]).toEqual([403, null]);
+      }
+    }
+    expect((await answer(pathOf(asked), "other")).status).toBe(403);
+    const cancelled = await answer(pathOf(asked), "cancel");
+    expect(cancelled.status).toBe(303);
+    const target = new URL(cancelled.headers.get("location")!);
+    expect(target.origin + target.pathname).toBe(asked.redirect_uri);
+    expect(Object.fromEntries(target.searchParams)).toEqual({
+      error: "access_denied",
+      state: asked.state,
+    });
+
+    access.setList(() => new Response(null, { status: 500 }));
+    await refused(pathOf(asked), 503);
+  } finally {
+    access.fetch.mockRestore();
+    clock.mockRestore();
+  }
+});
+
+it("gives an ID token for a code only once everything fits, for a minute", async () => {
+  const provider = await makeProvider();
+  const { access, env, send, asked, pathOf, answer, codeOf, exchange, token } = provider;
+  const clock = vi.spyOn(Date, "now").mockReturnValue(now * 1000);
+  const at = (seconds: number) => clock.mockReturnValue((now + seconds) * 1000);
+  const invalid = [400, { error: "invalid_grant" }];
+  try {
+    const good = exchange(codeOf(await answer(pathOf(asked))));
+    expect(good.code).not.toContain("example");
+    const [status, tokens] = await token(good);
+    expect(status).toBe(200);
+    expect(tokens).toEqual({
+      access_token: expect.any(String),
+      token_type: "Bearer",
+      expires_in: 300,
+      id_token: expect.any(String),
+    });
+    expect(partOf(tokens.id_token, 0)).toMatchObject({ alg: "ES256", kid: expect.any(String) });
+    expect(partOf(tokens.id_token, 1)).toEqual({
+      iss: env.ATTESTER_ORIGIN,
+      aud: CLIENT,
+      sub: `email:${await sha256("a+b@example.com")}`,
+      nonce: asked.nonce,
+      email: "a+b@example.com",
+      email_verified: true,
+      iat: now,
+      exp: now + 300,
+    });
+    at(59);
+    expect((await token(good))[0]).toBe(200);
+    at(60);
+    expect(await token(good)).toEqual(invalid);
+    at(0);
+
+    const other = "https://other.example.com";
+    for (const change of [
+      { client_id: other },
+      { redirect_uri: `${other}/sign-in` },
+      { client_id: other, redirect_uri: `${other}/sign-in` },
+      { code_verifier: "w".repeat(43) },
+      { code_verifier: asked.code_challenge },
+      { code: `${good.code.slice(0, -4)}AAAA` },
+      { code: `${good.code}.x` },
+      { code: "x" },
+    ])
+      expect(await token({ ...good, ...change })).toEqual(invalid);
+    // A verifier has at least 43 characters, whatever its hash is.
+    const short = { ...asked, code_challenge: await sha256("short") };
+    const code = codeOf(await answer(pathOf(short)));
+    expect(await token({ ...exchange(code), code_verifier: "short" })).toEqual(invalid);
+
+    const malformed = [400, { error: "invalid_request" }];
+    for (const name of Object.keys(good)) {
+      const missing = new URLSearchParams(good);
+      missing.delete(name);
+      expect(await token(missing)).toEqual(malformed);
+      const repeated = new URLSearchParams(good);
+      repeated.append(name, repeated.get(name)!);
+      expect(await token(repeated)).toEqual(malformed);
+    }
+    expect(await token({ ...good, padding: "a".repeat(8192) })).toEqual(malformed);
+    expect(await token({ ...good, grant_type: "refresh_token" })).toEqual([
+      400,
+      { error: "unsupported_grant_type" },
+    ]);
+
+    // What is sealed for one purpose opens for no other, even where the keys were the same.
+    expect(
+      (await send("/check", { method: "POST", body: JSON.stringify({ token: good.code }) })).status,
+    ).toBe(401);
+    const sealed = async (key: string, purpose: string) => {
+      const raw = Buffer.from(key, "base64url");
+      const kid = Buffer.from(await crypto.subtle.digest("SHA-256", raw))
+        .toString("base64url")
+        .slice(0, 8);
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const content = {
+        client: CLIENT,
+        redirect: asked.redirect_uri,
+        challenge: asked.code_challenge,
+        nonce: asked.nonce,
+        sub: "email:x",
+        email: "a+b@example.com",
+        exp: now + 60,
+      };
+      const body = await crypto.subtle.encrypt(
+        { name: "AES-GCM", iv, additionalData: Buffer.from(`${purpose}.${kid}`) },
+        await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt"]),
+        Buffer.from(JSON.stringify(content)),
+      );
+      return [
+        kid,
+        Buffer.from(iv).toString("base64url"),
+        Buffer.from(body).toString("base64url"),
+      ].join(".");
+    };
+    const own = env.OIDC_CODE_KEY!;
+    expect((await token({ ...good, code: await sealed(own, "z3-sign-in-code") }))[0]).toBe(200);
+    for (const [key, purpose] of [
+      [own, "z3-beta-renewal"],
+      [own, "z3-email-check"],
+      [env.RENEWAL_KEY!, "z3-sign-in-code"],
+    ] as const)
+      expect(await token({ ...good, code: await sealed(key, purpose) })).toEqual(invalid);
+
+    env.OIDC_CODE_KEY = Buffer.alloc(32, 6).toString("base64url");
+    expect(await token(good)).toEqual(invalid);
+  } finally {
+    access.fetch.mockRestore();
+    clock.mockRestore();
+  }
+});

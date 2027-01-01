@@ -5,6 +5,7 @@
  */
 import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import { type MemberId, OWNER_MEMBER_ID } from "@t3tools/contracts/multiplayer";
+import { normalizeEmail } from "@t3tools/shared/normalizeEmail";
 import * as Clock from "effect/Clock";
 import * as Data from "effect/Data";
 import * as DateTime from "effect/DateTime";
@@ -19,7 +20,7 @@ import * as ServerConfig from "../config.ts";
 import { threadLinksTable } from "../guest/threadLinks.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerOwnership from "../serverOwnership.ts";
-import { issuerProblem, normalizeEmail } from "./Authorizer.ts";
+import { issuerProblem } from "./Authorizer.ts";
 import { configuredEmailOrigins } from "./emailOrigins.ts";
 import { type EmailCheckRow, forgetEmail, mayWork } from "./emailRule.ts";
 import { replaceEmail } from "./grants.ts";
