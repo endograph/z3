@@ -40,8 +40,16 @@ for zip in "$artifact-$version-"*.zip; do
   done
   rm -rf "$app"
 done
-# gh may be signed in to several accounts, and only the owner's can publish here.
-GH_TOKEN="${GH_TOKEN:-$(gh auth token -u "${repository%/*}")}"
+# gh may be signed in to several accounts. The owner can be an organization, so ask which may publish.
+if [ -z "${GH_TOKEN:-}" ]; then
+  for account in $(gh auth status --json hosts --jq '.hosts["github.com"][].login'); do
+    token="$(gh auth token -u "$account")" || continue
+    [ "$(GH_TOKEN="$token" gh api "repos/$repository" --jq .permissions.push || true)" = true ] || continue
+    GH_TOKEN="$token" publisher="$account"
+    break
+  done
+  [ -n "${GH_TOKEN:-}" ] || { echo "no account in gh can publish to $repository" >&2; exit 1; }
+fi
 export GH_TOKEN
 case "$(gh api "repos/$repository/compare/main...$commit" --jq .status || true)" in
   identical|behind) ;;
@@ -62,4 +70,4 @@ $name for Macs with Apple silicon. Open $artifact-arm64.dmg to install it.
 
 $notice" \
   "${3:---latest}" -- *.dmg *.zip *.blockmap latest-mac.yml SHA256SUMS ${servers[@]+"${servers[@]}"}
-[ -z "${3:-}" ] || echo "publish it: GH_TOKEN=\$(gh auth token -u ${repository%/*}) gh release edit v$version --repo $repository --draft=false --latest"
+[ -z "${3:-}" ] || echo "publish it: GH_TOKEN=\$(gh auth token -u ${publisher:-<account>}) gh release edit v$version --repo $repository --draft=false --latest"
