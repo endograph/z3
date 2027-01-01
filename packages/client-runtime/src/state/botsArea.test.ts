@@ -2,7 +2,6 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   botsAreaExtent,
   botsAreaListOffset,
-  botsAreaListShift,
   botsAreaOpensOnRelease,
   botsAreaStretch,
 } from "./botsArea.ts";
@@ -50,13 +49,6 @@ describe("bots area", () => {
         wasOpen: false,
       }),
     ).toBe(true);
-  });
-
-  it("covers the preview rows before it pushes the threads", () => {
-    expect(botsAreaListShift(0, 88)).toBe(0);
-    expect(botsAreaListShift(88, 88)).toBe(0);
-    expect(botsAreaListShift(120, 88)).toBe(32);
-    expect(botsAreaListShift(12, 0)).toBe(12);
   });
 
   it("moves a list at its top with the area and leaves a scrolled one alone", () => {

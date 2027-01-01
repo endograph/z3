@@ -34,7 +34,6 @@ export function brandIdentity(file, text) {
       break;
     case "apps/web/src/legalLinks.ts":
     case "apps/mobile/src/features/settings/lib/legal-document-url.ts":
-    case "apps/mobile-nitro/src/features/settings/AboutScreens.tsx":
       replace(/https:\/\/github\.com\/[^"]+\/blob\/main\/PRIVACY\.md/u, () => PRIVACY_URL);
       break;
     case "apps/mobile/app.config.ts":
@@ -47,18 +46,12 @@ export function brandIdentity(file, text) {
     case "apps/mobile/src/features/layout/workspace/WorkspaceRootScreen.tsx":
       replace('"z3"', `"${WORDMARK}"`);
       break;
-    case "apps/mobile-nitro/src/features/home/HomeScreen.tsx":
-      replace('"z3  "', `"${WORDMARK}  "`);
-      break;
     case "packages/shared/src/remote.ts":
     case "packages/shared/src/promptLinks.ts":
     case "packages/shared/src/destinationLinks.ts":
     case "apps/mobile/src/lib/appLinking.ts":
     case "apps/mobile/src/features/connection/pairing.ts":
     case "apps/mobile/src/features/multiplayer/pairingLinks.ts":
-    case "apps/mobile-nitro/src/features/settings/pairing.ts":
-    case "apps/mobile-nitro/src/navigation/appLinks.ts":
-    case "apps/mobile-nitro/src/navigation/rootNavigation.ts":
       replace(/\bz3(?=[":|)])/gu, LINK_SCHEME);
       break;
     case "apps/server/src/cloud/bootService.ts":

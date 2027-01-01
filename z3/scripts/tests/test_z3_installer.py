@@ -95,7 +95,7 @@ class InstallerTests(unittest.TestCase):
             # Exercise both halves of the real step, including the GT source hashes and artwork.
             archive = root / 'inputs.tar'
             subprocess.run(['git', 'archive', '-o', archive, 'HEAD', '--', 'packages', 'apps/web',
-                            'apps/desktop', 'apps/server', 'apps/mobile', 'apps/mobile-nitro/src',
+                            'apps/desktop', 'apps/server', 'apps/mobile',
                             'assets/dev', 'assets/prod', 'assets/foxnet', 'scripts/build-desktop-artifact.ts'],
                            cwd=Z3.parent, check=True)
             subprocess.run(['tar', '-xf', archive, '-C', tree], check=True)
@@ -172,7 +172,7 @@ class InstallerTests(unittest.TestCase):
             self.assertIn('WORDMARK = "acme"', read('apps/mobile/src/components/CompactBrandTitle.tsx'))
             self.assertEqual((tree / 'apps/mobile/assets/z3-mark-small.png').read_bytes(),
                              (folder / 'mark-small.png').read_bytes())
-            self.check_brand_sources(tree, ('apps/mobile', 'apps/mobile-nitro/src', 'packages'))
+            self.check_brand_sources(tree, ('apps/mobile', 'packages'))
 
     def check_brand_sources(self, tree, roots):
         # Nobody may read "Z3" anywhere, translations and agent instructions included. What stays is
