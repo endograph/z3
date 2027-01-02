@@ -45,6 +45,9 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ImportedHistory from "../orchestration-v2/importedHistory.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
+import { MemberId, OWNER_MEMBER_ID } from "@t3tools/contracts/multiplayer";
+import { runAs } from "../multiplayer/CurrentPerson.ts";
+import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
 import * as AgentSessionImporter from "./AgentSessionImporter.ts";
 import * as AgentSessionScanner from "./AgentSessionScanner.ts";
 import * as ProjectEnrichmentService from "./ProjectEnrichmentService.ts";
@@ -369,6 +372,16 @@ const makeImporter = Effect.fn(function* (
   const context = yield* Layer.build(
     AgentSessionImporter.layer.pipe(
       Layer.provide(
+        MultiplayerStore.layer.pipe(
+          Layer.provide(
+            Layer.merge(
+              layerDatabase,
+              Layer.succeed(ProjectionStore.ProjectionStoreV2, projections),
+            ),
+          ),
+        ),
+      ),
+      Layer.provide(
         Layer.mergeAll(
           layerOrchestrator,
           layerProjectService,
@@ -595,6 +608,28 @@ it.effect("counts only new threads when re-importing cached and recovered transc
     expect(yield* runtimeOf(importId(recovered))).toMatchObject({
       runtimePayload: { importedTranscripts: [recovered.source, duplicate] },
     });
+  }).pipe(Effect.scoped, Effect.provide(persistence)),
+);
+
+it.effect("only the importing member may refresh a transcript in a commons", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* MultiplayerStore.startShared(sql, "/workspace");
+    const member = { id: MemberId.make("member"), name: "Member" };
+    yield* sql`INSERT INTO shared_members (id, name) VALUES (${member.id}, ${member.name})`;
+    const source = candidate(CODEX_MODEL_SELECTION, "shared-import");
+    const { run } = yield* makeImporter([source]);
+    expect(yield* run.pipe(runAs(member))).toMatchObject({ importedCount: 1 });
+    source.thread.contextTokens = 42;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const read = projections.getThreadRecords(importId(source), ["providerThreads"]);
+    expect(yield* run.pipe(runAs({ id: OWNER_MEMBER_ID, name: "Owner" }))).toMatchObject({
+      skippedCount: 1,
+    });
+    expect((yield* read).providerThreads[0]?.contextUsage).toBeNull();
+    expect(yield* run.pipe(runAs(member))).toMatchObject({ skippedCount: 0 });
+    expect((yield* read).providerThreads[0]?.contextUsage?.usedTokens).toBe(42);
+    expect(yield* run).toMatchObject({ skippedCount: 1 });
   }).pipe(Effect.scoped, Effect.provide(persistence)),
 );
 

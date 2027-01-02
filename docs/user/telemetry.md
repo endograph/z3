@@ -25,6 +25,12 @@ Precedence, highest first:
 5. `T3CODE_TELEMETRY_ENABLED=true` (can override saved Off)
 6. CI detection (Off), then saved choice
 
+## In a commons
+
+A [commons](./share-with-people.md) sends no telemetry because one server setting cannot reflect every member’s choice. Telemetry is locked **Off** even if a saved setting or environment variable requests otherwise. This also stops [agent feedback](#agent-feedback) from leaving the server.
+
+The **Usage** page still works. It reads your agents’ local history.
+
 ## Separate diagnostics
 
 - On mobile disable **Send crash reports** and **Send connection traces** in **Settings → About T3 Code → Diagnostics**. Host settings don't control these. Crash reports can include messages, stack traces and IDs. Review local reports before sharing.

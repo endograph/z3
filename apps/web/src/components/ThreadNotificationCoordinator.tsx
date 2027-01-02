@@ -37,7 +37,8 @@ import { isWindowsPlatform, randomUUID } from "../lib/utils";
 import { selectActiveRightPanelSurface, useRightPanelStore } from "../rightPanelStore";
 import { environmentSummaries, environmentUnreachableAtom } from "../state/presentation";
 import { environmentShell } from "../state/shell";
-import { environmentThreadShells } from "../state/threads";
+import { memberThreadOf } from "@t3tools/client-runtime/state/multiplayer";
+import { environmentThreadShells, multiplayerEnvironment } from "../state/threads";
 import {
   hasDesktopNotifications,
   hasNotificationSound,
@@ -400,6 +401,9 @@ export function startThreadNotifications(
     m: MessageResolver,
   ) => {
     const { thread, status } = state;
+    const shared = registry.get(multiplayerEnvironment.stateAtom(environmentId));
+    // What someone's agent asks or answers is addressed to that person alone.
+    if (shared !== null && memberThreadOf(shared, thread.id).memberId !== shared.people.me) return;
     if (
       !inSidebarScope(environmentId, thread) ||
       registry

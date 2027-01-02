@@ -65,6 +65,7 @@ To work from a [phone or browser](./remote-access.md), keep that computer awake.
 
 ### Remote, mobile & integrations
 
+- [Work with other people](./share-with-people.md) — A commons: a separate machine you share with people you invite, each with their own agents.
 - [Remote access, guest links, mobile alerts and moving threads](./remote-access.md)
 - [T3 Connect troubleshooting](./t3-connect-troubleshooting.md)
 - [Home Screen widgets](./home-screen-widgets.md)

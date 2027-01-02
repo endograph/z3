@@ -1,0 +1,111 @@
+# Work with other people
+
+Work on one machine with people you trust, in a **commons**: a separate machine you share only with the people you invite. Everyone sees the same projects and threads, and each person works in threads of their own, with their own agent.
+
+**Everyone in a commons can see and change everything there.** Use only logins meant for everyone here. Everything runs as one computer account, so with some effort anyone there can reach anyone's files.
+
+A commons is a machine of its own, for as long as you need it. Your own environment stays yours alone and cannot be turned into a commons. People open the commons in a browser, or add it to their own T3 Code app beside what they have. To show someone a single thread, [share that thread](./guest-links.md) instead.
+
+## Set up the machine
+
+To have an agent do this, open **Settings → Sharing & access → People** and choose **Set up with an agent**. That writes a message for you to read, change and send.
+
+Any machine with Linux or macOS works, such as a virtual machine or a server. Use an account on it that nobody uses for themselves, never someone's own computer account: whoever you add can do what that account can. On Linux:
+
+1. Create the account:
+
+   ```sh
+   sudo useradd --create-home --shell /bin/bash t3code
+   ```
+
+2. As that account, install T3 Code, your agents and `gh`, and put the projects in its home. Use the same build of T3 Code that your own environment runs. If `t3 serve --help` does not list `--commons`, that build cannot start one.
+3. Start T3 Code:
+
+   ```sh
+   sudo -iu t3code t3 serve --commons
+   ```
+
+   Have the machine run `t3 serve --commons` whenever it starts, for example from a systemd service with `User=t3code`.
+
+4. Make it reachable for everyone who takes part, over [T3 Connect, Tailscale or HTTPS](./remote-access.md). Then pair your own device, with T3 Connect or with a link from this command:
+
+   ```sh
+   sudo -iu t3code t3 pair --ttl 15m
+   ```
+
+Whoever pairs this way owns the commons.
+
+To provision the owner without printing an administrative pairing secret, use **Copy my public key** on each owner device and pass the comma-separated identifiers to `--owner` on every start. On the web, copy the key from the bottom of the sign-in page of the commons, using the browser profile you will keep. On phones, use **Add environment**, or open a key or email invitation. To preauthorize people, repeat `--allow` or supply a JSON array of the same strings with `--allow-file`.
+
+```sh
+t3 serve --commons --owner "key:mldsa65:<owner-fingerprint>" \
+  --allow "Sam=email:sam+work@example.com" \
+  --allow "Maya=key:mldsa65:<laptop>,key:es384:<phone>" \
+  --allow "Alex=email:alex@example.com;key:mldsa65:<fingerprint>"
+```
+
+Replace the placeholders with the copied identifiers. Commas let any listed device sign in. A semicolon requires both factors. Startup grants are initial provisions. Repeating a name, email or key does not change an existing grant or restore a removed person. Keep a second owner key for recovery.
+
+Send the host's `/join` URL to the owner, key holders, and email invitees. That URL contains no secret and automatically runs key or email sign-in. Email requires a [configured attester](../../infra/relay/email-attester.md). Check the email, hostname and device on the confirmation page before continuing.
+
+`--commons` only takes an environment nobody has worked in, and it stays a commons from then on. `--shared`, its earlier name, still works. If something is in the way, the command ends and says what to do.
+
+## Add people
+
+Open **Settings → Sharing & access → People** of the commons. On the phone, **People** is also in **Settings** itself as soon as you are connected to a commons, and you tap a person for what you can do with them. Everything in this section works there too.
+
+1. Choose **Change name** for yourself, so that others see who you are.
+2. Under **Purpose**, write what this commons is for, who it is for, and what does and does not belong here. Everyone here can read it, and their agents use it to [choose where work belongs](#start-work-there-from-your-own-computer). Leave it empty if you don't need it.
+3. Under **Instructions for agents here**, write what every agent should know or avoid. This text is injected into every agent session in this commons, just like an `AGENTS.md` file. It guides agents and does not restrict them.
+4. Enter the person's name and choose **Email** (when email sign-in is set up) or **Invite link**. Under **More options**, you can also pin allowed public keys or require a one-time invite link alongside email/keys.
+5. Choose **Add person** and send them the link. The phone also shows it as a QR code and can share it with another app. A secret invitation works once for a day; send it privately. Without a secret, the link is the commons's `/join` URL and only opens sign-in.
+
+Until they use it, they show as **Not connected yet**. **New link** replaces a link that got lost.
+
+When you get such a link, open it. If the app doesn't open by itself, a page says which commons it is and asks where you want to use it. Nothing joins until you choose:
+
+- **Open the app** opens Z3 on an iPhone, iPad or Mac. The phone app shows which commons it is; tap **Join** and you are in.
+- **Get the app** gives you Z3 if you don't have it: a download on a Mac with Apple silicon, TestFlight on an iPhone or iPad. If the page offers no TestFlight button, ask the person who invited you. Then open the same link again. Looking at the page does not use it up.
+- **Use the browser instead** joins right there. On Windows, Linux and Android this is the way in.
+
+Whoever runs the machine of a commons can see what you do there and use the logins you save on it, including those of your coding agents. Join only if you trust them.
+
+On a computer, the page also has a code to scan with your phone. You can paste the link into **Settings → Environments → Add environment** in your own T3 Code app too. If you open the phone app before the link, choose **I have an invitation** and paste it there.
+
+**Add a device** gives someone a link for their next browser or phone, with a QR code to scan. **Remove key** signs out devices enrolled with that key and ends device pairings made through it. Keep at least one key when a key is required. If you no longer trust someone who had terminal access, destroy the machine and rebuild from trusted sources.
+
+## Work beside each other
+
+Every thread belongs to one person and runs their agent. You work in your own threads and can read everyone's.
+
+- Someone else's thread is read-only, and reading it is quiet. You can **Stop** what its agent is doing now, or fork it.
+- Threads in the same folder share its files. Nobody can switch its branch while another thread's agent works in it, restore its files to an earlier point, or remove a worktree that someone's thread still uses.
+- Questions and approvals notify only the person whose agent asks, and only they can answer. Others see that the agent waits for them.
+
+## Shared and personal
+
+| Shared by everyone                                  | Yours alone                                |
+| --------------------------------------------------- | ------------------------------------------ |
+| Projects, checkouts and worktrees                   | Your threads, to work in, and their agents |
+| Every thread, to read                               | Terminals in your threads                  |
+| Its purpose, and what agents are told               | Your scheduled tasks                       |
+
+Start a project's servers with its actions, or in a terminal. Others can open them too.
+
+Only the owner can change the commons's own settings and MCP servers, install or update agents, and add and remove people.
+
+A commons sends no [telemetry](./telemetry.md#in-a-commons), and nobody can turn it on there. You still see your own usage.
+
+## Limit a command-line tool
+
+You may want a commons where nobody signs in to GitHub with their own account, or where `gh` only works with some repositories. T3 Code has no setting for this. A commons is an ordinary machine, so ask an agent to set it up, for example:
+
+> In this commons, nobody should sign in to GitHub with a personal account. Set up `gh` so that it refuses to and says why.
+
+There are three ways, and you can combine them:
+
+- **Sign the tool in to an account made for this commons**, with access to only what the work needs. Then nobody has a reason to use their own. If the commons doesn't need the tool, don't install it.
+- **Write the rule under [Instructions for agents here](#add-people).** Agents then know it. People in a terminal don't see it.
+- **Put a wrapper in front of the tool**: a small program with the same name that refuses or changes some commands and passes on the rest. It works for agents and for people in a terminal. An administrator of the machine has to install it, so that nobody changes it by accident.
+
+This prevents mistakes. It does not stop someone who uses another copy of the tool, a token or an SSH key. For that, limit what the account can access, or block the service in the machine's firewall.

@@ -12,6 +12,11 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 type ButtonProps = { label: string; disabled?: boolean; onPress: () => void };
 
+vi.mock("expo-constants", () => ({ default: { expoConfig: null } }));
+vi.mock("../../lib/rootNavigation", () => ({
+  rootNavigationRef: { navigate: vi.fn() },
+  whenRootNavigationReady: (run: () => void) => run(),
+}));
 vi.mock("react-native", () => ({
   Linking: { openURL: vi.fn() },
   Pressable: ({ children, disabled, onPress }: ButtonProps & { children: ReactNode }) => (

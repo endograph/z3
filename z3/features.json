@@ -8,6 +8,7 @@
     "thread-avatars": "An avatar per thread: emoji, Lucide icon, monogram or an image. Kept as an avatar:* thread tag, so it syncs; images are stored by the server. Agents set one with t3_thread_organize.",
     "bots-and-tide": "Threads marked with the bot tag get their own section, never auto-settle and show a status summary. Drag them into your own order in the web sidebar or the phone's arrange sheet; the place is saved in a hidden bot-order tag. Tide is the strip that shows which threads run, ask or need attention. Each has a switch in Settings, saved on the device; off, a thread with the bot tag is listed like any other. On the phone, pull from the right edge for Attention, up for Bots; distances are in edge/edgeGeometry.ts. Pull the bots row down to see every bot; the rules are in client-runtime's state/botsArea.ts.",
     "tab-reselect": "Tap Threads again to scroll to the top on the phone.",
-    "swipe-snooze": "Swipe right for the first snooze option on the phone and undo it from the notice."
+    "swipe-snooze": "Swipe right for the first snooze option on the phone and undo it from the notice.",
+    "commons": "Several people share one environment, each with their own threads and agents, and read each other's threads. Only in an environment first started with t3 serve --commons. Includes invitation links, the join screens and People. See docs/user/share-with-people.md. Telemetry stays off across commands and restarts."
   }
 }

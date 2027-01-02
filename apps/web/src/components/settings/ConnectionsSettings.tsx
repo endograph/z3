@@ -88,6 +88,7 @@ import {
 import { Spinner } from "../ui/spinner";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
+import { PeopleSettings } from "../multiplayer/PeopleSettings";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -1188,6 +1189,15 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
           {accessEnvironment?.connection.phase === "connected" ? (
             <SharedThreadsSettings environmentId={accessEnvironmentId} />
           ) : null}
+          <PeopleSettings
+            environmentId={accessEnvironmentId}
+            baseUrl={
+              isPrimaryAccess
+                ? window.location.origin
+                : (accessEnvironment?.displayUrl ?? window.location.origin)
+            }
+            {...searchableSetting("people")}
+          />
           <SettingsSection
             {...searchableSetting("connections-environment")}
             title={
