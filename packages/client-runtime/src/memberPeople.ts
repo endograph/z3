@@ -2,6 +2,7 @@ import * as DateTime from "effect/DateTime";
 import { msg, type M } from "gt-i18n";
 import type { MemberLink } from "@t3tools/contracts/multiplayer";
 import type {
+  CommonsApp,
   Member,
   MultiplayerAction,
   MultiplayerActionResult,
@@ -74,6 +75,14 @@ export function memberLinkDescription(link: Pick<MemberLink, "access" | "enrollD
   ].join(" · ");
 }
 
+/** An outside app the owner let in, which reads along as itself. */
+export const commonsAppDescription = (app: Pick<CommonsApp, "connectedAt">, m: M) =>
+  m(
+    msg`Can read every thread · connected ${{ date: DateTime.toDateUtc(DateTime.makeUnsafe(app.connectedAt)).toLocaleString() }}`,
+  );
+export const disconnectAppWarning = msg(
+  "It can no longer read this commons. What it already read or repeated elsewhere stays there.",
+);
 export const deviceSignOutWarning = msg(
   "If this device is lost, sign it out of your linked computers first or it may join again.",
 );

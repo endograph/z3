@@ -1,5 +1,7 @@
 import { COMMONS_LINK_NOTE } from "@t3tools/client-runtime/member-join";
 import {
+  commonsAppDescription,
+  disconnectAppWarning,
   memberLinkDescription,
   deviceSignOutWarning,
   deviceActivity,
@@ -159,6 +161,29 @@ export function PeopleSettings({
                 await run({ type: "member.remove", memberId: member.id });
               }}
             />
+          ))}
+          {people.apps.map((app) => (
+            <MultiplayerItemRow
+              key={app.sessionId}
+              title={app.name}
+              description={commonsAppDescription(app, m)}
+            >
+              {people.canManage ? (
+                <Button
+                  size="xs"
+                  variant="destructive-outline"
+                  onClick={async () => {
+                    if (
+                      await requestConfirmDialog(gt`Disconnect ${{ app: app.name }}?`, {
+                        details: m(disconnectAppWarning),
+                        variant: "destructive",
+                      })
+                    )
+                      await run({ type: "app.disconnect", sessionId: app.sessionId });
+                  }}
+                >{gt`Disconnect`}</Button>
+              ) : null}
+            </MultiplayerItemRow>
           ))}
           {link === null || isMemberLinkUsed(people, link) ? null : (
             <LinkRow

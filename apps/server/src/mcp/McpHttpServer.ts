@@ -2300,7 +2300,8 @@ export const layerToolSearch = Layer.mergeAll(
 const webhookPrincipal = Effect.serviceOption(McpInvocationContext.McpInvocationContext).pipe(
   Effect.flatMap((scope) => {
     const client = Option.getOrUndefined(scope)?.client;
-    return client === undefined
+    // Asked before the subscription's address is called, unlike a visibility rule.
+    return client === undefined || client.commonsApp !== undefined
       ? Effect.fail(
           new McpSchema.Forbidden({
             message: "Webhook delivery needs an outside client's sign-in",
@@ -2353,8 +2354,17 @@ export const layerMilestoneEvents = Layer.effectDiscard(
   Layer.provide(layerWebhookTransport),
 );
 
+/** Holds an outside app in a commons to its tools, on lists and calls of every kind. */
+const layerCommonsApps = McpServer.visibility(
+  Effect.fnUntraced(function* ({ target }: McpServer.MiddlewareOptions) {
+    const scope = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
+    return McpInvocationContext.isOfferedTo(Option.getOrUndefined(scope)?.client, target);
+  }),
+  { global: true },
+);
+
 export const layer = layerMcpTransport(
-  Layer.mergeAll(layerTools, layerToolSearch, layerMilestoneEvents).pipe(
+  Layer.mergeAll(layerTools, layerToolSearch, layerMilestoneEvents, layerCommonsApps).pipe(
     Layer.provide(ToolFailures.layer),
   ),
 );
