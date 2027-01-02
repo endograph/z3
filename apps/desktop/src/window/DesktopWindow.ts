@@ -65,6 +65,9 @@ import { holdBackgroundThrottlingOff } from "./backgroundThrottling.ts";
 import { renderHtml } from "../DesktopHtml.ts";
 import connectingTemplate from "./connecting.html?raw";
 
+/** Passed by a script that reopens Z3 after an install while another app is in use. */
+let startsBehind = process.argv.includes("--start-behind");
+
 const WINDOWS_TITLEBAR_HEIGHT = 40;
 
 class ContextMenuImageCopyError extends Schema.TaggedError<ContextMenuImageCopyError>()(
@@ -1456,7 +1459,9 @@ export const make = Effect.gen(function* () {
       pendingMainReveals.delete(window);
       window.webContents.setBackgroundThrottling(true);
       if (persistedSettings.mainWindowMaximized) window.maximize();
-      yield* electronWindow.reveal(window);
+      if (startsBehind) window.showInactive();
+      else yield* electronWindow.reveal(window);
+      startsBehind = false;
       yield* dismissConnectingSplash;
     });
     pendingMainReveals.set(window, revealWhenReady);
@@ -1601,7 +1606,8 @@ export const make = Effect.gen(function* () {
     });
     splash.once("ready-to-show", () => {
       if (!splash.isDestroyed()) {
-        splash.show();
+        if (startsBehind) splash.showInactive();
+        else splash.show();
       }
     });
     yield* logWindowInfo("connecting splash shown");
