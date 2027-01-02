@@ -15,7 +15,6 @@ import {
   type EnvironmentProject,
 } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { layoutBotRow } from "@t3tools/client-runtime/state/bots";
 import {
   botsAreaExtent,
   botsAreaOpensOnRelease,
@@ -96,6 +95,7 @@ import {
   BOTS_AREA_FOOT,
   BOTS_AREA_LEFT_PADDING,
   BOTS_AREA_RIGHT_PADDING,
+  botsToggleWidth,
   computeBotsAreaClosedHeight,
   computeBotsAreaRowsTop,
   computeHeaderRowAvatarOffsetY,
@@ -103,7 +103,7 @@ import {
   computeStatusRailCurtainMetrics,
   HEADER_FROST_FEATHER,
   MODAL_ROW_MIN_HEIGHT,
-  pinnedBotsBarSlotCapacity,
+  visibleBotFaces,
 } from "./statusRailMorph";
 import {
   botRowHeight,
@@ -113,7 +113,7 @@ import {
 } from "./thread-list-items";
 import { useBotMenu } from "./use-bot-menu";
 
-export { computePinnedBotsBarHeight, computeStatusRailCurtainMetrics, pinnedBotsBarSlotCapacity };
+export { computePinnedBotsBarHeight, computeStatusRailCurtainMetrics };
 
 export const CURTAIN_SPRING = {
   damping: 24,
@@ -219,11 +219,10 @@ export function usePinnedBotsBarLayout(botCount: number, activeRowsHeight: numbe
     setPaneHeight(event.nativeEvent.layout.height);
   }, []);
   const faceSize = Math.round(30 * Math.min(Math.max(fontScale, 1), 1.25));
-  const slotsPerRow = pinnedBotsBarSlotCapacity(paneWidth - 26, faceSize);
   return {
     paneHeight,
     faceSize,
-    slotsPerRow,
+    visibleCount: visibleBotFaces(botCount, paneWidth, faceSize),
     closedHeight: botCount > 0 ? computeBotsAreaClosedHeight(faceSize, activeRowsHeight) : 0,
     onLayout,
   };
@@ -888,7 +887,7 @@ interface PinnedBotsBarProps<Row> {
   readonly bottomInset: number;
   readonly paneHeight: number;
   readonly faceSize: number;
-  readonly slotsPerRow: number;
+  readonly visibleCount: number;
   readonly closedHeight: number;
   readonly pane?: "screen" | "sidebar";
   readonly projectByKey: ReadonlyMap<string, EnvironmentProject>;
@@ -907,7 +906,7 @@ export const PinnedBotsBar = memo(function PinnedBotsBar<Row extends { readonly 
     rowHeight,
     topInset,
     faceSize,
-    slotsPerRow,
+    visibleCount,
     closedHeight,
     projectByKey,
     onSelectThread,
@@ -996,7 +995,7 @@ export const PinnedBotsBar = memo(function PinnedBotsBar<Row extends { readonly 
   const surfaceHeight = hiddenHeight + topInset + closedHeight;
   const rowsHeight = extent + closedHeight - rowsTop - BOTS_AREA_FOOT;
 
-  const { visibleCount, overflowCount } = layoutBotRow(bots.length, slotsPerRow);
+  const overflowCount = bots.length - visibleCount;
   const hitSlop = { top: 8, bottom: 8, left: BAR_FACE_GAP / 2, right: BAR_FACE_GAP / 2 };
   const dotBorderClass = pane === "sidebar" ? "border-drawer" : "border-screen";
   return (
@@ -1093,7 +1092,7 @@ export const PinnedBotsBar = memo(function PinnedBotsBar<Row extends { readonly 
                 paddingBottom: 3,
               }}
             >
-              <View className="flex-row items-center" style={{ gap: BAR_FACE_GAP }}>
+              <View className="relative flex-row items-center" style={{ gap: BAR_FACE_GAP }}>
                 {bots.slice(0, visibleCount).map((bot) => {
                   const title = bot.title.trim() || gt`Untitled`;
                   const dot = resolveBotStatusDot(bot);
@@ -1131,42 +1130,42 @@ export const PinnedBotsBar = memo(function PinnedBotsBar<Row extends { readonly 
                     </View>
                   );
                 })}
-                {overflowCount > 0 ? (
-                  <View>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={
-                        expanded ? gt`Close Bots` : gt`Show ${{ overflowCount }} more bots`
-                      }
-                      hitSlop={hitSlop}
-                      onPress={toggle}
-                      disabled={!canOpen}
-                      className="items-center justify-center rounded-full bg-foreground/12"
-                      style={({ pressed }) => ({
-                        width: faceSize,
-                        height: faceSize,
-                        opacity: pressed ? 0.5 : 1,
-                      })}
-                    >
+                {canOpen || overflowCount > 0 ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      expanded
+                        ? gt`Close Bots`
+                        : overflowCount > 0
+                          ? gt`Show ${{ overflowCount }} more bots`
+                          : gt`Expand Bots (${{ count: bots.length }})`
+                    }
+                    hitSlop={{ top: 10, bottom: 10, left: 4, right: BOTS_AREA_RIGHT_PADDING }}
+                    onPress={toggle}
+                    disabled={!canOpen}
+                    className="absolute right-0 h-[26px] flex-row items-center justify-center gap-0.5 rounded-full bg-foreground/8"
+                    style={({ pressed }) => ({
+                      width: botsToggleWidth(overflowCount),
+                      opacity: pressed ? 0.5 : 1,
+                    })}
+                  >
+                    {overflowCount > 0 && !expanded ? (
                       <Text
                         allowFontScaling={false}
-                        style={{ fontSize: Math.round(faceSize * 0.44) }}
-                        className="font-t3-medium tabular-nums text-foreground-secondary"
+                        className="font-t3-medium text-[13px] tabular-nums text-foreground-secondary"
                       >
-                        {expanded ? "−" : `+${overflowCount}`}
+                        {`+${overflowCount}`}
                       </Text>
-                    </Pressable>
-                  </View>
-                ) : null}
-                {canOpen ? (
-                  <View className="ml-auto">
-                    <SymbolView
-                      name={expanded ? "chevron.up" : "chevron.down"}
-                      size={12}
-                      tintColorClassName="accent-foreground-secondary"
-                      type="monochrome"
-                    />
-                  </View>
+                    ) : null}
+                    {canOpen ? (
+                      <SymbolView
+                        name={expanded ? "chevron.up" : "chevron.down"}
+                        size={10}
+                        tintColorClassName="accent-foreground-secondary"
+                        type="monochrome"
+                      />
+                    ) : null}
+                  </Pressable>
                 ) : null}
               </View>
             </Pressable>

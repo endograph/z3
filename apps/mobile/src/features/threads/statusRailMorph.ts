@@ -3,7 +3,8 @@ export const HEADER_FROST_FEATHER = 14;
 export const BOTS_AREA_LEFT_PADDING = 16;
 export const BOTS_AREA_RIGHT_PADDING = 16;
 export const BAR_FACE_GAP = 14;
-const DEFAULT_BAR_SLOTS = 7;
+/** The least room between the last face and the toggle. */
+const BOTS_TOGGLE_GAP = 6;
 /** Between the faces and the first row. */
 const BOTS_AREA_ROWS_GAP = 6;
 /** The area's lower end below its rows, where the surface starts to fade. It holds the grabber. */
@@ -36,12 +37,22 @@ export function computeBotsAreaClosedHeight(faceSize: number, rowsHeight: number
     : computePinnedBotsBarHeight(faceSize);
 }
 
-/** How many fixed avatar slots fit inside the Bots zone of the header row. */
-export function pinnedBotsBarSlotCapacity(botsAreaWidth: number, faceSize: number): number {
-  if (!Number.isFinite(botsAreaWidth) || botsAreaWidth <= 0) return DEFAULT_BAR_SLOTS;
-  const available = botsAreaWidth - BOTS_AREA_LEFT_PADDING - BOTS_AREA_RIGHT_PADDING;
-  if (available < faceSize) return 1;
-  return Math.max(1, Math.floor((available - faceSize) / (faceSize + BAR_FACE_GAP)) + 1);
+/** The button at the row's right end. It holds the caret, and the count of bots that don't fit. */
+export function botsToggleWidth(overflowCount: number): number {
+  return overflowCount > 0 ? 32 + 8 * String(overflowCount).length : 28;
+}
+
+/** How many faces fit beside the toggle. */
+export function visibleBotFaces(total: number, paneWidth: number, faceSize: number): number {
+  const width = paneWidth - BOTS_AREA_LEFT_PADDING - BOTS_AREA_RIGHT_PADDING;
+  const fitting = (overflowCount: number) =>
+    Math.floor(
+      (width - botsToggleWidth(overflowCount) - BOTS_TOGGLE_GAP + BAR_FACE_GAP) /
+        (faceSize + BAR_FACE_GAP),
+    );
+  if (total <= fitting(0)) return total;
+  // A longer count takes more room, so start from the most bots it could hide.
+  return Math.max(1, Math.min(total - 1, fitting(total - 1)));
 }
 
 export function computeStatusRailCurtainMetrics(
