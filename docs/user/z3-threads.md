@@ -76,7 +76,7 @@ A thread can follow one on any machine that its own [links to](./remote-access.m
 
 When a new version of a model you use comes out, such as the next Opus, Z3 asks once whether to move to it. One answer counts for all your devices and environments. **Not now** is final for that version.
 
-**Upgrade** starts a thread whose agent does the work. It updates the coding agent where needed, then moves your open threads, scheduled tasks and default models. Settled threads stay as they are, and a thread that is at work moves later. If something is unusual, the agent tells you in that thread. You can also ask any agent to move you to a new version.
+**Upgrade** starts a thread whose agent does the work. It updates the coding agent where needed, then moves your open threads, scheduled tasks and default models. Settled threads stay as they are. It tries once and then tells you in that thread what it could not move, such as threads that were at work or machines that were offline. It does nothing more about those until you ask. You can also ask any agent to move you to a new version.
 
 A model you pick by hand afterwards stays.
 

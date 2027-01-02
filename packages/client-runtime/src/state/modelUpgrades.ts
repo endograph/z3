@@ -309,11 +309,12 @@ function modelUpgradePrompt(offer: ModelUpgradeOffer): string {
 My environments:
 ${environments}
 
-1. Where the ${offer.provider} CLI must be updated, do that first, once no other agent is at work on that machine. Use the \`updateCommand\` that \`t3_model_upgrade\` returns. On another machine, delegate it to an agent there.
-2. Call \`t3_model_upgrade\` for each environment. Settled threads stay as they are.
-3. For threads still at work and machines that are offline or busy, schedule a task that continues this thread in an hour. Stop after two days and tell me what is left.
+1. Where an environment that you can reach needs a newer ${offer.provider} CLI, update it first with the \`updateCommand\` that \`t3_model_upgrade\` returns, unless another agent is at work on that machine. On another machine, delegate it to an agent there.
+2. Call \`t3_model_upgrade\` for each environment that is ready or that you just updated. Settled threads stay as they are.
 
-Never stop or restart running work for this. If an environment is not linked, or anything else is unusual, tell me and suggest what to do. Finish with one or two short sentences.`;
+Try this once, now. Skip what is offline, busy, not linked or too old: that is normal. Do not schedule anything, wait or try again later, and never stop or restart running work.
+
+Finish with a short message: what you moved, and what you could not move and why. Then stop. I will ask if I want more done.`;
 }
 
 const Stored = Schema.Struct({
