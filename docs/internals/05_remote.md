@@ -17,8 +17,9 @@ across competing initializers.
   machine, joined by a `claimId`. [One attempt](../../apps/server/src/peer/CaptainClaims.ts): a
   failed takeover is undone once and reported, with no retries or recovery. The thread's user can
   always release it with the captain's machine off or unlinked.
-- Keep thread relay read-only. Only Full access can mint client pairing on the target.
-  Enforce it there. Keep pairing human-triggered and check every delegated scope for new links.
+- Keep thread relay read-only. For client pairing, a personal target requires Full access.
+  A commons requires a member link with explicit enrollment permission. Enforce both rules
+  on the target. Check every delegated scope for new links.
 
 ## Route traps
 

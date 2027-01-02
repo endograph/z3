@@ -33,6 +33,7 @@ Any machine with Linux or macOS works, such as a virtual machine or a server. Us
    sudo -iu t3code t3 pair --ttl 15m
    ```
 
+
 Whoever pairs this way owns the commons.
 
 To provision the owner without printing an administrative pairing secret, use **Copy my public key** on each owner device and pass the comma-separated identifiers to `--owner` on every start. On the web, copy the key from the bottom of the sign-in page of the commons, using the browser profile you will keep. On phones, use **Add environment**, or open a key or email invitation. To preauthorize people, repeat `--allow` or supply a JSON array of the same strings with `--allow-file`.
@@ -72,7 +73,27 @@ Whoever runs the machine of a commons can see what you do there and use the logi
 
 On a computer, the page also has a code to scan with your phone. You can paste the link into **Settings → Environments → Add environment** in your own T3 Code app too. If you open the phone app before the link, choose **I have an invitation** and paste it there.
 
-**Add a device** gives someone a link for their next browser or phone, with a QR code to scan. **Remove key** signs out devices enrolled with that key and ends device pairings made through it. Keep at least one key when a key is required. If you no longer trust someone who had terminal access, destroy the machine and rebuild from trusted sources.
+When you join, choose which computers can add your other devices. Only the local computer is selected by default. Any device that can manage a selected computer can join as you. Agents on a newly linked computer need approval to act. Clear all selections to join on this device alone.
+
+After joining, each device connects independently. If you replace a computer, open **People** on a connected device and choose **Unlink** beside the old computer, even if it’s offline. Join on the new computer and enable linking there. Unlinking stops future joins. Devices that already joined stay signed in.
+
+If you lose a device, sign it out of your linked computers first so it can’t rejoin automatically. In the commons, open **People → Your devices** and sign it out there too.
+
+If you remove the commons, open **Add environment** to add it again through a linked computer when available. Otherwise use an invitation. In a standalone browser, choose **Add your phone** (on a phone, **Add another device**), or later use **Add a device** in the People list.
+
+
+**Add a device** gives someone a link for their next browser or phone, with a QR code to scan. **Remove key** signs out devices enrolled with that key and ends links and device pairings made through it. Older links created before key tracking need to be unlinked separately. Keep at least one key when a key is required. If you no longer trust someone who had terminal access, destroy the machine and rebuild from trusted sources.
+
+
+## Start work there from your own computer
+
+Once the commons is in your own T3 Code app, open its page from the row above the sidebar's search. **Let _your computer_ start work here as _you_** links the two, with the access level you choose. Your agents can then send tasks to the commons, as you. You still answer their questions and approvals there.
+
+If the commons has a **Purpose**, your agents see it when they look up the environments you linked, and use it to pick the right one. Your computer keeps the last purpose it saw, so you can still ask for it when the commons is offline, or to rebuild the machine if it is lost. It is updated each time an agent looks up your linked environments while the commons is online, and forgotten when you unlink.
+
+The link goes one way: nothing in the commons can start work or open files on your computer through T3 Code. The one thing it can ask for is a tool from [your own MCP servers](#your-own-mcp-servers). A commons cannot link to others at all, and only its people's own links can connect to it; other apps cannot.
+
+In **Settings → Sharing & access → People** of the commons on your computer, you can also unlink or change **Add other devices automatically**. Existing links keep this setting off until you turn it on. On a phone you can unlink a computer or replace a link while joining. For links between personal machines, automatic enrollment is optional and requires full access.
 
 ## Work beside each other
 
@@ -89,6 +110,7 @@ Every thread belongs to one person and runs their agent. You work in your own th
 | Projects, checkouts and worktrees                   | Your threads, to work in, and their agents |
 | Every thread, to read                               | Terminals in your threads                  |
 | Its purpose, and what agents are told               | Your scheduled tasks                       |
+|                                                     | The link to your own computer              |
 
 Start a project's servers with its actions, or in a terminal. Others can open them too.
 

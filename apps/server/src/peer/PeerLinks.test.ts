@@ -12,6 +12,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
@@ -166,6 +167,50 @@ const serveApart = (descriptor: ExecutionEnvironmentDescriptor) =>
     Effect.flatMap((server) => serveB(descriptor).pipe(Effect.provideContext(server))),
   );
 
+it.effect("only an explicitly enrolled commons is discoverable for device pairing", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const b = yield* serveB({
+        ...box,
+        commons: true,
+        capabilities: { ...box.capabilities, commonsEnrollment: true },
+      });
+      const a = yield* makeA(laptop);
+      for (const enrollDevices of [false, true, false]) {
+        const access = enrollDevices ? "read-only" : "full-access";
+        const pairing = yield* b.auth.issuePairingCredential({ access, purpose: "peer-link" });
+        yield* a.links.link({ url: b.url, pairingCode: pairing.credential, access, enrollDevices });
+        expect((yield* a.links.enrollmentLinks!).map((link) => link.environmentId)).toEqual(
+          enrollDevices ? [box.environmentId] : [],
+        );
+      }
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+it.effect("personal machines require both full access and opt-in for discovery", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const b = yield* serveB({
+        ...box,
+        capabilities: { ...box.capabilities, commonsEnrollment: true },
+      });
+      const a = yield* makeA(laptop);
+      for (const access of ["read-only", "full-access"] as const) {
+        const pairing = yield* b.auth.issuePairingCredential({ access, purpose: "peer-link" });
+        const link = a.links.link({
+          url: b.url,
+          pairingCode: pairing.credential,
+          access,
+          enrollDevices: true,
+        });
+        if (access === "read-only") yield* Effect.flip(link);
+        else yield* link;
+        expect((yield* a.links.enrollmentLinks!).length).toBe(access === "full-access" ? 1 : 0);
+      }
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
 it.effect("links with a pairing code, and the peer holds its agents to the limits they carry", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -200,6 +245,8 @@ it.effect("links with a pairing code, and the peer holds its agents to the limit
       expect(
         (yield* a.links.list).map(({ environmentId, status }) => [environmentId, status]),
       ).toEqual([[box.environmentId, "reachable"]]);
+      // Both sides name the same session, which tells this link from any other between the two.
+      expect((yield* a.links.list)[0]?.sessionId).toBe((yield* linkedSessions(b))[0]?.sessionId);
 
       // The caller's limits narrow the link's access; they never widen it.
       expect(
@@ -874,4 +921,82 @@ it.effect(
         ).toMatchObject({ urls: [b.url] });
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect(
+  "of two links made at once, one that keeps an existing link never replaces the other",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const b = yield* serveB(box);
+        const a = yield* makeA(laptop);
+        const keep = Effect.gen(function* () {
+          const pairing = yield* b.auth.issuePairingCredential();
+          return yield* a.links
+            .link({
+              url: b.url,
+              pairingCode: pairing.credential,
+              access: "auto",
+              keepExisting: true,
+            })
+            .pipe(Effect.result);
+        });
+        const results = yield* Effect.all([keep, keep], { concurrency: "unbounded" });
+        const failures = results.flatMap((result) =>
+          Result.isFailure(result) ? [result.failure.reason] : [],
+        );
+        expect(failures).toEqual(["already_linked"]);
+        const replaceSessionId = (yield* a.links.list)[0]?.sessionId;
+        if (!replaceSessionId) throw new Error("Missing peer session");
+        const replace = Effect.gen(function* () {
+          const pairing = yield* b.auth.issuePairingCredential();
+          return yield* a.links.link({
+            url: b.url,
+            pairingCode: pairing.credential,
+            access: "approval-required",
+            replaceSessionId,
+          });
+        });
+        yield* replace;
+        const updated = (yield* a.links.list)[0]?.sessionId;
+        expect(updated).not.toBe(replaceSessionId);
+        expect(yield* Effect.flip(replace)).toMatchObject({ reason: "already_linked" });
+        expect((yield* a.links.list)[0]?.sessionId).toBe(updated);
+        // The one that lost ended its session there, and the kept one still works.
+        expect((yield* linkedSessions(b)).length).toBe(1);
+        yield* probe(a);
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("a first link that another one beat to it is not reported as made, and signs out", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const b = yield* serveB(box);
+      const a = yield* makeA(laptop);
+      // Lands after the link found none stored and before it stores its own.
+      yield* a.sql`
+        CREATE TRIGGER other_link BEFORE INSERT ON peer_environment_links BEGIN
+          INSERT INTO peer_environment_links (
+            environment_id, secret_name, label, urls_json, access, linked_at, expires_at, fenced
+          ) VALUES (
+            NEW.environment_id, 'peer-link-other', 'Other', '["http://127.0.0.1:1"]', 'read-only',
+            NEW.linked_at, NEW.expires_at, 1
+          );
+        END
+      `;
+      const pairing = yield* b.auth.issuePairingCredential();
+      const lost = yield* a.links
+        .link({
+          url: b.url,
+          pairingCode: pairing.credential,
+          access: "auto",
+          keepExisting: true,
+        })
+        .pipe(Effect.flip);
+      expect(lost.reason).toBe("already_linked");
+      expect(Option.getOrUndefined(yield* a.links.get(box.environmentId))?.label).toBe("Other");
+      expect(yield* linkedSessions(b)).toEqual([]);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

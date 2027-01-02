@@ -22,6 +22,7 @@ import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSym
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { Sheet } from "../../components/ui/Sheet";
 import { useEnvironmentServerConfig } from "../../state/entities";
@@ -89,6 +90,8 @@ function LinkSeveralSheet(props: {
     [machineIds],
   );
   const writable = useEnvironmentsWithScope(scoped, AuthAccessWriteScope);
+  const config = useEnvironmentServerConfig(props.environmentId);
+  const [enrollDevices, setEnrollDevices] = useState(false);
   const [selected, setSelected] = useState(NO_MACHINES);
   const [access, setAccess] = useState<AuthMcpClientAccess>("approval-required");
   const [outcomes, setOutcomes] = useState(NO_OUTCOMES);
@@ -125,7 +128,11 @@ function LinkSeveralSheet(props: {
       access,
       mint: mintPairingCodeOn,
       link: async (input) => {
-        const result = await link({ environmentId: props.environmentId, input });
+        const result = await link({
+          environmentId: props.environmentId,
+          input:
+            enrollDevices && access === "full-access" ? { ...input, enrollDevices: true } : input,
+        });
         return result._tag === "Success"
           ? Result.succeed(result.value)
           : Result.fail(squashAtomCommandFailure(result));
@@ -294,6 +301,17 @@ function LinkSeveralSheet(props: {
             />
           ))}
         </SettingsSection>
+        {access === "full-access" && config?.environment.capabilities.commonsEnrollment ? (
+          <View className="flex-row items-center gap-3">
+            <Text className="flex-1 text-sm">{gt`Add other devices automatically`}</Text>
+            <ThemedSwitch
+              accessibilityLabel={gt`Add other devices automatically`}
+              disabled={busy}
+              value={enrollDevices}
+              onValueChange={setEnrollDevices}
+            />
+          </View>
+        ) : null}
         {outcomes.size > 0 && !busy ? (
           <Text
             accessibilityLiveRegion="polite"
