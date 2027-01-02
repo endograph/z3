@@ -29,7 +29,7 @@ In a commons, everyone there can read every thread, so the window lists them too
 ## What they can see
 
 - **Visible**: Messages, files in the thread, agent replies, images, reasoning, plans, questions and command output, including everything from before you shared it. Only share threads you are comfortable showing.
-- **A captain's thread**: Only what its chat shows you: your messages, what it told you and everything from before it became a captain. Not its own notes or its threads' reports.
+- **A captain's thread**: Only what its chat shows you: your messages, what it told you and everything from before it became a captain. Not its own notes or its threads' reports. Those stay hidden from them after it stops being a captain, while you see everything again.
 - **Not visible**: Your other threads, diffs, files, terminals and settings. They cannot send messages or answer questions and approvals.
 
 If your thread [follows](./z3-threads.md#follow-another-thread) others:

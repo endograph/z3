@@ -31,6 +31,7 @@ import {
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import { requiredScopesForRpcCall, rpcAuthorizationError } from "../auth/RpcAuthorization.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { readCaptainTerms, readThreadCaptainTerms } from "../orchestration-v2/captainTerms.ts";
 import { captainItem } from "../orchestration-v2/captainView.ts";
 import * as CommandOutputHub from "../orchestration-v2/CommandOutputHub.ts";
 import { ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION } from "../orchestration-v2/ProjectionStore.ts";
@@ -99,8 +100,7 @@ const makeReach = Effect.fn("InvitedRpc.makeReach")(function* (
   const canRead = (threadId: ThreadId) =>
     Effect.map(shared, (threadIds) => threadIds.includes(threadId));
 
-  const captainOf = (threadId: ThreadId) =>
-    Effect.map(threads.getThreadRecords(threadId, []), ({ thread }) => thread.captain);
+  const captainTerms = (threadId: ThreadId) => readThreadCaptainTerms(sql, threadId);
 
   /**
    * An item as one of their threads shows it, null for one that is gone, and undefined for one
@@ -122,7 +122,7 @@ const makeReach = Effect.fn("InvitedRpc.makeReach")(function* (
         if (isHere) return null;
         continue;
       }
-      const item = captainItem(yield* captainOf(threadId), found);
+      const item = captainItem(yield* captainTerms(threadId), found);
       if (item !== null) return item;
     }
     return undefined;
@@ -138,9 +138,9 @@ const makeReach = Effect.fn("InvitedRpc.makeReach")(function* (
     function* (attachmentId: string) {
       const segment = parseThreadSegmentFromAttachmentId(attachmentId);
       for (const threadId of yield* shared) {
-        const captain = yield* captainOf(threadId);
+        const terms = yield* captainTerms(threadId);
         const page = yield* threads.getTimelinePage(threadId, { attachmentId, limit: 1 });
-        if (page.items.some((row) => captainItem(captain, row.item) !== null)) return true;
+        if (page.items.some((row) => captainItem(terms, row.item) !== null)) return true;
         if (segment === null || segment !== toSafeThreadAttachmentSegment(threadId)) continue;
         const rows = yield* sql<{ turn_item_id: TurnItemId }>`
         SELECT turn_item_id FROM orchestration_v2_projection_turn_items
@@ -148,7 +148,7 @@ const makeReach = Effect.fn("InvitedRpc.makeReach")(function* (
           AND instr(payload_json, ${attachmentId}) > 0`;
         for (const { turn_item_id: itemId } of rows) {
           const { item } = yield* threads.getTurnItem({ threadId, itemId });
-          const shown = item === null ? null : captainItem(captain, item);
+          const shown = item === null ? null : captainItem(terms, item);
           if (shown?.type !== "dynamic_tool") continue;
           if (threadHtmlRenderAttachmentIds(threadId, [shown]).includes(attachmentId)) return true;
         }
@@ -264,6 +264,7 @@ const layerHandlers = <R>(
 ) =>
   InvitedRpcGroup.toLayer(
     Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
       const reach = yield* makeReach(session);
       const store = yield* MultiplayerStore.MultiplayerStore;
       const threads = yield* ThreadManagementService.ThreadManagementService;
@@ -314,6 +315,7 @@ const layerHandlers = <R>(
         const shells =
           threadIds.length === 0 ? [] : (yield* threads.getShellSnapshot({ threadIds })).threads;
         const projectIds = [...new Set(shells.map((shell) => shell.projectId))];
+        const captainTerms = yield* readCaptainTerms(sql, threadIds);
         return {
           schemaVersion: ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION,
           snapshotSequence,
@@ -322,7 +324,9 @@ const layerHandlers = <R>(
             projectIds.length === 0
               ? []
               : (yield* projects.listShells({ projectIds })).map(invitedProject),
-          threads: shells.map(invitedThreadShell),
+          threads: shells.map((shell) =>
+            invitedThreadShell(captainTerms.get(shell.id) ?? [], shell),
+          ),
           archivedThreads: [],
         };
       }, Effect.mapError(shellError));
@@ -385,7 +389,10 @@ const layerHandlers = <R>(
                   .getThreadShell(threadId)
                   .pipe(Effect.mapError(shellError));
                 if (shell === null) continue;
-                const thread = invitedThreadShell(shell);
+                const captainTerms = yield* readThreadCaptainTerms(sql, threadId).pipe(
+                  Effect.mapError(shellError),
+                );
+                const thread = invitedThreadShell(captainTerms, shell);
                 items.push({ kind: "thread.updated", sequence, location: "active", thread });
               }
               return items;
@@ -444,13 +451,23 @@ const layerHandlers = <R>(
                 acceptDeferredWork: input.acceptDeferredWork === true,
                 acceptCompactItemBodies: input.acceptCompactItemBodies === true,
               });
+              const captainTerms = yield* readThreadCaptainTerms(sql, input.threadId).pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new OrchestrationV2GetThreadProjectionError({
+                      threadId: input.threadId,
+                      message: "Failed to load thread",
+                      cause,
+                    }),
+                ),
+              );
               return items.pipe(
                 Stream.takeUntil(
                   (item) =>
                     item.kind === "event" &&
                     (item.event.type === "thread.archived" || item.event.type === "thread.deleted"),
                 ),
-                Stream.map(makeInvitedStreamFilter()),
+                Stream.map(makeInvitedStreamFilter(captainTerms)),
                 Stream.filter((item) => item !== null),
                 Stream.interruptWhen(
                   // The stream's own last event says that the thread was put away.

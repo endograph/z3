@@ -36,7 +36,11 @@ export const layerFollowing = Layer.mergeAll(
   ProviderReplayHarness.layerWithRegistry(
     { name: "thread-follows" },
     ProviderAdapterRegistry.layerFromAdapters([adapter]),
-    { databaseLayer: layerDatabase, runEffectWorker: false },
+    {
+      databaseLayer: layerDatabase,
+      runEffectWorker: false,
+      settings: { captainsEnabled: true },
+    },
   ),
 );
 

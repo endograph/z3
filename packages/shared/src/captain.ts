@@ -8,8 +8,9 @@ import * as DateTime from "effect/DateTime";
 import { CAPTAIN_ROLE_ITEM_PREFIX, sentMessageFromToolItem } from "./toolOutput.ts";
 
 /*
- * What a captain's chat shows. The app hides the rest from its owner, who can look it up, and the
- * server never sends it to anyone let into the thread alone, so both ask here.
+ * What a captain's chat shows. The app hides the rest from its owner while the thread is a captain,
+ * and the owner can look it up. The server never sends it to anyone let into the thread alone, also
+ * after the thread stopped being a captain. Both ask here, each with the terms that count for them.
  */
 
 /** Starts the id of a message an outside agent posted into a thread, which its own agent never does. */
@@ -25,17 +26,39 @@ const SHOWN_TYPES: ReadonlySet<OrchestrationV2TurnItem["type"]> = new Set([
   "secret_request",
 ]);
 
-type Captain = Pick<ThreadCaptain, "promotedAt">;
+/** A time in which a thread was a captain. `until` is null while it still is one. */
+export interface CaptainTerm {
+  readonly from: string;
+  readonly until: string | null;
+}
+type Terms = ReadonlyArray<CaptainTerm>;
 
-/** Whether the thread was still an ordinary one, whose chat hides nothing. */
-export const isBeforeCaptain = (
-  { promotedAt }: Captain,
-  at: DateTime.Utc | null | undefined,
-): boolean => at != null && DateTime.toEpochMillis(at) < Date.parse(promotedAt);
+/** The term a thread is in now, which is all that counts for its owner. */
+export const currentCaptainTerm = (
+  captain: Pick<ThreadCaptain, "promotedAt"> | null | undefined,
+): Terms => (captain == null ? [] : [{ from: captain.promotedAt, until: null }]);
 
-/** Everything from before the promotion, then what people and outside apps wrote and what it sent. */
-export function isShownByCaptain(item: OrchestrationV2TurnItem, captain: Captain): boolean {
-  if (isBeforeCaptain(captain, item.startedAt ?? item.updatedAt)) return true;
+/** Whether something was written while the thread was a captain. Without a time, it may have been. */
+export const isDuringCaptain = (terms: Terms, at: DateTime.Utc | null | undefined): boolean => {
+  if (at == null) return terms.length > 0;
+  const time = DateTime.toEpochMillis(at);
+  return terms.some(
+    ({ from, until }) => time >= Date.parse(from) && (until === null || time <= Date.parse(until)),
+  );
+};
+
+/** The same for an item. One that never started was written at some time before its last change. */
+export const isItemDuringCaptain = (
+  terms: Terms,
+  { startedAt, updatedAt }: Pick<OrchestrationV2TurnItem, "startedAt" | "updatedAt">,
+): boolean =>
+  startedAt === null
+    ? terms.some(({ from }) => DateTime.toEpochMillis(updatedAt) >= Date.parse(from))
+    : isDuringCaptain(terms, startedAt);
+
+/** All of an ordinary thread. Of a captain, what people and outside apps wrote and what it sent. */
+export function isShownByCaptain(item: OrchestrationV2TurnItem, terms: Terms): boolean {
+  if (!isItemDuringCaptain(terms, item)) return true;
   switch (item.type) {
     case "user_message":
       return item.createdBy === "user";
@@ -62,9 +85,9 @@ export function isShownByCaptain(item: OrchestrationV2TurnItem, captain: Captain
 /** The same for a message's own record. */
 export const isMessageShownByCaptain = (
   message: OrchestrationV2ConversationMessage,
-  captain: Captain,
+  terms: Terms,
 ): boolean =>
-  isBeforeCaptain(captain, message.createdAt) ||
+  !isDuringCaptain(terms, message.createdAt) ||
   (message.role === "user"
     ? message.createdBy === "user"
     : message.id.startsWith(EXTERNAL_MESSAGE_ID_PREFIX));

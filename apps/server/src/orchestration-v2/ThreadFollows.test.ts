@@ -14,6 +14,7 @@ import { a, b, c, layerFollowing, setUpFollowing } from "../../testkit/following
 import { revokeThreadLink } from "../guest/threadLinks.ts";
 import { FOLLOW_TURN_STALE_NOTE, FOLLOW_TURN_TEXT } from "./followedUpdates.ts";
 import { HIDDEN, makeCaptainWriter } from "../../testkit/captainThread.ts";
+import { readCaptainTerms } from "./captainTerms.ts";
 import * as ThreadFollows from "./ThreadFollows.ts";
 
 const budgetOf = (follows: ThreadFollows.ThreadFollows["Service"], threadId: ThreadId) =>
@@ -73,6 +74,84 @@ it.effect("of a captain a follower hears what it told its user, not what it wrot
     yield* ask(b, "Thanks");
     yield* answer(b, `${HIDDEN} silent end`);
     expect(yield* turn(a, "And?")).not.toContain(HIDDEN);
+  }).pipe(Effect.scoped, Effect.provide(layerFollowing)),
+);
+
+it.effect("a follower never hears what a captain hid, however often the thread was one", () =>
+  Effect.gen(function* () {
+    const { orchestrator, follows, ask, answer, turn, runsOf } = yield* setUpFollowing;
+    const sql = yield* SqlClient.SqlClient;
+    let changes = 0;
+    const setRole = Effect.fnUntraced(function* (threadId: ThreadId, captain: boolean) {
+      yield* TestClock.adjust("1 second");
+      const commandId = CommandId.make(`role-${(changes += 1)}`);
+      yield* orchestrator.dispatch({ type: "thread.captain.set", commandId, threadId, captain });
+    });
+    const asCaptain = Effect.fnUntraced(function* (name: string) {
+      yield* setRole(b, true);
+      yield* ask(b, `Asked ${name}`);
+      const writer = makeCaptainWriter(b, (yield* runsOf(b)).at(-1)!.id);
+      yield* writer.tell(`told-${name}`, `Told ${name}`);
+      yield* answer(b, `${HIDDEN} ${name}`);
+    });
+    yield* ask(b, "Hello");
+    yield* answer(b, "Before the role.");
+    yield* asCaptain("first");
+    const forkedRun = (yield* runsOf(b)).at(-1)!;
+    const fork = ThreadId.make("fork-of-captain");
+    yield* orchestrator.dispatch({
+      type: "thread.fork",
+      commandId: CommandId.make("fork"),
+      sourceThreadId: b,
+      targetThreadId: fork,
+      sourcePoint: { type: "run", runId: forkedRun.id },
+      createdBy: "user",
+      creationSource: "web",
+    });
+    yield* setRole(b, false);
+    yield* ask(b, "And now?");
+    yield* answer(b, "Ordinary again.");
+    yield* asCaptain("second");
+    yield* setRole(b, false);
+
+    yield* follows.follow({ threadId: a, sourceThreadId: b });
+    const told = yield* turn(a, "Go on");
+    for (const shown of ["Before the role.", "Told first", "Ordinary again.", "Told second"]) {
+      expect(told).toContain(shown);
+    }
+    expect(told).not.toContain(HIDDEN);
+
+    const created = ThreadId.make("created-as-captain");
+    const { thread } = yield* orchestrator.getThreadProjection(c);
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("create-captain"),
+      createdBy: "user",
+      creationSource: "web",
+      threadId: created,
+      projectId: thread.projectId,
+      title: "Captain",
+      modelSelection: thread.modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      captain: true,
+    });
+    const createdAt = DateTime.formatIso(yield* DateTime.now);
+    yield* setRole(created, false);
+    const endedAt = DateTime.formatIso(yield* DateTime.now);
+    const terms = yield* readCaptainTerms(sql, [b, c, fork, created]);
+    expect(terms.get(b)).toHaveLength(2);
+    expect(terms.get(c)).toBeUndefined();
+    expect(terms.get(created)).toEqual([{ from: createdAt, until: endedAt }]);
+
+    // The fork was never a captain, and shows what its source said as one.
+    const ofFork = yield* orchestrator.getThreadProjection(fork);
+    expect(JSON.stringify(ofFork.visibleTurnItems)).toContain("Told first");
+    expect(terms.get(fork)).toEqual([
+      { from: terms.get(b)![0]!.from, until: DateTime.formatIso(ofFork.thread.createdAt) },
+    ]);
   }).pipe(Effect.scoped, Effect.provide(layerFollowing)),
 );
 

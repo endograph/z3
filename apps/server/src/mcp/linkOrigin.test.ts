@@ -563,6 +563,25 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
       for (const args of [{}, { itemId: "item:first-reply" }, { itemId: "first-told" }]) {
         assert.notInclude(JSON.stringify(yield* read(args, app)), HIDDEN);
       }
+
+      // The same once it is an ordinary thread again.
+      const later = DateTime.add(yield* DateTime.now, { minutes: 1 });
+      yield* captain.demote;
+      yield* captain.message("since", "assistant", "agent", "Since then", later);
+      for (const scope of [laptop, follower, app]) {
+        const items = (yield* read({ view: "messages", limit: 100 }, scope)).items;
+        assert.deepEqual(
+          items.map(({ text }) => text),
+          ["Before the role", ...[...turn, ...turn].map(([, text]) => text), "Since then"],
+        );
+      }
+      assert.notInclude(JSON.stringify(yield* read({ itemId: "item:first-reply" }, app)), HIDDEN);
+      const search = (query: string) =>
+        Effect.map(call(app, "t3_thread_search", { query }), (result) =>
+          JSON.stringify(result.structuredContent),
+        );
+      assert.include(yield* search("Before the role"), threadId);
+      assert.notInclude(yield* search(HIDDEN), threadId);
     }),
   );
 

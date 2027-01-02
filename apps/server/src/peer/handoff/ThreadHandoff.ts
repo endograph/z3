@@ -49,6 +49,8 @@ import * as Tool from "effect/ai/Tool";
 import * as HttpBody from "effect/http/HttpBody";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as SqlClient from "effect/sql/SqlClient";
+import { isItemDuringCaptain } from "@t3tools/shared/captain";
 import { projectsWithRepository } from "@t3tools/shared/repositoryProjects";
 import { sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
 import { trimToCodeUnits } from "@t3tools/shared/String";
@@ -62,6 +64,7 @@ import { runtimeModeRank } from "../../mcp/delegatedTaskModes.ts";
 import type * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import { AttachmentToolkit } from "../../mcp/toolkits/attachment/tools.ts";
 import { type ProjectListRow, ProjectToolkit } from "../../mcp/toolkits/project/tools.ts";
+import { readThreadCaptainTerms } from "../../orchestration-v2/captainTerms.ts";
 import * as CommandReceiptStore from "../../orchestration-v2/CommandReceiptStore.ts";
 import { importableContext } from "../../orchestration-v2/importedHistory.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
@@ -296,6 +299,7 @@ type MoveDestination = Pick<OrchestrationV2ThreadHandoff, "environmentId" | "lab
 const make = Effect.gen(function* () {
   const handoffs = yield* Scope.Scope;
   const threads = yield* ThreadManagement.ThreadManagementService;
+  const sql = yield* SqlClient.SqlClient;
   const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const projects = yield* ProjectService.ProjectService;
@@ -636,17 +640,17 @@ const make = Effect.gen(function* () {
 
   /** The conversation the thread shows: with what a fork inherits, without what was rewound. */
   const shownMessages = Effect.fn("ThreadHandoff.shownMessages")(function* (
-    { id: threadId, captain, captainEndedAt }: OrchestrationV2AppThread,
+    { id: threadId }: OrchestrationV2AppThread,
     destination: MoveDestination,
   ) {
     const newestFirst: Array<OrchestratorMcpImportedMessage> = [];
     const titles = new Map<ThreadId, string>();
-    const promotedAtMs = captain == null ? Infinity : Date.parse(captain.promotedAt);
+    const terms = yield* readThreadCaptainTerms(sql, threadId);
     let beforePosition = Number.POSITIVE_INFINITY;
     while (newestFirst.length < 2_000) {
       const page = yield* threads.getTimelinePage(threadId, {
         // What a captain told the user sits in its tool calls.
-        view: captain == null && captainEndedAt == null ? "messages" : "activity",
+        view: terms.length === 0 ? "messages" : "activity",
         beforePosition,
         limit: 2_000,
       });
@@ -662,9 +666,10 @@ const make = Effect.gen(function* () {
             });
           continue;
         }
-        // The user never saw a captain's own text, nor what woke it.
+        // The user never saw a captain's own text, nor what woke it. The copy does not know when the
+        // thread was one, so there it would show to everyone who is let in.
         if (
-          DateTime.toEpochMillis(startedAt) >= promotedAtMs &&
+          isItemDuringCaptain(terms, item) &&
           !(item.type === "user_message" && item.createdBy === "user")
         )
           continue;

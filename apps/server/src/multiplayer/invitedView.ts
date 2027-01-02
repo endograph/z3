@@ -14,6 +14,8 @@ import type {
 } from "@t3tools/contracts/orchestrationV2";
 
 import { guestTurnItem } from "../guest/GuestShareService.ts";
+import { type CaptainTerm, isDuringCaptain } from "@t3tools/shared/captain";
+
 import { captainHistoryPage, makeCaptainStreamFilter } from "../orchestration-v2/captainView.ts";
 
 /*
@@ -64,6 +66,7 @@ const invitedThread = (thread: OrchestrationV2AppThread): OrchestrationV2AppThre
 });
 
 export const invitedThreadShell = (
+  terms: ReadonlyArray<CaptainTerm>,
   thread: OrchestrationV2ThreadShell,
 ): OrchestrationV2ThreadShell => ({
   ...pick(thread, [
@@ -96,6 +99,11 @@ export const invitedThreadShell = (
   pendingBackgroundTasks: [],
   providerInstanceHistory: [],
   // What the captain itself writes, asks and starts is not for them; see `captainView`.
+  // Its last message stays the latest one until someone writes again.
+  ...(thread.latestVisibleMessage !== null &&
+  isDuringCaptain(terms, thread.latestVisibleMessage.updatedAt)
+    ? { latestVisibleMessage: null }
+    : {}),
   ...(thread.captain == null
     ? {}
     : {
@@ -282,8 +290,8 @@ const invitedStreamItem = (
  * One for each stream, from its snapshot on. Null for an item that is left out. The client's
  * cursor moves on with the next one.
  */
-export const makeInvitedStreamFilter = () => {
-  const ofCaptain = makeCaptainStreamFilter();
+export const makeInvitedStreamFilter = (terms: ReadonlyArray<CaptainTerm>) => {
+  const ofCaptain = makeCaptainStreamFilter(terms);
   return (item: OrchestrationV2ThreadStreamItem): OrchestrationV2ThreadStreamItem | null => {
     const shown = ofCaptain(item);
     return shown === null ? null : invitedStreamItem(shown);
@@ -291,10 +299,10 @@ export const makeInvitedStreamFilter = () => {
 };
 
 export const invitedHistoryPage = (
-  captain: OrchestrationV2AppThread["captain"],
+  terms: ReadonlyArray<CaptainTerm>,
   loaded: OrchestrationV2ThreadHistoryPage,
 ): OrchestrationV2ThreadHistoryPage => {
-  const page = captainHistoryPage(captain, loaded);
+  const page = captainHistoryPage(terms, loaded);
   return {
     ...pick(page, [
       "snapshotSequence",

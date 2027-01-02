@@ -23,6 +23,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
 import { hasThreadLink, threadLinksTable } from "../guest/threadLinks.ts";
+import { duringCaptain, readCaptainTerms } from "./captainTerms.ts";
 import * as EventSink from "./EventSink.ts";
 import type { FollowedUpdate } from "./followedUpdates.ts";
 import { followStartedRuns } from "./followStartedRuns.ts";
@@ -455,15 +456,27 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * A message a follower is told about: a person's, or the last reply of a finished run. What a
-   * captain writes is not for its user, so `sentByCaptains` reads what it told them instead.
+   * When the threads that one follows were captains. What a captain writes is not for its user, so
+   * `isUpdate` leaves it out and `sentByCaptains` reads what it told them instead.
    */
-  const isUpdate = sql`((m.role = 'user' AND json_extract(m.payload_json, '$.createdBy') = 'user')
+  const followedCaptainTerms = Effect.fnUntraced(function* (threadId: ThreadId) {
+    const sources = yield* sql<{ id: ThreadId }>`
+      SELECT source_thread_id AS id FROM thread_follows WHERE thread_id = ${threadId}`;
+    const terms = yield* readCaptainTerms(
+      sql,
+      sources.map(({ id }) => id),
+    );
+    return [...terms].flatMap(([id, ofThread]) =>
+      ofThread.map((term) => ({ ...term, threadId: id })),
+    );
+  });
+  type FollowedTerms = Effect.Success<ReturnType<typeof followedCaptainTerms>>;
+  /** A message a follower is told about: a person's, or the last reply of a finished run. */
+  const isUpdate = (
+    terms: FollowedTerms,
+  ) => sql`((m.role = 'user' AND json_extract(m.payload_json, '$.createdBy') = 'user')
     OR (m.role = 'assistant' AND r.status IN ('completed', 'failed', 'interrupted')
-      AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_threads captain
-        WHERE captain.thread_id = m.thread_id
-          AND (m.created_at >= json_extract(captain.payload_json, '$.captain.promotedAt')
-            OR m.created_at < json_extract(captain.payload_json, '$.captainEndedAt')))
+      AND NOT ${duringCaptain(sql, terms, sql`m.created_at`, sql`m.thread_id`)}
       AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_messages later
         WHERE later.run_id = m.run_id AND later.thread_id = m.thread_id AND later.role = 'assistant'
           AND (later.created_at, later.message_id) > (m.created_at, m.message_id))))`;
@@ -478,7 +491,7 @@ const make = Effect.gen(function* () {
       AND ${column("payload_json")} LIKE '%sentMessage%'`;
   };
   /** The last thing each finished run of a followed captain told its user, and no follower of it heard. */
-  const sentByCaptains = (threadId: ThreadId) =>
+  const sentByCaptains = (threadId: ThreadId, terms: FollowedTerms) =>
     sql<{
       id: string;
       source: string;
@@ -499,8 +512,7 @@ const make = Effect.gen(function* () {
       JOIN orchestration_v2_projection_runs r ON r.run_id = i.run_id
       WHERE f.thread_id = ${threadId}
         AND t.deleted_at IS NULL
-        AND (i.updated_at >= json_extract(t.payload_json, '$.captain.promotedAt')
-          OR i.updated_at < json_extract(t.payload_json, '$.captainEndedAt'))
+        AND ${duringCaptain(sql, terms, sql`i.updated_at`, sql`i.thread_id`)}
         AND r.status IN ('completed', 'failed', 'interrupted')
         AND ${isSent("i")}
         AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_turn_items later
@@ -661,6 +673,7 @@ const make = Effect.gen(function* () {
         }),
       ),
     pendingUpdates: Effect.fn("ThreadFollows.pendingUpdates")(function* (threadId) {
+      const terms = yield* followedCaptainTerms(threadId);
       // Only the newest texts can fit a delivery; older rows are read to be counted and marked.
       const here = yield* sql<{
         message_id: string;
@@ -684,9 +697,9 @@ const make = Effect.gen(function* () {
           AND trim(json_extract(m.payload_json, '$.text'), char(9, 10, 13, 32)) <> ''
           AND NOT EXISTS (SELECT 1 FROM thread_follows_delivered d
             WHERE d.thread_id = ${threadId} AND d.message_id = m.message_id)
-          AND ${isUpdate}
+          AND ${isUpdate(terms)}
         ORDER BY m.created_at, m.message_id`;
-      const sent = yield* sentByCaptains(threadId);
+      const sent = yield* sentByCaptains(threadId, terms);
       const people = new Map<string, string | null>();
       for (const thread_id of [...here.map((row) => row.thread_id), ...sent.map((s) => s.source)]) {
         if (!people.has(thread_id)) {
@@ -885,6 +898,7 @@ const make = Effect.gen(function* () {
       const [woken] = yield* sql<{ through: string }>`
         SELECT through FROM thread_follow_woken WHERE thread_id = ${threadId}`;
       const through = woken?.through ?? "";
+      const terms = yield* followedCaptainTerms(threadId);
       const messages = yield* sql<{
         source: string;
         at: string;
@@ -903,10 +917,13 @@ const make = Effect.gen(function* () {
           AND trim(json_extract(m.payload_json, '$.text'), char(9, 10, 13, 32)) <> ''
           AND NOT EXISTS (SELECT 1 FROM thread_follows_delivered d
             WHERE d.thread_id = ${threadId} AND d.message_id = m.message_id)
-          AND ${isUpdate}
+          AND ${isUpdate(terms)}
         ORDER BY at DESC`;
       const here = [...messages];
-      for (const { source, run_id, act_since, completed_at } of yield* sentByCaptains(threadId)) {
+      for (const { source, run_id, act_since, completed_at } of yield* sentByCaptains(
+        threadId,
+        terms,
+      )) {
         if (act_since === null || completed_at <= act_since || completed_at <= through) continue;
         here.push({ source, at: completed_at, run_id, role: "assistant" });
       }

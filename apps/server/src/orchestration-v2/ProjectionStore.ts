@@ -69,7 +69,6 @@ import {
   type OrchestrationV2OlderSettledCount,
   type OrchestrationV2OlderSettledCursor,
   type OrchestrationV2ProjectedTurnItem,
-  type ThreadCaptain,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ProviderTurn,
   type OrchestrationV2ThreadForkSourcePoint,
@@ -130,7 +129,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 
 import { MCP_APP_OUTPUT_KEY } from "@t3tools/shared/mcpApp";
-import { EXTERNAL_MESSAGE_ID_PREFIX } from "@t3tools/shared/captain";
+import { type CaptainTerm, EXTERNAL_MESSAGE_ID_PREFIX } from "@t3tools/shared/captain";
 import {
   homeWidgetIdFromToolItem,
   htmlRenderFromToolItem,
@@ -141,6 +140,7 @@ import {
 import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
 import { TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS } from "@t3tools/shared/turnFoldReplies";
 import { threadHtmlRenderAttachmentIds } from "../attachmentStore.ts";
+import { duringCaptain } from "./captainTerms.ts";
 import { DELEGATED_TASK_MESSAGE_CONDITION } from "./delegatedTaskMessage.ts";
 import {
   DEFERRED_COMMAND_MESSAGE_CONDITION,
@@ -864,10 +864,10 @@ export interface ProjectionTimelinePageOptions {
   readonly attachmentId?: string;
   readonly view?: "messages" | "activity";
   /**
-   * The messages view of this captain's thread as its chat shows it: what it sent instead of what
-   * it wrote. Nearly exact, so check the rows with `isShownByCaptain`.
+   * The messages view of a thread that was a captain in these terms, as its chat shows it: what it
+   * sent instead of what it wrote. Nearly exact, so check the rows with `isShownByCaptain`.
    */
-  readonly shownByCaptain?: Pick<ThreadCaptain, "promotedAt">;
+  readonly shownByCaptain?: ReadonlyArray<CaptainTerm>;
   readonly limit: number;
 }
 export interface ProjectionTimelinePage {
@@ -13527,16 +13527,21 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           })
         : readThreadHistoryPage(threadId, cursor, throughEntryId, conversationOnly, mode);
 
-    const shownByCaptainItem = ({ promotedAt }: Pick<ThreadCaptain, "promotedAt">) => {
+    const shownByCaptainItem = (terms: ReadonlyArray<CaptainTerm>) => {
+      const during = duringCaptain(
+        sql,
+        terms,
+        sql`COALESCE(json_extract(payload_json, '$.startedAt'), updated_at)`,
+      );
       const toolName = sql`json_extract(payload_json, '$.toolName')`;
       return sql`(
         (type IN ('user_message', 'assistant_message', 'proposed_plan') AND (
-          COALESCE(json_extract(payload_json, '$.startedAt'), updated_at) < ${promotedAt}
+          NOT ${during}
           OR (type = 'user_message' AND json_extract(payload_json, '$.createdBy') = 'user')
           OR (type = 'assistant_message'
             AND json_extract(payload_json, '$.messageId') LIKE ${`${EXTERNAL_MESSAGE_ID_PREFIX}%`})))
         OR (type = 'dynamic_tool' AND inline_work_output = 1 AND status = 'completed'
-          AND COALESCE(json_extract(payload_json, '$.startedAt'), updated_at) >= ${promotedAt}
+          AND ${during}
           AND payload_json LIKE '%sentMessage%'
           AND (${toolName} LIKE ${`%${MESSAGE_USER_TOOL_NAME}%`}
             OR ${toolName} LIKE ${`%${SEND_TO_USER_TOOL_NAME}%`} OR ${toolName} = 'execute')))`;

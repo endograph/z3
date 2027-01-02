@@ -38,6 +38,7 @@ import {
   OLDER_THREAD_USER_TURN_LIMIT,
   type DeferredWorkMode,
 } from "./threadHistoryPaging.ts";
+import { readThreadCaptainTerms } from "./captainTerms.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import {
@@ -405,11 +406,8 @@ export const layer = HttpApiBuilder.group(
               Effect.flatMap(
                 Effect.fnUntraced(function* (loaded) {
                   if (invited === undefined) return loaded;
-                  const { thread } = yield* threadManagement.getThreadRecords(
-                    args.params.threadId,
-                    [],
-                  );
-                  return invited.reduce(thread.captain, loaded);
+                  const terms = yield* readThreadCaptainTerms(sql, args.params.threadId);
+                  return invited.reduce(terms, loaded);
                 }),
               ),
               Effect.map((page) => {

@@ -23,7 +23,6 @@ import {
   type OrchestrationV2Subagent,
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ThreadProjection,
-  type ThreadCaptain,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2ThreadLaunchWorkspaceStrategy,
   type OrchestrationV2TurnItem,
@@ -97,7 +96,7 @@ import {
   type ServerSettings as ServerSettingsValues,
 } from "@t3tools/contracts/settings";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
-import { isBeforeCaptain, isShownByCaptain } from "@t3tools/shared/captain";
+import { type CaptainTerm, isItemDuringCaptain, isShownByCaptain } from "@t3tools/shared/captain";
 import {
   compatibleProviderOptionSelections,
   findProviderOptionConflict,
@@ -138,6 +137,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import { originalTaskId } from "../orchestration-v2/captain.ts";
+import { readThreadCaptainTerms } from "../orchestration-v2/captainTerms.ts";
 import * as ServerConfig from "../config.ts";
 import { withVisibleDel } from "../orchestration-v2/ContextHandoffDelivery.ts";
 import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
@@ -1757,11 +1757,11 @@ function commandPage(
 /** What a captain's chat shows of a row, with a message it sent as the reply that it is. */
 function saidByCaptain(
   row: OrchestrationV2ProjectedTurnItem,
-  captain: ThreadCaptain,
+  terms: ReadonlyArray<CaptainTerm>,
 ): OrchestrationV2ProjectedTurnItem | undefined {
   const { item } = row;
-  if (!isShownByCaptain(item, captain)) return undefined;
-  if (item.type !== "dynamic_tool" || isBeforeCaptain(captain, item.startedAt ?? item.updatedAt)) {
+  if (!isShownByCaptain(item, terms)) return undefined;
+  if (item.type !== "dynamic_tool" || !isItemDuringCaptain(terms, item)) {
     return row;
   }
   const { toolName: _tool, input: _input, output: _output, ...base } = item;
@@ -4782,13 +4782,15 @@ const make = Effect.gen(function* () {
       const newestFirst = input.beforePosition !== undefined || input.afterPosition === undefined;
       // A caller from outside, such as an environment that follows the thread, asks what was said
       // there, and a captain says it with a tool. The user's own can still ask for its work.
-      const captain =
+      const captainTerms =
         scope.thread === undefined &&
         ((view === "messages" && input.itemId === undefined) ||
           scope.client?.commonsApp !== undefined ||
           scope.client?.onlyThreads !== undefined)
-          ? (target.thread.captain ?? undefined)
-          : undefined;
+          ? yield* readThreadCaptainTerms(sql, shell.id).pipe(
+              Effect.mapError(threadRecordFailure("timeline")),
+            )
+          : [];
       const loaded = yield* threadManagement
         .getTimelinePage(shell.id, {
           ...(input.afterPosition === undefined ? {} : { afterPosition: input.afterPosition }),
@@ -4797,14 +4799,17 @@ const make = Effect.gen(function* () {
             : {}),
           limit,
           view,
-          ...(captain === undefined ? {} : { shownByCaptain: captain }),
+          ...(captainTerms.length === 0 ? {} : { shownByCaptain: captainTerms }),
           ...(input.itemId === undefined ? {} : { itemId: input.itemId }),
         })
         .pipe(Effect.mapError(threadRecordFailure("timeline")));
       const visible =
-        captain === undefined
+        captainTerms.length === 0
           ? loaded
-          : { ...loaded, items: loaded.items.flatMap((row) => saidByCaptain(row, captain) ?? []) };
+          : {
+              ...loaded,
+              items: loaded.items.flatMap((row) => saidByCaptain(row, captainTerms) ?? []),
+            };
       const { itemId } = input;
       const exactActivity = view === "activity" && itemId !== undefined;
       let timeline = visible;

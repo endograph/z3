@@ -1,4 +1,5 @@
 import {
+  CommandId,
   EventId,
   MessageId,
   type RunId,
@@ -11,6 +12,7 @@ import { EXTERNAL_MESSAGE_ID_PREFIX } from "@t3tools/shared/captain";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
+import { captainRoleNotice } from "../src/orchestration-v2/captain.ts";
 import * as EventSink from "../src/orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../src/orchestration-v2/Orchestrator.ts";
 
@@ -27,8 +29,12 @@ export const SHOWN = ["Before the role", "Ask of the user", "Told the user", "Po
 /** Items a captain's thread can hold, written as its provider and T3 would. */
 export const makeCaptainWriter = (threadId: ThreadId, runId: RunId | null = null) => {
   let count = 0;
+  let ahead = 0;
+  const clock = Effect.map(DateTime.now, (now) => DateTime.add(now, { milliseconds: ahead }));
+  /** What is written from here on is written later, without waiting for it. */
+  const later = Effect.sync(() => void (ahead += 1_000));
   const item = Effect.fnUntraced(function* (id: string, fields: object, at?: DateTime.Utc) {
-    const time = at ?? (yield* DateTime.now);
+    const time = at ?? (yield* clock);
     count += 1;
     yield* (yield* EventSink.EventSinkV2).write({
       events: [
@@ -66,7 +72,7 @@ export const makeCaptainWriter = (threadId: ThreadId, runId: RunId | null = null
     text: string,
     at?: DateTime.Utc,
   ) {
-    const time = at ?? (yield* DateTime.now);
+    const time = at ?? (yield* clock);
     const shared = {
       messageId: MessageId.make(id),
       text,
@@ -112,26 +118,42 @@ export const makeCaptainWriter = (threadId: ThreadId, runId: RunId | null = null
       input: { message: text, note: `${HIDDEN} input` },
       output: { sentMessage: text, note: `${HIDDEN} output` },
     });
-  const promote = Effect.gen(function* () {
+  /** As `thread.captain.set` records it, without its checks. */
+  const setRole = Effect.fnUntraced(function* (captain: boolean) {
     const { thread } = yield* (yield* Orchestrator.OrchestratorV2).getThreadRecords(threadId, []);
-    const now = yield* DateTime.now;
+    const now = yield* clock;
+    count += 1;
+    const event = { threadId, ...codex, occurredAt: now };
+    const commandId = CommandId.make(`role:${threadId}:${count}`);
     yield* (yield* EventSink.EventSinkV2).write({
       events: [
         {
-          id: EventId.make(`event:${threadId}:promoted`),
+          ...event,
+          id: EventId.make(`event:${commandId}`),
           type: "thread.tool-overrides-updated",
-          threadId,
-          ...codex,
-          occurredAt: now,
           payload: {
             ...thread,
-            captain: { promotedAt: DateTime.formatIso(now), status: `${HIDDEN} status` },
+            captain: captain
+              ? { promotedAt: DateTime.formatIso(now), status: `${HIDDEN} status` }
+              : null,
+            captainEndedAt: captain ? null : DateTime.formatIso(now),
             updatedAt: now,
           },
+        } as OrchestrationV2DomainEvent,
+        {
+          ...event,
+          id: EventId.make(`event:${commandId}:marker`),
+          type: "turn-item.updated",
+          payload: captainRoleNotice(
+            { type: "thread.captain.set", commandId, threadId, captain },
+            now,
+          ),
         } as OrchestrationV2DomainEvent,
       ],
     });
   });
+  const promote = setRole(true);
+  const demote = setRole(false);
   /** Everything after the promotion; `mark` keeps the ids of two calls apart. */
   const work = Effect.fnUntraced(function* (mark: string) {
     yield* message(`${mark}-ask`, "user", "user", "Ask of the user");
@@ -170,8 +192,8 @@ export const makeCaptainWriter = (threadId: ThreadId, runId: RunId | null = null
     });
   });
   const before = Effect.gen(function* () {
-    const at = DateTime.subtract(yield* DateTime.now, { minutes: 1 });
+    const at = DateTime.subtract(yield* clock, { minutes: 1 });
     yield* message("before", "assistant", "agent", "Before the role", at);
   });
-  return { item, message, tell, promote, work, before };
+  return { later, item, message, tell, promote, demote, work, before };
 };
