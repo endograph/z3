@@ -29,6 +29,12 @@ enough unless the owner or coordinating thread asks for more. For web-only
 changes, prefer a web screenshot at phone width. If a native build is still
 running, hand over finished work and send the screenshot afterwards.
 
+Most changes need no simulator: verify on web, or leave the look for the maintainer to check.
+On the maintainer's machine, run `foxnet sims claim --as "<thread title>" --wait 8` before booting
+one. Exit 75 means busy, so boot nothing. Reuse an existing simulator. Afterwards shut down what
+you booted and run `foxnet sims release --as "<thread title>"`. This overrides the upstream guidance
+below.
+
 Z3 ships no Nitro app. Keep `apps/mobile-nitro` at upstream except for the minimum
 needed to typecheck against shared code. Build phone features in `apps/mobile` only.
 Skip Nitro parity, builds and live checks. This overrides the upstream guidance below.
