@@ -145,6 +145,7 @@ export class PrimaryEnvironmentPairingCredentialRequiredError extends Schema.Tag
 const isEnvironmentHttpCommonError = Schema.is(EnvironmentHttpCommonError);
 
 export interface CommonsLink {
+  readonly environmentId?: EnvironmentId;
   readonly name: string;
   readonly token: string;
   readonly url: string;
@@ -410,6 +411,7 @@ async function readWaitingLink(): Promise<{
     if (!wantsJoin) return null;
     const {
       commons,
+      environmentId,
       emailSignIn = false,
       label: name,
       ownSignIn = false,
@@ -417,6 +419,7 @@ async function readWaitingLink(): Promise<{
     return commons === true || isMarkedCommonsLink(url)
       ? {
           commons: {
+            environmentId,
             name,
             emailSignIn,
             ownSignIn,
@@ -428,6 +431,7 @@ async function readWaitingLink(): Promise<{
   }
   const {
     commons,
+    environmentId,
     emailSignIn = false,
     label: name,
     ownSignIn = false,
@@ -435,14 +439,31 @@ async function readWaitingLink(): Promise<{
   // An older invitation says nothing there: the sign-in alone tells who may come in.
   if (ownSignIn && isEnrollmentCode(token)) {
     const link = new URL(COMMONS_LINK_PATH, url.origin).href;
-    return { commons: { name, token: COMMONS_SIGN_IN_CODE, url: link, emailSignIn, ownSignIn } };
+    return {
+      commons: {
+        environmentId,
+        name,
+        token: COMMONS_SIGN_IN_CODE,
+        url: link,
+        emailSignIn,
+        ownSignIn,
+      },
+    };
   }
   if (isThreadInviteToken(token)) {
     return { threadInvite: { name, token, url: buildThreadInviteUrl(url.origin, token) } };
   }
   // The link says so itself where the server is from before `commons`.
   return commons === true || isMarkedCommonsLink(url)
-    ? { commons: { name, token, url: memberPairingUrl(url.origin, token), emailSignIn } }
+    ? {
+        commons: {
+          environmentId,
+          name,
+          token,
+          url: memberPairingUrl(url.origin, token),
+          emailSignIn,
+        },
+      }
     : null;
 }
 

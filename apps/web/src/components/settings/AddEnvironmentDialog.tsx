@@ -1,3 +1,4 @@
+import { openCommonsWorkspace } from "../../chatWorkspaceStorage";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { ChevronsLeftRightEllipsisIcon, PlusIcon, TerminalIcon } from "lucide-react";
@@ -335,6 +336,10 @@ export function AddEnvironmentDialog({
         }),
       });
       return;
+    }
+    if (!routeTarget && result.value?.commons) {
+      openCommonsWorkspace(result.value.environmentId);
+      void navigate({ to: "/" });
     }
     if (linkSource && result.value?.commons) {
       void linkPersonalHub(result.value.environmentId, linkSource);

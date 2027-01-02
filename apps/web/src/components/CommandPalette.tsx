@@ -96,6 +96,7 @@ import {
   SquarePenIcon,
   TextSearchIcon,
   UserPlusIcon,
+  UsersIcon,
   WorkflowIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
@@ -2025,18 +2026,22 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
-  for (const workspace of [undefined, ...(chatWorkspaces.list.saved ?? [])]) {
+  for (const workspace of [undefined, ...chatWorkspaces.options]) {
     const name = workspace?.name ?? gt`Home`;
     actionItems.push({
       kind: "action",
-      value: "action:chat-workspace:" + (workspace?.serverKey ?? "home"),
+      value: "action:chat-workspace:" + (workspace?.id ?? "home"),
       title:
         gt`Switch workspace` +
         " · " +
         name +
         (workspace?.serverLabel ? " · " + workspace.serverLabel : ""),
       searchTerms: ["workspace", name],
-      icon: <FolderIcon className={ITEM_ICON_CLASS} />,
+      icon: workspace?.commons ? (
+        <UsersIcon className={ITEM_ICON_CLASS} />
+      ) : (
+        <FolderIcon className={ITEM_ICON_CLASS} />
+      ),
       run: async () => {
         chatWorkspaces.switchTo(workspace);
       },

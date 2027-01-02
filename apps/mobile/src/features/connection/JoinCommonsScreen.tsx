@@ -1,7 +1,7 @@
 import { unsupportedEnrollment } from "@t3tools/client-runtime/member-people";
 import { linkNoticeAtom } from "../../state/linkNotice";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
-import { applyFilter, defaultFilter } from "@t3tools/client-runtime/state/thread-workspaces";
+import { applyFilter, commonsFilter } from "@t3tools/client-runtime/state/thread-workspaces";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import {
@@ -31,7 +31,6 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { Notice } from "../../components/ui/Notice";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
-import { environmentCatalog } from "../../connection/catalog";
 import { resetRootStack } from "../../lib/root-stack-reset";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { environmentAtAddressAtom } from "../../state/environmentAtAddress";
@@ -54,9 +53,7 @@ function useOpenEnvironmentThreads() {
   const tabs = useWorkspaceTabControls();
   const { list, update } = useThreadWorkspaces();
   return (environmentId: EnvironmentId) => {
-    if (appAtomRegistry.get(environmentCatalog.catalogValueAtom).entries.size > 1) {
-      void update(applyFilter(list, { ...defaultFilter, environments: [environmentId] }));
-    }
+    void update(applyFilter(list, commonsFilter(environmentId)));
     tabs?.dispatch({ type: "select", tab: "threads" });
     resetRootStack(navigation, (state) => ({
       ...state,

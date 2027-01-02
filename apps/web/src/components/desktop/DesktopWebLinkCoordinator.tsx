@@ -1,3 +1,4 @@
+import { openCommonsWorkspace } from "../../chatWorkspaceStorage";
 import { useAtomValue } from "@effect/atom-react";
 import { environmentCatalog } from "~/connection/catalog";
 import { peerNoticeMessage } from "@t3tools/client-runtime/member-people";
@@ -210,6 +211,10 @@ export function DesktopWebLinkCoordinator() {
         params: buildThreadRouteParams({ environmentId, threadId }),
       });
       return;
+    }
+    if (result.value.commons) {
+      openCommonsWorkspace(result.value.environmentId);
+      void router.navigate({ to: "/" });
     }
     if (isCommons && selected && result.value.commons) {
       void linkPersonalHub(result.value.environmentId, selected);

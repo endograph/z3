@@ -24,6 +24,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { getMessages } from "gt-react";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { openCommonsWorkspace } from "../chatWorkspaceStorage";
 import { offerAnotherDevice } from "../components/multiplayer/addDeviceOfferStorage";
 import { takeSignInPath } from "../signInDestination";
 import { betaPass } from "./betaPass";
@@ -186,7 +188,11 @@ const leavingDevice = (code: string): MemberDevice["Service"] => ({
 
 /** In place of a code, for someone who has been in this commons in this browser before. */
 export const SIGN_IN_ONLY = "z3:sign-in";
-export async function browserEnroll(code: string, resume?: ReturnType<typeof browserReturn>) {
+export async function browserEnroll(
+  code: string,
+  resume?: ReturnType<typeof browserReturn>,
+  commonsId?: EnvironmentId,
+) {
   const signer = window.isSecureContext ? await readSigner() : undefined;
   return unlessBack(
     enrollMember({
@@ -196,7 +202,7 @@ export async function browserEnroll(code: string, resume?: ReturnType<typeof bro
       ...(resume ? { resume } : {}),
       device: leavingDevice(code),
     }),
-    (result) => openSession(result, signer, code, resume),
+    (result) => openSession(result, signer, code, resume, commonsId),
   );
 }
 
@@ -205,6 +211,7 @@ async function openSession(
   signer: Awaited<ReturnType<typeof readSigner>> | undefined,
   code: string,
   resume: ReturnType<typeof browserReturn>,
+  commonsId?: EnvironmentId,
 ) {
   sessionStorage.removeItem(RETURN_KEY);
   const url = window.location.origin + "/api/auth/browser-session";
@@ -223,7 +230,11 @@ async function openSession(
     window.location.replace(`/${resume.attempt.environmentId}/${result.threadId}`);
     return;
   }
-  if (code !== SIGN_IN_ONLY) offerAnotherDevice();
+  if (code !== SIGN_IN_ONLY) {
+    const id = resume ? EnvironmentId.make(resume.attempt.environmentId) : commonsId;
+    if (id && result.threadId === undefined) openCommonsWorkspace(id);
+    offerAnotherDevice();
+  }
   window.location.replace(path);
 }
 

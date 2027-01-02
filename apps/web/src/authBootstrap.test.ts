@@ -398,6 +398,7 @@ describe("resolveInitialServerAuthGateState", () => {
       status: "requires-auth",
       auth: LOOPBACK_AUTH,
       commons: {
+        environmentId: "environment-test",
         name: "Example Studio",
         token: "one-time",
         url: "http://localhost/pair#token=one-time&shared=1",

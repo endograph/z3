@@ -68,7 +68,7 @@ import {
   useThreadStatusSummaries,
 } from "../../state/threadStatusSummary";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { useThreadWorkspaces } from "../home/home-list-options";
+import { useWorkspacePicker } from "../home/home-list-options";
 import { WorkspaceList, workspaceListHeight } from "../home/WorkspaceList";
 import { useMyThreads } from "../multiplayer/useMultiplayer";
 import { useQueuedThreadKeys } from "../../state/use-thread-outbox";
@@ -334,8 +334,8 @@ export const GlobalStatusOrbHost = memo(function GlobalStatusOrbHost(props: {
     (tree?.emptyBranches ?? 0) * 32,
   );
   const botsMetrics = computeStatusRailCurtainMetrics(windowHeight, bots.length, 0);
-  const savedCount = useThreadWorkspaces().list.saved?.length ?? 0;
-  const workspacesHeight = workspaceListHeight(savedCount);
+  const workspaceCount = useWorkspacePicker().options.length;
+  const workspacesHeight = workspaceListHeight(workspaceCount);
   const workspacesCardHeight = Math.min(
     Math.max(240, Math.round(windowHeight * 0.72)),
     MODAL_HEADER_HEIGHT + workspacesHeight,
@@ -493,7 +493,7 @@ export const GlobalStatusOrbHost = memo(function GlobalStatusOrbHost(props: {
   }));
 
   // Before any thread or workspace exists the card would be empty.
-  const hasDestination = threads.length > 0 || savedCount > 0;
+  const hasDestination = threads.length > 0 || workspaceCount > 0;
   const visible = tideEnabled && ((bubbleShows && hasDestination) || modalOpen);
   // Stays on while open, or a pull would cancel itself as the card mounts.
   const dragEnabled = visible && (modalOpen || activity !== "swiping");
@@ -633,7 +633,7 @@ export const GlobalStatusOrbHost = memo(function GlobalStatusOrbHost(props: {
             </Text>
             <Text className="text-xs tabular-nums text-adaptive-sky-600-400">
               {target === "workspaces"
-                ? savedCount + 1
+                ? workspaceCount + 1
                 : target === "attention"
                   ? parentRows.length
                   : shownRows.length}

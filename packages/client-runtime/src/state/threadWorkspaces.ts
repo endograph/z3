@@ -3,6 +3,7 @@ import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { SavedChatWorkspace } from "@t3tools/contracts/settings";
 import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
+import type { EnvironmentPresentation } from "../connection/presentation.ts";
 import type { EnvironmentProject, EnvironmentThreadShell } from "./models.ts";
 import { memberThreadOf, type MultiplayerState } from "./multiplayer.ts";
 import { withWatchedThreads } from "./threadWatches.ts";
@@ -231,6 +232,39 @@ export function workspaceLabel(list: ThreadListFilters, labels: { home: string; 
   const index = workspaceIndex(list);
   return index === 0 ? labels.home : (list.saved?.[index - 1]?.name ?? labels.custom);
 }
+export const commonsFilter = (environmentId: EnvironmentId): ThreadFilter => ({
+  ...defaultFilter,
+  environments: [environmentId],
+});
+
+type Workspace = NonNullable<ThreadListFilters["saved"]>[number];
+type WorkspaceOption = Workspace & { id: string; commons: boolean };
+
+/** Online commons are choices only. Never write them into saved filters. */
+export function workspaceOptions(
+  list: ThreadListFilters,
+  presentations: ReadonlyMap<EnvironmentId, EnvironmentPresentation>,
+  invited: { has(id: EnvironmentId): boolean },
+) {
+  const options: WorkspaceOption[] = (list.saved ?? []).map((workspace) => ({
+    ...workspace,
+    id: workspace.serverKey ? "workspace:" + workspace.serverKey : "local:" + workspace.name,
+    commons: false,
+  }));
+  for (const [id, { connection, serverConfig, entry }] of presentations) {
+    if (connection.phase !== "connected" || !serverConfig?.environment.commons || invited.has(id))
+      continue;
+    options.push({
+      id: "commons:" + id,
+      name: entry.target.label,
+      commons: true,
+      filter: commonsFilter(id),
+    });
+  }
+  const index = workspaceIndex({ ...list, saved: options });
+  return { options, index, selected: options[index - 1] };
+}
+
 export function removeWorkspace(list: ThreadListFilters, index: number) {
   if (list.saved?.[index]?.serverKey) return list;
   const next = workspaceIndex(list) === index + 1 ? applyFilter(list, defaultFilter) : list;

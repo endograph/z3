@@ -3,6 +3,7 @@ import {
   activeFilter,
   emptyList,
   workspaceIndex,
+  workspaceOptions,
   type ThreadListFilters,
 } from "@t3tools/client-runtime/state/thread-workspaces";
 import {
@@ -11,6 +12,8 @@ import {
 } from "@t3tools/contracts/settings";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { createContext, createElement, useContext, type PropsWithChildren } from "react";
+import { environmentPresentations } from "../../state/presentation";
+import { useInvitedEnvironments } from "../../state/invitations";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
 
@@ -33,6 +36,11 @@ export function useThreadWorkspaces() {
     index: workspaceIndex(list),
     update: (next: ThreadListFilters) => save({ threadListFilters: next }),
   };
+}
+export function useWorkspacePicker() {
+  const { list, update } = useThreadWorkspaces();
+  const presentations = useAtomValue(environmentPresentations.presentationsAtom);
+  return { list, update, ...workspaceOptions(list, presentations, useInvitedEnvironments()) };
 }
 export function useHomeListOptions() {
   const { list } = useThreadWorkspaces();

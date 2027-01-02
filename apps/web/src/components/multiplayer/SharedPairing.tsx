@@ -35,6 +35,7 @@ import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import { QRCodeSvg } from "../ui/qr-code";
 import { StandalonePage, StandalonePageHeader } from "../ui/standalone-page";
+import { openCommonsWorkspace } from "../../chatWorkspaceStorage";
 import { offerAnotherDevice } from "./addDeviceOfferStorage";
 import { OpenChoices } from "./OpenChoices";
 import { sharedPairingUrl } from "./pairingLinks";
@@ -79,10 +80,11 @@ export function SharedPairing({
 
   const joinHere = async () => {
     if (signsIn) {
-      if (!(await browserEnroll(code))) setBusy(false);
+      if (!(await browserEnroll(code, undefined, commons.environmentId))) setBusy(false);
       return;
     }
     await submitServerAuthCredential(code);
+    if (commons.environmentId) openCommonsWorkspace(commons.environmentId);
     offerAnotherDevice();
     onJoined();
   };

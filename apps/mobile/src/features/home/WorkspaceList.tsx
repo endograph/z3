@@ -10,18 +10,19 @@ import { Pressable, View } from "react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText } from "../../components/ui/AppText";
 import { showThreadList } from "../layout/workspace/show-thread-list";
-import { useThreadWorkspaces } from "./home-list-options";
+import { useWorkspacePicker } from "./home-list-options";
 
 export const WORKSPACE_ROW_HEIGHT = 60;
 const HINT_HEIGHT = 64;
 
-/** The height `WorkspaceList` needs with this many saved workspaces. */
-export function workspaceListHeight(savedCount: number) {
-  return WORKSPACE_ROW_HEIGHT * (savedCount + 1) + (savedCount === 0 ? HINT_HEIGHT : 0);
+/** The height `WorkspaceList` needs with this many workspaces. */
+export function workspaceListHeight(optionCount: number) {
+  return WORKSPACE_ROW_HEIGHT * (optionCount + 1) + (optionCount === 0 ? HINT_HEIGHT : 0);
 }
 
 function WorkspaceOption(props: {
   readonly label: string;
+  readonly commons?: boolean;
   readonly detail?: string;
   readonly selected: boolean;
   readonly onPress: () => void;
@@ -35,14 +36,21 @@ function WorkspaceOption(props: {
       style={{ minHeight: WORKSPACE_ROW_HEIGHT }}
     >
       <View className="flex-1">
-        <AppText
-          numberOfLines={1}
-          className={
-            props.selected ? "text-base font-semibold text-foreground" : "text-base text-foreground"
-          }
-        >
-          {props.label}
-        </AppText>
+        <View className="flex-row items-center gap-1">
+          <AppText
+            numberOfLines={1}
+            className={
+              props.selected
+                ? "shrink text-base font-semibold text-foreground"
+                : "shrink text-base text-foreground"
+            }
+          >
+            {props.label}
+          </AppText>
+          {props.commons ? (
+            <SymbolView name="person.2" size={16} tintColorClassName="accent-foreground" />
+          ) : null}
+        </View>
         {props.detail ? (
           <AppText numberOfLines={1} className="text-sm text-foreground-muted">
             {props.detail}
@@ -53,11 +61,10 @@ function WorkspaceOption(props: {
   );
 }
 
-/** Home and the saved workspaces. Choosing one shows its chats. */
+/** Home and the workspaces. Choosing one shows its chats. */
 export function WorkspaceList(props: { readonly onChosen?: () => void }) {
   const gt = useGT();
-  const { list, index, update } = useThreadWorkspaces();
-  const saved = list.saved ?? [];
+  const { list, index, update, options } = useWorkspacePicker();
   const choose = (filter: ThreadFilter, serverKey?: string) => {
     void update(applyFilter(list, filter, undefined, serverKey));
     props.onChosen?.();
@@ -71,15 +78,16 @@ export function WorkspaceList(props: { readonly onChosen?: () => void }) {
         selected={index === 0}
         onPress={() => choose(defaultFilter)}
       />
-      {saved.map(({ name, filter, serverKey, serverLabel }, i) => (
-        <View className="flex-row items-center" key={serverKey ?? name}>
+      {options.map(({ name, filter, serverKey, serverLabel, id, commons }, i) => (
+        <View className="flex-row items-center" key={id}>
           <WorkspaceOption
             label={name}
+            commons={commons}
             {...(serverLabel ? { detail: serverLabel } : {})}
             selected={index === i + 1}
             onPress={() => choose(filter, serverKey)}
           />
-          {serverKey ? null : (
+          {serverKey || commons ? null : (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={gt`Delete ${{ name }}`}
@@ -91,7 +99,7 @@ export function WorkspaceList(props: { readonly onChosen?: () => void }) {
           )}
         </View>
       ))}
-      {saved.length === 0 ? (
+      {options.length === 0 ? (
         <AppText className="px-4 py-2 text-sm text-foreground-muted">{gt`Save filters from Chats to add a workspace.`}</AppText>
       ) : null}
     </>

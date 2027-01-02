@@ -11,6 +11,7 @@ import {
   ChevronDownIcon,
   HouseIcon,
   LayersIcon,
+  UsersIcon,
   SettingsIcon,
 } from "lucide-react";
 import {
@@ -45,7 +46,6 @@ import {
   ComboboxTrigger,
 } from "../ui/combobox";
 import { TooltipScrollDismissArea } from "../ui/tooltip";
-import { workspaceLabel, workspaceIndex } from "@t3tools/client-runtime/state/thread-workspaces";
 import type { useChatWorkspaces } from "../../hooks/useChatWorkspaces";
 
 const HOME = "workspace:home";
@@ -139,15 +139,16 @@ export function SidebarProjectScopeMenu({
           )}`;
 
   const quick = filtered || scopedProjectGroups.length > 0;
-  const current = quick ? -1 : workspaceIndex(workspaces.list);
-  const saved = new Map(
-    (workspaces.list.saved ?? []).map((w) => ["workspace:" + w.serverKey, w] as const),
-  );
+  const saved = new Map(workspaces.options.map((w) => [w.id, w]));
   const title = quick
     ? gt`Custom`
-    : workspaceLabel(workspaces.list, { home: gt`Home`, custom: gt`Custom` });
-  const selectedWorkspace =
-    current === 0 ? HOME : current < 0 ? null : "workspace:" + workspaces.list.activeServerKey;
+    : (workspaces.selected?.name ?? (workspaces.index === 0 ? gt`Home` : gt`Custom`));
+  const selectedWorkspace = quick
+    ? null
+    : workspaces.index === 0
+      ? HOME
+      : (workspaces.selected?.id ?? null);
+  const inCommons = !quick && workspaces.selected?.commons;
   const [menuState, dispatchMenu] = useReducer(reduceSidebarProjectScopeMenuState, {
     open: false,
     query: "",
@@ -305,12 +306,17 @@ export function SidebarProjectScopeMenu({
         render={<Button variant="ghost" size={compact ? "icon-sm" : "sm"} className="max-w-full" />}
       >
         {compact ? (
-          <LayersIcon aria-hidden />
+          inCommons ? (
+            <UsersIcon aria-hidden />
+          ) : (
+            <LayersIcon aria-hidden />
+          )
         ) : (
           <>
             <span dir="auto" className="truncate font-semibold">
               {title}
             </span>
+            {inCommons ? <UsersIcon aria-hidden className="size-4 shrink-0" /> : null}
             <ChevronDownIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
           </>
         )}
@@ -391,12 +397,15 @@ export function SidebarProjectScopeMenu({
                   value={key}
                   aria-selected={key === selectedWorkspace && !quick}
                 >
-                  <Icon className="size-4 shrink-0" />
+                  {workspace?.commons ? null : <Icon className="size-4 shrink-0" />}
                   <span className="min-w-0 truncate text-sm" dir="auto">
                     {label}
                   </span>
+                  {workspace?.commons ? (
+                    <UsersIcon aria-hidden className="size-4 shrink-0" />
+                  ) : null}
                   <span className="ml-auto flex h-7 min-w-0 items-center gap-2 sm:h-6">
-                    {workspace && environments.length > 1 ? (
+                    {workspace?.serverLabel && environments.length > 1 ? (
                       <span dir="auto" className="truncate text-xs text-muted-foreground">
                         {workspace.serverLabel}
                       </span>
