@@ -7,7 +7,7 @@ export const ADDRESS_CLAIM_TYP = "z3-address-claim+jwt";
 /** Asks what became of a claim, signed with the same key. */
 export const ADDRESS_POLL_TYP = "z3-address-poll+jwt";
 export const ADDRESS_CLAIM_SECONDS = 15 * 60;
-/** The sign-in service shows the machine's name and takes no other characters. */
+/** The page where someone approves a claim shows the machine's name and takes no other characters. */
 export const MACHINE_NAME = /^[\p{L}\p{N} ._()-]{1,64}$/u;
 
 export const AddressClaim = Schema.Struct({

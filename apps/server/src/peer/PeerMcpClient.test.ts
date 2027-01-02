@@ -415,3 +415,20 @@ it.effect.each([
     expect(outcomes).toEqual([]);
   }),
 );
+
+it.effect("a link waiting for its person to sign in says so, and can be tried again", () =>
+  Effect.gen(function* () {
+    const refusing = (body: string) =>
+      HttpClient.make((request) =>
+        Effect.succeed(HttpClientResponse.fromWeb(request, new Response(body, { status: 401 }))),
+      );
+    const probe = yield* probeThrough(refusing('{"error":"commons_sign_in_required"}'));
+    const waiting = yield* Effect.flip(probe);
+    // The code RemoteDelegation and followed threads keep trying on.
+    expect(waiting.code).toBe("orchestration_error");
+    expect(waiting.message).toMatch(/^Sign in to Box again/);
+    expect(waiting.message).not.toContain("link it again");
+    const gone = yield* Effect.flip(yield* probeThrough(refusing("{}")));
+    expect(gone.code).toBe("capability_denied");
+  }),
+);

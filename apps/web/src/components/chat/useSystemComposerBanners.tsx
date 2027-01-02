@@ -13,6 +13,8 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { WifiOffIcon } from "lucide-react";
+import { SIGN_IN_OR_LINK_REQUIRED } from "@t3tools/client-runtime/own-sign-in";
+import { SignInAgainButton } from "../multiplayer/SignInAgain";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { environmentCatalog } from "../../connection/catalog";
 import { retryClerkLoad } from "../clerk/clerkLoadFailure";
@@ -205,6 +207,7 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
         unavailableConnection.phase === "reconnecting");
     const awaitingApproval = unavailableConnection?.awaitingApproval === true;
     const signInMissing = unavailableConnection?.signInMissing === true;
+    const signInRequired = unavailableConnection?.signInRequired === true;
     const suppressUnavailableBanner =
       environmentReconnecting &&
       !awaitingApproval &&
@@ -230,20 +233,28 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
     } else if (showUnavailableBanner) {
       items.push({
         id: `environment-unavailable:${activeEnvironmentUnavailableState.environmentId}`,
-        variant: unavailableConnection.phase === "error" ? "error" : "warning",
+        variant: unavailableConnection.phase === "error" && !signInRequired ? "error" : "warning",
         group: "environment",
         icon: <WifiOffIcon />,
         title: awaitingApproval
           ? gt`${{ environment: activeEnvironmentUnavailableState.label }} is waiting to approve this device`
           : signInMissing
             ? gt`T3 Connect sign-in did not load`
-            : environmentReconnecting
-              ? gt`${{ environment: activeEnvironmentUnavailableState.label }} is reconnecting`
-              : gt`${{ environment: activeEnvironmentUnavailableState.label }} is offline`,
+            : signInRequired
+              ? gt`Your sign-in to ${{ environment: activeEnvironmentUnavailableState.label }} has ended`
+              : environmentReconnecting
+                ? gt`${{ environment: activeEnvironmentUnavailableState.label }} is reconnecting`
+                : gt`${{ environment: activeEnvironmentUnavailableState.label }} is offline`,
         description: awaitingApproval ? (
           (unavailableConnection.error ?? undefined)
         ) : signInMissing ? (
           gt`Reload to reconnect ${{ environment: activeEnvironmentUnavailableState.label }}.`
+        ) : signInRequired ? (
+          unavailableConnection.linksWork ? (
+            messages(SIGN_IN_OR_LINK_REQUIRED)
+          ) : (
+            gt`Sign in again to go on here. Nothing is lost.`
+          )
         ) : activeEnvironment ? (
           <ConnectionDiagnosisHeadline environment={activeEnvironment} />
         ) : undefined,
@@ -252,20 +263,31 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
         actions: (
           <>
             {disconnectAction}
-            <Button
-              size="xs"
+            {/* Trying again without a sign-in would only be refused. */}
+            {signInRequired ? null : (
+              <Button
+                size="xs"
+                variant="ghost"
+                disabled={!signInMissing && unavailableConnection.phase === "connecting"}
+                onClick={() =>
+                  signInMissing
+                    ? retryClerkLoad()
+                    : void handleReconnectActiveEnvironmentStable(
+                        activeEnvironmentUnavailableState.environmentId,
+                      )
+                }
+              >
+                {signInMissing
+                  ? gt`Reload`
+                  : environmentReconnecting
+                    ? gt`Retry now`
+                    : gt`Reconnect`}
+              </Button>
+            )}
+            <SignInAgainButton
+              environmentId={activeEnvironmentUnavailableState.environmentId}
               variant="ghost"
-              disabled={!signInMissing && unavailableConnection.phase === "connecting"}
-              onClick={() =>
-                signInMissing
-                  ? retryClerkLoad()
-                  : void handleReconnectActiveEnvironmentStable(
-                      activeEnvironmentUnavailableState.environmentId,
-                    )
-              }
-            >
-              {signInMissing ? gt`Reload` : environmentReconnecting ? gt`Retry now` : gt`Reconnect`}
-            </Button>
+            />
           </>
         ),
       });

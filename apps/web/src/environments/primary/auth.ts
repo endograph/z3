@@ -4,6 +4,8 @@ import {
   thrownErrorMessage,
 } from "@t3tools/client-runtime/errors";
 import { memberPairingUrl } from "@t3tools/client-runtime/member-link";
+import type { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
+import { isEnrollmentCode } from "@t3tools/client-runtime/member-enrollment";
 import type { AuthBrowserSessionResult, AuthSessionState } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
@@ -29,7 +31,11 @@ import {
 
 import { PrimaryEnvironmentHttpClient } from "./httpClient";
 import { readDesktopPrimaryBearerToken } from "./desktopAuth";
-import { holdSignInDestination, readSignInDestination } from "../../signInDestination";
+import {
+  holdSignInDestination,
+  holdSignInPage,
+  readSignInDestination,
+} from "../../signInDestination";
 import { runPrimaryHttp } from "../../lib/runtime";
 import { multiplayerMemory } from "../../multiplayerMemory";
 import { getMessages, msg } from "gt-react";
@@ -144,6 +150,12 @@ export interface CommonsLink {
   readonly url: string;
   /** This browser joined before, so a used link still has somewhere to go. */
   readonly joined: boolean;
+  /** People can sign in there with their email. */
+  readonly emailSignIn?: boolean;
+  /** Signing in with an email is the only way in. */
+  readonly ownSignIn?: boolean;
+  /** The page is no invitation: it needs a sign-in, or its last one has ended. */
+  readonly signedOut?: boolean;
   /** The page they were going to when they had to sign in first. */
   readonly destination?: LinkDestination;
 }
@@ -396,42 +408,66 @@ async function readWaitingLink(): Promise<{
       path === COMMONS_LINK_PATH ||
       (path === "/pair" && (url.searchParams.get("join") === "1" || isMarkedCommonsLink(url)));
     if (!wantsJoin) return null;
-    const { commons, label: name } = await fetchEnvironmentDescriptor();
+    const {
+      commons,
+      emailSignIn = false,
+      label: name,
+      ownSignIn = false,
+    } = await fetchEnvironmentDescriptor();
     return commons === true || isMarkedCommonsLink(url)
       ? {
           commons: {
             name,
+            emailSignIn,
+            ownSignIn,
             token: COMMONS_SIGN_IN_CODE,
             url: new URL(COMMONS_LINK_PATH, url.origin).href,
           },
         }
       : null;
   }
-  const { commons, label: name } = await fetchEnvironmentDescriptor();
+  const {
+    commons,
+    emailSignIn = false,
+    label: name,
+    ownSignIn = false,
+  } = await fetchEnvironmentDescriptor();
+  // An older invitation says nothing there: the sign-in alone tells who may come in.
+  if (ownSignIn && isEnrollmentCode(token)) {
+    const link = new URL(COMMONS_LINK_PATH, url.origin).href;
+    return { commons: { name, token: COMMONS_SIGN_IN_CODE, url: link, emailSignIn, ownSignIn } };
+  }
   if (isThreadInviteToken(token)) {
     return { threadInvite: { name, token, url: buildThreadInviteUrl(url.origin, token) } };
   }
   // The link says so itself where the server is from before `commons`.
   return commons === true || isMarkedCommonsLink(url)
-    ? { commons: { name, token, url: memberPairingUrl(url.origin, token) } }
+    ? { commons: { name, token, url: memberPairingUrl(url.origin, token), emailSignIn } }
     : null;
 }
 
-const hadOnlyInvitations = () =>
-  fetchEnvironmentDescriptor().then(
-    ({ environmentId }) => recallInvited(multiplayerMemory.read(environmentId)) !== null,
-    () => false,
-  );
+const hadOnlyInvitations = ({ environmentId }: ExecutionEnvironmentDescriptor) =>
+  recallInvited(multiplayerMemory.read(environmentId)) !== null;
 
-/** Someone signed out who followed a plain link into a commons signs in there, as `/join` does. */
+/** Someone signed out signs in to a commons on the page that `/join` leads to. */
 async function readCommonsDestination(): Promise<CommonsLink | null> {
   const destination = readSignInDestination();
-  if (destination === null) return null;
-  const { commons, label: name } = await fetchEnvironmentDescriptor();
+  const descriptor = await fetchEnvironmentDescriptor().catch((error: unknown) => {
+    if (destination === null) return null;
+    throw error;
+  });
+  if (descriptor === null) return null;
+  const { commons, emailSignIn = false, label: name, ownSignIn = false } = descriptor;
   const url = new URL(COMMONS_LINK_PATH, window.location.origin).href;
-  return commons === true
-    ? { name, token: COMMONS_SIGN_IN_CODE, url, joined: false, destination }
-    : null;
+  const link = { name, token: COMMONS_SIGN_IN_CODE, url, emailSignIn, joined: false };
+  // Without https a browser can only use a code, and someone invited to a thread needs their link.
+  const canSignIn = emailSignIn && window.isSecureContext && !hadOnlyInvitations(descriptor);
+  if (ownSignIn || canSignIn) {
+    const path = readPagePath();
+    if (path !== "/pair") holdSignInPage(path);
+    return { ...link, ownSignIn, signedOut: true, ...(destination ? { destination } : {}) };
+  }
+  return commons === true && destination !== null ? { ...link, destination } : null;
 }
 
 async function bootstrapServerAuth(urlCredential: string | null): Promise<ServerAuthGateState> {
@@ -454,7 +490,9 @@ async function bootstrapServerAuth(urlCredential: string | null): Promise<Server
     return {
       status: "requires-auth",
       auth: currentSession.auth,
-      ...((await hadOnlyInvitations()) ? { accessEnded: true } : {}),
+      ...((await fetchEnvironmentDescriptor().then(hadOnlyInvitations, () => false))
+        ? { accessEnded: true }
+        : {}),
     };
   }
 

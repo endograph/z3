@@ -8,6 +8,7 @@ import {
   newMemberLink,
   type NewMemberLink,
 } from "@t3tools/client-runtime/member-people";
+import { SIGN_IN_WITH_INVITED_EMAIL } from "@t3tools/client-runtime/own-sign-in";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { Member, MultiplayerPeople } from "@t3tools/contracts/multiplayer";
 import { T, useGT, useMessages } from "gt-react";
@@ -15,6 +16,7 @@ import { EllipsisIcon } from "lucide-react";
 import { useId, useState } from "react";
 
 import { requestConfirmDialog } from "~/confirmDialog";
+import { useOwnSignIn } from "~/state/multiplayer";
 import { readInviteAddress } from "~/state/threadSharing";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -52,6 +54,8 @@ export function MemberLinkField({
   readonly startsWithCode?: boolean;
 }) {
   const gt = useGT();
+  const m = useMessages();
+  const ownSignIn = useOwnSignIn(environmentId);
   const [open, setOpen] = useState(startsWithCode);
   if (isMemberLinkUsed(people, link)) return null;
   const { url, isLocalOnly } = readCommonsLink(environmentId, link.token);
@@ -62,7 +66,9 @@ export function MemberLinkField({
       <LinkField label={label} url={url} />
       <div className="flex items-start justify-between gap-3">
         <p className="text-xs text-muted-foreground">
-          {isSignInLink(link.token) ? (
+          {ownSignIn ? (
+            m(SIGN_IN_WITH_INVITED_EMAIL)
+          ) : isSignInLink(link.token) ? (
             <T>Sign in with the invited email or public key.</T>
           ) : (
             <T>It pairs one device, once. Send it to that person only.</T>

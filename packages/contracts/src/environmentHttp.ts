@@ -176,6 +176,8 @@ export const EnvironmentAuthCredentialFailureReason = Schema.Literals([
   "session_revoked",
   /** The credential is fine. A commons on a build from the private beta also needs a beta pass. */
   "beta_pass_required",
+  /** The link is fine. It works again once its person signs in to the commons on any device. */
+  "commons_sign_in_required",
 ]);
 export type EnvironmentAuthCredentialFailureReason =
   typeof EnvironmentAuthCredentialFailureReason.Type;

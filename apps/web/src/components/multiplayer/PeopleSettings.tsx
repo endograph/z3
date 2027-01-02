@@ -8,6 +8,7 @@ import {
   deviceActivity,
   unlinkWarning,
 } from "@t3tools/client-runtime/member-people";
+import { SIGNED_OUT_DEVICE } from "@t3tools/client-runtime/own-sign-in";
 import { useAtomValue } from "@effect/atom-react";
 import { memberDevice } from "../../cloud/memberDevice";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -22,6 +23,7 @@ import { type ReactNode, useState } from "react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useMemberLinkSource, useMemberLinkStanding } from "~/state/memberLinks";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
+import { useOwnSignIn } from "~/state/multiplayer";
 import { multiplayerEnvironment } from "~/state/threads";
 import { ITEM_ROW_CLASSNAME } from "../settings/itemRows";
 import { SettingsSection } from "../settings/settingsLayout";
@@ -64,6 +66,7 @@ export function PeopleSettings({
   const m = useMessages();
   const people = useAtomValue(multiplayerEnvironment.peopleAtom(environmentId));
   const access = useAtomValue(multiplayerEnvironment.accessAtom(environmentId));
+  const ownSignIn = useOwnSignIn(environmentId);
   const localSource = useMemberLinkSource(environmentId);
   const localLink = useMemberLinkStanding(environmentId, people?.shared ? localSource : null);
   const run = useMultiplayerAction(environmentId);
@@ -163,7 +166,7 @@ export function PeopleSettings({
                     if (
                       await requestConfirmDialog(gt`Sign out ${{ device: device.label }}?`, {
                         variant: "destructive",
-                        details: m(deviceSignOutWarning),
+                        details: m(ownSignIn ? SIGNED_OUT_DEVICE : deviceSignOutWarning),
                       })
                     )
                       await run({ type: "device.revoke", sessionId: device.sessionId });
@@ -179,7 +182,7 @@ export function PeopleSettings({
               <MultiplayerItemRow
                 key={machine.sessionId}
                 title={machine.label}
-                description={memberLinkDescription(machine, m)}
+                description={memberLinkDescription(machine, m, ownSignIn)}
               >
                 <Button
                   size="xs"
@@ -187,7 +190,7 @@ export function PeopleSettings({
                   onClick={async () => {
                     if (
                       await requestConfirmDialog(gt`Unlink ${{ source: machine.label }}?`, {
-                        details: m(unlinkWarning),
+                        ...(ownSignIn ? {} : { details: m(unlinkWarning) }),
                         variant: "destructive",
                       })
                     )
@@ -198,20 +201,22 @@ export function PeopleSettings({
             ),
           )}
           <OwnerJoinRow environmentId={environmentId} people={people} />
-          <div className="pt-1">
-            <Button
-              size="xs"
-              variant="ghost-muted"
-              onClick={() =>
-                void memberDevice()
-                  .identity()
-                  .then((key) => copyToClipboard(key.id))
-                  .catch(() => setError(true))
-              }
-            >
-              {isCopied ? gt`Copied` : gt`Copy my public key`}
-            </Button>
-          </div>
+          {ownSignIn ? null : (
+            <div className="pt-1">
+              <Button
+                size="xs"
+                variant="ghost-muted"
+                onClick={() =>
+                  void memberDevice()
+                    .identity()
+                    .then((key) => copyToClipboard(key.id))
+                    .catch(() => setError(true))
+                }
+              >
+                {isCopied ? gt`Copied` : gt`Copy my public key`}
+              </Button>
+            </div>
+          )}
         </>
       ) : (
         <SetUpSharedMachine />

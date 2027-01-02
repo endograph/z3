@@ -1,4 +1,8 @@
-import { needsPersonalSignIn } from "@t3tools/client-runtime/provider-instance-settings";
+import {
+  addToCommonsLabel,
+  canAddToCommons,
+  needsPersonalSignIn,
+} from "@t3tools/client-runtime/provider-instance-settings";
 import { providerNames } from "@t3tools/client-runtime/provider-sign-in";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
@@ -14,6 +18,7 @@ import {
   renamingAtom,
   savingNameAtom,
 } from "@t3tools/client-runtime/environment-editing";
+import { signInAgainLabel, useTakeLinkOrCode } from "../multiplayer/signInAgain";
 import { environmentNameToSave } from "@t3tools/client-runtime/environment-identity";
 import {
   ENVIRONMENT_ACTIONS,
@@ -21,8 +26,9 @@ import {
   environmentPageActions,
 } from "@t3tools/client-runtime/environment-page";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
+import { SIGN_IN_ENDED, USE_LINK_OR_CODE } from "@t3tools/client-runtime/own-sign-in";
 import { firstSentence } from "@t3tools/client-runtime/provider-page-text";
-import { AuthAccessReadScope } from "@t3tools/contracts/auth";
+import { AuthAccessReadScope, AuthProvidersManageScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
 import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
@@ -89,6 +95,7 @@ function Environment({ presentation }: { readonly presentation: EnvironmentPrese
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
   const connections = useRemoteConnections();
+  const takeLinkOrCode = useTakeLinkOrCode();
   const showReason = useReasonAlert();
   const runAction = useEnvironmentActions();
   const saveIdentity = useSaveEnvironmentIdentity();
@@ -177,6 +184,7 @@ function Environment({ presentation }: { readonly presentation: EnvironmentPrese
           ]),
     ]);
 
+  const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const canReadLinks = useEnvironmentScope(environmentId, AuthAccessReadScope);
   const offersLinks = canReadLinks && offersLinkedEnvironments(serverConfig);
   // For someone invited to a thread here, only the connection is theirs to manage.
@@ -212,7 +220,11 @@ function Environment({ presentation }: { readonly presentation: EnvironmentPrese
       />,
     );
   }
-  if (diagnosis !== null && !outdated && !awaitingApproval) {
+  if (connection.signInRequired && entry.enabled && !outdated && !access.accessEnded) {
+    problemRows.push(
+      <ListRowLayout key="signed-out" icon="person.crop.circle" label={m(SIGN_IN_ENDED)} />,
+    );
+  } else if (diagnosis !== null && !outdated && !awaitingApproval) {
     problemRows.push(
       <ListRow
         key="diagnosis"
@@ -245,10 +257,20 @@ function Environment({ presentation }: { readonly presentation: EnvironmentPrese
       <ListActionRow
         key="retry"
         icon="arrow.clockwise"
-        label={gt`Try now`}
+        label={signInAgainLabel(connection, m) ?? gt`Try now`}
         onPress={() => connections.onReconnectEnvironment(environmentId)}
       />,
     );
+    if (connection.linksWork) {
+      problemRows.push(
+        <ListActionRow
+          key="link-or-code"
+          icon="link"
+          label={m(USE_LINK_OR_CODE)}
+          onPress={() => takeLinkOrCode(environmentId)}
+        />,
+      );
+    }
   }
 
   return (
@@ -352,11 +374,18 @@ function Environment({ presentation }: { readonly presentation: EnvironmentPrese
               description={gt`Who works in this commons`}
               onPress={() => pushSettingsPage(navigation, "SettingsPeople", { environmentId })}
             />
-            {providers?.filter(needsPersonalSignIn).map((provider) => (
+            {[
+              ...(providers ?? []).filter(needsPersonalSignIn),
+              ...(canManageProviders ? (providers ?? []).filter(canAddToCommons) : []),
+            ].map((provider) => (
               <ListRow
                 key={provider.instanceId}
-                icon="person.crop.circle"
-                label={gt`Sign in to ${{ provider: providerNames(provider).name }}`}
+                icon={provider.installed ? "person.crop.circle" : "arrow.down.circle"}
+                label={
+                  provider.installed
+                    ? gt`Sign in to ${{ provider: providerNames(provider).name }}`
+                    : m(addToCommonsLabel(provider, providerNames(provider).name))
+                }
                 disabled={!connected}
                 onPress={() =>
                   pushSettingsPage(navigation, "SettingsProvider", {

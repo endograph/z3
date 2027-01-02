@@ -4,7 +4,6 @@
  * browser. See ../commons-addresses.md. Traffic to an address never passes through this Worker.
  */
 import { NormalizedEmail } from "@t3tools/contracts/multiplayer";
-import { betaPassIssuer } from "@t3tools/shared/betaPass";
 import {
   ADDRESS_CLAIM_SECONDS,
   ADDRESS_CLAIM_TYP,
@@ -12,10 +11,6 @@ import {
   type AddressAnswer,
   MACHINE_NAME,
 } from "@t3tools/shared/commonsAddress";
-import {
-  EMAIL_ATTESTATION_REQUEST_TYP,
-  EMAIL_ATTESTATION_TYP,
-} from "@t3tools/shared/emailAttestation";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -37,13 +32,8 @@ export interface Bindings extends CloudflareAccess {
   POLL_LIMIT: RateLimit;
   /** Where this Worker answers. Addresses are names below it. */
   SERVICE_ORIGIN: string;
+  /** The sign-in service, emailAttester.ts. This Worker is its client SERVICE_ORIGIN. */
   ATTESTER_ORIGIN: string;
-  /** The sign-in service's public PEMs in one string, as builds pin them. */
-  /** Apart, because Cloudflare limits a variable to 5 KB and both do not fit in one. */
-  ATTESTER_PUBLIC_KEY: string;
-  ATTESTER_SPARE_PUBLIC_KEY?: string;
-  /** Ed25519 private key, PKCS #8 as unpadded base64url. Signs what we ask the sign-in service. */
-  REQUEST_KEY: string;
   ABUSE_EMAIL: string;
   MAX_PER_PERSON?: string;
 }
@@ -65,8 +55,6 @@ interface Address {
   readonly tunnel_id: string | null;
 }
 
-/** Names this service to the sign-in service, in the place of an environment. */
-const SERVICE_ID = "z3-commons-addresses";
 const COOKIE = "__Host-z3-claim";
 /** How long the machine can still collect what was approved, also after it was restarted. */
 const COLLECT_SECONDS = 60 * 60;
@@ -83,7 +71,6 @@ const digest = async (value: string | Uint8Array<ArrayBuffer>) =>
 const random = (length: number) => Base64Url.encode(crypto.getRandomValues(new Uint8Array(length)));
 const parse = <A>(schema: Schema.Codec<A, unknown>, part: string) =>
   Schema.decodeUnknownSync(schema)(JSON.parse(Result.getOrThrow(Base64Url.decodeString(part))));
-const segment = (value: unknown) => Base64Url.encode(bytes(JSON.stringify(value)));
 
 const HostHeader = Schema.Struct({ alg: Schema.Literal("EdDSA"), typ: Schema.String });
 const hostClaims = { aud: Schema.String, envKey: Schema.String, iat: Schema.Int, exp: Schema.Int };
@@ -92,18 +79,31 @@ const ClaimRequest = Schema.Struct({
   machine: Schema.String.check(Schema.isPattern(MACHINE_NAME)),
 });
 const PollRequest = Schema.Struct({ ...hostClaims, claim: Schema.String });
-const ProofHeader = Schema.Struct({
-  alg: Schema.Literal("ML-DSA-65"),
-  typ: Schema.Literal(EMAIL_ATTESTATION_TYP),
-  kid: Schema.String,
-});
-const Proof = Schema.Struct({
+const decodeTokens = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Struct({ id_token: Schema.String })),
+);
+const decodeKeys = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      keys: Schema.Array(
+        Schema.Struct({
+          kid: Schema.String,
+          kty: Schema.String,
+          crv: Schema.String,
+          x: Schema.String,
+          y: Schema.String,
+        }),
+      ),
+    }),
+  ),
+);
+const IdHeader = Schema.Struct({ alg: Schema.Literal("ES256"), kid: Schema.String });
+const IdClaims = Schema.Struct({
   iss: Schema.String,
   aud: Schema.String,
-  env_key: Schema.String,
-  email: NormalizedEmail,
   nonce: Schema.String,
-  cnf: Schema.Struct({ jkt: Schema.String }),
+  email: NormalizedEmail,
+  email_verified: Schema.Literal(true),
   iat: Schema.Int,
   exp: Schema.Int,
 });
@@ -125,8 +125,8 @@ const gone = () =>
   message(410, "This link has expired", "Start again on the machine. It prints a new link.");
 const answer = (status: number, body: AddressAnswer) => send(Response.json(body, { status }));
 
-async function readBody(request: Request, limit: number) {
-  const reader = request.body?.getReader();
+async function readBody(message: Request | Response, limit: number) {
+  const reader = message.body?.getReader();
   const decoder = new TextDecoder();
   let [body, size] = ["", 0];
   while (reader !== undefined) {
@@ -176,74 +176,73 @@ async function readSigned<A extends { aud: string; envKey: string; iat: number; 
   }
 }
 
-async function requestKey(env: Bindings) {
-  const pkcs8 = new Uint8Array(Result.getOrThrow(Base64Url.decode(env.REQUEST_KEY)));
-  const key = await crypto.subtle.importKey("pkcs8", pkcs8, { name: "Ed25519" }, true, ["sign"]);
-  const { x } = (await crypto.subtle.exportKey("jwk", key)) as { x: string };
-  // SubjectPublicKeyInfo of an Ed25519 key is this prefix and the key.
-  const prefix = [0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00];
-  const spki = new Uint8Array([...prefix, ...Result.getOrThrow(Base64Url.decode(x))]);
-  return { key, spki: Base64Url.encode(spki), thumbprint: await digest(spki) };
-}
-
-/** What ties a proof to the browser that opened the claim: only that browser has the secret. */
-const bindingOf = async (secret: string) => ({
+/** What ties a sign-in to the browser that opened the claim: only that browser has the secret. */
+const attemptOf = async (secret: string) => ({
+  state: await digest(`state.${secret}`),
   nonce: await digest(`nonce.${secret}`),
-  jkt: await digest(`jkt.${secret}`),
+  verifier: await digest(`verifier.${secret}`),
 });
+const returnAddress = (env: Bindings) => `${env.SERVICE_ORIGIN}/sign-in`;
 
-async function signInUrl(claim: Claim, secret: string, env: Bindings, now: number) {
-  const { key, spki } = await requestKey(env);
-  const address = await findAddress(env, claim.env_key);
-  // The sign-in page shows this, and should say which address is at stake.
-  const device =
-    address === null
-      ? claim.machine
-      : `${address.name}.${new URL(env.SERVICE_ORIGIN).hostname} (${claim.machine})`.slice(0, 64);
-  const data =
-    segment({ alg: "EdDSA", typ: EMAIL_ATTESTATION_REQUEST_TYP }) +
-    "." +
-    segment({
-      aud: env.ATTESTER_ORIGIN,
-      envId: SERVICE_ID,
-      envKey: spki,
-      origin: env.SERVICE_ORIGIN,
-      callback: `${env.SERVICE_ORIGIN}/pair`,
-      ...(await bindingOf(secret)),
-      device,
-      iat: now,
-      exp: now + 300,
-    });
-  const signature = new Uint8Array(await crypto.subtle.sign("Ed25519", key, bytes(data)));
-  const url = new URL("/attest", env.ATTESTER_ORIGIN);
-  url.searchParams.set("req", `${data}.${Base64Url.encode(signature)}`);
+async function signInUrl(secret: string, env: Bindings) {
+  const { state, nonce, verifier } = await attemptOf(secret);
+  const url = new URL("/authorize", env.ATTESTER_ORIGIN);
+  url.search = new URLSearchParams({
+    response_type: "code",
+    client_id: env.SERVICE_ORIGIN,
+    redirect_uri: returnAddress(env),
+    scope: "openid email",
+    state,
+    nonce,
+    code_challenge: await digest(verifier),
+    code_challenge_method: "S256",
+  }).toString();
   return url.href;
 }
 
+/** The sign-in service's answer, bounded in time and size. Throws on anything but success. */
+async function askSignIn(path: string, env: Bindings, body?: URLSearchParams) {
+  // oxlint-disable-next-line effecttsgo/global-fetch -- Standalone Worker uses the Cloudflare Fetch API.
+  const response = await fetch(new URL(path, env.ATTESTER_ORIGIN).href, {
+    ...(body === undefined ? {} : { method: "POST", body }),
+    // Refused below, as it is not `ok`. Workers throw on "error", which Node allows.
+    redirect: "manual",
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw new Error("The sign-in service refused");
+  return readBody(response, 65_536);
+}
+
 /** The email the sign-in service vouches for, to this service and this browser. */
-async function readProof(token: string, secret: string, env: Bindings, now: number) {
+async function readEmail(code: string, secret: string, env: Bindings, now: number) {
   try {
-    const parts = token.split(".");
-    if (token.length > 8192 || parts.length !== 3) return undefined;
+    const { nonce, verifier } = await attemptOf(secret);
+    const form = new URLSearchParams({
+      grant_type: "authorization_code",
+      code,
+      client_id: env.SERVICE_ORIGIN,
+      redirect_uri: returnAddress(env),
+      code_verifier: verifier,
+    });
+    const parts = decodeTokens(await askSignIn("/token", env, form)).id_token.split(".");
+    if (parts.length !== 3) return undefined;
     const [head, body, signature] = parts as [string, string, string];
-    const issuer = betaPassIssuer(
-      env.ATTESTER_ORIGIN,
-      env.ATTESTER_PUBLIC_KEY + (env.ATTESTER_SPARE_PUBLIC_KEY ?? ""),
-    );
-    const key = issuer?.keys.get(parse(ProofHeader, head).kid);
-    const signed = Result.getOrThrow(Base64Url.decode(signature));
-    if (issuer === undefined || !key?.verify(bytes(`${head}.${body}`), signed)) return undefined;
-    const proof = parse(Proof, body);
-    const { nonce, jkt } = await bindingOf(secret);
-    return proof.iss === issuer.issuer &&
-      proof.aud === `env:${SERVICE_ID}` &&
-      // Any environment can call itself SERVICE_ID and collect proofs for it. Only we have this key.
-      proof.env_key === (await requestKey(env)).thumbprint &&
-      proof.nonce === nonce &&
-      proof.cnf.jkt === jkt &&
-      proof.iat <= now + 15 &&
-      proof.exp > now
-      ? proof.email
+    const { kid } = parse(IdHeader, head);
+    const jwk = decodeKeys(await askSignIn("/jwks", env)).keys.find((each) => each.kid === kid);
+    if (jwk === undefined) return undefined;
+    const ES256 = { name: "ECDSA", namedCurve: "P-256", hash: "SHA-256" };
+    const key = await crypto.subtle.importKey("jwk", jwk, ES256, false, ["verify"]);
+    const signed = new Uint8Array(Result.getOrThrow(Base64Url.decode(signature)));
+    if (!(await crypto.subtle.verify(ES256, key, signed, bytes(`${head}.${body}`))))
+      return undefined;
+    const claims = parse(IdClaims, body);
+    return claims.iss === env.ATTESTER_ORIGIN &&
+      claims.aud === env.SERVICE_ORIGIN &&
+      claims.nonce === nonce &&
+      // `now` is from before the exchange, which may take a while.
+      claims.iat <= now + 60 &&
+      claims.exp > now
+      ? claims.email
       : undefined;
   } catch {
     return undefined;
@@ -392,7 +391,23 @@ async function claimPage(claim: Claim, env: Bindings) {
   );
 }
 
-const RETURN_SCRIPT = `const p=new URLSearchParams(location.hash.slice(1)),f=document.querySelector("form"),j=p.get("emailJwt");history.replaceState(null,"","/pair");if(j){f.elements.emailJwt.value=j;f.submit()}else{document.querySelector("h1").textContent="Nothing to finish here";document.querySelector("p").textContent="Open the link from the machine again."}`;
+// The address holds the code, so it leaves the history too.
+const RETURN_SCRIPT = `history.replaceState(null,"","/sign-in");document.querySelector("form").submit()`;
+
+/**
+ * Where the sign-in service sends the browser. The strict cookie does not come along from another
+ * site, so this page sends what it was given on to itself.
+ */
+function returnPage(answer: URLSearchParams) {
+  const fields = ["state", "code", "error"].map(
+    (name) => `<input type="hidden" name="${name}" value="${escape(answer.get(name) ?? "")}">`,
+  );
+  return page(
+    "Finishing",
+    `<h1>Finishing</h1><p>This takes a few seconds. Continue here if nothing happens.</p><form method="post" action="/sign-in">${fields.join("")}<button>Continue</button></form>`,
+    { script: RETURN_SCRIPT },
+  );
+}
 
 /** Whom to count a request for. One person has a whole /64 of IPv6 addresses. */
 function clientKey(request: Request) {
@@ -488,30 +503,34 @@ async function handle(request: Request, env: Bindings, context: Context): Promis
       "Addresses for shared Z3 machines",
       `Each name below ${escape(url.host)} leads to a machine that someone else runs. To report abuse, write to ${escape(env.ABUSE_EMAIL)} and name the address.`,
     );
-  if (method === "GET" && url.pathname === "/pair")
-    return send(
-      await page(
-        "Finishing",
-        `<h1>Finishing</h1><p>This takes a few seconds. Turn on JavaScript if nothing happens.</p><form method="post"><input type="hidden" name="emailJwt"></form>`,
-        { script: RETURN_SCRIPT },
-      ),
-    );
+  if (method === "GET" && url.pathname === "/sign-in")
+    return send(await returnPage(url.searchParams));
   // The addresses we hand out are the same site as this page, so SameSite does not keep them out.
   if (method === "POST" && request.headers.get("origin") !== url.origin)
     return message(403, "Not allowed", "Open the link from the machine again.");
-  if (method === "POST" && url.pathname === "/pair") {
+  if (method === "POST" && url.pathname === "/sign-in") {
     const cookie = request.headers
       .get("cookie")
       ?.split(/;\s*/u)
       .find((part) => part.startsWith(`${COOKIE}=`))
       ?.slice(COOKIE.length + 1);
     const [id, secret] = cookie?.split(".") ?? [];
-    const token = new URLSearchParams(await readBody(request, 16_384)).get("emailJwt");
+    const returned = new URLSearchParams(await readBody(request, 16_384));
     const claim = id === undefined ? null : await findClaim(env, id);
-    if (claim === null || secret === undefined || token === null) return gone();
-    const email = await readProof(token, secret, env, now);
-    if (email === undefined)
-      return message(403, "The sign-in did not work", "Open the link from the machine again.");
+    if (claim === null || secret === undefined) return gone();
+    const failed = () =>
+      message(403, "The sign-in did not work", "Open the link from the machine again.");
+    // Before anything else of it counts: another site can send a browser here too.
+    if (returned.get("state") !== (await attemptOf(secret)).state) return failed();
+    if (returned.get("error") === "access_denied")
+      return message(
+        403,
+        "Nothing was approved",
+        "You cancelled the sign-in. To go on after all, open the link from the machine again.",
+      );
+    const code = returned.get("code");
+    const email = code ? await readEmail(code, secret, env, now) : undefined;
+    if (email === undefined) return failed();
     const approval = approve(claim, email, env, now);
     // Goes on when the tab is closed. Halfway through a renewal the old token is already useless.
     context.waitUntil(approval);
@@ -534,7 +553,7 @@ async function handle(request: Request, env: Bindings, context: Context): Promis
     new Response(null, {
       status: 303,
       headers: {
-        location: await signInUrl(claim, secret, env, now),
+        location: await signInUrl(secret, env),
         "set-cookie": `${COOKIE}=${id}.${secret}; Max-Age=${ADDRESS_CLAIM_SECONDS}; Path=/; HttpOnly; Secure; SameSite=Strict`,
       },
     }),

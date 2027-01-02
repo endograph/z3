@@ -1,11 +1,17 @@
 import type { EnvironmentPageRow } from "@t3tools/client-runtime/state/environment-page";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { youAreIn } from "@t3tools/client-runtime/member-join";
+import { SIGN_IN_ENDED } from "@t3tools/client-runtime/own-sign-in";
+import { addToCommonsLabel, ownAgents } from "@t3tools/client-runtime/provider-instance-settings";
+import { providerNames } from "@t3tools/client-runtime/provider-sign-in";
 import { memberOf } from "@t3tools/client-runtime/state/multiplayer";
 import { ACCESS_ENDED } from "@t3tools/client-runtime/state/thread-access";
 import { settledShelfFrontier } from "@t3tools/client-runtime/state/threads";
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import { AuthOrchestrationOperateScope, AuthProvidersManageScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { foldSearchText } from "@t3tools/shared/path";
+import { useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useMessages, Var } from "gt-react";
 import {
@@ -32,16 +38,18 @@ import { useEnvironmentLabel, useEnvironmentMachine } from "~/state/environments
 import { useIsInvited, useMultiplayer } from "~/state/multiplayer";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "~/state/olderSettledShelf";
 import { useThreadSearch } from "~/state/queries";
+import { serverEnvironment } from "~/state/server";
 import { useEnvironmentScope } from "~/state/session";
 import { useEnvironmentShellHasSnapshot } from "~/state/shell";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
+import { SignInAgainButton } from "../multiplayer/SignInAgain";
 import { MemberLinkSettings } from "../multiplayer/MemberLinkControls";
 import { shareCommonsDialog } from "../multiplayer/shareCommonsDialogState";
 import { SharedEnvironmentNote } from "../multiplayer/SharedEnvironmentNote";
 import { PageEmptyState } from "../PageEmptyState";
 import { PullRequestCompactFilterMenu } from "../pullRequest/PullRequestCompactFilterMenu";
 import { PullRequestSearchInput } from "../pullRequest/PullRequestListFilters";
-import { Alert, AlertDescription } from "../ui/alert";
+import { Alert, AlertAction, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -78,6 +86,7 @@ export function EnvironmentPage({
   const label = useEnvironmentLabel(environmentId);
   const machine = useEnvironmentMachine(environmentId);
   const availability = useEnvironmentAvailability(environmentId);
+  const isSignedOut = availability === "signed-out";
   const hasSnapshot = useEnvironmentShellHasSnapshot(environmentId);
   const state = useMultiplayer(environmentId);
   const isInvited = useIsInvited(environmentId);
@@ -107,6 +116,20 @@ export function EnvironmentPage({
   const hasUnloaded =
     settledShelfFrontier([...shelf.environments.values()]) !== null &&
     shelf.unloadedCount(rows.map(({ thread }) => thread)) > 0;
+
+  const agents = ownAgents(
+    useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? [],
+    useEnvironmentScope(environmentId, AuthProvidersManageScope),
+  );
+  const canWork = availability === "online" && hasSnapshot && !isInvited;
+  // An older thread of theirs may not be loaded, but they still need an agent.
+  const showsStart =
+    canWork &&
+    state !== null &&
+    query === "" &&
+    person === undefined &&
+    !rows.some(({ mine }) => mine) &&
+    (!hasUnloaded || agents.signIns.length > 0 || agents.additions.length > 0);
 
   const words = foldSearchText(query).split(/\s+/).filter(Boolean);
   const matchedIds = new Set(messageSearch.matches.map(({ threadId }) => threadId));
@@ -140,6 +163,7 @@ export function EnvironmentPage({
         />
       );
     }
+    if (!hasSnapshot && isSignedOut) return null;
     if (!hasSnapshot) {
       return availability === "offline" ? (
         <PageEmptyState
@@ -163,6 +187,7 @@ export function EnvironmentPage({
       );
     }
     if (rows.length === 0 && !hasUnloaded) {
+      if (showsStart) return null;
       return (
         <PageEmptyState
           icon={<MessagesSquareIcon />}
@@ -257,7 +282,7 @@ export function EnvironmentPage({
                   </Button>
                 }
               />
-              {availability === "online" && hasSnapshot && !isInvited ? (
+              {canWork ? (
                 <>
                   {state === null ? null : (
                     <Button
@@ -270,7 +295,10 @@ export function EnvironmentPage({
                       {gt({ context: "verb, lets people into a commons" })`Share`}
                     </Button>
                   )}
-                  <NewThreadHereButton environmentId={environmentId} />
+                  <NewThreadHereButton
+                    environmentId={environmentId}
+                    variant={showsStart ? "outline" : "default"}
+                  />
                 </>
               ) : null}
             </div>
@@ -278,6 +306,15 @@ export function EnvironmentPage({
         </WorkspacePageHeader>
         <div className="topbar-scroll-fade scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
           <WorkspacePageContainer width="expanded" className="min-h-full gap-4">
+            {isSignedOut ? (
+              <Alert variant="warning" size="compact">
+                <UnplugIcon aria-hidden />
+                <AlertDescription>{m(SIGN_IN_ENDED)}</AlertDescription>
+                <AlertAction>
+                  <SignInAgainButton environmentId={environmentId} />
+                </AlertAction>
+              </Alert>
+            ) : null}
             {availability === undefined || !hasSnapshot || isInvited ? null : (
               <div className="flex flex-wrap items-center gap-2">
                 <div className="min-w-0 flex-1">
@@ -345,6 +382,9 @@ export function EnvironmentPage({
                 </AlertDescription>
               </Alert>
             ) : null}
+            {showsStart ? (
+              <CommonsStart environmentId={environmentId} label={label ?? ""} agents={agents} />
+            ) : null}
             {content}
           </WorkspacePageContainer>
         </div>
@@ -353,8 +393,57 @@ export function EnvironmentPage({
   );
 }
 
+/** What someone without threads of their own in a commons sees above everyone else's. */
+function CommonsStart({
+  environmentId,
+  label,
+  agents: { isReady, signIns, additions, note },
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+  readonly agents: ReturnType<typeof ownAgents<ServerProvider>>;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  return (
+    <PageEmptyState icon={<MessagesSquareIcon />} title={m(youAreIn(label))} description={m(note)}>
+      {signIns.length > 0 || additions.length > 0 ? (
+        <div className="flex flex-wrap justify-center gap-2">
+          {[...signIns, ...additions].map((provider, index) => (
+            <Button
+              key={provider.instanceId}
+              size="sm"
+              variant={index < signIns.length ? "default" : "outline"}
+              render={
+                <Link
+                  to="/settings/providers"
+                  search={{ environmentId, instanceId: provider.instanceId }}
+                />
+              }
+            >
+              {index < signIns.length
+                ? gt`Sign in to ${{ provider: providerNames(provider).name }}`
+                : m(addToCommonsLabel(provider, providerNames(provider).name))}
+            </Button>
+          ))}
+        </div>
+      ) : isReady ? (
+        <NewThreadHereButton environmentId={environmentId} size="sm" />
+      ) : null}
+    </PageEmptyState>
+  );
+}
+
 /** Starts in the project of this environment that was worked in last. The composer can change it. */
-function NewThreadHereButton({ environmentId }: { readonly environmentId: EnvironmentId }) {
+function NewThreadHereButton({
+  environmentId,
+  size = "xs",
+  variant = "default",
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly size?: "xs" | "sm";
+  readonly variant?: "default" | "outline";
+}) {
   const gt = useGT();
   const startNewThread = useNewThreadHandler();
   const canStart = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
@@ -368,13 +457,18 @@ function NewThreadHereButton({ environmentId }: { readonly environmentId: Enviro
   });
   if (!canStart) return null;
   return project === null ? (
-    <Button size="xs" onClick={() => openCommandPalette({ open: "add-project" })}>
+    <Button
+      size={size}
+      variant={variant}
+      onClick={() => openCommandPalette({ open: "add-project" })}
+    >
       <PlusIcon aria-hidden />
       <T>Add project</T>
     </Button>
   ) : (
     <Button
-      size="xs"
+      size={size}
+      variant={variant}
       onClick={() => void startNewThread(scopeProjectRef(environmentId, project.id))}
     >
       <SquarePenIcon aria-hidden />

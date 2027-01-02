@@ -31,6 +31,7 @@ import type * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import { linkedSnapshotHash } from "./linkedSnapshotHash.ts";
+import { SIGN_IN_REQUIRED, signInAgain } from "./linkAdmission.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 
 /**
@@ -108,6 +109,14 @@ const fromStatus = (status: number, code: string | undefined, label: string) => 
       reason: "incompatible",
       label,
       message: `${label} runs a T3 Code version that does not share its threads over a link. Update it to read its threads from here.`,
+    });
+  }
+  if (status === 401 && code === SIGN_IN_REQUIRED) {
+    return new PeerLinkThreadReadError({
+      reason: "rejected",
+      label,
+      message: signInAgain(label),
+      signInRequired: true,
     });
   }
   if (status === 401 || status === 403) {

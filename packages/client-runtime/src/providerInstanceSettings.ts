@@ -44,6 +44,7 @@ import { providerClients } from "./providerClients.ts";
 import { providerEnvironmentWithoutNames } from "./providerEnvironmentVariables.ts";
 import { deriveProviderSettingsFields, packageFieldText } from "./providerSettingsForm.ts";
 import { getProviderInstanceSummary, installedProviderVersion } from "./providerStatus.ts";
+import { isProviderCheckPending } from "./state/providerInstanceDisplay.ts";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
@@ -325,6 +326,55 @@ export const needsPersonalSignIn = (
   provider.installed &&
   provider.auth.status === "unauthenticated" &&
   maySignInToProvider(provider, false);
+
+type OwnAgent = Parameters<typeof needsPersonalSignIn>[0] & Pick<ServerProvider, "status">;
+
+const isMissing = (provider: OwnAgent): boolean =>
+  !provider.installed &&
+  provider.setup?.isPersonal === true &&
+  !(provider.enabled && isProviderCheckPending(provider));
+
+/**
+ * Whether whoever manages a commons's providers can add this agent to it from the app. Some start
+ * turned off: their page turns them on, and then offers to install what is missing.
+ */
+export const canAddToCommons = (provider: OwnAgent): boolean =>
+  isMissing(provider) && (!provider.enabled || provider.setup?.canInstall === true);
+
+/** Nobody has looked yet whether an agent that is turned off is installed. */
+export const addToCommonsLabel = (provider: OwnAgent, name: string): Msg | string =>
+  provider.enabled ? msg`Install ${{ provider: name }}` : msg`Set up ${{ provider: name }}`;
+
+/**
+ * What someone new to a commons does first: signs in to an agent of their own, or starts. Whoever
+ * manages its providers can also add the agents that are missing.
+ */
+export function ownAgents<Provider extends OwnAgent>(
+  providers: ReadonlyArray<Provider>,
+  canManageProviders: boolean,
+): {
+  readonly isReady: boolean;
+  readonly signIns: ReadonlyArray<Provider>;
+  readonly additions: ReadonlyArray<Provider>;
+  readonly note: Msg | string;
+} {
+  const isReady = providers.some(
+    (provider) =>
+      provider.enabled && provider.installed && provider.auth.status === "authenticated",
+  );
+  const signIns = isReady ? [] : providers.filter(needsPersonalSignIn);
+  const additions = isReady || !canManageProviders ? [] : providers.filter(canAddToCommons);
+  const possible = providers.filter(({ enabled, setup }) => enabled && setup?.isPersonal);
+  const note =
+    signIns.length > 0
+      ? msg("To start working, sign in to your own coding agent.")
+      : additions.length > 0
+        ? msg("To start working, install a coding agent here and sign in to it.")
+        : possible.length > 0 && possible.every(isMissing)
+          ? msg("No coding agent is installed here yet. Ask the owner to install one.")
+          : msg("Your own threads will be listed here.");
+  return { isReady, signIns, additions, note };
+}
 
 /** Says what a session that can't manage an environment's providers may do with them. */
 export const providerReadOnlyNote = (environment: string, maySignIn: boolean): Msg | string =>

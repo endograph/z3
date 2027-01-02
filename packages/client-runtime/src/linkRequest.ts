@@ -172,7 +172,14 @@ export function linkableMachines(input: {
     input.links.flatMap((link) => (link.status === "expired" ? [] : [link.environmentId])),
   );
   const saved = input.environments
-    .filter((environment) => environment.environmentId !== input.threadEnvironmentId)
+    .filter(
+      (environment) =>
+        environment.environmentId !== input.threadEnvironmentId &&
+        // It gives no pairing codes, so its people link to it from its own settings.
+        (input.threadEnvironmentId === null ||
+          !environment.serverConfig?.environment.ownSignIn ||
+          linkedIds.has(environment.environmentId)),
+    )
     .map((environment) => {
       const reported = (environment.serverConfig?.directEndpoints ?? []).map(
         (endpoint) => endpoint.httpBaseUrl,

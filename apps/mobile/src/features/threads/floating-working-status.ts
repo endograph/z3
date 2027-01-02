@@ -1,4 +1,5 @@
 import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
+import { signInToAgain } from "@t3tools/client-runtime/own-sign-in";
 import { mSource, msg } from "gt-react-native";
 
 import type { MessageResolver } from "../../i18n/messages";
@@ -65,6 +66,8 @@ export function connectionFloatingStatus(
     readonly connectionError: string | null;
     readonly connectionState: EnvironmentConnectionPhase;
     readonly environmentLabel: string | null;
+    /** The pill then opens the sign-in. */
+    readonly signInRequired?: boolean;
     readonly onReconnect: () => void;
   },
   resolve: MessageResolver = mSource,
@@ -82,6 +85,7 @@ export function connectionFloatingStatus(
     case "unsupported":
       return unavailable(resolve(msg("Client not supported")));
     case "error":
+      if (input.signInRequired) return unavailable(signInToAgain(environmentLabel, resolve));
       return unavailable(
         input.connectionError
           ? resolve(

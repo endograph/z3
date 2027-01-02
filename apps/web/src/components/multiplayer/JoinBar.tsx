@@ -11,6 +11,7 @@ import {
 } from "../chat/ReadOnlyComposerBar";
 import { environmentAvailabilityLabel } from "../environments/EnvironmentStatus";
 import { Button } from "../ui/button";
+import { SignInAgainButton } from "./SignInAgain";
 import { WatchButton } from "./Watching";
 import { StopRunButton } from "./StopRunButton";
 import { useJoinThread } from "./useJoinThread";
@@ -42,6 +43,7 @@ export function JoinBar({
               size="sm"
             />
           ) : null}
+          <SignInAgainButton environmentId={threadRef.environmentId} />
           <WatchButton threadRef={threadRef} />
           <Button
             size="sm"

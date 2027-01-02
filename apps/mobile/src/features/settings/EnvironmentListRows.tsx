@@ -97,6 +97,7 @@ export function EnvironmentListRow(props: {
   const presentation = useAtomValue(environmentPresentations.presentationAtom(environmentId));
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const access = useEnvironmentAccess(environmentId, presentation);
+  const signInRequired = presentation?.connection.signInRequired;
   const off = !environment.isEnabled && phase !== "unsupported";
   // The last freeze stays known after a machine drops; the drop is what matters then.
   const freeze = access.connected
@@ -115,6 +116,7 @@ export function EnvironmentListRow(props: {
                 phase,
                 error: environment.connectionError,
                 awaitingApproval: presentation?.connection.awaitingApproval,
+                signInRequired,
               },
             },
             access.route,
@@ -171,7 +173,7 @@ export function EnvironmentListRow(props: {
             tile={
               <MachineTile
                 kind={resolveEnvironmentMachineKind(serverConfig)}
-                phase={off ? null : phase}
+                phase={off ? null : signInRequired ? "available" : phase}
               />
             }
             label={label}

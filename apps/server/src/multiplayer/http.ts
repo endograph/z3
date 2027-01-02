@@ -1,7 +1,6 @@
 import {
   MEMBER_CHALLENGE_PATH,
   MEMBER_ENROLL_PATH,
-  MemberChallengeRequest,
   MemberEnrollRequest,
 } from "@t3tools/contracts/multiplayer";
 import { isPrivateNetworkHost, isTailnetHost } from "@t3tools/shared/hostClassification";
@@ -34,19 +33,10 @@ export const layer = Layer.mergeAll(
   HttpRouter.add(
     "POST",
     MEMBER_CHALLENGE_PATH,
-    Effect.gen(function* () {
-      const request = yield* HttpServerRequest.HttpServerRequest;
-      const origin = Option.map(requestUrl(request), (url) => url.origin);
-      const body = yield* request.json.pipe(
-        Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(4096)),
-        Effect.flatMap(Schema.decodeUnknownEffect(MemberChallengeRequest)),
-        Effect.orElseSucceed(() => ({}) as MemberChallengeRequest),
-      );
-      return yield* (yield* Enrollment.Enrollment).challenge({
-        ...(Option.isSome(origin) ? { origin: origin.value } : {}),
-        ...body,
-      });
-    }).pipe(Effect.flatMap(success), Effect.catch(denied)),
+    Effect.flatMap(Enrollment.Enrollment, ({ challenge }) => challenge()).pipe(
+      Effect.flatMap(success),
+      Effect.catch(denied),
+    ),
   ),
   HttpRouter.add(
     "POST",
@@ -56,17 +46,14 @@ export const layer = Layer.mergeAll(
       const url = Option.getOrUndefined(requestUrl(request));
       const proof =
         request.headers.dpop !== undefined ? yield* checkRequestDpopProof({ request }) : undefined;
-      if (
-        !proof &&
-        (url?.protocol !== "http:" ||
-          !(isPrivateNetworkHost(url.hostname) || isTailnetHost(url.hostname)))
-      )
-        return yield* new AdmissionDenied();
+      const isPrivate =
+        url !== undefined && (isPrivateNetworkHost(url.hostname) || isTailnetHost(url.hostname));
+      if (!proof && !(isPrivate && url.protocol === "http:")) return yield* new AdmissionDenied();
       const body = yield* request.json.pipe(
         Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(24576)),
         Effect.flatMap(Schema.decodeUnknownEffect(MemberEnrollRequest)),
       );
-      return yield* (yield* Enrollment.Enrollment).enroll(body, proof);
+      return yield* (yield* Enrollment.Enrollment).enroll(body, proof, url);
     }).pipe(Effect.flatMap(success), Effect.catch(denied)),
   ),
 );

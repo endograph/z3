@@ -43,6 +43,7 @@ import { filterNewTaskBranches } from "./new-task-context-presentation";
 import { useDebouncedValue, usePaginatedBranches } from "../../state/queries";
 import { setPendingConnectionError } from "../../state/use-remote-environment-registry";
 
+import { signInAgainLabel } from "../multiplayer/signInAgain";
 import { useEnvironmentPresentation } from "../../state/presentation";
 import { useRemoteConnections } from "../../state/use-remote-environment-registry";
 import { ConnectionStatusDot } from "../connection/ConnectionStatusDot";
@@ -95,7 +96,11 @@ function EnvironmentPickerRow(props: {
               {props.title}
             </Text>
             <View className="flex-row items-center gap-1.5">
-              <ConnectionStatusDot state={connection?.phase ?? "offline"} pulse={false} size={6} />
+              <ConnectionStatusDot
+                state={connection?.signInRequired ? "available" : (connection?.phase ?? "offline")}
+                pulse={false}
+                size={6}
+              />
               <Text className="shrink text-xs text-foreground-muted" numberOfLines={2}>
                 {status}
               </Text>
@@ -154,7 +159,9 @@ function EnvironmentPickerRow(props: {
           ) : null}
           {connection?.phase !== "connected" ? (
             <Button
-              label={gt`Reconnect now`}
+              label={
+                (connection ? signInAgainLabel(connection, messages) : null) ?? gt`Reconnect now`
+              }
               onPress={() => onReconnectEnvironment(props.environmentId)}
             />
           ) : null}

@@ -26,6 +26,7 @@
     "personal-mcp": "A hosted MCP server someone adds to a project on their own server also works in their threads for that project in a commons they linked. Their server keeps the sign-in and makes each call.",
     "private-beta": "The email sign-in that installed apps require during the private beta. Servers never ask for it. See infra/relay/email-attester.md.",
     "commons-address": "A commons gets a public address below onz3.app with --public-url auto, approved by email in a browser. Each has its own Cloudflare Tunnel, made by a Worker of ours. See infra/relay/commons-addresses.md.",
+    "own-sign-in": "Email sign-in to a commons, or to a thread of a personal environment, goes through one OpenID Connect service: Z3's, or one the owner names. The owner decides whether it is the only way in, with one fixed end for each sign-in, or one beside links and keys. t3 commons-sign-in changes either and corrects emails.",
     "copy-links": "Copy a link to a thread or environment that opens it for people who already have access and lets nobody in. Opens in the apps, on the web and through the launcher page on the link host, also after signing in.",
     "explore": "The Explore page for environments, people and projects.",
     "outside-reader": "The owner can authorize an outside app to list, search and read threads as itself, then disconnect it under People.",

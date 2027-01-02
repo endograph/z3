@@ -9,6 +9,7 @@ const DOT_PHASE: Record<EnvironmentAvailability, EnvironmentConnectionPhase> = {
   syncing: "connecting",
   connecting: "reconnecting",
   offline: "offline",
+  "signed-out": "offline",
   ended: "offline",
 };
 
@@ -25,6 +26,8 @@ export function environmentAvailabilityLabel(
       return gt({ context: "environment status" })`Reconnecting`;
     case "offline":
       return gt({ context: "environment status" })`Offline`;
+    case "signed-out":
+      return gt({ context: "connection status" })`Signed out`;
     case "ended":
       return gt({ context: "environment status" })`Access ended`;
   }

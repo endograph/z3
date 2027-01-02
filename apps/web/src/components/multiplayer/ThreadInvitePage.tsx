@@ -1,15 +1,24 @@
-import { enrollmentRefusal } from "@t3tools/client-runtime/member-join";
+import {
+  enrollmentFailure,
+  joinRemedy,
+  TRY_ANOTHER_EMAIL,
+} from "@t3tools/client-runtime/member-join";
 import { ACCESS_ENDED, ACCESS_ENDED_DETAIL } from "@t3tools/client-runtime/state/thread-access";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { msg, T, useMessages, Var } from "gt-react";
 import { useEffect, useState } from "react";
 
-import { browserEnroll, browserReturn, finishBrowserReturn } from "../../cloud/memberDevice";
+import {
+  browserEnroll,
+  finishBrowserReturn,
+  forgetBrowserReturn,
+  isBackFromSignIn,
+} from "../../cloud/memberDevice";
 import type { CommonsLink } from "../../environments/primary";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import { StandalonePage, StandalonePageHeader } from "../ui/standalone-page";
-import { GetTheApp } from "./SharedPairing";
-import { COMMONS_APP_NAME, commonsAppLink, readClientOs, whenAppStaysClosed } from "./z3App";
+import { OpenChoices } from "./OpenChoices";
+import { COMMONS_APP_NAME, commonsAppLink, readClientOs } from "./z3App";
 
 /** Where someone invited to one thread says where to open it. */
 export function ThreadInvitePage({
@@ -20,11 +29,9 @@ export function ThreadInvitePage({
   /** Goes on with the access this browser already has. */
   readonly onOpen: () => void;
 }) {
-  const gt = useGT();
   const m = useMessages();
-  const [opening, setOpening] = useState(() => browserReturn() !== undefined);
+  const [opening, setOpening] = useState(isBackFromSignIn);
   const [os] = useState(readClientOs);
-  const [help, setHelp] = useState<"get" | "stuck" | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const appLink = commonsAppLink(invite.url, os);
@@ -32,26 +39,33 @@ export function ThreadInvitePage({
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- goes on with the sign-in that a page load brought back, which no event here starts
   useEffect(() => {
-    finishBrowserReturn()?.catch(() => {
+    const stay = (reason: string | null) => {
+      forgetBrowserReturn();
       setOpening(false);
-      setFailure(m(enrollmentRefusal(invite.token)));
-    });
-  }, [invite.token, m]);
+      setFailure(reason);
+    };
+    finishBrowserReturn()?.then(
+      (leaves) => leaves || stay(null),
+      (error: unknown) => stay(enrollmentFailure(error, invite.token)),
+    );
+  }, [invite.token]);
 
   const signIn = () => {
-    setHelp(null);
     if (!window.isSecureContext) {
       setFailure(
-        gt`Signing in only works on an https address. Ask for a link that starts with it.`,
+        msg("Signing in only works on an https address. Ask for a link that starts with it."),
       );
       return;
     }
     setBusy(true);
     setFailure(null);
-    void browserEnroll(invite.token, undefined).catch(() => {
-      setBusy(false);
-      setFailure(m(enrollmentRefusal(invite.token)));
-    });
+    void browserEnroll(invite.token).then(
+      (left) => setBusy(left),
+      (error: unknown) => {
+        setBusy(false);
+        setFailure(enrollmentFailure(error, invite.token));
+      },
+    );
   };
 
   if (opening) {
@@ -65,77 +79,69 @@ export function ThreadInvitePage({
       </StandalonePage>
     );
   }
+  const remedy = failure === null ? null : joinRemedy(failure);
+  const isOver = failure !== null && remedy === "other-link";
   return (
     <StandalonePage>
       <StandalonePageHeader
         appName={COMMONS_APP_NAME}
-        title={<T>You are invited to a thread</T>}
+        title={isOver ? <bdi>{invite.name}</bdi> : <T>You are invited to a thread</T>}
         description={
-          <T>
-            Someone shared one thread on{" "}
-            <bdi>
-              <Var>{invite.name}</Var>
-            </bdi>{" "}
-            with you. You can read it, not write in it. Sign in with the email address you were
-            invited with.
-          </T>
+          isOver ? (
+            <span role="alert">{m(failure)}</span>
+          ) : (
+            <T>
+              Someone shared one thread on{" "}
+              <bdi>
+                <Var>{invite.name}</Var>
+              </bdi>{" "}
+              with you. You can read it, not write in it. Sign in with the email address you were
+              invited with.
+            </T>
+          )
         }
       />
-      <div className="mt-6 flex flex-col gap-2">
+      <div className="mt-6 flex flex-col gap-2 empty:hidden">
+        {failure === null || isOver ? null : (
+          <Alert variant="error" className="mb-2">
+            <AlertDescription>{m(failure)}</AlertDescription>
+          </Alert>
+        )}
         {canStay ? (
           <>
-            <p className="text-sm text-muted-foreground">
-              <T>
-                This browser already has access here. Using the invitation instead signs it out of
-                that.
-              </T>
-            </p>
+            {isOver ? null : (
+              <p className="text-sm text-muted-foreground">
+                <T>
+                  This browser already has access here. Using the invitation instead signs it out of
+                  that.
+                </T>
+              </p>
+            )}
             <Button size="xl" disabled={busy} onClick={onOpen}>
               <T>Continue with the access it has</T>
             </Button>
           </>
         ) : null}
-        {appLink === null ? null : (
-          <>
-            <Button
-              size={canStay ? "lg" : "xl"}
-              variant={canStay ? "outline" : "default"}
-              render={<a href={appLink} rel="noreferrer" />}
-              onClick={() => whenAppStaysClosed(() => setHelp("stuck"))}
-            >
-              <T>
-                Open in <Var>{COMMONS_APP_NAME}</Var>
-              </T>
-            </Button>
-            <Button
-              size="lg"
-              variant="outline"
-              aria-expanded={help !== null}
-              onClick={() => setHelp(help === "get" ? null : "get")}
-            >
-              <T>Get the app</T>
-            </Button>
-            <div aria-live="polite">
-              {help === null ? null : (
-                <GetTheApp os={os} stuck={help === "stuck"}>
-                  <T>Then open this same link again. It keeps working.</T>
-                </GetTheApp>
-              )}
-            </div>
-          </>
-        )}
-        <Button
-          size={appLink === null && !canStay ? "xl" : "lg"}
-          variant={appLink === null && !canStay ? "default" : "ghost-muted"}
-          disabled={busy}
-          onClick={signIn}
-        >
-          {canStay ? <T>Use the invitation instead</T> : <T>Continue in browser</T>}
-        </Button>
-        {failure === null ? null : (
-          <Alert variant="error">
-            <AlertDescription>{failure}</AlertDescription>
-          </Alert>
+        {isOver ? null : (
+          <OpenChoices
+            appLink={appLink}
+            os={os}
+            browserLabel={
+              remedy === "other-email" ? (
+                m(TRY_ANOTHER_EMAIL)
+              ) : canStay ? (
+                <T>Use the invitation instead</T>
+              ) : (
+                <T>Continue in browser</T>
+              )
+            }
+            isRetry={remedy === "other-email"}
+            hasLead={!canStay}
+            disabled={busy}
+            onBrowser={signIn}
+          >
+            <T>Then open this same link again. It keeps working.</T>
+          </OpenChoices>
         )}
       </div>
     </StandalonePage>

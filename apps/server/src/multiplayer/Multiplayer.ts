@@ -5,16 +5,8 @@ import {
   AuthAccessWriteScope,
   type AuthEnvironmentScope,
   AuthOrchestrationOperateScope,
-  AuthOrchestrationReadScope,
-  AuthPreviewOperateScope,
-  AuthDiagnosticsReadScope,
-  AuthFilesystemReadScope,
-  AuthFilesystemWriteScope,
   AuthSettingsWriteScope,
-  AuthSourceControlWriteScope,
   AuthStandardClientScopes,
-  AuthTerminalOperateScope,
-  AuthTerminalReadScope,
   mcpClientScopes,
 } from "@t3tools/contracts/auth";
 import { CommandId, type AuthSessionId, type ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -35,14 +27,14 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as SqlClient from "effect/sql/SqlClient";
-import { emailOrigins } from "./emailOrigins.ts";
-import { emailAttesters } from "./signInService.ts";
+import { CommonsSignIn } from "./CommonsSignIn.ts";
 import {
   addGrant,
   authorizeDeviceLink,
   bindActiveGrantPairing,
   emailHolder,
   enrollmentLink,
+  MEMBER_SCOPES,
   memberEmails,
   revokeKey,
 } from "./grants.ts";
@@ -71,19 +63,6 @@ import {
   isInvitedId,
   removeInvite,
 } from "./threadInvites.ts";
-
-/** Everything needed to work together, and nothing that configures or shares the environment. */
-export const MEMBER_SCOPES: ReadonlyArray<AuthEnvironmentScope> = [
-  AuthOrchestrationReadScope,
-  AuthOrchestrationOperateScope,
-  AuthPreviewOperateScope,
-  AuthDiagnosticsReadScope,
-  AuthTerminalReadScope,
-  AuthTerminalOperateScope,
-  AuthSourceControlWriteScope,
-  AuthFilesystemReadScope,
-  AuthFilesystemWriteScope,
-];
 
 const DEVICE_LINK_TTL = Duration.minutes(15);
 /** Someone else has to get this one first. */
@@ -127,11 +106,10 @@ export const layer = Layer.effect(
     const providerAuth = yield* ProviderAuthService.ProviderAuthService;
     const environment = yield* ServerEnvironment.ServerEnvironment;
     const guestShares = yield* GuestShareService.GuestShareService;
-    // Wrong settings stop the server in `Enrollment`.
-    const attesters = yield* emailAttesters.pipe(Effect.orElseSucceed(() => []));
-    const { origins, isMissing } = yield* emailOrigins;
-    const canInvite = attesters.length > 0 && origins.size > 0;
-    const isAddressMissing = attesters.length > 0 && isMissing;
+    const { flow, needsAddress } = yield* CommonsSignIn;
+    const canInvite = flow !== undefined;
+    /** Signing in with an email is the only way in. */
+    const isClosed = store.isClosed();
 
     const isManager = (caller: Caller) =>
       caller.memberId === OWNER_MEMBER_ID && caller.scopes.includes(AuthAccessWriteScope);
@@ -248,9 +226,9 @@ export const layer = Layer.effect(
           type: "access",
           entries: [...invited, ...(yield* guestShares.links)],
           contacts: isOwner ? yield* inviteContacts(sql) : [],
-          canShare: isManager(caller),
+          canShare: isManager(caller) && !isClosed,
           canInvite,
-          ...(isOwner && isAddressMissing ? { emailOriginMissing: true } : {}),
+          ...(isOwner && needsAddress ? { emailOriginMissing: true } : {}),
         } satisfies MultiplayerEvent;
       },
       Effect.mapError(() => fail("Could not list who can open threads.")),
@@ -265,20 +243,24 @@ export const layer = Layer.effect(
             Effect.map((threadIds): MultiplayerEvent => ({ type: "invited", threadIds })),
             Effect.mapError(() => fail("Could not list your threads.")),
           );
-          const snapshot = Effect.map(store.watches(id), (watches): MultiplayerEvent => ({
-            type: "snapshot",
-            people: {
-              shared: false,
-              me: id,
-              canManage: false,
-              members: [],
-              instructions: "",
-              links: [],
-              apps: [],
-            },
-            threads: [],
-            watches,
-          }));
+          const people = {
+            shared: false,
+            me: id,
+            canManage: false,
+            members: [],
+            instructions: "",
+            links: [],
+            apps: [],
+          } satisfies MultiplayerPeople;
+          const snapshot = Effect.gen(function* () {
+            const watches = yield* store.watches(id);
+            return {
+              type: "snapshot",
+              people,
+              threads: [],
+              watches,
+            } satisfies MultiplayerEvent;
+          });
           const changes = Stream.fromSubscription(live).pipe(
             Stream.filter(
               (change) =>
@@ -515,10 +497,15 @@ export const layer = Layer.effect(
         case "member.invite": {
           if (action.email && !canInvite)
             return yield* fail("This environment is not set up to check email addresses.");
+          if (isClosed && (!action.email || action.keys.length > 0)) {
+            return yield* fail("People join this commons with their email address only.");
+          }
           const id = MemberId.make("m" + NodeCrypto.randomBytes(16).toString("hex"));
-          const token = action.link
-            ? (action.email ? "z3e_" : "z3i_") + NodeCrypto.randomBytes(32).toString("base64url")
-            : undefined;
+          // The email alone lets them in there, so the plain join link is all they need.
+          const token =
+            action.link && !isClosed
+              ? (action.email ? "z3e_" : "z3i_") + NodeCrypto.randomBytes(32).toString("base64url")
+              : undefined;
           const expiresAt = yield* sql
             .withTransaction(
               Effect.gen(function* () {
@@ -544,6 +531,9 @@ export const layer = Layer.effect(
           return token && expiresAt ? { token, expiresAt } : {};
         }
         case "member.add": {
+          if (isClosed) {
+            return yield* fail("People join this commons with their email address only.");
+          }
           const id = MemberId.make(`m${NodeCrypto.randomBytes(5).toString("hex")}`);
           yield* store.saveMember({ id, name: action.name, removed: false });
           return yield* pairingFor(id);
@@ -605,6 +595,8 @@ export const layer = Layer.effect(
       >,
     ) {
       const failed = Effect.mapError(() => fail("Could not change who can open this thread."));
+      if (isClosed && (action.type === "thread.invite" || action.type === "thread.link.create"))
+        return yield* fail("Only people in this commons can open its threads.");
       switch (action.type) {
         case "thread.invite": {
           if (!canInvite) {
@@ -741,6 +733,8 @@ export const layer = Layer.effect(
             if (memberId !== me && !isManager(caller)) {
               return yield* fail("You can only link your own devices.");
             }
+            // Each device signs in for itself, so all it needs is the join link.
+            if (isClosed) return { token: "z3m_auto" };
             const enrollment = store.isShared()
               ? yield* enrollmentLink(sql, memberId, isManager(caller)).pipe(
                   Effect.mapError(() => fail("Could not issue an invitation.")),
@@ -753,6 +747,9 @@ export const layer = Layer.effect(
           }
           case "link.begin": {
             if (!store.isShared()) return yield* fail("This environment is not a commons.");
+            if (!(yield* store.hasCurrentSignIn(me))) {
+              return yield* fail("Sign in to this commons first. A link needs that to work.");
+            }
             if (action.enrollDevices && !canEnrollDevices(caller))
               return yield* fail("This device cannot enroll other devices.");
             // A link is one more way to use what this session may do. Non-owners never hold
@@ -782,7 +779,7 @@ export const layer = Layer.effect(
               {
                 memberId: me,
                 ...(keyId ? { keyId } : {}),
-                enrollDevices: action.enrollDevices === true,
+                enrollDevices: action.enrollDevices === true && !isClosed,
                 environmentId: action.environmentId,
                 label: action.label,
                 access: action.access,

@@ -7,6 +7,8 @@ import {
   type EnvironmentConnectionPhase,
   type EnvironmentConnectionPresentation,
 } from "@t3tools/client-runtime/connection";
+import { signInAgainLabel } from "../multiplayer/signInAgain";
+import { signInToAgain } from "@t3tools/client-runtime/own-sign-in";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { View } from "react-native";
 
@@ -17,9 +19,11 @@ function noticeTitle(
   phase: EnvironmentConnectionPhase,
   environmentLabel: string,
   awaitingApproval: boolean,
+  signInRequired: boolean,
   resolve: MessageResolver,
 ): string {
   const environment = environmentLabel;
+  if (signInRequired) return signInToAgain(environment, resolve);
   if (awaitingApproval) return resolve(msg`Waiting for ${{ environment }} to approve this device`);
   switch (phase) {
     case "offline":
@@ -123,6 +127,7 @@ export function EnvironmentConnectionNotice(props: {
             props.connection.phase,
             props.environmentLabel,
             props.connection.awaitingApproval === true,
+            props.connection.signInRequired === true,
             m,
           )}
         </Text>
@@ -141,7 +146,11 @@ export function EnvironmentConnectionNotice(props: {
 
         {props.connection.phase !== "offline" && props.connection.phase !== "unsupported" ? (
           <View className="mt-1">
-            <Button label={gt`Retry now`} tone="secondary" onPress={props.onRetry} />
+            <Button
+              label={signInAgainLabel(props.connection, m) ?? gt`Retry now`}
+              tone="secondary"
+              onPress={props.onRetry}
+            />
           </View>
         ) : null}
       </View>

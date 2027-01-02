@@ -261,6 +261,11 @@ export const AuthAccessTokenResult = Schema.Struct({
   issued_token_type: Schema.Literal(AuthAccessTokenType),
   token_type: Schema.Literals(["Bearer", "DPoP"]),
   expires_in: Schema.Number,
+  /**
+   * Seconds until the session itself ends, where nothing extends it. A token that lasts as long
+   * cannot be renewed.
+   */
+  session_expires_in: Schema.optionalKey(Schema.Number),
   scope: TrimmedNonEmptyString,
 });
 export type AuthAccessTokenResult = typeof AuthAccessTokenResult.Type;

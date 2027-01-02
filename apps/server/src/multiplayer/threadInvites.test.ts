@@ -23,9 +23,6 @@ import {
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { RpcScopeAuthorization, WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
-import { BETA_PASS_TYP } from "@t3tools/shared/betaPass";
-import { EMAIL_ATTESTATION_TYP, importAttester } from "@t3tools/shared/emailAttestation";
-import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -43,147 +40,33 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
-import { makeTestAnalytics } from "../../testkit/AnalyticsFixtures.ts";
-import { makeMcpTestBaseLayer } from "../../testkit/McpToolkitSupport.ts";
-import * as AssetSigner from "../assets/AssetSigner.ts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import * as McpOAuth from "../auth/McpOAuth.ts";
 import * as RpcAuthorization from "../auth/RpcAuthorization.ts";
-import { CloudManagedEndpointRuntime } from "../cloud/ManagedEndpointRuntime.ts";
-import { hostKeyThumbprint } from "@t3tools/shared/hostRequest";
-import * as EnvironmentKeys from "../cloud/environmentKeys.ts";
-import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-import * as GuestShareService from "../guest/GuestShareService.ts";
-import * as NativeAppIconResolver from "../assets/NativeAppIconResolver.ts";
-import * as CommandOutputHub from "../orchestration-v2/CommandOutputHub.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
-import * as ThreadViewers from "../orchestration-v2/ThreadViewers.ts";
-import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectService from "../project/ProjectService.ts";
-import * as DocumentText from "../provider/DocumentText.ts";
-import * as AnalyticsService from "../telemetry/AnalyticsService.ts";
-import * as WorkspacePreviewRevisions from "../assets/WorkspacePreviewRevisions.ts";
 import { subscribeOrchestrationV2Thread } from "../ws.ts";
 import { forFollower, isFollowerRead } from "../mcp/followerReads.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import { runAs } from "./CurrentPerson.ts";
 import * as Enrollment from "./Enrollment.ts";
+import { MEMBER_SCOPES } from "./grants.ts";
 import * as InvitedRpc from "./invitedRpc.ts";
-import * as MemberLinks from "./MemberLinks.ts";
 import * as Multiplayer from "./Multiplayer.ts";
 import * as MultiplayerStore from "./MultiplayerStore.ts";
-import * as PersonalAccounts from "./PersonalAccounts.ts";
+import * as CommonsSignIn from "./CommonsSignIn.ts";
 import {
-  current as attester,
-  issuer as attesterUrl,
-  pemOf,
-  signInBuildValues,
-  spare,
-  stranger,
-} from "./signInService.testkit.ts";
+  type DatabaseLayer,
+  layerCommonsDatabase,
+  layerWith,
+  signInAs,
+} from "./commons.testkit.ts";
 
-const attesterPem = pemOf(attester);
-
-const layerConnect = Layer.succeed(
-  CloudManagedEndpointRuntime,
-  CloudManagedEndpointRuntime.of({
-    applyConfig: () => Effect.succeed({ status: "disabled" }),
-    inspectConnector: Effect.succeed({
-      pid: 1,
-      readyConnections: 1,
-      hostname: "box.example.com",
-      origin: null,
-      protocol: "http2",
-      connectedOrConfiguredAt: Effect.succeed(0),
-    }),
-    readinessChanged: Stream.empty,
-    recoveryRequests: Stream.empty,
-    requestRecovery: () => Effect.void,
-    restartConnector: () => Effect.succeed(false),
-    tunnelConnected: Stream.empty,
-    tunnelWanted: Stream.empty,
-    withLinkStateLock: (effect) => effect,
-  }),
-);
-
-type DatabaseLayer = NonNullable<Parameters<typeof makeMcpTestBaseLayer>[0]>["databaseLayer"];
-const layerWith = (databaseLayer?: DatabaseLayer, config: Record<string, string> = {}) =>
-  Layer.mergeAll(
-    Multiplayer.layer,
-    Enrollment.layer,
-    MemberLinks.layerOAuth.pipe(Layer.provide(McpOAuth.layer)),
-  ).pipe(
-    Layer.provideMerge(
-      Layer.mergeAll(
-        GuestShareService.layer,
-        PersonalAccounts.layer,
-        ThreadViewers.layer,
-        NativeAppIconResolver.layer,
-        WorkspacePreviewRevisions.layer,
-      ),
-    ),
-    Layer.provideMerge(CommandOutputHub.layer),
-    Layer.provideMerge(AssetSigner.layer),
-    Layer.provideMerge(MemberLinks.layerAuth),
-    Layer.provideMerge(EnvironmentKeys.layer),
-    Layer.provideMerge(EnvironmentAuth.layer),
-    Layer.provideMerge(Layer.merge(MultiplayerStore.layer, OrchestrationEventStore.layer)),
-    Layer.provide(layerConnect),
-    Layer.provide(DocumentText.layer),
-    Layer.provide(
-      Layer.succeed(
-        AnalyticsService.AnalyticsService,
-        makeTestAnalytics(() => Effect.succeed(true)),
-      ),
-    ),
-    Layer.provide(ServerEnvironment.layerIdentity),
-    Layer.provide(
-      ConfigProvider.layer(
-        ConfigProvider.fromUnknown({
-          T3CODE_EMAIL_ORIGINS: "https://work.example.com",
-          T3CODE_EMAIL_ATTESTER_URL: attesterUrl,
-          T3CODE_EMAIL_ATTESTER_PUBLIC_KEY: attesterPem,
-          ...config,
-        }),
-      ),
-    ),
-    Layer.provideMerge(
-      makeMcpTestBaseLayer({
-        prefix: "t3-thread-invites-",
-        settings: { guestSharingEnabled: true },
-        ...(databaseLayer === undefined ? {} : { databaseLayer }),
-      }),
-    ),
-  );
 const layer = layerWith();
-it.live("only signs email challenges for configured origins, including hosted web callbacks", () =>
-  Effect.gen(function* () {
-    yield* setUp;
-    const enrollment = yield* Enrollment.Enrollment;
-    const input = {
-      origin: "https://work.example.com",
-      callback: "https://app.example.com/pair",
-      device: "Web",
-      dpopJkt: "a".repeat(43),
-    };
-    expect((yield* enrollment.challenge(input)).attesterRequest).toBeDefined();
-    expect(
-      (yield* enrollment.challenge({ ...input, origin: "https://unknown.example.com" }))
-        .attesterRequest,
-    ).toBeUndefined();
-    expect(
-      (yield* enrollment.challenge({ ...input, callback: "https://app.example.com/elsewhere" }))
-        .attesterRequest,
-    ).toBeUndefined();
-  }).pipe(Effect.scoped, Effect.provide(layerWith())),
-);
-const layerCommonsDatabase = Layer.effectDiscard(
-  Effect.flatMap(SqlClient.SqlClient, MultiplayerStore.recordShared).pipe(Effect.orDie),
-).pipe(Layer.provideMerge(SqlitePersistence.layerMemory.pipe(Layer.provide(NodeServices.layer))));
 const layerCommons = layerWith(layerCommonsDatabase);
 
 const email = Schema.decodeSync(NormalizedEmail)("sam@example.com");
@@ -195,8 +78,6 @@ const owner = {
   scopes: ["access:write", "orchestration:read"] as const,
 };
 const codex = ProviderInstanceId.make("codex");
-
-const base64 = (value: string | Uint8Array) => Buffer.from(value).toString("base64url");
 
 const createThread = Effect.fnUntraced(function* (threadId: ThreadId, title: string) {
   const threads = yield* ThreadManagementService.ThreadManagementService;
@@ -238,44 +119,10 @@ const setUp = Effect.gen(function* () {
   return { multiplayer, token: invited.token! };
 });
 
-/** What the sign-in service answers for someone who proved `address` to it. */
-const attest = Effect.fnUntraced(function* (
-  challenge: { readonly environmentId: string; readonly nonce: string },
-  address: string,
-  jkt: string,
-  signer = attester,
-  typ: string = EMAIL_ATTESTATION_TYP,
-) {
-  const { kid } = yield* importAttester(attesterUrl, pemOf(signer));
-  const iat = Math.floor((yield* DateTime.now).epochMilliseconds / 1000);
-  const body = [
-    { alg: signer.jwk.alg, kid, typ },
-    {
-      iss: attesterUrl,
-      sub: `subject of ${address}`,
-      email: address,
-      aud: `env:${challenge.environmentId}`,
-      env_key: hostKeyThumbprint((yield* EnvironmentKeys.EnvironmentSigningKey).publicKey),
-      nonce: challenge.nonce,
-      cnf: { jkt },
-      iat,
-      exp: iat + 60,
-    },
-  ]
-    .map((part) => base64(JSON.stringify(part)))
-    .join(".");
-  return `${body}.${signer.sign(new TextEncoder().encode(body))}`;
-});
-
 const proof = { thumbprint: "device", consume: Effect.void };
 const signIn = Effect.fnUntraced(function* (token: string, address: string = email) {
-  const enrollment = yield* Enrollment.Enrollment;
   const auth = yield* EnvironmentAuth.EnvironmentAuth;
-  const challenge = yield* enrollment.challenge();
-  const emailJwt = yield* attest(challenge, address, proof.thumbprint);
-  const body = { challengeToken: challenge.challengeToken, inviteToken: token, emailJwt };
-  const enrolled = yield* enrollment.enroll(body, proof);
-  expect(yield* Effect.isFailure(enrollment.enroll(body, proof))).toBe(true);
+  const enrolled = yield* signInAs(address, proof, { inviteToken: token });
   expect(enrolled.threadId).toBe(shared);
   const browser = yield* auth.createBrowserSession(
     enrolled.pairingCredential,
@@ -345,7 +192,17 @@ const write = Effect.fnUntraced(function* (threadId: ThreadId, id: string, item:
 it.live("someone invited signs in with their email, and only with that one", () =>
   Effect.gen(function* () {
     const { token } = yield* setUp;
-    yield* Effect.flip(signIn(token, "eve@example.com"));
+    const eve = Effect.flip(signIn(token, "eve@example.com"));
+    expect(yield* eve).toMatchObject({ reason: "other_person" });
+    // It says so, and that it takes more than the link.
+    const { challenge, enroll } = yield* Enrollment.Enrollment;
+    const { challengeToken, methods } = yield* challenge();
+    expect(methods).toEqual(["email"]);
+    expect(
+      yield* Effect.flip(enroll({ challengeToken, inviteToken: token }, proof, undefined)),
+    ).toMatchObject({
+      required: "email",
+    });
     const { session, request, id } = yield* signIn(token);
     expect(session.scopes).toEqual([AuthThreadWatchScope]);
     expect(MultiplayerStore.memberOfSession(session)).toBe(id);
@@ -353,7 +210,7 @@ it.live("someone invited signs in with their email, and only with that one", () 
 
     // The link stays good for their other devices, and for nobody else.
     yield* signIn(token);
-    yield* Effect.flip(signIn(token, "eve@example.com"));
+    expect(yield* eve).toMatchObject({ reason: "other_person" });
 
     const auth = yield* EnvironmentAuth.EnvironmentAuth;
     yield* Effect.flip(auth.authenticateHttpRequest(request("/api/connect/anything")));
@@ -365,64 +222,35 @@ it.live("someone invited signs in with their email, and only with that one", () 
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
-const withoutSettings = { T3CODE_EMAIL_ATTESTER_URL: "", T3CODE_EMAIL_ATTESTER_PUBLIC_KEY: "" };
-const builtIn = { ...withoutSettings, ...signInBuildValues };
-
-it.live("a build's sign-in service proves emails, and its beta passes prove none", () =>
+it.live("a personal environment asks for an email only while someone is invited by it", () =>
   Effect.gen(function* () {
-    const { token } = yield* setUp;
-    const enrollment = yield* Enrollment.Enrollment;
-    const enroll = Effect.fnUntraced(function* (signer: typeof attester, typ?: string) {
-      const challenge = yield* enrollment.challenge();
-      const emailJwt = yield* attest(challenge, email, proof.thumbprint, signer, typ);
-      return yield* enrollment.enroll(
-        { challengeToken: challenge.challengeToken, inviteToken: token, emailJwt },
-        proof,
-      );
-    });
-    expect((yield* enroll(attester)).threadId).toBe(shared);
-    expect((yield* enroll(spare)).threadId).toBe(shared);
-    yield* Effect.flip(enroll(stranger));
-    yield* Effect.flip(enroll(attester, BETA_PASS_TYP));
-  }).pipe(Effect.scoped, Effect.provide(layerWith(undefined, builtIn))),
-);
-
-it.live("settings for the sign-in service replace the build's, and half a pair fails", () =>
-  Effect.gen(function* () {
-    const own = { ...signInBuildValues, T3CODE_EMAIL_ATTESTER_PUBLIC_KEY: pemOf(stranger) };
-    yield* Effect.gen(function* () {
-      const { token } = yield* setUp;
-      const enrollment = yield* Enrollment.Enrollment;
-      const challenge = yield* enrollment.challenge();
-      for (const [signer, isAccepted] of [
-        [attester, false],
-        [spare, false],
-        [stranger, true],
-      ] as const) {
-        const emailJwt = yield* attest(challenge, email, proof.thumbprint, signer);
-        const body = { challengeToken: challenge.challengeToken, inviteToken: token, emailJwt };
-        expect(yield* Effect.isSuccess(enrollment.enroll(body, proof))).toBe(isAccepted);
-      }
-    }).pipe(Effect.scoped, Effect.provide(layerWith(undefined, own)));
-    for (const half of [
-      { T3CODE_EMAIL_ATTESTER_URL: "" },
-      { T3CODE_EMAIL_ATTESTER_PUBLIC_KEY: "" },
-      { T3CODE_EMAIL_ATTESTER_URL: "http://auth.example.com" },
-    ])
+    const { multiplayer, token } = yield* setUp;
+    const { flow } = yield* CommonsSignIn.CommonsSignIn;
+    const start = flow!.start({ callback: "https://work.example.com/pair", thumbprint: "device" });
+    yield* start;
+    // It has no other people, whatever they bring.
+    for (const inviteToken of [undefined, `z3e_${"a".repeat(43)}`]) {
       expect(
-        yield* Layer.build(layerWith(undefined, { ...signInBuildValues, ...half })).pipe(
-          Effect.scoped,
-          Effect.isFailure,
-        ),
-      ).toBe(true);
-  }),
+        yield* Effect.flip(signInAs(email, proof, inviteToken ? { inviteToken } : {})),
+      ).toMatchObject({ reason: "link_invalid" });
+    }
+    const sql = yield* SqlClient.SqlClient;
+    const [entry] = yield* sql<{ invite_id: string }>`SELECT invite_id FROM shared_thread_invites`;
+    yield* multiplayer.run(owner, { type: "thread.access.remove", id: entry!.invite_id });
+    expect(yield* Effect.flip(start)).toMatchObject({ reason: "not_invited" });
+    yield* multiplayer.run(owner, { type: "thread.invite", threadId: secret, name: "Kim", email });
+    expect(yield* Effect.flip(signInAs(email, proof, { inviteToken: token }))).toMatchObject({
+      reason: "link_invalid",
+    });
+  }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
 it.live("only the owner of a commons is told that its address is missing", () =>
   Effect.gen(function* () {
     const access = Effect.fnUntraced(function* (
-      config: Record<string, string>,
+      origins: ReadonlyArray<string>,
       databaseLayer?: DatabaseLayer,
+      config?: Record<string, string>,
     ) {
       return yield* Effect.gen(function* () {
         const { events } = yield* Multiplayer.Multiplayer;
@@ -434,7 +262,7 @@ it.live("only the owner of a commons is told that its address is missing", () =>
         );
         const { canInvite, emailOriginMissing } = Option.getOrThrow(event);
         return { canInvite, emailOriginMissing };
-      }).pipe(Effect.scoped, Effect.provide(layerWith(databaseLayer, config)));
+      }).pipe(Effect.scoped, Effect.provide(layerWith(databaseLayer, config, undefined, origins)));
     });
     const commonsAt = (origins: ReadonlyArray<string>): DatabaseLayer =>
       Layer.effectDiscard(
@@ -444,19 +272,19 @@ it.live("only the owner of a commons is told that its address is missing", () =>
       ).pipe(
         Layer.provideMerge(SqlitePersistence.layerMemory.pipe(Layer.provide(NodeServices.layer))),
       );
-    const bare = { ...builtIn, T3CODE_EMAIL_ORIGINS: "" };
     const quiet = { canInvite: false, emailOriginMissing: undefined };
     const able = { canInvite: true, emailOriginMissing: undefined };
-    expect(yield* access(bare)).toEqual(quiet);
-    expect(yield* access(bare, layerCommonsDatabase)).toEqual({
-      canInvite: false,
-      emailOriginMissing: true,
-    });
-    expect(yield* access(bare, commonsAt([]))).toEqual(quiet);
-    expect(yield* access(bare, commonsAt(["https://commons.example.com"]))).toEqual(able);
-    expect(yield* access(builtIn, layerCommonsDatabase)).toEqual(able);
-    const unpinned = { ...withoutSettings, T3CODE_EMAIL_ORIGINS: "" };
-    expect(yield* access(unpinned, layerCommonsDatabase)).toEqual(quiet);
+    const missing = { canInvite: false, emailOriginMissing: true };
+    const plain = ["http://box.example.com:3773"];
+    const https = "https://commons.example.com";
+    expect(yield* access([])).toEqual(quiet);
+    expect(yield* access([https])).toEqual(able);
+    // Of a commons, what it remembers counts.
+    expect(yield* access([https], commonsAt([]))).toEqual(quiet);
+    expect(yield* access([https], commonsAt(plain))).toEqual(missing);
+    expect(yield* access([], commonsAt([...plain, https]))).toEqual(able);
+    const withoutService = { T3CODE_BETA_PASS_ISSUER: "" };
+    expect(yield* access([], commonsAt([https]), withoutService)).toEqual(quiet);
   }),
 );
 
@@ -752,12 +580,7 @@ it.live("their own environment can follow the thread, and do nothing else", () =
 it.live("a member of a commons who was also invited signs in as the one their link says", () =>
   Effect.gen(function* () {
     const { token, multiplayer } = yield* setUp;
-    const enrollment = yield* Enrollment.Enrollment;
-    const joinCommons = Effect.gen(function* () {
-      const { challengeToken, ...challenge } = yield* enrollment.challenge();
-      const emailJwt = yield* attest(challenge, email, proof.thumbprint);
-      return yield* enrollment.enroll({ challengeToken, emailJwt }, proof);
-    });
+    const joinCommons = signInAs(email, proof);
     // The invitation to a thread lets nobody into the commons.
     yield* Effect.flip(joinCommons);
 
@@ -774,9 +597,9 @@ it.live("a member of a commons who was also invited signs in as the one their li
       return members.find(({ id }) => id === member.memberId);
     });
     expect(yield* sam(owner)).toMatchObject({ email });
-    expect(
-      yield* sam({ memberId: member.memberId, scopes: Multiplayer.MEMBER_SCOPES }),
-    ).not.toHaveProperty("email");
+    expect(yield* sam({ memberId: member.memberId, scopes: MEMBER_SCOPES })).not.toHaveProperty(
+      "email",
+    );
     // One email is one person, also with a link of their own, until they are removed.
     for (const link of [false, true]) {
       expect(yield* refusal("Other Sam", link)).toMatchObject({
@@ -810,7 +633,7 @@ it.live("only the owner disconnects an app, and nothing else goes that way", () 
     yield* store.bindAppSession(app.sessionId, { name: "Claude", canComment: false });
     const sam = MemberId.make("sam");
     yield* store.saveMember({ id: sam, name: "Sam", removed: false });
-    const member = { memberId: sam, scopes: Multiplayer.MEMBER_SCOPES };
+    const member = { memberId: sam, scopes: MEMBER_SCOPES };
     for (const person of [owner, member]) {
       expect((yield* multiplayer.people(person)).apps).toMatchObject([
         { sessionId: app.sessionId, name: "Claude" },
@@ -840,7 +663,7 @@ it.live("members read what a commons is for, and someone invited to a thread doe
     const sam = MemberId.make("sam");
     const store = yield* MultiplayerStore.MultiplayerStore;
     yield* store.saveMember({ id: sam, name: "Sam", removed: false });
-    const member = { memberId: sam, scopes: Multiplayer.MEMBER_SCOPES };
+    const member = { memberId: sam, scopes: MEMBER_SCOPES };
     const auth = yield* EnvironmentAuth.EnvironmentAuth;
     const issue = Effect.fnUntraced(function* (person = member) {
       const device = yield* multiplayer.run(person, { type: "device.link" });

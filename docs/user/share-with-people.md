@@ -26,7 +26,7 @@ Any machine with Linux or macOS works, such as a virtual machine or a server. Us
    sudo -iu t3code t3 serve --commons --public-url https://commons.example.com
    ```
 
-   A new commons does not start without it, because inviting people by email only works at an address the server knows. Give the scheme, the host and any unusual port, but no path. For several addresses, separate them with commas or repeat the option. If people reach the commons only through [T3 Connect](./remote-access.md), or only you use it on the machine itself, pass `--public-url none`. You can still invite people with one-time links then.
+   A new commons does not start without it, because signing in with an email only works at an `https://` address the server knows. Give the scheme, the host and any unusual port, but no path. For several addresses, separate them with commas or repeat the option, and put the one that everybody can open first: the sign-in service sends people back there. If people reach the commons only through [T3 Connect](./remote-access.md), or only you use it on the machine itself, pass `--public-url none`. You can still invite people with one-time links then. A key alone lets someone in only on your local network or tailnet.
 
    Have the machine run the same command whenever it starts, for example from a systemd service with `User=t3code`.
 
@@ -61,13 +61,140 @@ It prints a link and a code. Open the link on any device, check that the page sh
 - **Only one machine may use the address.** Stop the old machine before you move its data to another.
 - **This is a beta.** An address can be turned off, for example after a report of abuse. Uploads over 100 MB do not go through. For a commons that must stay up, use an address of your own.
 
+### Choose how people sign in
+
+Two settings decide this. You can leave both alone.
+
+**Who checks people's emails?** `--sign-in` names an OpenID Connect service. Without it that is Z3's, if your build names one. Who belongs to the commons is always your own list of people: the service only says which email someone has. It needs an `https://` address to send people back to. Without one, people join with links and keys.
+
+**Is that the only way in?**
+
+- **With links**, `--sign-in-with-links`, is how a commons at Z3's service starts. Links, keys, T3 Connect and adding a device from a signed-in one let people in too, and whoever is in stays until you remove them. A device that was signed out says **Signed out** and offers **Sign in again**, for those with an email here, and **Use a link or code**.
+- **Only by signing in**, `--sign-in-lasts 7d`. Each device signs in for itself, and again after that time. Someone who can no longer sign in at the service is out when their last sign-in ends. Choose this if people come and go.
+
+For example, a commons at Z3's service where signing in is the only way in:
+
+```sh
+t3 serve --commons --public-url https://commons.example.com \
+  --sign-in-lasts 7d --owner email:me@example.com
+```
+
+With a service other than Z3's you have to say which of the two you want. The commons remembers both settings, so later starts can leave the options out. A start can change the length, but nothing else: for that, [use `t3 commons-sign-in`](#change-how-people-sign-in).
+
+At Z3's service, whoever has the mailbox is the person. If an address goes to someone else, remove the person who had it.
+
+#### If signing in is the only way in
+
+`--sign-in-lasts` says how long a device stays signed in, counted from its sign-in and whether it is used or not. Give a length such as `7d` or `365d`. There is no maximum, but a browser may forget a sign-in after 400 days. To change it, start the commons once with the new value, together with its `--sign-in` and `--sign-in-client` if the service is not Z3's. It applies to new sign-ins. When the time is up, the person signs in again. If the service still remembers them, it may let them through without asking for anything. To have it ask every time, set that at the service.
+
+- **The owner needs an email too**, from `--owner email:me@example.com`, and so does everyone in `--allow`.
+- **People join with the plain `/join` link**, in a browser or in the app. Another web app, such as one you host elsewhere, cannot add the commons: open its own address instead.
+- **When a sign-in ends, its device says Signed out and offers Sign in again** on the environment, in open threads and above the composer. Drafts and settings stay, and a browser returns to the page it was on.
+- **Pairing codes, one-time links, public keys alone, T3 Connect, guest links and invitations to single threads let nobody in.**
+- **A linked computer works while its person is signed in on any device.** After that it says **Sign in to … again**, and goes on by itself once they do, unless the link was unused for 30 days.
+- **Agents, schedules and terminals go on** when a sign-in ends.
+- **Removing someone here works at once.** Removing them only at the service works when their sign-ins end, and their schedules go on until you remove them here.
+- **`t3 pair` on the machine is the way in if the service fails.** It makes one owner device for 24 hours. If the service is gone for good, [change to another](#change-how-people-sign-in).
+
+### Use your own sign-in service
+
+A service of your own decides what someone has to show, such as a passkey. Z3 trusts it fully for who they are. It must support OpenID Connect with PKCE. These steps are for a new commons. One that exists already can [change](#change-how-people-sign-in) later.
+
+1. Settle on one `https://` address. For one below onz3.app, run `t3 commons-address --get` first.
+2. Register the commons at the service as a client that is used for nothing else, with the redirect address `https://commons.example.com/sign-in`. A public client, without a secret, is best.
+3. Have the service put `email` and `email_verified` in the ID token for the scope `email`. The first time someone signs in, they are found by that email, so it must be marked as verified there.
+4. Start the commons:
+
+   ```sh
+   t3 serve --commons --public-url https://commons.example.com \
+     --sign-in https://id.example.com --sign-in-client <client ID> \
+     --sign-in-lasts 7d --owner email:me@example.com
+   ```
+
+   This asks the service whether it fits, and changes nothing if something is wrong. To let links and keys in too, use `--sign-in-with-links` in place of `--sign-in-lasts 7d`. The commons then starts even if the service does not answer.
+
+5. Open `https://commons.example.com/join` and sign in with the email from `--owner`. [Add people](#add-people) by email and send them the same address. You can also pass them as `--allow "Sam=email:sam@example.com"`.
+
+Without `--sign-in-client`, the client ID is the commons's own first `https://` address.
+
+`--sign-in-lasts token` lets a sign-in last as long as the service's ID token is valid, which is often an hour or less. Z3's service does not take it.
+
+If the service insists on a client secret, pass it with `--sign-in-client-secret-file <file>` or in `T3CODE_SIGN_IN_CLIENT_SECRET`. The commons remembers it. A later start can replace it, but only together with the `--sign-in` and `--sign-in-client` that the commons has now. Otherwise it is ignored. Everyone in the commons can read it, which is why the client must serve only this commons.
+
+For example, passkeys with [Pocket ID](https://pocket-id.org) 3.6:
+
+- Create an OIDC client with the callback URL `https://commons.example.com/sign-in`. Turn on **Public Client** and **PKCE**. It needs no secret, and its client ID goes to `--sign-in-client`.
+- Let all users use the client, or a group that has everyone you invite.
+- Mark each person's email as verified. Pocket ID puts the email in the ID token by itself.
+- Give `--sign-in` exactly the value of Pocket ID's `APP_URL`.
+
+People are tied to their account at the service. They can replace a passkey there or change their email. If their account is deleted and made anew, they are refused until you [let the new account in](#change-how-people-sign-in) with `--email`.
+
+Run the service on another machine. Everyone in the commons can change what runs on this one. If someone cannot get in, look in the server's log: it says when an email is missing or not verified, without naming anyone.
+
+An environment that is not a commons can use a service of your own too, for [inviting someone to a single thread](./guest-links.md). It remembers nothing, so give `t3 serve` the options `--public-url`, `--sign-in` and `--sign-in-client` on every start.
+
+### Change how people sign in
+
+You can move a commons to another sign-in service, and change whether signing in is the only way in. People, threads, agents and schedules stay. Everyone signs in again.
+
+Do this on the machine of the commons, as its account:
+
+1. Look at who is in the commons and with which email:
+
+   ```sh
+   t3 commons-sign-in
+   ```
+
+   **Check every address.** Whoever has it at the new service becomes that person here, and an old one may belong to someone else by now. First remove people who should not come along, under **People**.
+
+2. See what would happen. This changes nothing, and the server can keep running. For example:
+
+   ```sh
+   # Signing in where people do now becomes the only way in
+   t3 commons-sign-in --lasts 7d
+   # Links and keys let people in too
+   t3 commons-sign-in --with-links
+   # To a service of your own, where the commons is registered as in steps 1 to 3 above
+   t3 commons-sign-in --to https://id.example.com --client <client ID> --lasts 7d
+   # Back to Z3's service
+   t3 commons-sign-in --to z3 --with-links
+   ```
+
+   If the service insists on a secret, add `--client-secret-file <file>`. To correct an address, or give one to someone without, add `--email "Sam=sam@example.com"`, once for each person. Where signing in is the only way in, you yourself need one: `--email "owner=me@example.com"`.
+
+3. Stop the server, and run the same command with `--confirm`.
+4. Remove the options of the old sign-in from the command or service settings that start the commons. The plan lists them. An old one stops the start and says so.
+5. Start the server. Send everyone the `/join` link of the commons, and sign in there yourself first.
+
+What to expect:
+
+- **Linked computers** pause until their person has signed in, if signing in becomes or stays the only way in. Otherwise they have to be linked again. So do those of someone who gets a corrected email or has none.
+- **Pairing codes, one-time links, guest links and invitations to single threads** end for good, also if you change back later. Outside apps you let in stay.
+- **People without an email** stay. Give them one with `--email`. Where links work, you can also give them a new link under **People**.
+- **People who need a key** as well still need it.
+- **T3 Connect** is off where signing in is the only way in. Devices it let in before have to be let in again.
+
+If the new service does not work, `t3 pair` on the machine lets you in. The same command goes back, or elsewhere.
+
+`--email` also works alone. It signs that person out everywhere, ends their linked computers and lets them in again by the new email. Use it with the same address if someone's account at the service was deleted and made anew. That works for you as the owner too, and each device you let in through T3 Connect then has to be let in again.
+
+### Update from an earlier version
+
+Email sign-in now works the same way with every service. This changes the following:
+
+- **Update the apps and the servers on the same day.** Between an old one and a new one, joining by email fails, and an old app only says that the invitation could not be verified. A new app says that the commons needs an update. Whoever is signed in stays in, and links and keys go on working.
+- **Email sign-in needs an `https://` address from `--public-url`,** in the apps too. At any other address a one-time link works. A key alone also works on your local network or tailnet, but not at an unlisted public address. An `https://` address that ends in `.ts.net` counts as public, so list it.
+- **Require a confirmed email is gone.** A commons that had it on signs out everyone it kept out at that moment. They get back in with their email, and with their key if they need one. If no email is known for them, invite them again. If the server was off for more than three days, that goes for everyone but you. Guest links from before end. From then on, links, keys and added devices let people in without an email, so look through **People** for anyone who has left, or make signing in the only way in with `t3 commons-sign-in --lasts 7d`.
+- **Remove these settings:** `T3CODE_EMAIL_ATTESTER_URL`, `T3CODE_EMAIL_ATTESTER_PUBLIC_KEY`, `T3CODE_EMAIL_ATTESTER_NAME` and `T3CODE_EMAIL_ORIGINS`. They do nothing any more. List every address in `--public-url`. If the first one named another service than Z3's, signing in with an email stays off until you choose a service with `t3 commons-sign-in --to`.
+
 ### Set up its logins
 
 For Git, GitHub and everything else that is not a coding agent, one login serves everybody: every agent, terminal, commit and pull request here uses it. Take accounts made for this commons, not anyone's personal ones, and give them access to only what the work needs. You can also [limit what a tool does there](#limit-a-command-line-tool).
 
 For GitHub you can also do without an account: ask an agent there to connect the commons to your organization's repositories. Claude, Codex and Antigravity come with a `github-commons` skill for this in a commons. It has them set up a private GitHub App that your organization owns, and you confirm it on GitHub. To change how it works, install your own skill with that name; yours is then used instead.
 
-To provision the owner without printing an administrative pairing secret, use **Copy my public key** on each owner device and pass the comma-separated identifiers to `--owner` on every start. On the web, copy the key from the bottom of the sign-in page of the commons, using the browser profile you will keep. On phones, use **Add environment**, or open a key or email invitation. To preauthorize people, repeat `--allow` or supply a JSON array of the same strings with `--allow-file`.
+To provision the owner without printing an administrative pairing secret, use **Copy my public key** on each owner device and pass the comma-separated identifiers to `--owner` on every start. On the web, open the `/join` page of the commons in the browser profile you will keep. The button is at the bottom while email sign-in is off; where it is on, it shows after an attempt to sign in did not work. On phones, use **Add environment**. To preauthorize people, repeat `--allow` or supply a JSON array of the same strings with `--allow-file`.
 
 ```sh
 t3 serve --commons --public-url https://commons.example.com \
@@ -79,7 +206,7 @@ t3 serve --commons --public-url https://commons.example.com \
 
 Replace the placeholders with the copied identifiers. Commas let any listed device sign in. A semicolon requires both factors. Startup grants are initial provisions. Repeating a name, email or key does not change an existing grant or restore a removed person. Keep a second owner key for recovery.
 
-Send the host's `/join` URL to the owner, key holders, and email invitees. That URL contains no secret and automatically runs key or email sign-in. Email requires the address from `--public-url`, and a build with a sign-in service or [one of your own](../../infra/relay/email-attester.md). Check the email, hostname and device on the confirmation page before continuing.
+Send the host's `/join` URL to the owner, key holders, and email invitees. That URL contains no secret and automatically runs key or email sign-in. Email requires an `https://` address from `--public-url`, and [a sign-in service](#choose-how-people-sign-in). Before the browser opens, the app shows the address of that service. At Z3's, check the email and the address of the commons on the confirmation page before continuing.
 
 `--commons` only takes an environment nobody has worked in, and it stays a commons from then on. `--shared`, its earlier name, still works. If something is in the way, the command ends and says what to do.
 
@@ -95,9 +222,9 @@ Then choose **Share**. It is at the top of the commons's page, in **People** and
 
 1. Type or paste the email addresses, one or a whole list. Commas, spaces and new lines all separate them, and `Sam Lee <sam@example.com>` works too. People who are already here are left out, and anything that is not an address stays in the field for you to correct.
 2. Check the suggested names, which everyone here sees, and add them. If someone could not be added, they stay in the list with the reason.
-3. Choose **Copy join link** and send it to them. No email is sent. The link is the commons's `/join` URL: it is the same for everyone, keeps working, and lets in only people you added, so you can post it in a group chat.
+3. Choose **Copy join link** and send it to them. Z3 doesn’t email them. The link is the commons's `/join` URL: it is the same for everyone, keeps working, and lets in only people you added, so you can post it in a group chat.
 
-To add someone without an email address, choose **Invite someone without an email**. They get a link of their own, which works once for a day; send it privately. If email sign-in is not set up on the commons, this is the way to add everyone. If the app says that email invitations need the address people open, start the server once with [`--public-url`](#set-up-the-machine), or set `T3CODE_PUBLIC_URL` for its service. A restart interrupts everyone who is working there. Under **More options** you can also require such a link in addition to the email, or pin the public keys of one person.
+To add someone without an email address, choose **Invite someone without an email**. They get a link of their own, which works once for a day; send it privately. If email sign-in is not set up on the commons, this is the way to add everyone. If the app says that email invitations need the address people open, start the server once with its `https://` address as [`--public-url`](#set-up-the-machine), or set `T3CODE_PUBLIC_URL` for its service. A restart interrupts everyone who is working there. Under **More options** you can also require such a link in addition to the email, or pin the public keys of one person.
 
 **People with access** lists everyone. Until someone joins, they show as **Not connected yet**. Only the owner sees the email addresses there. Each address belongs to one person, so remove that person before you add it again under another name. What you can do with someone is in the menu beside their name; on the phone, tap them. **New link** replaces a one-time link that got lost.
 
@@ -105,15 +232,17 @@ Everyone in the commons can open **Share** to see who is there and copy the join
 
 To point people who are already here to the commons or to one of its threads, choose [**Copy link**](./prompt-links.md#thread-and-environment-links) on its page or in the thread's menu instead. That link lets nobody in. Someone who is signed out signs in first and then lands on the page it names.
 
-When you get such a link, open it. If the app doesn't open by itself, a page says which commons it is and asks where you want to use it. Nothing joins until you choose:
+When you get such a link, open it. If the app doesn't open by itself, a page says which commons it is and what you need to get in. Nothing joins until you choose:
 
-- **Open the app** opens Z3 on an iPhone, iPad or Mac. The phone app shows which commons it is; tap **Join** and you are in.
+- **Continue in browser** joins right there, on any device.
+- **Open in Z3** opens the app on an iPhone, iPad or Mac; on an iPhone or iPad it comes first. The phone app shows which commons it is; tap **Join** and you are in.
 - **Get the app** gives you Z3 if you don't have it: a download on a Mac with Apple silicon, TestFlight on an iPhone or iPad. If the page offers no TestFlight button, ask the person who invited you. Then open the same link again. Looking at the page does not use it up.
-- **Use the browser instead** joins right there. On Windows, Linux and Android this is the way in.
 
-While Z3 is in private beta, the app asks you to sign in first. Choose **Continue with email** and type the code you get by email. Then the link goes on where it was. You stay signed in on that device, also offline. If no code arrives, ask the person who invited you, or use the browser instead, which asks for no such sign-in. To sign out, open **Settings → Environments**, or on a phone **Settings**, and look for **Z3 beta**. This is separate from joining, so an email invitation can ask for a second code.
+If you signed in with an email that has no invitation here, choose **Try another email**. If the page says that an invitation no longer works, ask the person who sent it for a new one.
 
-Whoever runs the machine of a commons can see what you do there and use the logins you save on it, including those of your coding agents. Join only if you trust them.
+While Z3 is in private beta, the app asks you to sign in first. Choose **Continue with email** and type the code you get by email. Then the link goes on where it was. You stay signed in on that device, also offline. If no code arrives, ask the person who invited you, or join in the browser, which asks for no such sign-in. To sign out, open **Settings → Environments**, or on a phone **Settings**, and look for **Z3 beta**. This is separate from joining, so an email invitation can ask for a second code.
+
+Everyone in a commons can see and change everything there, and use the logins saved on it, such as GitHub. You sign in to your own coding agents, but whoever runs the machine can use those logins too. Join only if you trust them.
 
 On a computer, the page also has a code to scan with your phone. You can paste the link into **Settings → Environments → Add environment** in your own T3 Code app too. If you open the phone app before the link, choose **I have an invitation** and paste it there.
 
@@ -236,7 +365,7 @@ A coding agent account is for the person who has it, so everyone uses their own.
 
 This works with Claude, Codex, Antigravity and Grok Build. The others keep one sign-in for a whole computer account, so they are not available in a commons, not even to its owner.
 
-The owner chooses which of these are turned on and how they run, for everybody. An account folder, key or variable set for a provider has no effect here, because it would sign everybody in as one person. Signing in to `claude` or `codex` outside T3 Code, for example over SSH, does not sign anyone in here either.
+The owner chooses which of these are turned on and how they run, for everybody. Until they have signed in to one, the page of a new commons also offers them to install or turn on the others. An account folder, key or variable set for a provider has no effect here, because it would sign everybody in as one person. Signing in to `claude` or `codex` outside T3 Code, for example over SSH, does not sign anyone in here either.
 
 ## Limit a command-line tool
 
