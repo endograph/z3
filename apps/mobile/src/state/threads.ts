@@ -2,7 +2,6 @@ import {
   createCaptainRequestAtoms,
   createRunningCaptainAtom,
 } from "@t3tools/client-runtime/state/captain";
-import { createFollowedThreadLines } from "@t3tools/client-runtime/state/follows";
 import { isTakenOverBot } from "@t3tools/client-runtime/state/bots";
 import { arrayElementsEqual } from "@t3tools/client-runtime/state/entities";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
@@ -88,11 +87,6 @@ export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
   hiddenThreadTagsUnreadAtom: serverEnvironment.hiddenThreadTagsUnreadAtom,
   threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
-});
-export const followedThreadLines = createFollowedThreadLines({
-  graphAtom: multiplayerEnvironment.follows.graphAtom,
-  multiplayerAtom: multiplayerEnvironment.stateAtom,
-  threadShellAtom: environmentThreadShells.quietThreadShellAtom,
 });
 /** Counts the app's returns from the background; `App.tsx` adds them. */
 export const foregroundReturnsAtom = Atom.make(0).pipe(

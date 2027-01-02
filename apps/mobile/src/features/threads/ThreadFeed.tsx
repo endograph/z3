@@ -82,8 +82,8 @@ import {
 } from "./thread-context-divider";
 import { ThreadMovedDivider, ThreadHandoffRow, ThreadModelSwitchNote } from "./thread-handoff-row";
 import { GuestBubbleTint, GuestMessageName } from "./guestMessageStyle";
-import { mergeSharedMessages } from "../multiplayer/otherPeople";
-import { SharedMessageRow } from "../multiplayer/SharedMessageRow";
+import { FollowedNewsRow } from "../multiplayer/FollowedNewsRow";
+import { mergeFollowedFeed } from "./followedNewsFeed";
 import { useSharedTimeline } from "../multiplayer/useMultiplayer";
 import { ThreadGuestPendingMessage, useThreadGuestShare } from "./ThreadGuestShare";
 import { LinkRequestCard } from "./LinkRequestCard";
@@ -117,6 +117,7 @@ import {
 } from "@t3tools/client-runtime/user-message";
 import { useIsInvited } from "../../state/invitations";
 import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
+import type { FollowReply } from "@t3tools/client-runtime/state/followed-news";
 import type { WorkflowOpening } from "@t3tools/client-runtime/state/subagentRuntime";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
 import { edgeScrollBegan, edgeScrollMoved } from "./edge/edgeActivity";
@@ -499,7 +500,11 @@ export interface ThreadFeedHistoryControls {
   readonly hasDeferredTurnWork: boolean;
 }
 
+const NO_FOLLOW_REPLIES: ReadonlyArray<FollowReply> = [];
+
 export interface ThreadFeedProps {
+  /** What this thread's agent said about followed news that needed no work. */
+  readonly followReplies?: ReadonlyArray<FollowReply>;
   readonly hasNoComposer?: boolean;
   readonly childThreadInputs?: ThreadFeedDisplay["childThreadInputs"];
   readonly activeAgentCount?: number;
@@ -2424,14 +2429,16 @@ function renderFeedEntry(
     );
   }
 
-  if (entry.type === "shared-message") {
+  if (entry.type === "followed-news") {
     return (
-      <SharedMessageRow
+      <FollowedNewsRow
         environmentId={props.environmentId}
-        entry={entry.entry}
-        time={
-          entry.entry.activity.type === "message" ? props.formatMessageTime(entry.createdAt) : null
-        }
+        row={entry}
+        formatTime={props.formatMessageTime}
+        iconColor={iconSubtleColor}
+        onToggle={props.onToggleWorkGroup}
+        expandedRows={props.expandedWorkRows}
+        onToggleRow={props.onToggleWorkRow}
         renderMarkdown={(text) => (
           <MarkdownImageAvailableWidthContext value={props.markdownContentWidth}>
             <AssistantMarkdownContent
@@ -4719,15 +4726,26 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   // extraData makes LegendList recheck fixed sizes for every row, including offscreen ones.
   const presentedFeed = useMemo(
     () =>
-      mergeSharedMessages(
+      mergeFollowedFeed(
         appendGuestPendingMessages(
           appendPendingTurn(basePresentedFeed, { zen: props.toolCallVisibility === "zen" }, m),
           guestShare,
           m,
         ),
         sharedTimeline,
+        props.followReplies ?? NO_FOLLOW_REPLIES,
+        expandedWorkGroups,
       ),
-    [appendPendingTurn, basePresentedFeed, props.toolCallVisibility, m, guestShare, sharedTimeline],
+    [
+      appendPendingTurn,
+      basePresentedFeed,
+      props.toolCallVisibility,
+      m,
+      guestShare,
+      sharedTimeline,
+      props.followReplies,
+      expandedWorkGroups,
+    ],
   );
   const pendingFoldMessageId =
     presentedFeed.findLast((entry) => entry.type === "pending-fold")?.messageId ?? null;
@@ -4790,7 +4808,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         (row) =>
           row.type === "guest-pending" ||
           row.type === "pending-fold" ||
-          row.type === "shared-message"
+          row.type === "followed-news"
             ? undefined
             : feedEntryHistoryEndOrdinal(row),
         (row) => (row.type === "run-fold" && !row.expanded ? row.runId : undefined),
@@ -5338,7 +5356,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   // corrects each row's height as it mounts — the feed visibly jumps.
   const getFixedItemSize = (entry: ThreadFeedRow, index: number) => {
     if (gapSeamsByRow.has(entry.id)) return undefined;
-    if (entry.type === "guest-pending" || entry.type === "shared-message") return undefined;
+    if (entry.type === "guest-pending" || entry.type === "followed-news") return undefined;
     if (entry.type === "pending-fold") {
       return workRowSizing.fixedRowHeight === undefined
         ? undefined
@@ -5477,7 +5495,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         props.syncing === true &&
         info.item.type !== "guest-pending" &&
         info.item.type !== "pending-fold" &&
-        (info.item.type === "shared-message" || info.item.pendingMessage === undefined)
+        (info.item.type === "followed-news" || info.item.pendingMessage === undefined)
       }
     >
       <MessageImageGalleryScope

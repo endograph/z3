@@ -28,7 +28,9 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   applyThreadFollowsEvent,
   createFollowedActivityAtom,
-  createFollowedThreadLines,
+  createFollowReachAtoms,
+  groupConnections,
+  connectionLayout,
   followEnvironments,
   followersOf,
   followNeedsAcceptance,
@@ -436,30 +438,113 @@ describe("follows across environments", () => {
     expect(laptops.budgets.get(mine)).toEqual(budget);
   });
 
-  it("lists each accepted outgoing follow even when a remote source is unavailable", () => {
+  it("marks both ends across environments and removes the last incoming indicator", () => {
     const registry = AtomRegistry.make();
     const graphAtom = Atom.make(laptops);
-    const lines = createFollowedThreadLines({
+    const reach = createFollowReachAtoms({
       graphAtom: () => graphAtom,
-      multiplayerAtom: () => Atom.make(state),
-      threadShellAtom: (ref) =>
-        Atom.make(ref.environmentId === laptop ? presentThreadShell(laptop, shell(root)) : null),
+      connectedEnvironmentIdsAtom: Atom.make([laptop]),
+      linksAtom: () => Atom.make([]),
     });
-    const row = lines({ environmentId: laptop, threadId: mine });
-    expect(registry.get(row)).toHaveLength(1);
+    const source = reach.hasConnectionsAtom({ environmentId, threadId: root });
+    const local = reach.hasConnectionsAtom({ environmentId: laptop, threadId: root });
+    expect(registry.get(local)).toBe(true);
     const follow = { ...laptops.follows[1]!, status: "unreachable" as const };
     const updated = applyThreadFollowsEvent(laptops, { type: "updated", follow })!;
     registry.set(graphAtom, updated);
-    const links = registry.get(row);
-    expect(links).toMatchObject([
-      { owner: "Alice", thread: { environmentId: laptop } },
-      { title: "Plan", environment: "Team", thread: null },
-    ]);
-    expect(links[0]!.key).not.toBe(links[1]!.key);
-    expect(registry.get(lines({ environmentId: laptop, threadId: root }))).toEqual([]);
+    expect(registry.get(source)).toBe(true);
+    expect(registry.get(reach.hasConnectionsAtom({ environmentId: laptop, threadId: mine }))).toBe(
+      true,
+    );
     registry.set(graphAtom, applyThreadFollowsEvent(updated, { type: "unfollowed", follow })!);
-    expect(registry.get(row)).toHaveLength(1);
+    expect(registry.get(source)).toBe(false);
+    expect(registry.get(local)).toBe(true);
     registry.dispose();
+  });
+
+  it("shows mutual follows once without merging namesakes on other hosts", () => {
+    const rows = followRows({ environmentId: laptop, threadId: mine }, graphs);
+    const first = rows.follows[0]!;
+    expect(groupConnections({ ...rows, followedBy: [first] })).toEqual({
+      joined: [first],
+      follows: rows.follows.slice(1),
+      followedBy: [],
+    });
+  });
+
+  it("keeps direct peer links beyond the outer limit and counts each remote thread once per neighbor", () => {
+    const edge = (
+      threadId: ThreadId,
+      sourceThreadId: ThreadId,
+      sourceEnvironmentId?: EnvironmentId,
+    ) => ({
+      threadId,
+      sourceThreadId,
+      act: false,
+      status: "active" as const,
+      ...(sourceEnvironmentId ? { sourceEnvironmentId } : {}),
+    });
+    const local = applyThreadFollowsEvent(null, {
+      type: "graph",
+      follows: [
+        edge(mine, root),
+        edge(mine, bobs),
+        edge(root, root, environmentId),
+        ...Array.from({ length: 6 }, (_, i) => edge(root, ThreadId.make(`outer${i}`))),
+        edge(root, bobs),
+        edge(bobs, root),
+        edge(bobs, ThreadId.make("extra")),
+        { ...edge(bobs, ThreadId.make("deleted")), status: "deleted" as const },
+      ],
+    })!;
+    const remote = applyThreadFollowsEvent(null, {
+      type: "graph",
+      follows: [edge(root, root, laptop)],
+    })!;
+    const registry = AtomRegistry.make();
+    const reach = createFollowReachAtoms({
+      connectedEnvironmentIdsAtom: Atom.make([laptop, environmentId]),
+      graphAtom: (id) => Atom.make(id === laptop ? local : remote),
+      linksAtom: () => Atom.make([]),
+    });
+    const ref = { environmentId: laptop, threadId: mine };
+    const rows = registry.get(reach.rowsAtom(ref))!;
+    const nearby = registry.get(reach.neighborhoodAtom(ref));
+    for (const compact of [false, true]) {
+      const { bridges, satellites } = connectionLayout(groupConnections(rows), compact, nearby);
+      expect(bridges).toMatchObject([{ kind: "joined" }]);
+      expect(satellites).toHaveLength(6);
+      expect(satellites[0]).toMatchObject({ ref: { environmentId, threadId: root } });
+      expect(satellites[0]?.arrows).toHaveLength(2);
+      expect(satellites.at(-1)?.ref.threadId).toEqual(ThreadId.make("extra"));
+    }
+    registry.dispose();
+  });
+
+  it("keeps connection targets separate from the current thread and each other as the graph grows", () => {
+    const row = followRows({ environmentId: laptop, threadId: mine }, graphs).follows[0]!;
+    for (const compact of [true, false]) {
+      for (const count of [1, 2, 3, 4, 5, 6, 7, 8, 9, 14]) {
+        const follows = Array.from({ length: count }, (_, i) => ({
+          ...row,
+          other: { environmentId, threadId: ThreadId.make(`peer-${i}`) },
+        }));
+        const graph = connectionLayout({ joined: [], followedBy: [], follows }, compact);
+        const targets = [{ x: graph.centerX, y: graph.centerY }, ...graph.nodes];
+        expect(graph.nodes).toHaveLength(count);
+        for (const [i, { x, y }] of targets.entries()) {
+          expect(Math.min(x, graph.width - x)).toBeGreaterThanOrEqual(graph.nodeWidth / 2);
+          expect(Math.min(y, graph.height - y)).toBeGreaterThanOrEqual(34);
+          expect(
+            targets
+              .slice(0, i)
+              .some(
+                (other) => Math.abs(other.x - x) < graph.nodeWidth && Math.abs(other.y - y) < 68,
+              ),
+          ).toBe(false);
+        }
+      }
+    }
   });
 
   it("applies a linked status change and removal without disturbing a local thread of the same id", () => {

@@ -271,6 +271,7 @@
     "./state/environment-page": "./src/state/environmentPage.ts",
     "./state/explore": "./src/state/explore.ts",
     "./state/follows": "./src/state/follows.ts",
+    "./state/followed-news": "./src/state/followedNews.ts",
     "./state/multiplayer": "./src/state/multiplayer.ts",
     "./state/captain": "./src/state/captain.ts",
     "./state/captain-moves": "./src/state/captainMoves.ts",
