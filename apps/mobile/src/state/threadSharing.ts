@@ -14,7 +14,7 @@ import * as Atom from "effect/reactivity/Atom";
 import { useThreadGuestShare } from "../features/threads/ThreadGuestShare";
 import { useNowMinuteMs } from "../lib/clock";
 import { appAtomRegistry } from "./atom-registry";
-import { readReachableMachine } from "./memberLinks";
+import { shareAddressesAtom } from "./copyLinks";
 import { environmentPresentations } from "./presentation";
 import { serverEnvironment } from "./server";
 import { multiplayerEnvironment } from "./threads";
@@ -64,7 +64,7 @@ export function readInviteAddress(environmentId: EnvironmentId): InviteAddress {
     environmentPresentations.presentationAtom(environmentId),
   );
   return inviteAddress(
-    readReachableMachine(environmentId)?.urls ?? [],
+    appAtomRegistry.get(shareAddressesAtom(environmentId)),
     (presentation && connectionCatalogDisplayUrl(presentation.entry)) ?? "https://localhost",
   );
 }

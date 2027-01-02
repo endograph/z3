@@ -13,7 +13,8 @@ import {
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import { promptLinkAppPath } from "@t3tools/shared/promptLinks";
+import { parseWebDestinationLink } from "@t3tools/shared/destinationLinks";
+import { destinationAppPath, promptLinkAppPath } from "@t3tools/shared/promptLinks";
 import {
   readPairingAppLink,
   resolveRemotePairingTarget,
@@ -42,6 +43,7 @@ import { selectActiveRightPanelSurface, useRightPanelStore } from "../../rightPa
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { resolveThreadRouteTarget } from "../../threadRoutes";
 import { assetEnvironment } from "../../state/assets";
+import { environmentOriginsAtom } from "../../state/copyLinks";
 import { readProject, readThreadShell } from "../../state/entities";
 import { useEnvironmentHttpBaseUrl, usePrimaryEnvironment } from "../../state/environments";
 import { useLinkPersonalHubOnJoin, useEnrollmentSources } from "../../state/memberLinks";
@@ -290,7 +292,8 @@ export function DesktopWebLinkCoordinator() {
       await pairFromLink(pairingUrl);
       return;
     }
-    const appPath = promptLinkAppPath(url);
+    const destination = parseWebDestinationLink(url, appAtomRegistry.get(environmentOriginsAtom));
+    const appPath = destination === null ? promptLinkAppPath(url) : destinationAppPath(destination);
     if (appPath !== null) {
       // router.navigate would reserialize the prompt query before history keeps it.
       router.history.push(appPath);

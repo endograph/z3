@@ -137,6 +137,8 @@ export async function runEnvironmentAction(
       startRenaming(environmentId);
       page.onRename?.();
       return true;
+    case "copy-link":
+      return false;
     case "copy-mcp-url":
       if (page.mcpUrl == null) return false;
       copyText(page.mcpUrl);

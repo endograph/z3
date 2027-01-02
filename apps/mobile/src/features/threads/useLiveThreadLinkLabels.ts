@@ -11,6 +11,7 @@ import * as Atom from "effect/reactivity/Atom";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { useMemo } from "react";
 
+import { environmentOriginsAtom } from "../../state/copyLinks";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useLinkedEnvironments } from "../../state/peerLinks";
 import { environmentThreadShells } from "../../state/threads";
@@ -61,7 +62,10 @@ const threadLinkTitlesAtom = Atom.family((key: string) => {
 export function useLiveThreadLinkLabels(markdown: string, environmentId: EnvironmentId): string {
   const resolve = useMessages();
   const gt = useGT();
-  const parsed = useAtomValue(useMemo(() => createThreadLinksAtom(markdown), [markdown]));
+  const origins = useAtomValue(environmentOriginsAtom);
+  const parsed = useAtomValue(
+    useMemo(() => createThreadLinksAtom(markdown, origins), [markdown, origins]),
+  );
   const refs = parsed ? threadLinkRefs(parsed, environmentId) : [];
   const linked = useLinkedEnvironments(
     refs.length ? environmentId : null,

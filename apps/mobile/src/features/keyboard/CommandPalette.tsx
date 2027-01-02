@@ -559,7 +559,7 @@ export function CommandPalette(props: {
         ["agents", gt`Agents`, ["subagents", "agents", "workers"]],
         ["terminal", gt`Open terminal`, ["shell", "console"]],
         ["review", gt`Review changes`, ["diff", "git", "pull request", "merge request"]],
-        ["copyThreadReference", gt`Copy PR link or thread`, ["mr", "reference", "clipboard"]],
+        ["copyThreadReference", gt`Copy PR link or thread link`, ["mr", "reference", "clipboard"]],
       ] as const;
       actions.push(
         ...threadActions.map(([command, title, searchTerms]) => ({

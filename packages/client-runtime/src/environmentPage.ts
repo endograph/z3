@@ -177,6 +177,7 @@ export type EnvironmentAction =
   | "reconnect"
   | "turn-off"
   | "turn-on"
+  | "copy-link"
   | "copy-mcp-url"
   | "copy-diagnostics"
   | "remove";
@@ -188,6 +189,7 @@ export const ENVIRONMENT_ACTIONS = {
   reconnect: { title: msg("Reconnect"), icon: "arrow.clockwise" },
   "turn-off": { title: msg("Turn off"), icon: "power" },
   "turn-on": { title: msg("Turn on"), icon: "power" },
+  "copy-link": { title: msg("Copy link"), icon: "link" },
   "copy-mcp-url": { title: msg("Copy MCP URL"), icon: "doc.on.doc" },
   "copy-diagnostics": { title: msg("Copy diagnostics"), icon: "stethoscope" },
   remove: { title: msg("Remove from this device"), icon: "trash" },
@@ -219,6 +221,7 @@ export const environmentRowActions = (
 ): ReadonlyArray<EnvironmentAction> => [
   pinAction(state),
   ...(state.canRename ? (["rename"] as const) : []),
+  "copy-link",
   ...(state.enabled ? (["reconnect"] as const) : []),
   ...switchActions(state),
   "remove",
@@ -230,6 +233,7 @@ export const environmentPageActions = (state: {
   readonly hasMcpUrl: boolean;
   readonly hasDiagnostics: boolean;
 }): ReadonlyArray<EnvironmentAction> => [
+  "copy-link",
   ...(state.enabled ? (["reconnect"] as const) : []),
   ...(state.hasMcpUrl ? (["copy-mcp-url"] as const) : []),
   ...(state.hasDiagnostics ? (["copy-diagnostics"] as const) : []),

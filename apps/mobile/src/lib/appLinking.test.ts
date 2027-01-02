@@ -2,6 +2,8 @@ import * as NodeModule from "node:module";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { NavigationState } from "@react-navigation/native";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { destinationPath, type LinkDestination } from "@t3tools/shared/destinationLinks";
 import {
   consumeInitialAppURL,
   FILE_PATH_LINK_PARAM,
@@ -317,5 +319,29 @@ describe("findStackRoute", () => {
       routeKey: "new-task",
       focused: true,
     });
+  });
+});
+
+it("reads a plain link's escaped ids once", () => {
+  const { getStateFromPath } = NodeModule.createRequire(
+    NodeModule.createRequire(import.meta.url).resolve("@react-navigation/native/package.json"),
+  )("@react-navigation/core") as {
+    readonly getStateFromPath: typeof import("@react-navigation/native").getStateFromPath;
+  };
+  const screens = {
+    Thread: "threads/:environmentId?/:threadId?",
+    ThreadLocalPreview: "environments/:environmentId/local-preview",
+    EnvironmentLink: "environments/:environmentId",
+    NotFound: "*",
+  };
+  const environmentId = EnvironmentId.make("env/1");
+  const route = (destination: LinkDestination) =>
+    getStateFromPath(destinationPath(destination), { screens })?.routes[0];
+  expect(
+    route({ kind: "thread", environmentId, threadId: ThreadId.make("a%2Fb (1).x") }),
+  ).toMatchObject({ name: "Thread", params: { environmentId, threadId: "a%2Fb (1).x" } });
+  expect(route({ kind: "environment", environmentId })).toMatchObject({
+    name: "EnvironmentLink",
+    params: { environmentId },
   });
 });
