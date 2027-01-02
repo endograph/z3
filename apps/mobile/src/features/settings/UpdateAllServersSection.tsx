@@ -122,15 +122,20 @@ export function UpdateAllServersSection() {
                   other: part`Update ${{ count }} servers?`,
                 },
               )}`,
-              message: gt`This restarts ${{ product: "T3 Code" }} on ${{ names }}. Running threads may be interrupted.`,
+              message: servers.every((server) => server.skipWhenBusy)
+                ? gt`Update ${{ names }}? Busy servers will be skipped.`
+                : gt`This restarts ${{ product: "T3 Code" }} on ${{ names }}. Running threads may be interrupted.`,
               confirmText: gt({ context: "verb, install an update" })`Update`,
               onConfirm: () => resolve(true),
               onCancel: () => resolve(false),
             });
           }),
-        runningVersion: (environmentId) =>
-          appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId))?.environment
-            .serverVersion,
+        runningVersion: (environmentId) => {
+          const environment = appAtomRegistry.get(
+            serverEnvironment.configValueAtom(environmentId),
+          )?.environment;
+          return environment?.capabilities.z3Version ?? environment?.serverVersion;
+        },
         update: async ({ environmentId, targetVersion }) => {
           const updated = await updateServer({ environmentId, input: { targetVersion } });
           return updated._tag === "Success"

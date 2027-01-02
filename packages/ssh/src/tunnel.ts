@@ -8,7 +8,7 @@ import type {
   DesktopSshEnvironmentTarget,
 } from "@t3tools/contracts/ipc";
 import { waitForHttpReady as waitForHttpReadyShared } from "@t3tools/shared/httpReadiness";
-import { hasFeature } from "@t3tools/shared/distribution";
+import { distribution, hasFeature } from "@t3tools/shared/distribution";
 import { cliReleaseDownloadBaseUrl } from "@t3tools/shared/cliRelease";
 import {
   DATABASE_MIGRATION_PROGRESS_MESSAGE,
@@ -668,7 +668,9 @@ t3_acquire_lock() {
 
 // Older Z3 servers create shared_environment even in personal homes. Bound the fallback
 // read on machines without sqlite3 and include recent schema changes still in the WAL.
-const Z3_HOME = `Z3_DATA="$HOME/.t3/userdata"
+const Z3_HOME = `Z3_BASE="$HOME/.t3"
+if [ -d "$HOME/.z3" ]; then Z3_BASE="$HOME/.z3"; fi
+Z3_DATA="$Z3_BASE/userdata"
 Z3_MARKER="$Z3_DATA/z3-server"
 z3_home() {
   [ -e "$Z3_MARKER" ] || [ -d "$Z3_DATA/accounts" ] || [ -d "$Z3_DATA/people" ] && return 0
@@ -688,7 +690,9 @@ z3_stopped() {
 }`;
 
 function protectZ3Home(action: "launch" | "pair" | "stop" | "run") {
-  if (hasFeature("serverUpdates")) return "";
+  if (!distribution && hasFeature("serverUpdates")) return "";
+  if (distribution && action === "stop") return `echo '{"stopped":false}'; exit 0\n`;
+  if (distribution && action === "run") return `${Z3_HOME}\nz3_stopped\n`;
   if (action === "run") {
     return `${Z3_HOME}
 if z3_home; then z3_stopped; fi
@@ -701,7 +705,27 @@ if z3_home; then echo '{"stopped":false}'; exit 0; fi
   }
   // The desktop checks HTTP readiness through its forward. Never take ownership of this PID,
   // even if an old ssh-launch record says it was managed by this desktop.
+  const bootstrap =
+    action === "launch" && distribution?.serverInstaller
+      ? `
+if ! z3_home && { [ ! -e "$HOME/.z3" ] || [ -f "$HOME/.z3/.z3-installing" ]; }; then
+  (
+    set --
+    ${distribution.serverInstaller}
+  ) >&2
+  Z3_BASE="$HOME/.z3"
+  Z3_DATA="$Z3_BASE/userdata"
+  Z3_MARKER="$Z3_DATA/z3-server"
+  remaining=90
+  while [ ! -s "$Z3_DATA/server-runtime.json" ] && [ "$remaining" -gt 0 ]; do
+    sleep 1
+    remaining=$((remaining-1))
+  done
+  [ -s "$Z3_DATA/server-runtime.json" ] || { echo 'Z3 installed but did not start in 90 seconds. Check ~/.z3/bin/t3 service status on the remote machine.' >&2; exit 1; }
+fi`
+      : "";
   return `${Z3_HOME}
+${bootstrap}
 if z3_home; then
   ${REMOTE_MANAGED_SERVER_RUNNING_SCRIPT}
   Z3_RUNTIME="$Z3_DATA/server-runtime.json"
@@ -727,15 +751,16 @@ EOF
     case "$EXE:$SCRIPT" in /*/node:/*/runtime/bin.mjs) ;; *) z3_stopped ;; esac
     [ -f "\${SCRIPT%/runtime/bin.mjs}/manifest.json" ] &&
       LC_ALL=C grep -aFq 'shared_environment' "\${SCRIPT%/*}"/*.mjs 2>/dev/null || z3_stopped
-    exec "$EXE" "$SCRIPT" auth pairing create --base-dir "$HOME/.t3" --json
+    exec "$EXE" "$SCRIPT" auth pairing create --base-dir "$Z3_BASE" --json
   fi
   { IFS= read -r PID && IFS= read -r EXE && IFS= read -r SCRIPT; } <"$Z3_MARKER" || z3_stopped
   [ "$PID" = "$Z3_PID" ] && [ -x "$EXE" ] || z3_stopped
-  set -- __z3-ssh-pair --base-dir "$HOME/.t3" --json
+  set -- __z3-ssh-pair --base-dir "$Z3_BASE" --json
   if [ -n "$SCRIPT" ]; then set -- "$SCRIPT" "$@"; fi
   exec env ELECTRON_RUN_AS_NODE=1 "$EXE" "$@"`
   }
 fi
+${distribution ? `echo 'No Z3 installation found. Install a signed Z3 server on this machine first.' >&2; exit 1` : ""}
 `;
 }
 

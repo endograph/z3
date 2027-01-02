@@ -1,4 +1,5 @@
 import type { ServerConfig } from "@t3tools/contracts/server";
+import { compareSemverVersions } from "@t3tools/shared/semver";
 import { shortReleaseVersion } from "@t3tools/shared/cliRelease";
 import { mSource, msg, type M, type Msg } from "gt-i18n";
 
@@ -236,6 +237,7 @@ export const environmentPageActions = (state: {
 ];
 
 export interface EnvironmentUpdateCheck {
+  readonly waitForIdle?: boolean;
   readonly fromVersion: string;
   readonly targetVersion: string | null;
 }
@@ -264,9 +266,29 @@ export interface EnvironmentUpdateView {
 }
 
 /** What an environment's page says and offers about its T3 Code version. */
+export function z3ReleaseCheck({
+  z3Version,
+  z3Latest,
+  serverSelfUpdate,
+}: Pick<
+  ServerConfig["environment"]["capabilities"],
+  "z3Version" | "z3Latest" | "serverSelfUpdate"
+>): EnvironmentUpdateCheck | null {
+  return z3Version
+    ? {
+        ...(serverSelfUpdate === "boot-service" ? { waitForIdle: true } : {}),
+        fromVersion: z3Version,
+        targetVersion: z3Latest && compareSemverVersions(z3Version, z3Latest) < 0 ? z3Latest : null,
+      }
+    : null;
+}
+
 export function environmentUpdateView(
   input: {
-    readonly config: Pick<ServerConfig, "environment" | "managedPolicy" | "refusedUpdates"> | null;
+    readonly config: Pick<
+      ServerConfig,
+      "environment" | "managedPolicy" | "refusedUpdates" | "z3Update"
+    > | null;
     readonly connected: boolean;
     /** A server too old for this app: it only answers for an update. */
     readonly outdated: boolean;
@@ -280,7 +302,10 @@ export function environmentUpdateView(
   resolve: M = mSource,
 ): EnvironmentUpdateView {
   const { config, outdated, update } = input;
-  const version = (outdated ? null : config?.environment.serverVersion) ?? input.check?.fromVersion;
+  const z3 = config?.environment.capabilities.z3Version;
+  const latest = config?.z3Update?.latest;
+  const version =
+    (outdated ? null : (z3 ?? config?.environment.serverVersion)) ?? input.check?.fromVersion;
   // The protocol gate already checks an outdated host's descriptor before it flags an update.
   if (!(outdated && config === null) && !allowsServerUpdate(config?.environment.capabilities)) {
     return {
@@ -289,7 +314,12 @@ export function environmentUpdateView(
       offer: null,
     };
   }
-  const release = input.check !== null && input.check.fromVersion === version ? input.check : null;
+  const release =
+    z3 && latest && !outdated
+      ? z3ReleaseCheck({ z3Version: z3, z3Latest: latest })
+      : input.check !== null && input.check.fromVersion === version
+        ? input.check
+        : null;
   const policy = config?.managedPolicy;
   const denial = managedUpdatesDenial(policy, resolve) ?? null;
   const target = denial === null ? (release?.targetVersion ?? null) : null;
@@ -338,6 +368,14 @@ export function environmentUpdateView(
 
   const offer = ((): EnvironmentUpdateView["offer"] => {
     const base = { line: null, footer: null, problem: null, targetVersion: target };
+    if (config?.z3Update?.phase === "waiting")
+      return {
+        ...base,
+        kind: "running",
+        title: resolve(msg("Waiting for work and terminals to finish")),
+      };
+    if (config?.z3Update?.phase === "installing")
+      return { ...base, kind: "running", title: resolve(msg("Installing update…")) };
     if (update.status === "running") {
       const title =
         update.stage === "resuming"
@@ -403,7 +441,9 @@ export function environmentUpdateView(
       footer:
         capabilities?.serverSelfUpdate === "desktop-managed" && !outdated
           ? resolve(msg("The desktop app on this machine closes and relaunches to update."))
-          : resolve(msg("Restarts T3 Code. Running threads may be interrupted.")),
+          : z3
+            ? resolve(msg("The server will restart when work and terminals finish."))
+            : resolve(msg("Restarts T3 Code. Running threads may be interrupted.")),
       problem: failure,
     };
   })();

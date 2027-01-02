@@ -1,3 +1,4 @@
+import { UpdateGate } from "../cloud/updateGate.ts";
 import { type MilestoneEvent, MilestoneId } from "@t3tools/contracts/milestones";
 import {
   type WorkflowCounts,
@@ -653,6 +654,9 @@ export const adoptStepTurn = Effect.fn("WorkflowStore.adoptStepTurn")(function* 
 export const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const changes = yield* PubSub.unbounded<string>();
+  const updateGate = yield* UpdateGate;
+  const admit = <A, E>(effect: Effect.Effect<A, E>) =>
+    updateGate ? updateGate.admit(effect) : effect;
   // A write here is bookkeeping for a run the engine already journaled: failing it would park a
   // healthy run, so a database that cannot take it is a defect of the process instead.
   const write = <A, E>(runId: string, effect: Effect.Effect<A, E>) =>
@@ -987,7 +991,7 @@ export const make = Effect.gen(function* () {
           )
           ON CONFLICT DO NOTHING
           RETURNING run_id
-        `.pipe(Effect.orDie);
+        `.pipe(Effect.orDie, admit);
       if (inserted.length === 0) return false;
       yield* PubSub.publish(changes, run.runId);
       yield* tell(run.runId, run.runId, at, { type: "workflow.run_started" });
@@ -1002,7 +1006,7 @@ export const make = Effect.gen(function* () {
           SET status = ${status}, detail = ${detail}, updated_at = ${at}
           WHERE run_id = ${runId} AND ended_at IS NULL AND status != 'paused'
         `,
-      );
+      ).pipe(admit);
     }),
     runResumed: Effect.fn("WorkflowStore.runResumed")(function* (runId) {
       const at = yield* now;
@@ -1026,7 +1030,7 @@ export const make = Effect.gen(function* () {
               detail = (SELECT detail FROM out), updated_at = ${at}
           WHERE run_id = ${runId} AND ended_at IS NULL AND status != 'paused'
         `,
-      );
+      ).pipe(admit);
     }),
     runPaused: Effect.fn("WorkflowStore.runPaused")(function* (runId, detail, held, current) {
       const at = yield* now;
@@ -1075,7 +1079,7 @@ export const make = Effect.gen(function* () {
           AND (${current === undefined ? 1 : 0} = 1
             OR (pauses = ${current?.pauses ?? 0} AND updated_at = ${current?.updatedAt ?? ""}))
         RETURNING run_id
-      `.pipe(Effect.orDie);
+      `.pipe(Effect.orDie, admit);
       yield* PubSub.publish(changes, runId);
       if (rows.length === 0) return false;
       yield* tell(runId, `${runId}:${at}`, at, { type: "workflow.run_resumed" });
@@ -1215,6 +1219,7 @@ export const make = Effect.gen(function* () {
         Effect.orDie,
         Effect.tap(() => PubSub.publish(changes, runId)),
         Effect.uninterruptible,
+        admit,
       );
       return Number(rows[0]?.attempts ?? 1);
     }),

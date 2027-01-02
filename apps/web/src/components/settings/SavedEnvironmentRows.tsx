@@ -90,6 +90,7 @@ import { serverEnvironment } from "~/state/server";
 import {
   OutdatedServerUpdateAction,
   ServerUpdateAction,
+  Z3Waiting,
   ServerUpdateProgress,
 } from "../ServerUpdateAction";
 import { CloudEnvironmentConnectRows } from "../cloud/CloudEnvironmentConnectList";
@@ -225,7 +226,10 @@ export function SavedBackendListRow({
   const status = accessEnded
     ? ({ text: messages(ACCESS_ENDED), tone: "muted" } as const)
     : savedBackendStatus(environment, messages);
-  const serverVersion = environment.serverConfig?.environment.serverVersion ?? null;
+  const serverVersion =
+    environment.serverConfig?.environment.capabilities.z3Version ??
+    environment.serverConfig?.environment.serverVersion ??
+    null;
   // Discovery empties its map on every refresh, so hold the last descriptor
   // seen or the glyph would blink back to the generic one each time.
   const relayDiscovery = useRelayEnvironmentDiscovery();
@@ -383,7 +387,13 @@ export function SavedBackendListRow({
               onToggle={() => setDiagnosisOpen((open) => !open)}
             />
           ) : null}
-          {serverUpdateState.status !== "idle" ? (
+          {environment.serverConfig?.z3Update?.phase === "waiting" &&
+          environment.serverConfig.z3Update.latest ? (
+            <Z3Waiting
+              environmentId={environmentId}
+              targetVersion={environment.serverConfig.z3Update.latest}
+            />
+          ) : serverUpdateState.status !== "idle" ? (
             <div className="mt-1 max-w-md">
               <ServerUpdateProgress state={serverUpdateState} />
             </div>
@@ -431,13 +441,13 @@ export function SavedBackendListRow({
           serverLabel={gt({
             context: "names a T3 server inside sentences such as {serverLabel} updated",
           })`${{ label: environment.label }} server`}
-          fromVersion={lastDescriptor?.serverVersion}
-          targetVersion={APP_VERSION}
+          fromVersion={lastDescriptor?.capabilities.z3Version ?? lastDescriptor?.serverVersion}
+          targetVersion={lastDescriptor?.capabilities.z3Latest ?? APP_VERSION}
           switchedOn={environment.entry.enabled}
           label={serverUpdateState.status === "failed" ? gt`Retry update` : gt`Update`}
         />
       ) : null}
-      {showUpdateAction ? (
+      {environment.serverConfig?.z3Update?.phase !== "waiting" && showUpdateAction ? (
         <ServerUpdateAction
           environmentId={environmentId}
           serverLabel={gt({

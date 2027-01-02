@@ -1,3 +1,6 @@
+import * as SqlClient from "effect/sql/SqlClient";
+import { layerMemory } from "../persistence/Sqlite.ts";
+import { makeGate } from "./updateGate.ts";
 import * as Distribution from "@t3tools/shared/distribution";
 import { vi } from "vite-plus/test";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -218,6 +221,68 @@ const makeHarness = Effect.fn("test.make_self_update_harness")(function* (
 });
 
 it.layer(NodeServices.layer)("server self update", (it) => {
+  it.effect(
+    "Z3 refuses bulk restarts, allows cancelling a wait and holds new work until rollback",
+    () =>
+      Effect.gen(function* () {
+        const gate = yield* makeGate();
+        const sql = yield* SqlClient.SqlClient;
+        const version = "2026.1229.2";
+        gate.registerTerminals(Effect.succeed(0));
+        yield* sql`INSERT INTO orchestration_v2_projection_runs (run_id,thread_id,ordinal,provider,status,requested_at,payload_json)
+      VALUES ('a','thread',1,'test','running','2026-01-01','{}')`;
+        expect((yield* Effect.flip(gate.reserve(sql, version, undefined))).reason).toContain(
+          "Z3 is busy",
+        );
+        yield* gate.reopen;
+        const wait = () =>
+          Stream.runHead(
+            SubscriptionRef.changes(gate.status).pipe(Stream.filter((s) => s.phase === "waiting")),
+          );
+        const cancelled = yield* Effect.forkChild(
+          gate.reserve(sql, version, "when-idle").pipe(Effect.flip),
+        );
+        yield* wait();
+        expect((yield* Effect.flip(gate.decide("interrupt", "2026.1229.1"))).reason).toContain(
+          "no longer",
+        );
+        yield* gate.decide("cancel", version);
+        expect((yield* Fiber.join(cancelled)).reason).toContain("cancelled");
+        yield* gate.reopen;
+        const idle = yield* Effect.forkChild(gate.reserve(sql, version, "when-idle"));
+        yield* wait();
+        yield* sql`UPDATE orchestration_v2_projection_runs SET status='queued', payload_json='{"queueHeld":true}'`;
+        yield* sql`INSERT INTO orchestration_v2_projection_threads (
+          thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+          created_at, updated_at, payload_json
+        ) VALUES ('thread','project','native','claudeAgent','full-access','default','2026-01-01','2026-01-01','{}')`;
+        yield* sql`INSERT INTO orchestration_v2_projection_subagents (
+          subagent_id, thread_id, parent_node_id, provider, origin, status, updated_at, payload_json
+        ) VALUES ('agent','thread','parent','claudeAgent','provider_native','running','2026-01-01','{}')`;
+        yield* TestClock.adjust("5 seconds");
+        expect((yield* SubscriptionRef.get(gate.status)).phase).toBe("waiting");
+        yield* gate.foundRelease("2026.1229.3");
+        expect((yield* SubscriptionRef.get(gate.status)).latest).toBe(version);
+        yield* sql`UPDATE orchestration_v2_projection_subagents SET status='completed'`;
+        yield* sql`INSERT INTO orchestration_v2_projection_nodes (
+          node_id, thread_id, root_node_id, kind, status, payload_json
+        ) VALUES ('child','thread','child','root_turn','waiting','{}')`;
+        yield* TestClock.adjust("5 seconds");
+        expect((yield* SubscriptionRef.get(gate.status)).phase).toBe("waiting");
+        yield* sql`UPDATE orchestration_v2_projection_threads SET deleted_at='2026-01-02'`;
+        yield* TestClock.adjust("5 seconds");
+        yield* Fiber.join(idle);
+        const started = yield* Deferred.make<void>();
+        const work = yield* Effect.forkChild(gate.admit(Deferred.succeed(started, undefined)));
+        yield* Effect.yieldNow;
+        expect(yield* Deferred.isDone(started)).toBe(false);
+        yield* gate.reopen;
+        yield* Fiber.join(work);
+        expect((yield* SubscriptionRef.get(gate.status)).latest).toBe("2026.1229.3");
+        expect(yield* Deferred.isDone(started)).toBe(true);
+      }).pipe(Effect.provide(layerMemory)),
+  );
+
   it.effect.each([{ asset: "checksums", status: 504 }])(
     "reports an HTTP $status downloading $asset and allows retry",
     ({ asset, status }) =>
