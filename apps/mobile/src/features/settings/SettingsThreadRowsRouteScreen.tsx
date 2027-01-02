@@ -576,7 +576,7 @@ function ItemFormSheet(props: {
       case "compact":
         return gt`Icon only`;
       case "wide":
-        return gt`Icon and name`;
+        return props.token.id === "pullRequest" ? gt`Icon and number` : gt`Icon and name`;
       case "truncate":
         return gt({ context: "thread title stays on one line" })`One line`;
       case "wrap":

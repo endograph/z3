@@ -1,4 +1,5 @@
 import {
+  CLASSIC_STORED_SIDEBAR_ROW_LAYOUT,
   DEFAULT_STORED_SIDEBAR_ROW_LAYOUT,
   SIDEBAR_ROW_ITEM_FORMS,
   SIDEBAR_ROW_LINES,
@@ -125,9 +126,14 @@ export function resolveSidebarRowLayout(
       if (token) place(line, token);
     }
   }
-  // Items a saved layout never mentions, such as ones added later, take their default line.
+  // Items a saved layout never mentions, such as ones added later, take their default line. On web a
+  // saved layout was arranged from Classic, so its gaps fill from there and it looks as it did.
+  const missing =
+    hasStored && defaults === DEFAULT_STORED_SIDEBAR_ROW_LAYOUT
+      ? CLASSIC_STORED_SIDEBAR_ROW_LAYOUT
+      : defaults;
   for (const line of SIDEBAR_ROW_LINES) {
-    for (const value of defaults[line]) {
+    for (const value of missing[line]) {
       const token = parseToken(value);
       if (token && token.id !== "spacer") place(line, token);
     }
@@ -154,12 +160,8 @@ export function isDefaultSidebarRowLayout(
   defaults: DefaultStoredSidebarRowLayout = DEFAULT_STORED_SIDEBAR_ROW_LAYOUT,
 ) {
   // Compared resolved, so a default written without its form ("title") equals "title:truncate".
-  const stored = storedLines(layout);
-  const expected = storedLines(resolveSidebarRowLayout({}, defaults));
-  return (
-    stored.keep.join() === expected.keep.join() &&
-    SIDEBAR_ROW_LINES.every((line) => stored[line].join() === expected[line].join())
-  );
+  const expected = resolveSidebarRowLayout({}, defaults);
+  return layout.keepLines.join() === expected.keepLines.join() && sameItems(layout, expected);
 }
 
 /** A layout equal to the default saves as `{}`, so later default changes still reach it. */
@@ -168,6 +170,38 @@ export function storedSidebarRowLayout(
   defaults: DefaultStoredSidebarRowLayout = DEFAULT_STORED_SIDEBAR_ROW_LAYOUT,
 ): StoredSidebarRowLayout {
   return isDefaultSidebarRowLayout(layout, defaults) ? {} : storedLines(layout);
+}
+
+export type SidebarRowStyle = "compact" | "classic" | "custom";
+
+function sameItems(layout: SidebarRowLayout, other: SidebarRowLayout) {
+  const [stored, expected] = [storedLines(layout), storedLines(other)];
+  return SIDEBAR_ROW_LINES.every((line) => stored[line].join() === expected[line].join());
+}
+
+const STYLE_LAYOUTS = {
+  compact: DEFAULT_SIDEBAR_ROW_LAYOUT,
+  classic: resolveSidebarRowLayout(CLASSIC_STORED_SIDEBAR_ROW_LAYOUT),
+} as const;
+
+/**
+ * Which of web and desktop's styles a layout is. Row height is a choice of its own, so a style
+ * with Same height is still that style.
+ */
+export function sidebarRowStyle(layout: SidebarRowLayout): SidebarRowStyle {
+  return sameItems(layout, STYLE_LAYOUTS.compact)
+    ? "compact"
+    : sameItems(layout, STYLE_LAYOUTS.classic)
+      ? "classic"
+      : "custom";
+}
+
+/** The style's items, at the row height `layout` already has. */
+export function withSidebarRowStyle(
+  layout: SidebarRowLayout,
+  style: Exclude<SidebarRowStyle, "custom">,
+): SidebarRowLayout {
+  return { ...STYLE_LAYOUTS[style], keepLines: layout.keepLines };
 }
 
 export function findSidebarRowToken(layout: SidebarRowLayout, key: string) {

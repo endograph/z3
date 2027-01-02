@@ -552,6 +552,7 @@ export function ThreadPullRequestBadgeControl({
   number,
   url,
   status,
+  iconOnly = false,
   onOpenList,
   onOpenPullRequest,
   side,
@@ -564,6 +565,8 @@ export function ThreadPullRequestBadgeControl({
   number?: number | undefined;
   url?: string | undefined;
   status: PrStatusIndicator | null;
+  /** Leaves the number, or a count of several, to the tooltip and the accessible name. */
+  iconOnly?: boolean | undefined;
   onOpenList: () => void;
   onOpenPullRequest: (event: MouseEvent<HTMLElement>, url?: string) => void;
   side?: ThreadLinkBadgeSide | undefined;
@@ -579,6 +582,7 @@ export function ThreadPullRequestBadgeControl({
       url={url}
       number={number}
       status={status}
+      iconOnly={iconOnly}
       environmentId={environmentId}
       projectId={projectId}
       pullRequests={pullRequests}
@@ -596,6 +600,7 @@ function PullRequestBadge({
   url,
   number,
   status,
+  iconOnly,
   environmentId,
   projectId,
   pullRequests,
@@ -609,6 +614,7 @@ function PullRequestBadge({
   url: string | undefined;
   number: number | undefined;
   status: PrStatusIndicator | null;
+  iconOnly: boolean;
   environmentId: EnvironmentId;
   projectId: ProjectId | null;
   pullRequests: ReadonlyArray<ThreadPullRequestLink>;
@@ -646,7 +652,7 @@ function PullRequestBadge({
       control={control}
       Icon={presentation.Icon}
       toneClassName={presentation.toneClassName}
-      text={presentation.text}
+      text={iconOnly ? null : presentation.text}
       side={side}
     >
       {pullRequests.some((link) => link.source !== "stack-dismissed") ? (
@@ -686,7 +692,8 @@ function ThreadLinkBadge({
   control: ReactElement;
   Icon: ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
   toneClassName: string;
-  text: string | number;
+  /** Null draws the icon alone. */
+  text: string | number | null;
   /** Issue keys show in full; they are what tells neighbouring issues apart. */
   capText?: boolean | undefined;
   side?: ThreadLinkBadgeSide | undefined;
@@ -710,7 +717,9 @@ function ThreadLinkBadge({
     >
       <span className={cn("contents font-normal text-xs tabular-nums", toneClassName)}>
         <Icon aria-hidden className="size-3 shrink-0" />
-        <span className={cn("truncate", capText && "max-w-16")}>{text}</span>
+        {text === null ? null : (
+          <span className={cn("truncate", capText && "max-w-16")}>{text}</span>
+        )}
       </span>
     </SharedTooltipTrigger>
   );
