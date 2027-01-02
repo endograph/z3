@@ -1,6 +1,7 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- Effect has no synchronous digest.
 import { CommandId, MessageId, TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { EXTERNAL_MESSAGE_ID_PREFIX } from "@t3tools/shared/captain";
 import * as NodeCrypto from "node:crypto";
 
 import * as Effect from "effect/Effect";
@@ -27,7 +28,7 @@ export const externalDeliveryIds = (threadId: string, deliveryId: string, text: 
     .digest("hex");
   return {
     commandId: CommandId.make(`external-delivery:${key}`),
-    messageId: MessageId.make(`message:external-delivery:${key}`),
+    messageId: MessageId.make(`${EXTERNAL_MESSAGE_ID_PREFIX}${key}`),
   };
 };
 
@@ -74,7 +75,7 @@ export const ThreadMessagesToolkit = Toolkit.make(
     .annotate(Tool.Readonly, false)
     .annotate(Tool.Destructive, false)
     .annotate(Tool.Idempotent, true)
-    // Upstream's check for tools that act as their thread (#32764). External
+    // Upstream's check for tools that act as their thread. External
     // MCP callers are bound to the thread they name, so they still see it.
     .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients),
 );
