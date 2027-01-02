@@ -1,3 +1,4 @@
+import { WorkspaceTitle } from "../../home/WorkspaceTitle";
 import { WorkspaceNoTabs } from "./WorkspaceNoTabs";
 import { isSharedSlotTab } from "./navigation-tab-order";
 import { SharedSlotTitle } from "./SharedSlotTitle";
@@ -73,20 +74,27 @@ function WorkspaceRootTitle(props: {
       : gt({ context: "screen title when every navigation tab is hidden" })`Navigation`;
   return (
     <View style={{ width: maxWidth, minHeight: 32, justifyContent: "center" }}>
-      <WorkspaceConnectionTitle
-        brand={
-          !settingsOpen && isSharedSlotTab(state.selectedTab) ? (
-            <SharedSlotTitle tab={state.selectedTab} />
-          ) : (
-            <CompactBrandTitle
-              accessibilityLabel={gt`${{ product: "T3 Code" }}, ${{ title: tabTitle }}`}
-              fit
-            />
-          )
-        }
-        maxWidth={maxWidth}
-        onPress={props.onOpenEnvironments}
-      />
+      {!settingsOpen && state.selectedTab === "threads" ? (
+        <WorkspaceTitle
+          maxWidth={Math.max(0, maxWidth - 24)}
+          onOpenEnvironments={props.onOpenEnvironments}
+        />
+      ) : (
+        <WorkspaceConnectionTitle
+          brand={
+            !settingsOpen && isSharedSlotTab(state.selectedTab) ? (
+              <SharedSlotTitle tab={state.selectedTab} />
+            ) : (
+              <CompactBrandTitle
+                accessibilityLabel={gt`${{ product: "z3" }}, ${{ title: tabTitle }}`}
+                fit
+              />
+            )
+          }
+          maxWidth={maxWidth}
+          onPress={props.onOpenEnvironments}
+        />
+      )}
     </View>
   );
 }

@@ -459,6 +459,18 @@ const T3_MCP_TOOL_DEFINITIONS = {
     ["Update", "Updating", "Updated", "environment preferences"],
     "environment-update",
   ),
+  t3_chat_workspace_list: tool(
+    ["List", "Listing", "Listed", "chat workspaces"],
+    "environment-read",
+  ),
+  t3_chat_workspace_set: tool(
+    ["Save", "Saving", "Saved", "a chat workspace"],
+    "environment-update",
+  ),
+  t3_chat_workspace_delete: tool(
+    ["Delete", "Deleting", "Deleted", "a chat workspace"],
+    "environment-update",
+  ),
   t3_theme_read: tool(["Read", "Reading", "Read", "themes"], "theme-read"),
   t3_theme_set: tool(["Set", "Setting", "Set", "the theme"], "theme-set"),
   t3_widget_set: tool(["Set", "Setting", "Set", "a Home Screen widget"], "widget-set"),

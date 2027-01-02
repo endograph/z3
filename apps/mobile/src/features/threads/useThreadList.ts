@@ -166,6 +166,7 @@ function observeInbox(
  */
 export function useThreadList(input: {
   readonly threads: LayoutInput["threads"];
+  readonly botCandidates?: LayoutInput["threads"];
   readonly pendingTasks: ReadonlyArray<PendingNewTask>;
   readonly environmentId: EnvironmentId | null;
   readonly projectRefs: LayoutInput["projectRefs"];
@@ -213,6 +214,7 @@ export function useThreadList(input: {
   const botPartition = useMemo(() => {
     if (searching) return null;
     return partitionBotThreads({
+      botCandidates: input.botCandidates,
       threads,
       now: layoutTime,
       environmentId: input.environmentId,
@@ -221,6 +223,7 @@ export function useThreadList(input: {
     });
   }, [
     searching,
+    input.botCandidates,
     threads,
     layoutTime,
     input.environmentId,
@@ -254,7 +257,7 @@ export function useThreadList(input: {
             queuedThreadKeys: input.queuedThreadKeys,
           }),
     }),
-    [threads, input.pendingOrder, layoutTime, input.queuedThreadKeys, activeReorderDisabled],
+    [listThreads, input.pendingOrder, layoutTime, input.queuedThreadKeys, activeReorderDisabled],
   );
   const pinnedReorderMask =
     input.pendingOrder != null

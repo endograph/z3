@@ -24,6 +24,9 @@ import { WorkspaceTabToolbarButtons } from "./WorkspaceSectionToolbar";
 import { useWorkspaceCompose } from "./useWorkspaceCompose";
 import { useRememberThreadSearch } from "../../home/useThreadSearchHistory";
 import { useOpenPullRequestReference } from "../../pull-requests/useOpenPullRequestReference";
+import { useThreadWorkspaces } from "../../home/home-list-options";
+import { workspaceListFilterIcon } from "./WorkspaceListHeader.types";
+import { useNavigation } from "@react-navigation/native";
 
 const SEARCH_LABELS = {
   threads: msg("Search threads"),
@@ -69,6 +72,16 @@ export function WorkspaceToolbar(props: {
   const foldedSearch = deviceType === "duo-folded";
   const showThreadFilters =
     !workspace.settingsOpen && selectedTab === "threads" && isListTabActive("threads");
+  const navigation = useNavigation();
+  const { index } = useThreadWorkspaces();
+  const threadFilterMenus = showThreadFilters ? (
+    <Toolbar.Button
+      identifier="thread-filter"
+      accessibilityLabel={gt`Filter threads`}
+      icon={workspaceListFilterIcon(index !== 0)}
+      onPress={() => navigation.navigate("ThreadFilters")}
+    />
+  ) : null;
   const primaryColumn = use(NativePrimaryColumnContext);
   // UIKit hosts integrated search outside the sidebar's sliding content.
   // Mount it after native appearance so it cannot precede the pane's reveal.
@@ -257,6 +270,7 @@ export function WorkspaceToolbar(props: {
               onPress={focusSearch}
             />
           )}
+          {threadFilterMenus}
         </Toolbar>
       )}
       <Toolbar placement="bottom">
