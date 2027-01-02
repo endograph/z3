@@ -77,6 +77,11 @@ and the iPhone builds all run it.
 - `check.mjs` only reads. Each build runs it on what it made and stops at T3 Code's name or icons, or at a
   name that must not be Z3's. A sentence that should keep T3 Code's name goes in `KEEP_COPY`.
 
+The step's files are in the build keys, so changing one rebuilds the server and the clients. An iPhone
+tree gets the change as a generated commit on a detached HEAD; `z3-mobile-prepare.sh` starts again from
+the source branch. A TestFlight archive is a checkout of `main` that `z3-testflight.sh` gives the same
+commit. The builder runs the step of the checkout it is started from, not of the commit it builds.
+
 `apps/web/public/z3-mark.svg` is the logo without its tile, and `z3-mark-small.svg` has shorter tails
 for text size. The phone's PNGs are renders of them. Tab icons have no tile either: `favicon-*.png` in
 `assets/foxnet/z3` are renders of the two SVGs there, and the step puts a version in their address so
@@ -263,5 +268,13 @@ folder. Older builds ignore it, so going back needs nothing but signing in as be
 - **`.6820`:** upstream removed the `@t3tools/contracts` barrel, so imports name a
   module, and a contracts module we add needs its own line in
   `packages/contracts/package.json` `exports`.
-- **`.6885`:** its database migrations stop an older build from starting on the same
-  database.
+- **`.6885` and `.7157`:** their database migrations stop an older build from starting on the
+  same database.
+
+## iOS
+
+`z3/scripts/z3-mobile-prepare.sh V` (the same commit as the server build of V), then `z3/scripts/z3-mobile-build.sh` (settings in
+`.env`). A JS-only build takes about 6 minutes; a new release changes the native
+fingerprint, and that takes 40–50. "The Xcode build system has crashed" has gone
+away on a plain rerun each time. Exit 69 means the phone wasn't visible: install
+later with `--install-only`, or publish with `--install-only --ota`.
