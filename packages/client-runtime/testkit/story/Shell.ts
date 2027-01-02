@@ -53,8 +53,10 @@ import {
   type StoryStep,
 } from "./Runner.ts";
 
-const NOW = 1_800_000_000_000;
 const HOUR = 60 * 60 * 1000;
+// Keep 12h-old snapshots after the epoch. TestClock replays every two-minute peer scan
+// between startup at zero and NOW.
+const NOW = 13 * HOUR;
 const CACHED_SEQUENCE = 7;
 const HTTP_SEQUENCE = 9;
 

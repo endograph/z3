@@ -1,3 +1,9 @@
+import { peerNoticeMessage } from "@t3tools/client-runtime/member-people";
+import { useMessages } from "gt-react-native";
+import { environmentCatalog } from "../../connection/catalog";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { useAtomValue, useAtom } from "@effect/atom-react";
+import { linkNoticeAtom } from "../../state/linkNotice";
 import { useAndroidFloatingTabs } from "../settings/appearance/AppearancePreferencesProvider";
 import { type ReactNode, use, useEffect, useRef, useState } from "react";
 import { Platform, View } from "react-native";
@@ -44,6 +50,11 @@ export function ThreadUndoNotice(props: {
   const locale = useLocale();
   const floatingTabsEnabled = useAndroidFloatingTabs();
   const notice = useThreadUndoNotice();
+  const m = useMessages();
+  const added = useAtomValue(environmentCatalog.peerNotices).find((row) => row.status === "added");
+  const dismiss = useAtomCommand(environmentCatalog.respondToPeer);
+  const removePeer = useAtomCommand(environmentCatalog.remove);
+  const [linkNotice, setLinkNotice] = useAtom(linkNoticeAtom);
   const insets = useSafeAreaInsets();
   const columnMetrics = useNativeColumnLayoutMetrics();
   const rootMetrics = useNativeLayoutMetrics();
@@ -174,6 +185,34 @@ export function ThreadUndoNotice(props: {
     >
       {hasSelectionBar ? (
         props.selectionBar
+      ) : notice === null && linkNotice ? (
+        <Toast
+          message={linkNotice.message}
+          {...(linkNotice.action
+            ? {
+                action: {
+                  label: linkNotice.action.label,
+                  onPress: () => {
+                    setLinkNotice(null);
+                    linkNotice.action?.onPress();
+                  },
+                },
+              }
+            : {})}
+          onDismiss={() => setLinkNotice(null)}
+        />
+      ) : notice === null && added ? (
+        <Toast
+          message={peerNoticeMessage(added, m)}
+          onDismiss={() => void dismiss(added)}
+          action={{
+            label: gt`Remove`,
+            onPress: () => {
+              void dismiss(added);
+              void removePeer(added.environmentId);
+            },
+          }}
+        />
       ) : notice === null ? (
         <HostPressurePill
           onOpenThread={props.onOpenThread}

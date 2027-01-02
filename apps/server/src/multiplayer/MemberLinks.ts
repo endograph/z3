@@ -1,17 +1,31 @@
+import { MemberId, OWNER_MEMBER_ID } from "@t3tools/contracts/multiplayer";
+import { AuthMcpTokenError } from "@t3tools/contracts/auth";
 import { PeerLinkError } from "@t3tools/contracts/peerLink";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as McpOAuth from "../auth/McpOAuth.ts";
+import * as SessionStore from "../auth/SessionStore.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
-import { MultiplayerStore } from "./MultiplayerStore.ts";
+import {
+  hashLinkCode,
+  type LinkBinding,
+  memberSubject,
+  MultiplayerStore,
+} from "./MultiplayerStore.ts";
+
+// How long an approved sign-in may take to collect its session; McpOAuth keeps its own code as long.
+const APPROVAL_TTL_MS = 60_000;
 
 const ASK_IN_APP =
-  "This environment is a commons. Sign in through the app.";
+  "This environment is a commons, which several people share. Add it in your own T3 Code app and let it link there, so work is started as you.";
 
+/** In a commons, only sessions a person's own link created may use `/mcp` or read threads. */
 export const layerAuth = Layer.effect(
   EnvironmentAuth.EnvironmentAuth,
   Effect.gen(function* () {
@@ -24,6 +38,8 @@ export const layerAuth = Layer.effect(
         Effect.flatMap(
           Effect.fnUntraced(function* (client) {
             if (!store.isShared()) return client;
+            const link = store.linkSession(client.sessionId);
+            if (client.peerLink && link && (yield* store.isActive(link.memberId))) return client;
             return yield* new EnvironmentAuth.ServerAuthInvalidCredentialError({
               diagnostic: "The session does not belong to anyone in this commons.",
             });
@@ -34,27 +50,84 @@ export const layerAuth = Layer.effect(
   }),
 );
 
+/**
+ * Carries who asked for a link code through the sign-in that redeems it, to the session it ends
+ * in. T3's own checks of the code, its access and its client stay as they are; a sign-in without a
+ * known person behind it is refused.
+ */
 export const layerOAuth = Layer.effect(
   McpOAuth.McpOAuth,
   Effect.gen(function* () {
     const base = yield* McpOAuth.McpOAuth;
     const store = yield* MultiplayerStore;
+    const auth = yield* EnvironmentAuth.EnvironmentAuth;
+    const sessions = yield* SessionStore.SessionStore;
+    const approved = new Map<string, { readonly link: LinkBinding; readonly expiresAt: number }>();
     const refused = new McpOAuth.McpOAuthPageError({ description: ASK_IN_APP });
     return McpOAuth.McpOAuth.of({
       ...base,
       validateAuthorization: Effect.fn("MemberLinks.validateAuthorization")(
         base.validateAuthorization,
         Effect.filterOrFail(
-          () => !store.isShared(),
+          (authorization) => !store.isShared() || authorization.client.peerLink,
           () => refused,
         ),
       ),
+      approvingSession: Effect.fn("MemberLinks.approvingSession")(function* (request, input) {
+        return store.isShared() ? undefined : yield* base.approvingSession(request, input);
+      }),
+      approve: Effect.fn("MemberLinks.approve")(function* (input) {
+        if (!store.isShared()) return yield* base.approve(input);
+        const { decision, authorization } = input;
+        if (decision._tag !== "pairing-code" || !authorization.client.peerLink) {
+          return yield* refused;
+        }
+        const link = yield* store.takeLinkCode(hashLinkCode(decision.code));
+        if (link === undefined || link.access !== decision.access) return yield* refused;
+        const redirect = yield* base.approve(input);
+        const code = new URL(redirect).searchParams.get("code");
+        const now = yield* Clock.currentTimeMillis;
+        for (const [known, entry] of approved) if (entry.expiresAt <= now) approved.delete(known);
+        if (code !== null) approved.set(code, { link, expiresAt: now + APPROVAL_TTL_MS });
+        return redirect;
+      }),
+      exchangeCode: Effect.fn("MemberLinks.exchangeCode")(function* (input) {
+        if (!store.isShared()) return yield* base.exchangeCode(input);
+        const invalid = new AuthMcpTokenError({
+          error: "invalid_grant",
+          error_description: "The authorization code is invalid or expired.",
+        });
+        const code = input.token.code === undefined ? "" : Redacted.value(input.token.code);
+        const entry = approved.get(code);
+        approved.delete(code);
+        if (
+          entry === undefined ||
+          entry.expiresAt <= (yield* Clock.currentTimeMillis) ||
+          !(yield* store.isLinkActive(entry.link))
+        ) {
+          return yield* invalid;
+        }
+        const issued = yield* base.exchangeCode({
+          ...input,
+          memberLink: entry.link.memberId !== OWNER_MEMBER_ID,
+        });
+        const session = yield* sessions
+          .verify(issued.access_token)
+          .pipe(Effect.mapError(() => invalid));
+        yield* store.bindLinkSession(session.sessionId, entry.link);
+        // Someone removed meanwhile was signed out before this session belonged to them.
+        if (!(yield* store.isLinkActive(entry.link))) {
+          yield* auth.revokeSession(session.sessionId).pipe(Effect.ignore);
+          return yield* invalid;
+        }
+        return issued;
+      }),
     });
   }),
 );
 
 const SHARED_CANNOT_LINK =
-  "This environment is a commons, so it cannot use other environments.";
+  "This environment is a commons, so it cannot use other environments. Link the other way: from a person's own environment to this one.";
 
 /** Turns links to other environments off while `isShared`; removing one still works. */
 const oneWay = (base: PeerLinks.PeerLinks["Service"], isShared: () => boolean) => {
