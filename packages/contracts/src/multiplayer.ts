@@ -179,12 +179,30 @@ const People = Schema.Struct({
   links: ForwardCompatibleArray(MemberLink).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
 });
 
+export const ThreadWatch = Schema.Struct({ threadId: ThreadId, seen: NonNegativeInt });
+export type ThreadWatch = typeof ThreadWatch.Type;
+
+export const ThreadWatchAction = Schema.Struct({
+  type: Schema.Literal("thread.watch"),
+  threadId: ThreadId,
+  action: Schema.Literals(["watch", "read", "unwatch"]),
+  through: NonNegativeInt,
+});
+export type ThreadWatchAction = typeof ThreadWatchAction.Type;
+
 export const MultiplayerEvent = ForwardCompatibleUnion(
   [
     Schema.Struct({
       type: Schema.Literal("snapshot"),
       people: People,
       threads: Schema.Array(MemberThread),
+      /** Only this session's member. Absent on servers without watch sync. */
+      watches: Schema.optionalKey(Schema.Array(ThreadWatch)),
+    }),
+    Schema.Struct({
+      type: Schema.Literal("watch"),
+      threadId: ThreadId,
+      seen: Schema.NullOr(NonNegativeInt),
     }),
     Schema.Struct({ type: Schema.Literal("people"), people: People }),
     Schema.Struct({ type: Schema.Literal("thread"), thread: MemberThread }),
@@ -195,6 +213,7 @@ export type MultiplayerEvent = typeof MultiplayerEvent.Type;
 export type MultiplayerPeople = typeof People.Type;
 
 export const MultiplayerAction = Schema.Union([
+  ThreadWatchAction,
   /** What the owner is called here. */
   Schema.Struct({ type: Schema.Literal("name.set"), name: MemberName }),
   Schema.Struct({ type: Schema.Literal("instructions.set"), text: EnvironmentInstructions }),
