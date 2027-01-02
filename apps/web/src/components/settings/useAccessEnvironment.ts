@@ -1,7 +1,8 @@
 import { resolveAccessEnvironmentId } from "@t3tools/client-runtime/environment-access";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
-import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
+import { usePrimaryEnvironmentId } from "../../state/environments";
+import { useOwnEnvironments } from "../../state/multiplayer";
 import { settingsScopeEnvironmentLabel } from "./settingsScopeAxis";
 
 /**
@@ -10,7 +11,7 @@ import { settingsScopeEnvironmentLabel } from "./settingsScopeAxis";
  * runs its own server with its own access, so it is a candidate too.
  */
 export function useAccessEnvironment(requested: EnvironmentId | null) {
-  const { environments } = useEnvironments();
+  const { environments } = useOwnEnvironments();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const candidates = environments.filter(
     (environment) =>

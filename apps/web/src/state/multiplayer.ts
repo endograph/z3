@@ -87,3 +87,5 @@ export function useCanOperateThread(threadRef: ScopedThreadRef): boolean {
 export const readCanOperateThread = (threadRef: ScopedThreadRef): boolean =>
   readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope) &&
   !readIsSomeoneElses(threadRef);
+
+export { useEnvironments as useOwnEnvironments } from "./environments";

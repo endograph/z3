@@ -52,6 +52,7 @@ function loadRouters() {
   };
 }
 
+vi.mock("../../state/invitations", () => ({ useOwn: <T>(items: T) => items }));
 vi.mock("../layout/workspace/useSelectWorkspaceDetail", async () => {
   const { selectWorkspaceDetail } = await import("../layout/workspace/workspace-detail-selection");
   return {

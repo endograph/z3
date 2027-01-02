@@ -23,6 +23,7 @@ const { Children, mocks } = vi.hoisted(() => ({
   },
 }));
 
+vi.mock("../../state/invitations", () => ({ useOwn: <T,>(items: T) => items }));
 vi.mock("react-native", () => ({
   View: Children,
   Alert: { alert: mocks.alert },
