@@ -8,13 +8,16 @@ import { ProviderSetupError } from "@t3tools/contracts/providerSetup";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 
+import * as ServerConfig from "../config.ts";
 import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderSessionManager from "../orchestration-v2/ProviderSessionManager.ts";
 import { prependToTurns } from "../orchestration-v2/turnContext.ts";
+import * as AgentLaunch from "../process/agentLaunch.ts";
 import { CurrentPerson, type Person, runAs } from "./CurrentPerson.ts";
 import * as MultiplayerStore from "./MultiplayerStore.ts";
 
@@ -143,6 +146,8 @@ export const layerSessions = Layer.effect(
   Effect.gen(function* () {
     const base = yield* ProviderSessionManager.ProviderSessionManagerV2;
     const store = yield* MultiplayerStore.MultiplayerStore;
+    const { baseDir } = yield* ServerConfig.ServerConfig;
+    const path = yield* Path.Path;
 
     const withInstructions = prependToTurns(() => {
       // What each thread's agent was told, and how often it had compacted its context by then.
@@ -186,6 +191,10 @@ export const layerSessions = Layer.effect(
               : `${person.name} was removed from this environment.`,
           );
         }
+        const problem = yield* AgentLaunch.findProblem(baseDir).pipe(
+          Effect.provideService(Path.Path, path),
+        );
+        if (problem !== undefined) return yield* refuse(problem);
         if (person === undefined) return yield* base.open(input);
         return withInstructions(yield* base.open(input).pipe(runAs(person)));
       }),
