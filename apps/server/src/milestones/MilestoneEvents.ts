@@ -79,8 +79,10 @@ export const make = Effect.gen(function* () {
   const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
   // A webhook subscription outlives its request, so it ends itself when the client's session does.
   const untilRevoked = Effect.fnUntraced(function* <A>(items: Stream.Stream<A>) {
-    const scope = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
-    const sessionId = Option.getOrUndefined(scope)?.client?.sessionId;
+    const scope = Option.getOrUndefined(
+      yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext),
+    );
+    const sessionId = scope?.client?.sessionId ?? scope?.externalSessionId;
     if (sessionId === undefined || Option.isNone(sessions)) return items;
     const revoked = sessions.value.awaitInvalidation(AuthSessionId.make(sessionId)).pipe(
       Effect.ignore,
