@@ -44,6 +44,7 @@ const encodeIds = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.St
 
 /** The tokens T3 Code recorded for finished turns of these instances, stopped turns included. */
 const readRecordedTurns = Effect.fn("readRecordedTurns")(function* (input: {
+  readonly memberId: string | undefined;
   readonly driver: string;
   readonly provider: UsageProviderKind;
   readonly rateModel: ((model: string) => string) | undefined;
@@ -82,6 +83,13 @@ const readRecordedTurns = Effect.fn("readRecordedTurns")(function* (input: {
     LEFT JOIN orchestration_v2_projection_runs AS run ON run.run_id = attempt.run_id
     WHERE ${sql.in("thread.provider_instance_id", input.instanceIds)}
       AND thread.driver = ${input.driver}
+      ${
+        input.memberId === undefined
+          ? sql``
+          : sql`AND turn.thread_id IN (
+        SELECT thread_id FROM shared_threads WHERE member_id = ${input.memberId}
+      )`
+      }
       AND turn.completed_at >= ${since}
       AND json_extract(turn.payload_json, '$.turnTokenUsage') IS NOT NULL
   `.pipe(readOnly);
@@ -280,6 +288,7 @@ function unreportedTurns(
  * of an account's history but every machine's turns.
  */
 export const fillAccountGaps = Effect.fn("fillAccountGaps")(function* (input: {
+  readonly memberId: string | undefined;
   readonly driver: string;
   readonly provider: UsageProviderKind;
   readonly rateModel: ((model: string) => string) | undefined;

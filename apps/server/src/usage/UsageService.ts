@@ -378,6 +378,12 @@ const decodeCachedSources = Schema.decodeUnknownOption(
   }),
 );
 
+/** Personal servers read all turns. In a commons even the owner's provider ids are shared. */
+export const RecordedTurnMember = Context.Reference<string | undefined>(
+  "t3/usage/RecordedTurnMember",
+  { defaultValue: () => undefined },
+);
+
 export class UsageService extends Context.Service<
   UsageService,
   {
@@ -394,6 +400,7 @@ export const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const settingsService = yield* ServerSettings.ServerSettingsService;
   const sql = yield* SqlClient.SqlClient;
+  const memberId = yield* RecordedTurnMember;
   const httpClient = yield* HttpClient.HttpClient;
   const hostEnvironment = yield* HostProcess.Environment;
   const hostPlatform = yield* HostProcess.Platform;
@@ -2469,6 +2476,7 @@ export const make = Effect.gen(function* () {
         continue;
       }
       const { accountEvents, accountFill, distinctSessions, records } = yield* fillAccountGaps({
+        memberId,
         driver: owner.driver.driverKind,
         provider,
         rateModel: owner.reader.rateModel,

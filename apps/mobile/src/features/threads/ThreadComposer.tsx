@@ -1,3 +1,4 @@
+import { needsPersonalSignIn } from "@t3tools/client-runtime/provider-instance-settings";
 import { providerNames } from "@t3tools/client-runtime/provider-sign-in";
 import { leadingBoundary } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { Button } from "../../components/ui/Button";
@@ -93,6 +94,7 @@ import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environ
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
+import { PersonalSignInButton } from "./PersonalSignInButton";
 import { ComposerAttachmentButton } from "./ComposerAttachmentButton";
 import { ComposerAddSecretSheet } from "./ComposerAddSecretSheet";
 import { useSecurePastedKeys } from "./useSecurePastedKeys";
@@ -1109,7 +1111,17 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
             {dictationError}
           </ComposerPopoverAnchor>
         ) : null}
-        {modelUnavailable ? (
+        {selectedProviderStatus !== null && needsPersonalSignIn(selectedProviderStatus) ? (
+          <View className="flex-row items-center gap-3 px-3 pb-2">
+            <Text textRole="footnote" className="min-w-0 flex-1 text-foreground-muted">
+              {gt`You are not signed in to ${{ provider: providerNames(selectedProviderStatus).name }} here yet.`}
+            </Text>
+            <PersonalSignInButton
+              environmentId={props.environmentId}
+              provider={selectedProviderStatus}
+            />
+          </View>
+        ) : modelUnavailable ? (
           <Button
             label={gt`Model unavailable. Open model settings.`}
             tone="text"

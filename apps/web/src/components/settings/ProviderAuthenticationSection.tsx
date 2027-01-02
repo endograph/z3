@@ -88,6 +88,7 @@ export function ProviderAuthenticationSection({
   provider,
   readOnly,
   justInstalled = false,
+  canInstall = true,
   signInKey,
 }: {
   readonly environmentId: EnvironmentId;
@@ -97,6 +98,8 @@ export function ProviderAuthenticationSection({
   readonly readOnly: boolean;
   /** The program was installed, which the provider's own next check has yet to report. */
   readonly justInstalled?: boolean;
+  /** False for someone who may only sign in here. */
+  readonly canInstall?: boolean;
   readonly signInKey?: SignInKeyChoice | undefined;
 }) {
   const m = useMessages();
@@ -170,6 +173,7 @@ export function ProviderAuthenticationSection({
           {
             discovering: isDiscovering,
             checking: justInstalled && !provider.installed,
+            canInstall,
             environment: signInPlace,
           },
           m,

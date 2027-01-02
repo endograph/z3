@@ -1833,6 +1833,13 @@ describe("UsageService", () => {
           outputTokens: 500,
           instanceId: "cursor-hidden",
         });
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`CREATE TABLE shared_threads (thread_id TEXT PRIMARY KEY, member_id TEXT NOT NULL)`;
+        yield* sql`INSERT INTO shared_threads VALUES ('thread-new', 'one'), ('thread-next', 'two')`;
+        const member = yield* makeWithCursor(cursor.read).pipe(
+          Effect.provideService(UsageService.RecordedTurnMember, "one"),
+        );
+        assert.strictEqual(totalOutputTokens(yield* member.readSummary(read)), 20);
         const service = yield* makeWithCursor(cursor.read);
         const empty = yield* service.readSummary(read);
         assert.deepStrictEqual(

@@ -14,6 +14,7 @@ import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
 
+import { isAccountFolder } from "../../multiplayer/accountFolders.ts";
 import { parseGitfileTarget } from "../../project/worktreeContainer.ts";
 import { readClaudeSettingsEnv } from "./ClaudeSkills.ts";
 
@@ -282,7 +283,7 @@ export const claudeSignedOutMessage = (input: {
   readonly cwd: string;
 }): string => {
   const configuration =
-    input.configDir !== undefined
+    input.configDir !== undefined && !isAccountFolder(input.configDir)
       ? ` from ${quotePath(input.cwd)}, with CLAUDE_CONFIG_DIR set to ${quotePath(input.configDir)}`
       : "";
   return `Claude could not authenticate. Sign in to Claude Code in this provider's settings, or run \`claude auth login\` on this environment's machine${configuration}, then start a new thread. For API-key authentication, check this instance's configured credentials.`;
