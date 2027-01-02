@@ -191,9 +191,10 @@ import {
 import { useThreadFindPositionReader } from "./useThreadFindPositionReader";
 import { ThreadActivityAnnouncer } from "./ThreadActivityAnnouncer";
 import { useStableHandoffRuns, useIncrementalTimelineRows, useStableRows } from "./useTimelineRows";
+import type { FollowReply } from "@t3tools/client-runtime/state/followed-news";
 import type { SharedTimelineEntry } from "@t3tools/client-runtime/state/follows";
-import { mergeSharedRows } from "./mergeSharedRows";
-import { SharedTimelineRow } from "./SharedTimelineRow";
+import { mergeFollowedRows } from "./mergeFollowedRows";
+import { FollowedNewsRow } from "./FollowedNewsRow";
 import { useClientSettings } from "../../hooks/useSettings";
 import { useAtomValue } from "@effect/atom-react";
 import { serverEnvironment } from "../../state/server";
@@ -256,6 +257,7 @@ function TimelineListFooter({
 }
 
 const NO_SHARED_ENTRIES: ReadonlyArray<SharedTimelineEntry> = [];
+const NO_FOLLOW_REPLIES: ReadonlyArray<FollowReply> = [];
 const EMPTY_TIMELINE_SKILLS: ReadonlyArray<ProviderMentionSkill> = [];
 const TIMELINE_MAINTAIN_SCROLL_AT_END = {
   animated: false,
@@ -404,8 +406,10 @@ interface MessagesTimelineProps {
   emptyPlaceholderInset: number;
   topFadeEnabled?: boolean;
   historyControls?: MessagesTimelineHistoryControls | undefined;
-  /** What other people and their agents said in a shared conversation. */
+  /** What was said in the threads this one follows. */
   sharedEntries?: ReadonlyArray<SharedTimelineEntry>;
+  /** What this thread's agent said about that when it needed no work. */
+  followReplies?: ReadonlyArray<FollowReply> | undefined;
   findExpanded?: boolean;
   findQuery?: string;
   activeFindMatch?: ThreadFindMatch | null;
@@ -565,6 +569,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   topFadeEnabled = false,
   historyControls,
   sharedEntries = NO_SHARED_ENTRIES,
+  followReplies = NO_FOLLOW_REPLIES,
 }: MessagesTimelineProps & { readonly catchingUp?: boolean }) {
   const m = useMessages();
   const windowsHost = useAtomValue(
@@ -863,7 +868,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
     foldBackgroundUpdates,
     revealedMessageId,
   });
-  const rows = useStableRows(mergeSharedRows(rawRows, sharedEntries), listIdentityKey);
+  const rows = useStableRows(
+    mergeFollowedRows(rawRows, sharedEntries, followReplies, paintedExpandedWorkGroupIds),
+    listIdentityKey,
+  );
   // A long turn can page its user message out; that thread opens at the end like any other.
   const anchorLastUserMessage =
     openAtLastUserMessage &&
@@ -2297,7 +2305,8 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
                   row.kind === "sent-message" ||
                   row.kind === "home-widget" ||
                   row.kind === "mcp-app" ||
-                  row.kind === "viewed-images"
+                  row.kind === "viewed-images" ||
+                  row.kind === "followed-news"
                 ? "pb-2"
                 : "pb-4",
         (row.kind === "message" && row.message.role === "assistant") ||
@@ -2347,7 +2356,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
       {row.kind === "proposed-plan" ? <ProposedPlanTimelineRow row={row} /> : null}
       {row.kind === "html-render" ? <HtmlRenderTimelineRow row={row} /> : null}
       {row.kind === "sent-message" ? <SentMessageTimelineRow row={row} /> : null}
-      {row.kind === "shared-message" ? <SharedTimelineRow entry={row.entry} /> : null}
+      {row.kind === "followed-news" ? <FollowedNewsRow row={row} /> : null}
       {row.kind === "home-widget" ? <HomeWidgetTimelineRow /> : null}
       {row.kind === "viewed-images" ? <ViewedImagesTimelineRow row={row} /> : null}
       {row.kind === "mcp-app" ? <McpAppTimelineRow row={row} /> : null}

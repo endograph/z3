@@ -276,8 +276,8 @@ function startBrowserChromeThemeSync(router: AppRouter): void {
  * Chat overlays belong to the thread they were opened in, so they drop when its view goes: the
  * route leaves the thread, or its pop-out closes.
  */
-function startThreadOverlayRetention(router: AppRouter): void {
-  const retain = () => {
+export function startThreadOverlayRetention(router: AppRouter): void {
+  const openThreadKey = () => {
     const target = resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {});
     const draftSession =
       target?.kind === "draft"
@@ -289,9 +289,18 @@ function startThreadOverlayRetention(router: AppRouter): void {
         : draftSession
           ? scopeThreadRef(draftSession.environmentId, draftSession.threadId)
           : null;
-    retainThreadOverlaysForThread(threadRef ? scopedThreadKey(threadRef) : null);
+    return threadRef ? scopedThreadKey(threadRef) : null;
   };
-  router.subscribe("onResolved", retain);
+  let current = openThreadKey();
+  const retain = () => {
+    current = openThreadKey();
+    retainThreadOverlaysForThread(current);
+  };
+  // The router also resolves without leaving the thread, which must not close a dialog that a
+  // thread list opened for another one.
+  router.subscribe("onResolved", () => {
+    if (openThreadKey() !== current) retain();
+  });
   useThreadPopoutStore.subscribe((next, previous) => {
     if (next.popouts.length >= previous.popouts.length) return;
     for (const popout of previous.popouts) {

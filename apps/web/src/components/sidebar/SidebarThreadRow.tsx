@@ -1,4 +1,4 @@
-import { useRowIdentity, useFollowedRows, WatchIndicator } from "./SidebarRowSharing";
+import { useRowIdentity, ConnectionsButton, WatchIndicator } from "./SidebarRowSharing";
 import {
   NamedIconTarget,
   RowPageTarget,
@@ -10,7 +10,6 @@ import { readCanOperateThread, useCanOperateThread } from "~/state/multiplayer";
 import { ThreadAvatar } from "../ThreadAvatar";
 import type { ProjectIconColor } from "@t3tools/contracts/project";
 import { projectIconColorClassName } from "../../projectIconColors";
-export { FollowedThreadLines } from "./SidebarRowSharing";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
@@ -1165,10 +1164,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
   const { readOnly, watching, pill, sharedMark, resolvedAvatar, displayTitle, accessibleTitle } =
     useRowIdentity(thread, threadRef, props.preview);
-  const { linkedRows, linkCount } = useFollowedRows(
-    props.preview ? null : threadRef,
-    onThreadActivate,
-  );
+  const connections = props.preview ? null : <ConnectionsButton threadRef={threadRef} />;
   const threadKey = scopedThreadKey(threadRef);
 
   const canOperateThread =
@@ -2256,7 +2252,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         {...(fileDropHandlers ?? {})}
         className={cn(
           "list-none",
-          !outline && !linkedRows && skipOffscreenClassName,
+          !outline && skipOffscreenClassName,
           sortable?.isDragging && "relative z-20",
           props.followsGroupDrag && "z-20 bg-sidebar",
           // A dragged row sits at the depth the drop gives it.
@@ -2394,6 +2390,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             ) : null}
             {pinIndicator}
             {hostPressureIcon}
+            {connections}
             {multiline || !shows("terminals") ? null : terminalStatusIcon}
             {multiline || !shows("issues") ? null : issueBadge}
             {isRegeneratingTitle ? (
@@ -2549,7 +2546,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           {multiline ? captainLineNode : null}
           {multiline ? metaLine : null}
         </ThreadHoverCardTrigger>
-        {linkedRows}
       </li>
     );
   }
@@ -2570,9 +2566,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       )}
       style={{
         ...sortableRootProps.style,
-        containIntrinsicSize: linkedRows
-          ? `auto calc(${cardHeight} + ${linkCount * 1.5}rem)`
-          : `auto ${cardHeight}`,
+        containIntrinsicSize: `auto ${cardHeight}`,
       }}
     >
       {isCaptainCard ? (
@@ -2644,6 +2638,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   label for the wider row controls. */}
               {pinIndicator}
               {hostPressureIcon}
+              {connections}
               {renderLine("top", topTokens.slice(leadingTopTokens))}
             </div>
             {sortable?.isDragging ? (
@@ -2772,7 +2767,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           {metaLine}
         </div>
       </ThreadHoverCardTrigger>
-      {linkedRows}
     </li>
   );
 });

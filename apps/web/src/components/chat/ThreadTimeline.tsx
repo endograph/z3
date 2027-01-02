@@ -3,6 +3,7 @@ import {
   captainStatus,
   selectCaptainConversation,
 } from "@t3tools/client-runtime/state/captain";
+import { foldFollowReplies } from "@t3tools/client-runtime/state/followed-news";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ThreadCaptain } from "@t3tools/contracts/orchestrationV2";
 import { useMessages } from "gt-react";
@@ -46,7 +47,10 @@ export function ThreadTimeline({
   captainCounts,
   onShowCaptainActivity,
   ...timelineProps
-}: Omit<ComponentProps<typeof MessagesTimeline>, "timelineEntries" | "sharedEntries"> & {
+}: Omit<
+  ComponentProps<typeof MessagesTimeline>,
+  "timelineEntries" | "sharedEntries" | "followReplies"
+> & {
   /** Null until the thread's detail may load; see resolveThreadDetailRef. */
   threadDetailRef: ScopedThreadRef | null;
   /** Without the nodes: every tool call replaces them, so the timeline reads them itself. */
@@ -67,7 +71,12 @@ export function ThreadTimeline({
   const m = useMessages();
   const sharedEntries = useFollowedTimeline(showsFollowed ? threadDetailRef : null);
   const allTurnItems = useTimelineVisibleTurnItems(threadDetailRef);
-  const visibleTurnItems = selectCaptainConversation(allTurnItems, captain);
+  const shownTurnItems = selectCaptainConversation(allTurnItems, captain);
+  // A captain's turns are hidden already, and what it says to its user is never an aside.
+  const { rows: visibleTurnItems, replies: followReplies } =
+    showsFollowed && captain === null && threadDetailRef !== null
+      ? foldFollowReplies(threadDetailRef.environmentId, shownTurnItems, timelineProps.runs)
+      : { rows: shownTurnItems, replies: undefined };
   const status =
     captain === null || detailLoading
       ? null
@@ -128,6 +137,7 @@ export function ThreadTimeline({
           awaitingSync={awaitingSync}
           timelineEntries={displayedEntries}
           sharedEntries={sharedEntries}
+          followReplies={followReplies}
         />
       </CaptainTimelineContext>
     </FileLinkOpenerContext>

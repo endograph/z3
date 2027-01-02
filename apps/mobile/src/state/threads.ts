@@ -2,7 +2,9 @@ import {
   createCaptainRequestAtoms,
   createRunningCaptainAtom,
 } from "@t3tools/client-runtime/state/captain";
-import { createFollowedThreadLines } from "@t3tools/client-runtime/state/follows";
+import { isTakenOverBot } from "@t3tools/client-runtime/state/bots";
+import { arrayElementsEqual } from "@t3tools/client-runtime/state/entities";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { createChildThreadApprovalsAtom } from "@t3tools/client-runtime/state/thread-requests";
 import { useAtomMount } from "@effect/atom-react";
 import {
@@ -22,6 +24,7 @@ import {
   createSteadyShellAtoms,
 } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { isBotThread } from "@t3tools/contracts/botThreads";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Atom from "effect/reactivity/Atom";
 
@@ -84,11 +87,6 @@ export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
   hiddenThreadTagsUnreadAtom: serverEnvironment.hiddenThreadTagsUnreadAtom,
   threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
-});
-export const followedThreadLines = createFollowedThreadLines({
-  graphAtom: multiplayerEnvironment.follows.graphAtom,
-  multiplayerAtom: multiplayerEnvironment.stateAtom,
-  threadShellAtom: environmentThreadShells.quietThreadShellAtom,
 });
 /** Counts the app's returns from the background; `App.tsx` adds them. */
 export const foregroundReturnsAtom = Atom.make(0).pipe(
@@ -170,6 +168,16 @@ const steadyNavigationShells = createEnvironmentThreadShellAtoms({
   threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
 });
 export const steadyNavigationThreadShellsAtom = steadyNavigationShells.navigationThreadShellsAtom;
+/** Bots that a captain runs, which the navigation rows leave out: they list under the captain. */
+export const takenOverBotsAtom = Atom.make((get) =>
+  get(environmentThreadShells.quietThreadShellsAtom).filter(
+    (thread) =>
+      thread.archivedAt === null && isBotThread(thread.source.tags) && isTakenOverBot(thread),
+  ),
+).pipe(
+  Atom.withEquality(arrayElementsEqual<EnvironmentThreadShell>),
+  Atom.withLabel("mobile-taken-over-bots"),
+);
 /** Search lists read the live rows, so a match that arrives while searching shows. */
 export const searchThreadShellsAtom = environmentThreadShells.liveNavigationThreadShellsAtom;
 export const { captainRequestThreadsAtom, captainRequestsAtom, shownCaptainRequestAtom } =

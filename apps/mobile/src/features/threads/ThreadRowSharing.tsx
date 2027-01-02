@@ -1,4 +1,6 @@
-import { followedThreadLabel } from "@t3tools/client-runtime/state/follows";
+import Svg, { Circle, Path } from "react-native-svg";
+import { withUniwind } from "uniwind";
+import { followReach } from "../../state/threadFollows";
 import { useIsInvited } from "../../state/invitations";
 import { useOtherPersonsThread } from "../multiplayer/useMultiplayer";
 import {
@@ -10,14 +12,11 @@ import { threadWatches } from "../../state/threadWatches";
 import { useAtomValue } from "@effect/atom-react";
 
 import { SHARED_THREAD } from "@t3tools/client-runtime/state/thread-access";
-import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+
 import { useIsMarkedShared } from "../../state/threadSharing";
 import { SHARED_TINT_CLASS_NAME } from "./guestMessageStyle";
-import {
-  selectedThreadRowColors,
-  type getThreadListRowAppearance,
-} from "./thread-list-row-appearance";
-import { followedThreadLines } from "../../state/threads";
+import { selectedThreadRowColors } from "./thread-list-row-appearance";
+
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { NavigationProp } from "@react-navigation/native";
 import type { useGT } from "gt-react-native";
@@ -55,9 +54,36 @@ export function useThreadRowSharing(
   );
   const displayTitle = prefix + thread.title;
   const isShared = useIsMarkedShared(props.preview ? null : ref);
-  const links = useAtomValue(
-    followedThreadLines(props.preview || props.selectionMode ? null : ref),
-  );
+  const connected = useAtomValue(followReach.hasConnectionsAtom(ref));
+  const connections =
+    connected && !props.preview && !selectionMode ? (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={gt`Connections`}
+        hitSlop={5}
+        onPress={() => navigation.navigate("ThreadFollows", ref)}
+        className="active:opacity-60"
+      >
+        <ThemedSvg
+          width={15}
+          height={15}
+          viewBox="0 0 24 24"
+          colorClassName={
+            selected ? selectedThreadRowColors.mutedIconTintClassName : "accent-icon-muted"
+          }
+          stroke="currentColor"
+          strokeWidth={2}
+          fill="currentColor"
+          accessible={false}
+        >
+          <Path d="M12 4V9M4 18L9.4 13.5M20 18L14.6 13.5" fill="none" />
+          <Circle cx={12} cy={3.5} r={1.7} />
+          <Circle cx={4} cy={18} r={1.7} />
+          <Circle cx={20} cy={18} r={1.7} />
+          <Circle cx={12} cy={12} r={3} fill="none" />
+        </ThemedSvg>
+      </Pressable>
+    ) : null;
   const openOwner =
     owner && !props.preview && !selectionMode
       ? () =>
@@ -112,7 +138,7 @@ export function useThreadRowSharing(
   return {
     readOnly,
     watching,
-    links,
+    connections,
     titleText,
     sharedMark,
     ownerPill,
@@ -135,9 +161,7 @@ function SharedThreadMark(props: { readonly tintColorClassName?: string | undefi
   );
 }
 
-function FollowedThreadSharedMark(ref: ScopedThreadRef) {
-  return useIsMarkedShared(ref) ? <SharedThreadMark /> : null;
-}
+const ThemedSvg = withUniwind(Svg);
 
 export function withBeforeTitle(before: ReactNode, title: ReactNode) {
   if (!before) return title;
@@ -149,61 +173,6 @@ export function withBeforeTitle(before: ReactNode, title: ReactNode) {
   );
 }
 
-export function followedThreadRows(
-  links: ReturnType<typeof useThreadRowSharing>["links"],
-  sidebarPane: boolean,
-  rowAppearance: ReturnType<typeof getThreadListRowAppearance>,
-  onSelectThread: (thread: EnvironmentThreadShell) => void,
-  showDivider: boolean,
-  gt: ReturnType<typeof useGT>,
-) {
-  return (
-    <>
-      <View className={sidebarPane ? "pl-6 pr-3 pb-1" : "pl-11 pr-5 pb-1.5"}>
-        {links.map((line) => {
-          const target = line.thread;
-          const label = followedThreadLabel(line, gt`Untitled thread`);
-          return (
-            <Pressable
-              key={line.key}
-              accessibilityRole="button"
-              accessibilityLabel={gt`Followed threads` + ", " + label}
-              disabled={!target}
-              onPress={() => target && onSelectThread(target)}
-              className="min-h-9 flex-row items-center gap-2 active:opacity-60 disabled:opacity-50"
-            >
-              <SymbolView
-                name="link"
-                size={14}
-                tintColorClassName={rowAppearance.mutedIconTintClassName}
-              />
-              <Text
-                numberOfLines={1}
-                className={cn("flex-1 text-sm", rowAppearance.mutedForegroundClassName)}
-              >
-                {label}
-              </Text>
-              {target ? (
-                <>
-                  <FollowedThreadSharedMark
-                    environmentId={target.environmentId}
-                    threadId={target.id}
-                  />
-                  <SymbolView
-                    name="chevron.right"
-                    size={11}
-                    tintColorClassName={rowAppearance.tertiaryIconTintClassName}
-                  />
-                </>
-              ) : null}
-            </Pressable>
-          );
-        })}
-      </View>
-      {showDivider ? <View className="ml-5 h-px bg-border-subtle" /> : null}
-    </>
-  );
-}
 const noop = () => {};
 /** Rows that open a thread without offering swipe or long-press edits. */
 export const browseThreadRowProps = {
