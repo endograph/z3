@@ -4,6 +4,10 @@ Z3 is an independent customization of [T3 Code](https://github.com/pingdotgg/t3c
 It adds a commons (a separate machine you share with people you invite),
 thread avatars, bots, and desktop and mobile shortcuts.
 
+**Flavors:** T3 Code, Z3 and other builds based on them are _flavors_ of T3. T3 Code and Z3 are
+intended to work together: an app of either flavor can connect to a server of the other. Updating
+keeps a server's or app's flavor unless its owner explicitly asks to change it.
+
 Develop on `main`. See [Z3 development](z3/README.md) for the build tools,
 upstream rebases and release checkpoints. The original T3 Code documentation
 follows. Its downloads and hosted services are upstream's.
