@@ -10,6 +10,8 @@ type UndoNotice = {
   readonly action: "Settled" | "Snoozed" | "Unpinned" | "MovedToCaptain" | "RemovedFromCaptain";
   readonly count?: number;
   readonly sequence?: number;
+  /** A snooze's wake, shown so a Random snooze says when it picked. */
+  readonly snoozedUntil?: string;
   readonly claim: ThreadUndoClaim;
   readonly undo: () => Promise<void>;
 };
