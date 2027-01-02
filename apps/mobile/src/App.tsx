@@ -55,7 +55,7 @@ import {
   installAppearanceRuntime,
   useAppearancePreferences,
 } from "./features/settings/appearance/AppearancePreferencesProvider";
-import { installAgentThreadRowLayout } from "./features/threads/agentThreadRowLayout";
+import { installAgentPreferences } from "./features/threads/agentPreferences";
 import { RootStack, rootPathnameFromState, workspaceLocationFromState } from "./Stack";
 import { I18nProvider } from "./i18n/I18nProvider";
 import { appAtomRegistry } from "./state/atom-registry";
@@ -319,7 +319,7 @@ const appServiceDisposers = [
     move: (from, to) => moveComposerDraftContent(scopedThreadKey(from), scopedThreadKey(to)),
   }),
   installAppearanceRuntime(),
-  installAgentThreadRowLayout(),
+  installAgentPreferences(),
   installSubscriptionUsageRefresh(),
   installPermissionUpdateNotice(),
   installThreadOutboxDelivery(),

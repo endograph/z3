@@ -1,3 +1,4 @@
+import { useChatWorkspaces } from "../hooks/useChatWorkspaces";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { type MessageResolver } from "../i18n/messages";
@@ -506,6 +507,7 @@ function OpenCommandPaletteDialog(props: {
     if (value === "action:open-thread-pull-requests") preloadThreadPullRequestsPanel();
   }
   const clientSettings = useClientSettings(selectCommandPaletteClientSettings);
+  const chatWorkspaces = useChatWorkspaces();
   const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
   const moveWorkspace = useAtomCommand(projectEnvironment.moveThreadWorkspace, {
     reportFailure: false,
@@ -1983,6 +1985,23 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
+  for (const workspace of [undefined, ...(chatWorkspaces.list.saved ?? [])]) {
+    const name = workspace?.name ?? gt`Home`;
+    actionItems.push({
+      kind: "action",
+      value: "action:chat-workspace:" + (workspace?.serverKey ?? "home"),
+      title:
+        gt`Switch workspace` +
+        " · " +
+        name +
+        (workspace?.serverLabel ? " · " + workspace.serverLabel : ""),
+      searchTerms: ["workspace", name],
+      icon: <FolderIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        chatWorkspaces.switchTo(workspace);
+      },
+    });
+  }
   actionItems.push(changeThemeItem);
   actionItems.push(changeAppearanceItem);
 

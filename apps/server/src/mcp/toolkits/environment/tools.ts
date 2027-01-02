@@ -9,9 +9,11 @@ import { HostPressureKind, HostPressureLevel } from "@t3tools/contracts/resource
 import {
   BackgroundActivityProfile,
   BackgroundActivityProfileSelection,
+  SavedChatWorkspace,
   ServerSettings,
   ServerSettingsPatch,
 } from "@t3tools/contracts/settings";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Schema from "effect/Schema";
 import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
@@ -157,7 +159,37 @@ const McpServerUpdateTool = Tool.make("t3_mcp_server_update", {
     servers: Schema.Record(McpServerName, mcpServerFields(McpValueRead)),
   }),
 }).annotate(Tool.Destructive, true);
+const ChatWorkspaceList = Tool.make("t3_chat_workspace_list", {
+  ...shared,
+  description:
+    "List saved chat workspaces owned by this server. Device-only filters and views from other servers are separate.",
+  success: Schema.Struct({ workspaces: Schema.Array(SavedChatWorkspace) }),
+})
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false);
+const ChatWorkspaceSet = Tool.make("t3_chat_workspace_set", {
+  ...shared,
+  dependencies: [...shared.dependencies, SecureRandom.SecureRandom],
+  description:
+    "On request, create a saved chat filter with name and groups, or edit by id from t3_chat_workspace_list (omitted fields stay). Groups are OR. Within each, users, environments and projects are AND, empty arrays mean everyone or all. Use ['me'] for own and watched threads. Get environment ids from t3_environment_read or t3_environment_links and project ids from t3_project_list. Does not switch devices or modify code checkouts.",
+  parameters: Schema.Struct({
+    id: Schema.optionalKey(SavedChatWorkspace.fields.id),
+    name: Schema.optionalKey(SavedChatWorkspace.fields.name),
+    groups: Schema.optionalKey(SavedChatWorkspace.fields.groups),
+  }),
+  success: Schema.Struct({ workspace: SavedChatWorkspace }),
+}).annotate(Tool.Destructive, false);
+const ChatWorkspaceDelete = Tool.make("t3_chat_workspace_delete", {
+  ...shared,
+  description:
+    "Only on explicit request, delete a saved chat workspace by id from t3_chat_workspace_list. Threads are preserved.",
+  parameters: Schema.Struct({ id: SavedChatWorkspace.fields.id }),
+  success: Schema.Struct({ id: SavedChatWorkspace.fields.id }),
+}).annotate(Tool.Destructive, true);
 export const EnvironmentToolkit = Toolkit.make(
+  ChatWorkspaceList,
+  ChatWorkspaceSet,
+  ChatWorkspaceDelete,
   EnvironmentReadTool,
   EnvironmentPreferencesTool,
   McpServersReadTool,

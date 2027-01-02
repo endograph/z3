@@ -18,7 +18,7 @@ export const EDGE_TARGET_ICONS = {
   workspaces: "square.grid.2x2",
 } as const satisfies Record<EdgeTarget, AppSymbolName>;
 
-const TARGETS = ["bots", "attention"] as const satisfies ReadonlyArray<EdgeTarget>;
+const TARGETS = ["bots", "attention", "workspaces"] as const satisfies ReadonlyArray<EdgeTarget>;
 const HEIGHT = EDGE_GUIDE_SLOT * TARGETS.length;
 const SCREEN_MARGIN = 8;
 const LIT_INSET = 4;

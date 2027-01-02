@@ -1,7 +1,24 @@
+import {
+  applyFilter,
+  activeFilter,
+  defaultFilter,
+  emptyList,
+  filterChoices,
+  workspaceLabel,
+  syncChatWorkspaces,
+  removeWorkspace,
+  workspaceThreads,
+  workspaceMenus,
+  filterOwnTasks,
+  editableGroups,
+  ThreadListFilters,
+  workspaceSaveState,
+} from "./threadWorkspaces.ts";
 import type { AuthSessionState } from "@t3tools/contracts/auth";
 import { EnvironmentId, MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { MemberId, OWNER_MEMBER_ID, type ThreadWatchAction } from "@t3tools/contracts/multiplayer";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import * as Schema from "effect/Schema";
 import * as DateTime from "effect/DateTime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -95,6 +112,158 @@ const shell = (
 });
 const present = (threads: ReadonlyArray<OrchestrationV2ThreadShell>) =>
   threads.map((thread) => presentThreadShell(environmentId, thread));
+
+it("keeps watches under Me, scoped to the selected projects and environments, without duplicating them under Everyone", () => {
+  const second = EnvironmentId.make("second");
+  const shared = new Map([
+    [environmentId, state],
+    [second, state],
+  ]);
+  const [hers, mine] = present([shell(root), shell(bobs)]);
+  const rows = [hers!, mine!, presentThreadShell(second, shell(root))];
+  const watched = [{ thread: hers!, ref: { environmentId, threadId: root } }];
+  const choices = filterChoices(
+    [
+      { environmentId, label: "Team" },
+      { environmentId: second, label: "Team" },
+    ],
+    [],
+    shared,
+  );
+  const visible = (users: readonly string[]) =>
+    workspaceThreads({ ...defaultFilter, users }, rows, shared, watched);
+  expect(visible(["me"])).toEqual([mine, hers]);
+  expect(visible([])).toEqual(rows);
+  expect(visible([choices.users[1]!.key])).toEqual([rows[2]]);
+  expect(
+    workspaceThreads({ ...defaultFilter, environments: [second] }, rows, shared, watched),
+  ).toEqual([]);
+  expect(
+    workspaceThreads({ ...defaultFilter, projects: ["other"] }, rows, shared, watched),
+  ).toEqual([]);
+});
+
+const isThreadListFilters = Schema.is(ThreadListFilters);
+
+it("unions project and commons groups without crossing user scopes or repeating watches", () => {
+  const second = EnvironmentId.make("second");
+  const [hers, mine] = present([shell(root), shell(bobs)]);
+  const otherCommons = presentThreadShell(second, shell(root));
+  const rows = [hers!, mine!, otherCommons];
+  const shared = new Map([
+    [environmentId, state],
+    [second, state],
+  ]);
+  const watched = [{ thread: hers!, ref: { environmentId, threadId: root } }];
+  const project = {
+    ...defaultFilter,
+    projects: [JSON.stringify([environmentId, mine!.projectId])],
+  };
+  const commons = { ...defaultFilter, users: [], environments: [second] };
+  const filter = { ...project, or: [commons] };
+  expect(workspaceThreads(filter, rows, shared, [])).toEqual([mine, otherCommons]);
+  expect(workspaceThreads(filter, rows, shared, watched)).toEqual([mine, otherCommons, hers]);
+  expect(
+    workspaceThreads({ ...filter, users: [], or: [commons, project] }, rows, shared, watched),
+  ).toEqual(rows);
+  expect(filterOwnTasks({ ...filter, users: ["someone"] }, rows)).toEqual([otherCommons]);
+  const saved = applyFilter(emptyList, filter, "Both");
+  expect(isThreadListFilters(JSON.parse(JSON.stringify(saved)))).toBe(true);
+  expect(editableGroups(activeFilter(saved)).map((entry) => entry.group)).toEqual([
+    project,
+    commons,
+  ]);
+  const reversed = applyFilter(saved, { ...commons, or: [project] });
+  expect(reversed.environmentId).toBeNull();
+  expect(workspaceLabel(reversed, { home: "Home", custom: "Custom" })).toBe("Both");
+});
+
+it("suggests unique workspace names and combines consecutive menu picks", () => {
+  const second = EnvironmentId.make("second");
+  const choices = filterChoices(
+    [
+      { environmentId, label: "Team" },
+      { environmentId: second, label: "Studio" },
+    ],
+    [],
+    new Map(),
+  );
+  const labels = {
+    me: "Me",
+    everyone: "Everyone",
+    allProjects: "All projects",
+    allEnvironments: "All environments",
+  };
+  const menu = workspaceMenus(defaultFilter, choices, labels).environments;
+  const team = menu.select(environmentId);
+  const both = menu.select(second, team);
+  expect(both.environments).toEqual([environmentId, second]);
+  const existing = applyFilter(emptyList, both, "Team");
+  expect(workspaceSaveState(existing, editableGroups(team), "  ", choices, labels)).toMatchObject({
+    resolvedName: "Team (2)",
+    canApply: true,
+  });
+  expect(
+    workspaceSaveState(existing, editableGroups(team), "Custom", choices, labels).resolvedName,
+  ).toBe("Custom");
+  expect(
+    workspaceSaveState(existing, editableGroups(team), null, choices, labels).resolvedName,
+  ).toBeUndefined();
+});
+
+it("keeps local views and follows a selected server view by owner and id across edits and deletion", () => {
+  const local = applyFilter(emptyList, { ...defaultFilter, users: [] }, "Team");
+  const other = EnvironmentId.make("other");
+  const config = (label: string, name: string, users: readonly "me"[]) => ({
+    environment: { label },
+    settings: {
+      chatWorkspaces: [
+        {
+          id: "view",
+          name,
+          groups: [
+            { users, environments: [environmentId], projects: [] },
+            { users: [], environments: [other], projects: [] },
+          ],
+        },
+      ],
+    },
+  });
+  const sources = new Map([
+    [environmentId, config("One", "Team", ["me"])],
+    [other, config("Two", "Team", [])],
+  ]);
+  const merged = syncChatWorkspaces(local, sources);
+  expect(merged.saved?.length).toBe(3);
+  expect(syncChatWorkspaces(merged, sources)).toBe(merged);
+  const chosen = merged.saved![1]!;
+  const active = applyFilter(merged, chosen.filter, undefined, chosen.serverKey);
+  sources.set(environmentId, config("One", "Revised", []));
+  const revised = syncChatWorkspaces(active, sources);
+  expect(workspaceLabel(revised, { home: "Home", custom: "Custom" })).toBe("Revised");
+  expect(activeFilter(revised).users).toEqual([]);
+  expect(activeFilter(revised).or?.[0]?.environments).toEqual([other]);
+  expect(syncChatWorkspaces(revised, new Map())).toBe(revised);
+  const deleted = syncChatWorkspaces(
+    revised,
+    new Map([[environmentId, { environment: { label: "One" }, settings: { chatWorkspaces: [] } }]]),
+  );
+  expect(activeFilter(deleted)).toEqual(defaultFilter);
+  expect(deleted.saved).toEqual([local.saved![0], merged.saved![2]]);
+});
+it("labels unsaved filters and returns to Home when the active workspace is removed", () => {
+  const one = applyFilter(emptyList, { ...defaultFilter, users: [] }, "Everyone");
+  const two = applyFilter(one, { ...defaultFilter, environments: [environmentId] }, "Team");
+  const labels = { home: "Home", custom: "Custom" };
+  expect(workspaceLabel(two, labels)).toBe("Team");
+  const custom = applyFilter(two, { ...defaultFilter, projects: ["other"] });
+  expect(workspaceLabel(custom, labels)).toBe("Custom");
+  expect(custom.saved).toEqual(two.saved);
+  const next = removeWorkspace(two, 1);
+  expect(workspaceLabel(next, labels)).toBe("Home");
+  expect(activeFilter(next)).toEqual(defaultFilter);
+  expect(next.saved).toEqual(one.saved);
+});
 
 describe("unread state of a thread that follows someone else's", () => {
   const activityAtom = createFollowedActivityAtom(
