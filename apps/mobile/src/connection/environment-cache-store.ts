@@ -53,13 +53,19 @@ const StoredVcsRefs = Schema.Struct({
   refs: VcsListRefsResult,
 });
 
-const { hideTaggedThreads, hiddenThreadTags, threadGroupsEnabled, snoozePresets } =
-  ServerSettings.fields;
+const {
+  hideTaggedThreads,
+  hiddenThreadTags,
+  threadGroupsEnabled,
+  snoozePresets,
+  snoozeRandomOption,
+} = ServerSettings.fields;
 const ListSettings = Schema.Struct({
   hideTaggedThreads,
   hiddenThreadTags,
   threadGroupsEnabled,
   snoozePresets,
+  snoozeRandomOption,
 });
 type ListSettings = typeof ListSettings.Type;
 const decodeListSettings = Schema.decodeUnknownSync(ListSettings);
@@ -132,8 +138,13 @@ export function readHomeShells(
   const shells = new Map<EnvironmentId, HomeShell | null>(withoutShell.map((id) => [id, null]));
   for (const { environmentId, payload, listSettings, configDigest } of rows) {
     try {
-      const [hideTaggedThreads, hiddenThreadTags, threadGroupsEnabled, snoozePresets] =
-        JSON.parse(listSettings);
+      const [
+        hideTaggedThreads,
+        hiddenThreadTags,
+        threadGroupsEnabled,
+        snoozePresets,
+        snoozeRandomOption,
+      ] = JSON.parse(listSettings);
       shells.set(environmentId, {
         snapshot: readHomeShell(payload),
         settings: decodeListSettings({
@@ -141,6 +152,7 @@ export function readHomeShells(
           hiddenThreadTags: hiddenThreadTags ?? undefined,
           threadGroupsEnabled: threadGroupsEnabled ?? undefined,
           snoozePresets: snoozePresets ?? undefined,
+          snoozeRandomOption: snoozeRandomOption ?? undefined,
         }),
         configDigest: isServerConfigDigest(configDigest) ? configDigest : null,
       });

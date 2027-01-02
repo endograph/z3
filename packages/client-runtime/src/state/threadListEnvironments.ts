@@ -1,3 +1,4 @@
+import type { SnoozeMenuSettings } from "./threadSettled.ts";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
 import {
@@ -30,7 +31,7 @@ interface ListEnvironment {
   readonly providers: ReadonlyArray<ThreadListProvider>;
   readonly machineKind: EnvironmentMachineKind;
   readonly threadAutoSettleOptOut: boolean;
-  readonly snoozePresets: ServerConfig["settings"]["snoozePresets"];
+  readonly snoozePresets: SnoozeMenuSettings;
 }
 
 function sameProviders(
@@ -55,8 +56,8 @@ function sameProviders(
 }
 
 function sameSnoozePresets(
-  left: ListEnvironment["snoozePresets"],
-  right: ListEnvironment["snoozePresets"],
+  left: ServerConfig["settings"]["snoozePresets"],
+  right: ServerConfig["settings"]["snoozePresets"],
 ) {
   if (left === right) return true;
   if (left === undefined || right === undefined || left.length !== right.length) return false;
@@ -109,9 +110,14 @@ function selectEnvironment(
   const machineKind = resolveEnvironmentMachineKind(config);
   const threadAutoSettleOptOut = config.environment.capabilities.threadAutoSettleOptOut === true;
   const snoozePresets =
-    prior !== undefined && sameSnoozePresets(prior.snoozePresets, config.settings.snoozePresets)
+    prior !== undefined &&
+    prior.config.settings.snoozeRandomOption === config.settings.snoozeRandomOption &&
+    sameSnoozePresets(prior.config.settings.snoozePresets, config.settings.snoozePresets)
       ? prior.snoozePresets
-      : config.settings.snoozePresets;
+      : {
+          presets: config.settings.snoozePresets,
+          random: config.settings.snoozeRandomOption === true,
+        };
   return {
     config,
     isConnected,

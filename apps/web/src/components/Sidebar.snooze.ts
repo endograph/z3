@@ -3,6 +3,7 @@ import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { mSource, msg } from "gt-react";
 import {
   pickSnoozePreset as pickSharedSnoozePreset,
+  RANDOM_SNOOZE_ID,
   resolveSnoozePresets as resolveSharedSnoozePresets,
   snoozeWakeLabel,
   type SnoozePreset,
@@ -52,13 +53,39 @@ export function pickSnoozePreset(
   return picked;
 }
 
+/**
+ * A random wake between the environment's snooze options, for the Snooze at Random shortcut. It
+ * works whether or not Random is shown in the menus.
+ */
+export function pickRandomSnoozePreset(
+  timestampFormat: TimestampFormat,
+  environmentId: EnvironmentId,
+  resolve: MessageResolver = mSource,
+): SnoozePreset | undefined {
+  const now = new Date();
+  const options = snoozeOptions(timestampFormat, environmentId);
+  const picked = pickSharedSnoozePreset({
+    shown: resolveSharedSnoozePresets(now, options, resolve),
+    id: RANDOM_SNOOZE_ID,
+    now,
+    ...options,
+    resolve,
+  });
+  if (!picked) {
+    toastManager.add({
+      type: "warning",
+      title: resolve(msg("Could not snooze thread")),
+      description: resolve(msg("Snoozing at random needs two snooze options to pick between.")),
+    });
+  }
+  return picked;
+}
+
 function snoozeOptions(timestampFormat: TimestampFormat, environmentId: EnvironmentId) {
   const locale = getFormattingLocale();
-  const presets = appAtomRegistry.get(
-    serverEnvironment.settingsValueAtom(environmentId),
-  )?.snoozePresets;
+  const settings = appAtomRegistry.get(serverEnvironment.settingsValueAtom(environmentId));
   return {
-    ...(presets ? { presets } : {}),
+    ...(settings ? { presets: settings.snoozePresets, random: settings.snoozeRandomOption } : {}),
     formatTime: (date: Date) => formatShortTimestamp(date.toISOString(), timestampFormat, locale),
     locale,
   };
