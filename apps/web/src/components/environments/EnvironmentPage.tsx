@@ -14,6 +14,7 @@ import {
   SquarePenIcon,
   UnplugIcon,
   UserIcon,
+  UserPlusIcon,
   UsersIcon,
 } from "lucide-react";
 import { useState } from "react";
@@ -33,6 +34,7 @@ import { useEnvironmentScope } from "~/state/session";
 import { useEnvironmentShellHasSnapshot } from "~/state/shell";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { MemberLinkSettings } from "../multiplayer/MemberLinkControls";
+import { shareCommonsDialog } from "../multiplayer/shareCommonsDialogState";
 import { SharedEnvironmentNote } from "../multiplayer/SharedEnvironmentNote";
 import { PageEmptyState } from "../PageEmptyState";
 import { PullRequestCompactFilterMenu } from "../pullRequest/PullRequestCompactFilterMenu";
@@ -238,7 +240,18 @@ export function EnvironmentPage({
           </WorkspaceBreadcrumb>
           {availability === undefined ? null : <EnvironmentStatus availability={availability} />}
           {availability === "online" && hasSnapshot && !isInvited ? (
-            <div className="ms-auto">
+            <div className="ms-auto flex items-center gap-2">
+              {state === null ? null : (
+                <Button
+                  size="xs"
+                  variant="outline"
+                  aria-haspopup="dialog"
+                  onClick={() => shareCommonsDialog.open(environmentId)}
+                >
+                  <UserPlusIcon aria-hidden />
+                  {gt({ context: "verb, lets people into a commons" })`Share`}
+                </Button>
+              )}
               <NewThreadHereButton environmentId={environmentId} />
             </div>
           ) : null}

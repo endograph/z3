@@ -11,6 +11,8 @@ import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime
 import type { ThreadPendingApproval } from "@t3tools/client-runtime/state/thread-requests";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { skillReloadRefresh } from "@t3tools/client-runtime/providerSkills";
+import { composerSharingLabel } from "@t3tools/client-runtime/state/thread-access";
+import { useThreadPeople } from "../../state/threadSharing";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { saveMobilePreferences } from "../../state/preferences";
@@ -26,7 +28,10 @@ import {
 } from "@t3tools/contracts/chatAttachment";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { UsageLimitsReport } from "@t3tools/contracts/providerUsageLimits";
-import type { ServerConfig as T3ServerConfig } from "@t3tools/contracts/server";
+import {
+  resolveEnvironmentMachineKind,
+  type ServerConfig as T3ServerConfig,
+} from "@t3tools/contracts/server";
 import {
   collectProviderUsageLimits,
   hasProviderUsageLimits,
@@ -42,11 +47,12 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useMemo,
   useRef,
   useState,
   type RefObject,
 } from "react";
-import { Keyboard, Platform, View } from "react-native";
+import { Keyboard, Platform, Pressable, View } from "react-native";
 import { composerImageGallery } from "../../lib/composerImageGallery";
 import { filePreviewGallery } from "../../lib/filePreviewGallery";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
@@ -110,6 +116,7 @@ import {
   COMPOSER_BOTTOM_GUTTER,
   COMPOSER_TRANSITION_DURATION_MS,
   ComposerSurface,
+  EXPANDED_EDITOR_INSET,
   INLINE_EDITOR_MIN_WIDTH,
   useComposerChrome,
   useCompactComposerEditor,
@@ -148,6 +155,11 @@ import { useSubmitAfterNativeImages } from "./useSubmitAfterNativeImages";
 import { ComposerCommandPopover } from "./ComposerCommandPopover";
 import { ComposerPopoverAnchor } from "./ComposerPopoverAnchor";
 import { ComposerQueuedEditAttachments } from "./ComposerQueuedEdit";
+import {
+  ComposerThreadPlace,
+  THREAD_PLACE_RESERVE,
+  THREAD_PLACE_SIZE,
+} from "./ComposerThreadPlace";
 import { watchShownPage } from "./threadForkNavigation";
 import { useComposerCommandMenu } from "./use-composer-command-menu";
 import type { ComposerEnvironmentCandidate } from "@t3tools/client-runtime/composerThreadItems";
@@ -266,6 +278,7 @@ function SendActionButton(props: {
   readonly size?: "regular" | "large";
   readonly accessibilityLabel: string;
   readonly presentation: ComposerSendPresentation;
+  readonly sharingLabel: string | null;
   readonly disabled: boolean;
   readonly onSend: (followUp?: ActiveTurnComposerAction) => void;
 }) {
@@ -274,6 +287,7 @@ function SendActionButton(props: {
   const m = useMessages();
   const button = (
     <ComposerActionButton
+      sharingLabel={props.sharingLabel}
       accessibilityLabel={props.accessibilityLabel}
       size={props.size}
       icon={presentation.icon}
@@ -715,6 +729,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       replacedSuggestion.rowWidth === compactRowWidth
       ? replacedSuggestion.height
       : 0,
+    THREAD_PLACE_RESERVE,
   );
   useAnimatedReaction(
     () => compactEditor.rowHeight.get(),
@@ -1020,6 +1035,43 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       />
     ) : null;
 
+  const errorAboveText = showsCommandMenu ? dictationError : null;
+  const attachmentsAboveText = showAttachmentStrip ? editingAttachments : null;
+  const hasContentAboveText =
+    errorAboveText !== null || attachmentsAboveText !== null || attachmentBlockReason !== null;
+  const threadRef = useMemo(
+    () => ({ environmentId: props.environmentId, threadId: props.selectedThread.id }),
+    [props.environmentId, props.selectedThread.id],
+  );
+  const { commons, people } = useThreadPeople(threadRef, props.isDraft);
+  const sharingLabel = composerSharingLabel(
+    commons !== null || people.length > 0,
+    props.isDraft === true,
+    messages,
+  );
+  const threadPlace = (
+    <ComposerThreadPlace
+      environmentLabel={props.environmentLabel}
+      machineKind={resolveEnvironmentMachineKind(props.serverConfig)}
+    />
+  );
+  // A press focuses the draft, as it does anywhere else in the text area.
+  const textAreaCorner = (icon: ReactNode) => (
+    <Pressable
+      accessible={false}
+      onPress={() => inputRef.current?.focus()}
+      className="absolute bottom-0 top-0"
+      style={{
+        end: 0,
+        width: THREAD_PLACE_RESERVE,
+        paddingStart: 6,
+        paddingTop: compactEditor.firstLineCenter - THREAD_PLACE_SIZE / 2,
+      }}
+    >
+      {icon}
+    </Pressable>
+  );
+
   return (
     <Animated.View
       onLayout={(event) => props.onHeightChange?.(event.nativeEvent.layout.height)}
@@ -1144,24 +1196,26 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
             paddingVertical: surfacePaddingVertical,
           }}
         >
-          {showsCommandMenu ? dictationError : null}
-          {showAttachmentStrip ? editingAttachments : null}
-          {attachmentBlockReason !== null ? (
-            <View className="flex-row items-center gap-1.5 px-4 py-1.5">
-              <SymbolView
-                name="exclamationmark.triangle"
-                size={13}
-                tintColorClassName="accent-warning-foreground"
-                type="monochrome"
-              />
-              <Text
-                accessibilityRole="alert"
-                className="min-w-0 flex-1 text-xs text-warning-foreground"
-              >
-                {attachmentBlockReason}
-              </Text>
-            </View>
-          ) : null}
+          <View style={{ paddingEnd: THREAD_PLACE_RESERVE }}>
+            {errorAboveText}
+            {attachmentsAboveText}
+            {attachmentBlockReason !== null ? (
+              <View className="flex-row items-center gap-1.5 px-4 py-1.5">
+                <SymbolView
+                  name="exclamationmark.triangle"
+                  size={13}
+                  tintColorClassName="accent-warning-foreground"
+                  type="monochrome"
+                />
+                <Text
+                  accessibilityRole="alert"
+                  className="min-w-0 flex-1 text-xs text-warning-foreground"
+                >
+                  {attachmentBlockReason}
+                </Text>
+              </View>
+            ) : null}
+          </View>
           <View
             onLayout={(event) => {
               compactEditor.onRowLayout(event);
@@ -1379,6 +1433,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     color: foregroundColor,
                   }}
                 />
+                {/* On one row the composer's corner is Send's, so the icon ends the text. */}
+                {textAreaCorner(hasContentAboveText ? null : threadPlace)}
               </Animated.View>
               {!showAttachmentStrip && stripAttachments.length > 0 ? (
                 <View className="h-[44px] shrink-0 flex-row items-center gap-1 pl-1">
@@ -1447,6 +1503,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   />
                 ) : (
                   <SendActionButton
+                    sharingLabel={sharingLabel}
                     size={usesLargeControls ? "large" : "regular"}
                     accessibilityLabel={sendBlockedReason ?? sendLabel}
                     presentation={sendPresentation}
@@ -1457,6 +1514,19 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
               </View>
             </View>
           </View>
+          {hasContentAboveText ? (
+            <View
+              className="absolute"
+              style={{
+                top: surfacePaddingVertical,
+                end: EXPANDED_EDITOR_INSET,
+                width: THREAD_PLACE_RESERVE,
+                height: 2 * compactEditor.firstLineCenter,
+              }}
+            >
+              {textAreaCorner(threadPlace)}
+            </View>
+          ) : null}
         </ComposerSurface>
 
         {props.connectionState === "connected" && operateDenied ? (
