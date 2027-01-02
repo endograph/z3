@@ -3460,8 +3460,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     {
                       id: "bot:toggle" as const,
                       label: allSelectedBots
-                        ? gt`Unmark as bot (${{ count }})`
-                        : gt`Mark as bot (${{ count }})`,
+                        ? gt`Stop being bots (${{ count }})`
+                        : gt`Make bots (${{ count }})`,
                     },
                   ]
                 : []),

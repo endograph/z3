@@ -1,5 +1,5 @@
 /**
- * foxnet first-class bots: mobile row menu's "Mark as bot" / "Unmark as bot" action, written via
+ * foxnet first-class bots: mobile row menu's "Make bot" / "Stop being bot" action, written via
  * `thread.tag.set` (`bot` tag, clearing legacy `group:bots`).
  */
 import { useAtomValue } from "@effect/atom-react";
@@ -29,8 +29,8 @@ export function useBotMenu(
     if (!enabled) return [];
     return [
       buildBotToggleMenuAction(isBot, {
-        mark: gt`Mark as bot`,
-        unmark: gt`Unmark as bot`,
+        mark: gt`Make bot`,
+        unmark: gt`Stop being bot`,
       }),
     ];
   }, [enabled, gt, isBot]);

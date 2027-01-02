@@ -1,5 +1,5 @@
 /**
- * Pure menu builder/parser for the mobile row context menu's "Mark as bot" / "Unmark as bot"
+ * Pure menu builder/parser for the mobile row context menu's "Make bot" / "Stop being bot"
  * action (no React Native imports, so unit tests can run it directly).
  */
 import type { MenuAction } from "@react-native-menu/menu";

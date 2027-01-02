@@ -32,7 +32,7 @@ export function botActions(
       : [
           {
             id: "bot:toggle" as const,
-            label: isBot ? resolve(msg("Unmark as bot")) : resolve(msg("Mark as bot")),
+            label: isBot ? resolve(msg("Stop being bot")) : resolve(msg("Make bot")),
           },
         ]),
     ...(place && !(place.first && place.last)

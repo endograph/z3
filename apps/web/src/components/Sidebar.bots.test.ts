@@ -154,7 +154,7 @@ describe("sidebarBots", () => {
     expect(expanded.quietThreads).toEqual([]);
   });
 
-  it("exposes only Mark/Unmark as bot in thread action menus (no custom group items)", () => {
+  it("exposes only Mark/Stop being bot in thread action menus (no custom group items)", () => {
     const baseState = {
       canOperate: true,
       branch: null,
@@ -177,11 +177,11 @@ describe("sidebarBots", () => {
       snoozePresets: [],
     };
     const nonBotItems = buildThreadActionMenuItems({ ...baseState, isBot: false });
-    expect(nonBotItems.find((item) => item.id === "bot:toggle")?.label).toBe("Mark as bot");
+    expect(nonBotItems.find((item) => item.id === "bot:toggle")?.label).toBe("Make bot");
     expect(nonBotItems.some((item) => String(item.id).startsWith("group"))).toBe(false);
 
     const botItems = buildThreadActionMenuItems({ ...baseState, isBot: true });
-    expect(botItems.find((item) => item.id === "bot:toggle")?.label).toBe("Unmark as bot");
+    expect(botItems.find((item) => item.id === "bot:toggle")?.label).toBe("Stop being bot");
     expect(threadActionRequiresOperate("bot:toggle")).toBe(false);
 
     const firstBot = buildSidebarThreadMenuItems({
