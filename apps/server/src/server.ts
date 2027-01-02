@@ -56,6 +56,7 @@ import {
 } from "./httpResponseErrorGuard.ts";
 import { claimLoopback, needsLoopbackClaim } from "./loopbackClaim.ts";
 import * as Ws from "./ws.ts";
+import * as AgentLaunch from "./process/agentLaunch.ts";
 import * as AgentScopeLive from "./process/agentScope.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as AsarSafeFileSystem from "./AsarSafeFileSystem.ts";
@@ -1584,7 +1585,7 @@ export const layerApplication = Layer.unwrap(
       Layer.provide(layerApplicationObservability),
       Layer.provideMerge(FetchHttpClient.layer),
       Layer.provide(VcsProcess.layer),
-      Layer.provideMerge(AgentScopeLive.layer),
+      Layer.provideMerge(AgentLaunch.layer.pipe(Layer.provideMerge(AgentScopeLive.layer))),
       Layer.provideMerge(layerPlatformServices),
       Layer.provideMerge(FeatureFlags.layer),
     );

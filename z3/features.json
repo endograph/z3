@@ -10,6 +10,7 @@
     "tab-reselect": "Tap Threads again to scroll to the top on the phone.",
     "swipe-snooze": "Swipe right for the first snooze option on the phone and undo it from the notice.",
     "commons": "Several people share one environment, each with their own threads and agents, and read each other's threads. Only in an environment first started with t3 serve --commons. Includes invitation links, the join screens and People. See docs/user/share-with-people.md. Telemetry stays off across commands and restarts.",
-    "member-links": "Link a personal computer to a commons and let a trusted link enroll other devices for the same member."
+    "member-links": "Link a personal computer to a commons and let a trusted link enroll other devices for the same member.",
+    "agent-launcher": "Let the owner of a commons run agents and terminals through a custom launcher."
   }
 }
