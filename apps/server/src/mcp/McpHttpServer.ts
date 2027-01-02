@@ -113,6 +113,8 @@ import * as SharingHandlers from "./toolkits/sharing/handlers.ts";
 import { SharingToolkit } from "./toolkits/sharing/tools.ts";
 import * as GitBridgeHandlers from "./toolkits/gitBridge/handlers.ts";
 import { GitBridgeToolkit } from "./toolkits/gitBridge/tools.ts";
+import * as ModelUpgradeHandlers from "./toolkits/modelUpgrade/handlers.ts";
+import { ModelUpgradeToolkit } from "./toolkits/modelUpgrade/tools.ts";
 import * as FollowHandlers from "./toolkits/follow/handlers.ts";
 import { FollowToolkit } from "./toolkits/follow/tools.ts";
 import * as ThemeHandlers from "./toolkits/theme/handlers.ts";
@@ -2019,6 +2021,11 @@ export const layerMcpTransport = <RA, RE, RR>(registrations: Layer.Layer<RA, RE,
     registrations: Layer.merge(registrations, layerProgressHeartbeat),
   }).pipe(Layer.provide(layerMcpAuthMiddleware));
 
+export const layerModelUpgradeToolkit = servedToolkitRegistration(
+  ModelUpgradeToolkit,
+  ModelUpgradeHandlers.layer,
+);
+
 /** Every tool the T3 MCP server advertises. AgentContextBudget.test.ts measures this set. */
 export const layerTools = Layer.mergeAll(
   layerPreviewToolkit,
@@ -2032,6 +2039,7 @@ export const layerTools = Layer.mergeAll(
   layerSharingToolkit,
   layerFollowToolkit,
   servedToolkitRegistration(GitBridgeToolkit, GitBridgeHandlers.layer),
+  layerModelUpgradeToolkit,
   layerThemeToolkit,
   layerHomeWidgetToolkit,
   layerPreviewControlsRegistration,

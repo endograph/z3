@@ -284,7 +284,7 @@ export const layer = Layer.effect(
       Stream.unwrap(
         Effect.gen(function* () {
           const live = yield* PubSub.subscribe(store.changes);
-          const syncWatches =
+          const syncsOwn =
             caller.memberId !== MultiplayerStore.NOBODY &&
             caller.scopes.includes(AuthOrchestrationOperateScope);
           const snapshot = Effect.gen(function* () {
@@ -292,7 +292,12 @@ export const layer = Layer.effect(
               type: "snapshot",
               people: yield* peopleFor(caller),
               threads: store.allThreads(),
-              ...(syncWatches ? { watches: yield* store.watches(caller.memberId) } : {}),
+              ...(syncsOwn
+                ? {
+                    watches: yield* store.watches(caller.memberId),
+                    modelUpgrades: yield* store.modelUpgrades(caller.memberId),
+                  }
+                : {}),
             } satisfies MultiplayerEvent;
           });
           const people = Effect.map(peopleFor(caller), (value): MultiplayerEvent => ({
@@ -308,7 +313,8 @@ export const layer = Layer.effect(
           const changes = Stream.fromSubscription(live).pipe(
             Stream.filter(
               (change) =>
-                change.type !== "watch" || (syncWatches && change.memberId === caller.memberId),
+                (change.type !== "watch" && change.type !== "modelUpgrade") ||
+                (syncsOwn && change.memberId === caller.memberId),
             ),
             Stream.flatMap((change) => {
               // Who was invited also says which of them are members.
@@ -317,6 +323,14 @@ export const layer = Layer.effect(
               }
               if (change.type === "thread") return Stream.succeed<MultiplayerEvent>(change);
               if (change.type === "access") return Stream.fromEffect(access);
+              if (change.type === "modelUpgrade") {
+                return Stream.fromEffect(
+                  Effect.map(store.modelUpgrades(caller.memberId), (answers): MultiplayerEvent => ({
+                    type: "modelUpgrades",
+                    answers,
+                  })),
+                );
+              }
               return Stream.fromEffect(watchEvent(caller.memberId, change.threadId));
             }),
           );
@@ -790,6 +804,9 @@ export const layer = Layer.effect(
           }
           case "thread.watch":
             yield* store.changeWatch(me, action);
+            return {};
+          case "modelUpgrade.answer":
+            yield* store.answerModelUpgrade(me, action);
             return {};
           case "thread.join": {
             if (!store.isShared()) return { threadId: action.threadId };

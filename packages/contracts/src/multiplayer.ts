@@ -263,6 +263,13 @@ export const ThreadWatchAction = Schema.Struct({
 });
 export type ThreadWatchAction = typeof ThreadWatchAction.Type;
 
+/** What a person said when asked to move to a new version of a model: once, for all their devices. */
+export const ModelUpgradeAnswer = Schema.Struct({
+  model: TrimmedNonEmptyString.check(Schema.isMaxLength(120)),
+  accepted: Schema.Boolean,
+});
+export type ModelUpgradeAnswer = typeof ModelUpgradeAnswer.Type;
+
 /**
  * One way into a single thread for someone who is no member: a person who signs in with the email
  * the owner gave, or a link that lets in the first browser to open it.
@@ -300,11 +307,18 @@ export const MultiplayerEvent = ForwardCompatibleUnion(
       threads: Schema.Array(MemberThread),
       /** Only this session's member. Absent on servers without watch sync. */
       watches: Schema.optionalKey(Schema.Array(ThreadWatch)),
+      /** Only this session's member. Absent on servers that keep none. */
+      modelUpgrades: Schema.optionalKey(Schema.Array(ModelUpgradeAnswer)),
     }),
     Schema.Struct({
       type: Schema.Literal("watch"),
       threadId: ThreadId,
       seen: Schema.NullOr(NonNegativeInt),
+    }),
+    /** The whole list of this session's member, after every change. */
+    Schema.Struct({
+      type: Schema.Literal("modelUpgrades"),
+      answers: Schema.Array(ModelUpgradeAnswer),
     }),
     Schema.Struct({ type: Schema.Literal("people"), people: People }),
     Schema.Struct({ type: Schema.Literal("thread"), thread: MemberThread }),
@@ -339,6 +353,11 @@ export const THREAD_ACCESS_ACTIONS = [
 
 export const MultiplayerAction = Schema.Union([
   ThreadWatchAction,
+  /** An earlier yes stays a yes. */
+  Schema.Struct({
+    type: Schema.Literal("modelUpgrade.answer"),
+    ...ModelUpgradeAnswer.fields,
+  }),
   /** What the owner is called here. */
   Schema.Struct({ type: Schema.Literal("name.set"), name: MemberName }),
   Schema.Struct({ type: Schema.Literal("instructions.set"), text: EnvironmentInstructions }),
