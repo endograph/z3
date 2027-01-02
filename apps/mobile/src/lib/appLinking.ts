@@ -3,6 +3,7 @@ import { DEFAULT_HOSTED_APP_URL } from "@t3tools/shared/connectAuth";
 
 /** The URL prefixes of app links, besides the one this build's own scheme gives. */
 export const APP_LINK_PREFIXES = [
+  "z3://",
   "t3code://",
   "t3code-dev://",
   "t3code-preview://",
@@ -24,7 +25,7 @@ export function shouldHandleAppLink(url: string, cloudConfigured: boolean): bool
   return (
     !route.includes("://expo-development-client") &&
     !route.includes("://expo-sharing") &&
-    !/^t3code(-dev|-preview)?:\/*$/.test(url) &&
+    !/^(?:z3|t3code(?:-dev|-preview)?):\/*$/.test(url) &&
     (cloudConfigured || !CLOUD_ONLY_LINK_PATH.test(route))
   );
 }

@@ -1,5 +1,6 @@
 // Stores agent feedback reports and shows the cards of requested ones. A card is answered from
 // what it recorded, so it stays answerable after its turn ends and after a restart.
+import { hasFeature } from "@t3tools/shared/distribution";
 import {
   type AgentFeedbackAnswerInput,
   type AgentFeedbackPreview,
@@ -97,7 +98,7 @@ export const allowedBy = (
   userRequested: boolean,
   source: FeedbackSource,
 ): Effect.Effect<void, FeedbackOffError | FeedbackNotRequestedError> =>
-  mode === "off"
+  mode === "off" || !hasFeature("feedback")
     ? Effect.fail(new FeedbackOffError({}))
     : mode === "on-request" && !userRequested
       ? Effect.fail(new FeedbackNotRequestedError({ source }))
