@@ -1,3 +1,4 @@
+import { distribution } from "@t3tools/shared/distribution";
 import {
   ServerNpmReleaseError,
   ServerNpmReleaseInput,
@@ -78,6 +79,7 @@ export const make = Effect.fn("NpmRelease.make")(function* () {
   const npmPermits = yield* Semaphore.make(2);
   const cache = yield* Cache.makeWith(
     Effect.fn("NpmRelease.lookup")(function* (spec: string) {
+      if (distribution) return null;
       // Without npm there is no configured registry to honor, so use the public one.
       const npmPath = yield* resolveCommandPath("npm");
       if (npmPath === null) return yield* lookupPublic(spec);

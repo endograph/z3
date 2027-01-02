@@ -30,6 +30,7 @@ import { keepsCopy, renameCopy, renameSource } from "./rename.mjs";
 const REPO = NodePath.resolve(NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)), "../..");
 const DISTRIBUTION = "packages/shared/src/distribution.ts";
 const APPS = {
+  standalone: ["apps/web", "apps/server"],
   installer: ["apps/web", "apps/desktop", "apps/server", "scripts/build-desktop-artifact.ts"],
   web: ["apps/web"],
   desktop: ["apps/web"],
@@ -269,7 +270,7 @@ function favicon(images) {
   return Buffer.concat([head, ...Object.values(images)]);
 }
 
-function writeWebIcons(tree) {
+async function writeWebIcons(tree) {
   tree.write(
     "assets/prod/t3-code-for-github.png",
     NodeFS.readFileSync(NodePath.join(tree.root, "assets/prod/t3-black-web-apple-touch-180.png")),
@@ -293,7 +294,15 @@ function writeWebIcons(tree) {
     '<link rel="icon" href="/favicon.ico" sizes="48x48" />',
     `<link rel="icon" href="/favicon.ico?v=${revision.slice(0, 8)}" sizes="16x16 32x32 48x48" />`,
   );
-  for (const [name, size] of Object.entries(TILE_SIZES)) icons[name] = tile(size);
+  // Linux release builders have the workspace image tools but no macOS sips.
+  const sharp = NodeFS.existsSync("/usr/bin/sips")
+    ? undefined
+    : NodeModule.createRequire(NodePath.join(tree.root, "scripts/package.json"))("sharp");
+  for (const [name, size] of Object.entries(TILE_SIZES)) {
+    icons[name] = sharp
+      ? await sharp(NodePath.join(REPO, TILE)).resize(size, size).png().toBuffer()
+      : tile(size);
+  }
   for (const [name, prod] of Object.entries(PROD_ICONS)) {
     for (const file of [
       `apps/web/public/${name}`,
@@ -342,7 +351,11 @@ function prepareInstaller(tree) {
 const isBranded = (root) =>
   !NodeFS.readFileSync(NodePath.join(root, DISTRIBUTION), "utf8").includes("= null as Dist");
 
-export async function brand(root, target, { version, upstreamVersion = version, journal } = {}) {
+export async function brand(
+  root,
+  target,
+  { version, upstreamVersion = version, serverPublicKey, serverInstaller, journal } = {},
+) {
   if (!Object.hasOwn(APPS, target)) throw new Error(`No Z3 build is called ${target}`);
   if (isBranded(root)) throw new Error(`${root} is already ${NAME}`);
   const tree = openTree(root, journal);
@@ -379,7 +392,7 @@ export async function brand(root, target, { version, upstreamVersion = version, 
     tree,
     files.filter((file) => CATALOG.test(file)),
   );
-  if (folders.includes("apps/web")) writeWebIcons(tree);
+  if (folders.includes("apps/web")) await writeWebIcons(tree);
 
   // Written last, so the notice keeps T3 Code's name.
   const distribution = {
@@ -393,6 +406,8 @@ export async function brand(root, target, { version, upstreamVersion = version, 
     profileFolder: "z3",
     notice: NOTICE,
     stores: STORES,
+    ...(serverPublicKey ? { serverPublicKey } : {}),
+    ...(serverInstaller ? { serverInstaller } : {}),
     features: FEATURES[target],
   };
   replaceOnce(
@@ -452,7 +467,7 @@ if (
   const [target, folder] = positionals;
   if (!folder) {
     console.error(`usage:
-  brand.mjs <installer|web|desktop|server|mobile> <tree> [--version V] [--journal DIR]
+  brand.mjs <installer|standalone|web|desktop|server|mobile> <tree> [--version V] [--journal DIR]
   brand.mjs restore <tree> --journal DIR   undo a run that kept a journal
   brand.mjs mobile <tree> --commit         for a git checkout: detach it and commit there
 "desktop" is the client of the app beside T3 Code; z3/desktop does the rest of that app.`);
