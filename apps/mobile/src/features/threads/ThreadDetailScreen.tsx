@@ -191,6 +191,7 @@ import { editPendingThreadMessage } from "../../state/edit-pending-thread-messag
 import { environmentCatalog } from "../../connection/catalog";
 import { useThreadDevicePreviewCount } from "../../state/device";
 import { ThreadBrowserFloat } from "../browser/ThreadBrowserFloat";
+import { useOtherPersonsThread } from "../multiplayer/useMultiplayer";
 import { previewEnvironment, useThreadServerBrowserTabCount } from "../../state/preview";
 import { useHtmlRenderTheme } from "./HtmlRenderWebView";
 import type { QueuedThreadMessage } from "../../state/thread-outbox-model";
@@ -684,6 +685,7 @@ function ThreadDetailBody(
   const openInspector = useOpenThreadInspector();
   const { session: voiceInputSession, pendingSendOwnerKey } = useGlobalVoiceInput();
   const reportedModelSelection = useThreadReportedModelSelection(props.selectedThreadDetailRef);
+  const otherPerson = useOtherPersonsThread(props.selectedThreadDetailRef);
   const deviceSupportEnabled =
     !props.draftMode && props.serverConfig?.settings.enableDeviceSupport === true;
   const devicePreviewCount = useThreadDevicePreviewCount({
@@ -787,6 +789,8 @@ function ThreadDetailBody(
   const defaultComposerEditorRef = useRef<ComposerEditorHandle>(null);
   const composerEditorRef = props.draftMode?.editorRef ?? defaultComposerEditorRef;
   const isProviderSubagent = isProviderNativeSubagentThread(props.selectedThread.source);
+  const readOnly = otherPerson !== null;
+  const hasNoComposer = isProviderSubagent || readOnly;
   const runningCaptain = useAtomValue(
     props.selectedThreadDetailRef === null
       ? NO_RUNNING_CAPTAIN_ATOM
@@ -1358,7 +1362,7 @@ function ThreadDetailBody(
   const composerOverlapHeight =
     composerHeight ??
     COMPOSER_COLLAPSED_CHROME +
-      (!isProviderSubagent && (deviceType === "pad" || hasSidebarTabBar) ? 14 : 0) +
+      (!hasNoComposer && (deviceType === "pad" || hasSidebarTabBar) ? 14 : 0) +
       composerBottomInset;
   // The last collapse toggle; it only applies to the request it was made on.
   const [userInputToggle, setUserInputToggle] = useState<{
@@ -1839,7 +1843,7 @@ function ThreadDetailBody(
 
   const canCiteInThread =
     props.composerDraftKey !== null &&
-    !isProviderSubagent &&
+    !hasNoComposer &&
     !composerSlotHidden &&
     !props.draftMode?.interactionLocked;
   const canCiteAssistantText =
@@ -1983,10 +1987,10 @@ function ThreadDetailBody(
       !props.worktreeSetup,
     queuedMessages: props.queuedMessages,
     dispatchingMessageId: props.dispatchingMessageId,
-    // A native subagent has no composer to edit a pending message in;
+    // A read-only thread has no composer to edit a pending message in;
     // Cancel on the edit banner would discard it.
     onEditPendingMessage:
-      isProviderSubagent || pendingMessageEditBlocked ? null : handleEditPendingMessage,
+      hasNoComposer || pendingMessageEditBlocked ? null : handleEditPendingMessage,
     contentPresentation: props.contentPresentation,
     syncing: props.syncing,
     threadTitle: props.selectedThread.title,
@@ -2008,6 +2012,7 @@ function ThreadDetailBody(
       : estimatedOverlayHeight +
         (showFloatingStatus ? FLOATING_WORKING_CONTROL_COVERAGE : FEED_END_GAP),
     contentMaxWidth,
+    hasNoComposer,
     historyControls: props.historyControls,
     contentSideInsets: deriveContentSideInsets(nativeMetrics),
     layoutVariant,
@@ -2019,7 +2024,7 @@ function ThreadDetailBody(
     onCiteAssistantText: canCiteAssistantText ? handleCiteAssistantText : undefined,
     onAttachPreviewFile:
       props.canOperateThread &&
-      !isProviderSubagent &&
+      !hasNoComposer &&
       !composerSlotHidden &&
       !props.isSavingQueuedEdit &&
       props.composerDraftKey !== null
@@ -2406,7 +2411,7 @@ function ThreadDetailBody(
                 </View>
 
                 <View style={composerSlotHidden ? { display: "none" } : undefined}>
-                  {isProviderSubagent ? (
+                  {readOnly ? null : isProviderSubagent ? (
                     <View
                       className="self-center px-3 pt-1.5"
                       style={{

@@ -7,9 +7,11 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import { DEFAULT_SIGNAL_EXPORT } from "@t3tools/shared/observability";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as OtelEnvironment from "@t3tools/shared/otelEnvironment";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -19,6 +21,7 @@ import {
   RELAY_URL_SECRET,
 } from "../cloud/config.ts";
 import * as ServerConfig from "../config.ts";
+import { recordShared } from "../multiplayer/MultiplayerStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ServerEnvironment from "./ServerEnvironment.ts";
 
@@ -191,6 +194,23 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
         Effect.provideService(HostProcess.LinuxLibc, "libc" in host ? host.libc : "gnu"),
       );
       expect(descriptor.capabilities.voiceTranscription).toBe(host.supported);
+    }),
+  );
+  it.effect("says publicly that it is a commons, which its links rely on to wait", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const baseDir = yield* fileSystem.makeTempDirectoryScoped();
+      const { stateDir, dbPath } = yield* makeServerConfig(baseDir);
+      const describe = Effect.gen(function* () {
+        return yield* (yield* ServerEnvironment.ServerEnvironment).getDescriptor;
+      }).pipe(Effect.provide(layerServerEnvironment(baseDir)));
+      expect((yield* describe).commons).toBeUndefined();
+
+      yield* fileSystem.makeDirectory(stateDir, { recursive: true });
+      yield* Effect.flatMap(SqlClient.SqlClient, recordShared).pipe(
+        Effect.provide(NodeSqliteClient.layer({ filename: dbPath })),
+      );
+      expect((yield* describe).commons).toBe(true);
     }),
   );
   it.effect.each([

@@ -154,6 +154,8 @@ export interface ThreadActionMenuState {
     readonly titleRegeneration: boolean;
   };
   readonly snoozePresets: ReadonlyArray<SnoozePreset>;
+  /** Someone else's thread: it can be read, copied and followed, and only its person changes it. */
+  readonly isSomeoneElses?: boolean;
   /** Guest links need their own grant, so the caller checks it instead of `canOperate`. */
   readonly canShareWithGuest?: boolean;
   /** The thread's machine offers links, this client may move threads, and no move is under way. */
@@ -638,6 +640,15 @@ export function buildSidebarThreadMenuItems(
   return state.canOperate ? items : lockForReadOnly(items, state.canTriage === true);
 }
 
+const READER_ACTIONS: ReadonlySet<ThreadActionMenuId> = new Set([
+  "find",
+  "popout",
+  "new-thread-on-branch",
+  "copy-thread",
+  "copy",
+  "project-settings",
+]);
+
 export function buildThreadActionMenuItems(
   state: ThreadActionMenuState,
   resolve: MessageResolver = mSource,
@@ -826,7 +837,7 @@ export function buildThreadActionMenuItems(
     },
   ];
   const items = withShortcutDetails(
-    menuItems,
+    state.isSomeoneElses ? menuItems.filter(({ id }) => READER_ACTIONS.has(id)) : menuItems,
     state.shortcutLabel,
     state.canToggleUnread !== false,
   );

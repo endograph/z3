@@ -332,9 +332,14 @@ export const make = Effect.gen(function* () {
         return true;
       };
       const openAppLink = (value: string | undefined) => {
-        if (!value || (promptLinkAppPath(value) === null && readPairingAppLink(value) === null))
+        if (
+          !value ||
+          (!/^(?:z3|t3code):\/\/attest#/u.test(value) &&
+            promptLinkAppPath(value) === null &&
+            readPairingAppLink(value) === null)
+        )
           return false;
-        void runPromise(webLinks.receive(value));
+        void runPromise(webLinks.receive(value.replace(/^t3code:\/\/attest#/u, "z3://attest#")));
         return true;
       };
       const args = yield* HostProcess.Arguments;

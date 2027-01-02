@@ -29,6 +29,8 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import { CurrentPerson } from "../multiplayer/CurrentPerson.ts";
+import { MultiplayerStore } from "../multiplayer/MultiplayerStore.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ImportedHistory from "../orchestration-v2/importedHistory.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -170,6 +172,7 @@ function historyTruncatedEvent(input: {
 }
 
 const make = Effect.gen(function* () {
+  const members = yield* MultiplayerStore;
   const scanner = yield* AgentSessionScanner.AgentSessionScanner;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const projects = yield* ProjectService.ProjectService;
@@ -216,6 +219,16 @@ const make = Effect.gen(function* () {
               return isRuntimeModeAbove(mode, ceiling) ? ceiling : mode;
             }),
           );
+    const caller = yield* CurrentPerson;
+    const shared = members.isShared();
+    const owned = shared
+      ? new Set(
+          members
+            .allThreads()
+            .filter((t) => t.memberId === caller?.id)
+            .map((t) => t.threadId),
+        )
+      : null;
     const runtimeRows = yield* runtimes
       .list()
       .pipe(
@@ -245,7 +258,10 @@ const make = Effect.gen(function* () {
           ),
         );
       for (const { threadId, sources } of batch) {
-        if (threads[threadId]?.projectId === input.projectId) {
+        if (
+          threads[threadId]?.projectId === input.projectId &&
+          (owned === null || owned.has(threadId))
+        ) {
           for (const source of sources) completedSources.push(source);
         }
       }
@@ -271,11 +287,14 @@ const make = Effect.gen(function* () {
           `import:${source.providerInstanceId}:${source.providerSessionId}`,
         );
         if (outcome._tag === "AlreadyImported") {
-          importedThreadIds.add(threadId);
+          if (owned === null || owned.has(threadId)) importedThreadIds.add(threadId);
           return;
         }
         if (outcome._tag === "Duplicate") {
-          if (importedThreadIds.has(threadId)) {
+          if (
+            importedThreadIds.has(threadId) &&
+            (!shared || (caller !== undefined && (yield* members.isActive(caller.id))))
+          ) {
             yield* runtimes.recordImportedTranscript({ threadId, source }).pipe(Effect.ignore);
           }
           return;
@@ -311,6 +330,16 @@ const make = Effect.gen(function* () {
             runtimePayload: { cwd: outcome.worktree?.path ?? project.workspaceRoot },
           });
           const existing = yield* Effect.option(orchestrator.getThreadRecords(threadId, []));
+          // Transcript imports write directly to the event sink, outside SharedThreads.dispatch.
+          // The same native session can turn up in two people's scans.
+          if (shared) {
+            if (caller === undefined || !(yield* members.isActive(caller.id)))
+              return "failed" as const;
+            if (Option.isNone(existing))
+              yield* members.claimThread({ threadId, memberId: caller.id });
+            if ((yield* members.memberThread(threadId)).memberId !== caller.id)
+              return "failed" as const;
+          }
           if (Option.isSome(existing)) {
             // A deleted thread is created again below, in the project that imports it now.
             if (
@@ -590,6 +619,15 @@ const make = Effect.gen(function* () {
     readonly threadId: ThreadId;
     readonly workspaceRoot: string;
   }) {
+    if (members.isShared()) {
+      const caller = yield* CurrentPerson;
+      if (
+        caller === undefined ||
+        (yield* members.memberThread(input.threadId)).memberId !== caller.id ||
+        !(yield* members.isActive(caller.id))
+      )
+        return 0;
+    }
     const pendingThread = Effect.map(
       orchestrator.getThreadRecords(input.threadId, ["providerThreads", "runs"]),
       (records) =>

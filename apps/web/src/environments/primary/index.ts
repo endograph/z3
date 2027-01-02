@@ -1,4 +1,6 @@
 export {
+  type CommonsLink,
+  isPairingCredentialRejected,
   peekPairingTokenFromUrl,
   PrimaryEnvironmentPairingCredentialRejectedError,
   PrimaryEnvironmentRequestError,

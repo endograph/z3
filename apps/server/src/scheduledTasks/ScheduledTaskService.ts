@@ -65,6 +65,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as Metrics from "../observability/Metrics.ts";
@@ -690,11 +691,31 @@ export const layer = Layer.effect(
       ORDER BY created_at DESC, task_id ASC
     `.pipe(NodeSqliteClient.readOnly);
 
+    const taskOwners = yield* MultiplayerStore.taskOwners;
+    const requireOwned = Effect.fnUntraced(function* (
+      id: ScheduledTaskId,
+      action: "manage" | "create" | "cleanup" = "manage",
+    ) {
+      if (!(yield* taskOwners.access)(id, action)) {
+        return yield* taskError("Schedule task not found.", { taskId: id });
+      }
+    });
+
+    const owned = <Input extends { readonly id: ScheduledTaskId }, Result>(
+      operation: (input: Input) => Effect.Effect<Result, ScheduledTaskError>,
+      action: "manage" | "cleanup" = "manage",
+    ) =>
+      Effect.fnUntraced(function* (input: Input) {
+        yield* requireOwned(input.id, action);
+        return yield* operation(input);
+      });
+
     const listRows = Effect.fn("ScheduledTaskService.listRows")(function* () {
       const rows = yield* selectAllRows();
+      const canAccess = yield* taskOwners.access;
       const origin = yield* readWebhookOrigin;
       return yield* Effect.forEach(
-        rows,
+        rows.filter((row) => canAccess(row.task_id, "cleanup")),
         (row) => decodeRow(row, origin).pipe(Effect.map(withPolicy)),
         { concurrency: 1 },
       );
@@ -757,6 +778,11 @@ export const layer = Layer.effect(
     const findTask = (id: ScheduledTaskId, origin?: WebhookOrigin | null) =>
       findTaskWithOutcome(id, origin).pipe(Effect.map((found) => found?.task ?? null));
 
+    const findOwned = Effect.fnUntraced(function* (id: ScheduledTaskId) {
+      const task = yield* findTask(id);
+      return (yield* taskOwners.access)(id) ? task : null;
+    });
+
     // A run's turn can finish before runTask records it, so wait for the completion write.
     const findSettled = Effect.fn("ScheduledTaskService.findSettled")(function* (
       id: ScheduledTaskId,
@@ -764,7 +790,7 @@ export const layer = Layer.effect(
       // Subscribe before reading so a write between the read and the wait still wakes it.
       const subscription = yield* PubSub.subscribe(changesPubSub);
       while (true) {
-        const task = yield* findTask(id);
+        const task = yield* findOwned(id);
         if (task?.lastRunStatus !== "running") return task;
         yield* PubSub.take(subscription);
       }
@@ -1596,7 +1622,7 @@ export const layer = Layer.effect(
       return result.success.code === 0 ? "passed" : "skipped";
     });
 
-    const runTask = Effect.fn("ScheduledTaskService.runTask")(function* (
+    const runTaskWork = Effect.fn("ScheduledTaskService.runTask")(function* (
       task: ScheduledTask,
       trigger: "scheduled" | "manual" | "webhook",
       webhook?: {
@@ -2106,6 +2132,8 @@ export const layer = Layer.effect(
             : Effect.void,
       );
     });
+    const runTask = (...args: Parameters<typeof runTaskWork>) =>
+      taskOwners.runAsOwner(args[0].id)(runTaskWork(...args));
 
     const rescheduleMissedRun = Effect.fn("ScheduledTaskService.rescheduleMissedRun")(function* (
       task: ScheduledTask,
@@ -2502,7 +2530,11 @@ export const layer = Layer.effect(
               taskError("Could not read the destination thread.", { taskId, cause }),
             ),
           );
-        if (thread === null || thread.deletedAt !== null) {
+        if (
+          thread === null ||
+          thread.deletedAt !== null ||
+          !(yield* taskOwners.ownsDestination(threadId))
+        ) {
           return yield* taskError("That thread no longer exists.", { taskId });
         }
         if (thread.archivedAt !== null) {
@@ -2546,6 +2578,7 @@ export const layer = Layer.effect(
       // keep their run history, and so real load failures propagate instead
       // of silently resetting an existing row.
       const initial = yield* findTask(id, null);
+      yield* requireOwned(id, initial === null ? "create" : "manage");
       // An unchanged destination is not validated (it may be archived). Inherit the
       // binding at commit time so a concurrent unbind cannot restore the old thread.
       const threadId = input.threadId === initial?.threadId ? null : (input.threadId ?? null);
@@ -2580,6 +2613,7 @@ export const layer = Layer.effect(
     ) {
       const now = yield* localNow;
       const existingTask = yield* findTask(id, origin);
+      yield* requireOwned(id, existingTask === null ? "create" : "manage");
       if (input.requireExisting === true && existingTask === null) {
         return yield* taskError("Schedule task not found.", { taskId: id });
       }
@@ -2723,6 +2757,7 @@ export const layer = Layer.effect(
         threadId === null && input.unbindThread === true ? (existingTask?.threadId ?? null) : null,
         webhook,
       );
+      yield* taskOwners.claim(id);
       return (yield* findTask(id, origin)) ?? task;
     });
 
@@ -3870,18 +3905,18 @@ export const layer = Layer.effect(
 
     return ScheduledTaskService.of({
       list,
-      find: findTask,
+      find: findOwned,
       findSettled,
       subscribeList,
       upsert,
-      setEnabled,
-      delete: deleteTask,
+      setEnabled: owned(setEnabled),
+      delete: owned(deleteTask, "cleanup"),
       deleteForThread,
       moveThreadTasks,
-      runNow,
-      rotateWebhookToken,
-      listWebhookDeliveries,
-      getWebhookDelivery,
+      runNow: owned(runNow),
+      rotateWebhookToken: owned(rotateWebhookToken),
+      listWebhookDeliveries: owned(listWebhookDeliveries),
+      getWebhookDelivery: owned(getWebhookDelivery),
       triggerWebhook,
     });
   }),

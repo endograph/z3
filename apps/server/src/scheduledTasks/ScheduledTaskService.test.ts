@@ -19,6 +19,7 @@ import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   reportedScheduledRunStatus,
   ScheduledTaskError,
+  ScheduledTaskWebhookDeliveryId,
   type ScheduledTaskUpsertInput,
 } from "@t3tools/contracts/scheduledTask";
 import * as Clock from "effect/Clock";
@@ -36,6 +37,11 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
+
+import { MemberId, OWNER_MEMBER_ID } from "@t3tools/contracts/multiplayer";
+import { runAs } from "../multiplayer/CurrentPerson.ts";
+import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
+import { memberStoreLayer } from "../../testkit/memberStore.ts";
 
 import {
   type CapturedTurn,
@@ -1281,6 +1287,72 @@ it.effect.each([
       assert.equal(finalTask?.lastRunError, outcome.error);
       assert.equal(finalTask?.runCount, 1);
     }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect(
+  "members manage only their own tasks, including through subscriptions and webhook tools",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* MultiplayerStore.recordShared(sql);
+      const members = memberStoreLayer(sql);
+      const layer = makeScheduledTaskServiceLayer({ sql }).pipe(Layer.provideMerge(members));
+      yield* Effect.gen(function* () {
+        const service = yield* ScheduledTaskService.ScheduledTaskService;
+        const store = yield* MultiplayerStore.MultiplayerStore;
+        const bob = { id: MemberId.make("bob"), name: "Bob", removed: false };
+        yield* store.saveMember(bob);
+        const asOwner = runAs(store.personOf(OWNER_MEMBER_ID));
+        const asBob = runAs(bob);
+        const id = ScheduledTaskId.make("task:check");
+        const input: ScheduledTaskUpsertInput = {
+          id,
+          title: "Check in",
+          prompt: "Check progress",
+          enabled: true,
+          schedule: { type: "interval", everyMs: 60_000 },
+          projectId: ProjectId.make("project:test"),
+          workspaceStrategy: { type: "root" },
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+        };
+        yield* asBob(service.upsert(input));
+        assert.equal((yield* asBob(service.list())).tasks[0]?.id, id);
+        assert.deepEqual(
+          Option.getOrThrow(yield* asOwner(Stream.runHead(service.subscribeList()))).tasks,
+          [],
+        );
+        assert.isNull(yield* asOwner(service.find(id)));
+        assert.isNull(yield* asOwner(service.findSettled(id)));
+        const denied = <A>(effect: Effect.Effect<A, ScheduledTaskError>) =>
+          Effect.map(Effect.flip(asOwner(effect)), (error) =>
+            assert.equal(error.message, "Schedule task not found."),
+          );
+        yield* denied(service.upsert({ ...input, prompt: "Changed" }));
+        yield* denied(service.setEnabled({ id, enabled: false }));
+        yield* denied(service.runNow({ id }));
+        yield* denied(service.rotateWebhookToken({ id }));
+        yield* denied(service.listWebhookDeliveries({ id }));
+        yield* denied(
+          service.getWebhookDelivery({
+            id,
+            deliveryId: ScheduledTaskWebhookDeliveryId.make("delivery"),
+          }),
+        );
+        yield* denied(service.delete({ id }));
+        assert.equal((yield* asBob(service.find(id)))?.prompt, input.prompt);
+        const threadId = ThreadId.make("thread:owner");
+        yield* seedThread(threadId, input.projectId);
+        yield* store.claimThread({ threadId, memberId: OWNER_MEMBER_ID });
+        yield* Effect.flip(asBob(service.upsert({ ...input, threadId })));
+        yield* store.saveMember({ ...bob, removed: true });
+        assert.equal((yield* asOwner(service.list())).tasks[0]?.id, id);
+        yield* denied(service.runNow({ id }));
+        yield* asOwner(service.delete({ id }));
+        yield* denied(service.upsert(input));
+      }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 

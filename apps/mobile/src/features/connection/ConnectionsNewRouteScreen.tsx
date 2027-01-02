@@ -1,11 +1,13 @@
+import { memberIdentity } from "../multiplayer/memberDevice";
+import * as Clipboard from "expo-clipboard";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { COMMONS_NOTE, COMMONS_TRUST } from "@t3tools/client-runtime/member-join";
+import { isMemberPairingUrl } from "@t3tools/client-runtime/member-link";
 import { useMessages, T, useGT } from "gt-react-native";
 import { Button } from "../../components/ui/Button";
-import { ListRow } from "../../components/ui/ListRow";
 import * as Dialog from "../../components/ui/Dialog";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { useAuth } from "@clerk/expo";
-import { CameraView, useCameraPermissions } from "expo-camera";
 import * as Haptics from "expo-haptics";
 import {
   StackActions,
@@ -16,18 +18,14 @@ import {
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useAtomValue } from "@effect/atom-react";
 import { useEffect, useRef, useState } from "react";
-import { Linking, Pressable, StyleSheet, View } from "react-native";
-import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
+import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { cn } from "../../lib/cn";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
-import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { AppText as Text, AppTextInput, type AppTextInputProps } from "../../components/ui/AppText";
-import { FrostedCutout } from "../../components/ui/FrostedCutout";
 import { buildPairingUrl, extractPairingUrlFromQrPayload, parsePairingUrl } from "./pairing";
 import { useRemoteConnections } from "../../state/use-remote-environment-registry";
-import { SymbolView } from "../../components/ui/AppSymbol";
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
 import { CloudEnvironmentRows } from "./CloudEnvironmentRows";
 import {
@@ -35,6 +33,10 @@ import {
   devAutoConnectAttemptAtom,
   pairingLinksAllowed,
 } from "./devAutoConnect";
+import { invitationUrl, serverPairingUrl } from "../multiplayer/pairingLinks";
+import { InvitationForm } from "./InvitationForm";
+import { PairingScanCard, useCameraAccess } from "./PairingScanCard";
+import { JoinCommonsScreen } from "./JoinCommonsScreen";
 import { linkedEnvironmentPrefillAtom } from "./linkedEnvironmentPrefill";
 import { splitEnvironmentSections } from "./environmentSections";
 import { leaveSettingsPage } from "../settings/settings-navigation";
@@ -55,14 +57,19 @@ export function ConnectionsNewRouteScreen({
 }: StaticScreenProps<ConnectionsNewRouteParams | undefined>) {
   const params = route.params ?? {};
   // Store builds ignore the prefill so a link can never supply an attacker-chosen host and token.
-  const routePairingUrl = pairingLinksAllowed() ? (params.pairingUrl?.trim() ?? "") : "";
+  // Z3 lets an invitation through, on a screen that shows the address and asks first.
+  const givenPairingUrl = params.pairingUrl?.trim() ?? "";
+  const invitedUrl = invitationUrl(givenPairingUrl);
+  const routePairingUrl = invitedUrl ?? (pairingLinksAllowed() ? givenPairingUrl : "");
   const known = useAtomValue(linkedEnvironmentPrefillAtom);
   const linked = known !== null && known.environmentId === params.linked ? known : null;
-  const Form = hasCloudPublicConfig() && params.mode !== "direct" ? CloudPairingForm : PairingForm;
   // A new prefill link replaces whatever the form held.
   return (
-    <Form
+    <Pairing
       key={`${routePairingUrl}:${linked?.environmentId ?? ""}`}
+      cloud={hasCloudPublicConfig() && params.mode !== "direct"}
+      isInvitation={invitedUrl !== null}
+      expectsInvitation={params.mode === "invitation"}
       routePairingUrl={routePairingUrl}
       routeFor={params.routeFor ?? linked?.environmentId}
       linked={linked}
@@ -70,10 +77,50 @@ export function ConnectionsNewRouteScreen({
   );
 }
 
+/** The form, or for an invitation a plain question with the form behind it. */
+function Pairing({
+  cloud,
+  isInvitation,
+  expectsInvitation,
+  ...props
+}: Omit<PairingFormProps, "onInvitation"> & {
+  readonly cloud: boolean;
+  readonly isInvitation: boolean;
+  /** They said they have an invitation, but its link has not been opened. */
+  readonly expectsInvitation: boolean;
+}) {
+  const [entering, setEntering] = useState(expectsInvitation);
+  const [joining, setJoining] = useState(isInvitation);
+  const [pairingUrl, setPairingUrl] = useState(props.routePairingUrl);
+  if (joining) {
+    return (
+      <JoinCommonsScreen
+        pairingUrl={pairingUrl}
+        onEnterDetails={() => {
+          setEntering(false);
+          setJoining(false);
+        }}
+      />
+    );
+  }
+  const openInvitation = (url: string) => {
+    setPairingUrl(url);
+    setJoining(true);
+  };
+  if (entering) {
+    return (
+      <InvitationForm onInvitation={openInvitation} onEnterDetails={() => setEntering(false)} />
+    );
+  }
+  const Form = cloud ? CloudPairingForm : PairingForm;
+  return <Form {...props} routePairingUrl={pairingUrl} onInvitation={openInvitation} />;
+}
+
 type PairingFormProps = {
   readonly routePairingUrl: string;
   readonly routeFor: EnvironmentId | undefined;
   readonly linked: { readonly label: string; readonly host: string | null } | null;
+  readonly onInvitation: (pairingUrl: string) => void;
 };
 
 function CloudPairingForm(props: PairingFormProps) {
@@ -90,6 +137,7 @@ function PairingForm({
   routePairingUrl,
   routeFor,
   linked,
+  onInvitation,
   account,
 }: PairingFormProps & { readonly account?: "loading" | "signed-in" | "signed-out" }) {
   const m = useMessages();
@@ -101,6 +149,7 @@ function PairingForm({
   const [initialPairing] = useState(() => parsePairingUrl(routePairingUrl || connectionPairingUrl));
   const [hostInput, setHostInput] = useState(linked?.host ?? initialPairing.host);
   const [codeInput, setCodeInput] = useState(initialPairing.code);
+  const [forShared, setForShared] = useState(() => isMemberPairingUrl(routePairingUrl));
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   // The user's own edit or submit dismisses the dev auto-connect report.
@@ -112,7 +161,7 @@ function PairingForm({
   );
   const connecting = isSubmitting || autoConnect.connecting;
   const pairingConnectionError = submitError ?? autoConnect.error;
-  const [cameraPermission, requestCameraPermission] = useCameraPermissions();
+  const camera = useCameraAccess();
   const screenFocused = useIsFocused();
   const mountedRef = useRef(true);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records unmount so a pairing that settles after this form is gone does not update or navigate
@@ -128,7 +177,7 @@ function PairingForm({
   const signInFirst = showSignIn && !routeFor && !routePairingUrl;
   // Wait for a tap when sign-in comes first, and park the camera after a good scan.
   const [scannerPaused, setScannerPaused] = useState(signInFirst);
-  const cameraActive = cameraPermission?.granted === true && screenFocused && !scannerPaused;
+  const cameraActive = camera.granted && screenFocused && !scannerPaused;
 
   const headerIconColor = useUniwindTheme()["--color-icon"];
 
@@ -139,10 +188,21 @@ function PairingForm({
     setOwnAttempt(true);
   };
 
+  // A route to a saved environment is not something to join.
+  const openInvitation = (value: string) => {
+    const url = routeFor === undefined ? invitationUrl(value) : null;
+    if (url === null) return false;
+    onInvitation(url);
+    return true;
+  };
+
   // A pasted pairing link fills both fields, whichever one it lands in.
   const fillFromPairingLink = (value: string): boolean => {
-    const pairing = parsePairingUrl(value);
+    const pairingUrl = serverPairingUrl(value);
+    if (openInvitation(pairingUrl)) return true;
+    const pairing = parsePairingUrl(pairingUrl);
     if (!pairing.code) return false;
+    setForShared(isMemberPairingUrl(value));
     setHostInput(pairing.host);
     setCodeInput(pairing.code);
     return true;
@@ -159,20 +219,7 @@ function PairingForm({
   };
 
   const handleScanPress = async () => {
-    const permission = await requestCameraPermission();
-    if (permission.granted) {
-      setScannerPaused(false);
-      return;
-    }
-    if (permission.canAskAgain) return;
-    Dialog.alert(
-      gt`Camera access needed`,
-      gt`Camera access was denied for this app. Open Settings to enable it.`,
-      [
-        { text: gt`Cancel`, style: "cancel" },
-        { text: gt`Open Settings`, onPress: () => void Linking.openSettings() },
-      ],
-    );
+    if (await camera.request()) setScannerPaused(false);
   };
 
   const handleQrScan = ({ data }: { readonly data: string }) => {
@@ -183,10 +230,12 @@ function PairingForm({
     setScannerLocked(true);
 
     try {
-      const pairingUrl = extractPairingUrlFromQrPayload(data);
+      const pairingUrl = serverPairingUrl(extractPairingUrlFromQrPayload(data));
+      if (openInvitation(pairingUrl)) return;
       const { host, code } = parsePairingUrl(pairingUrl);
       setHostInput(host);
       setCodeInput(code);
+      setForShared(isMemberPairingUrl(pairingUrl));
       onChangeConnectionPairingUrl(pairingUrl);
       setScannerPaused(true);
       setScannerLocked(false);
@@ -334,122 +383,26 @@ function PairingForm({
               {pairingConnectionError ??
                 (linked
                   ? gt`Create a pairing code on ${{ environment: linked.label }}, in its Settings → Sharing & access or with \`t3 auth pairing create\`, and enter it here.`
-                  : gt`For machines on your local network or tailnet. The machine keeps its own provider credentials.`)}
+                  : forShared
+                    ? `${m(COMMONS_NOTE)} ${m(COMMONS_TRUST)}`
+                    : gt`For machines on your local network or tailnet. The machine keeps its own provider credentials.`)}
             </Text>
           </View>
 
+          <Button
+            label={gt`Copy my public key`}
+            tone="secondary"
+            onPress={() =>
+              void memberIdentity()
+                .then((key) => Clipboard.setStringAsync(key.id))
+                .catch(() => setSubmitError(gt`Could not load your public key.`))
+            }
+          />
           {account === "signed-in" && !addsRoute ? <T3ConnectSection /> : null}
           {!signInFirst ? signIn : null}
         </View>
       </ScrollView>
     </SettingsScreen>
-  );
-}
-
-const SCAN_CARD_HEIGHT = 250;
-const SCAN_RETICLE_SIZE = 150;
-const SCAN_RETICLE_TOP = 36;
-const SCAN_RETICLE_RADIUS = 28;
-
-function PairingScanCard(props: {
-  readonly compact: boolean;
-  readonly cameraActive: boolean;
-  readonly onScan: (result: { readonly data: string }) => void;
-  readonly onScanPress: () => void;
-}) {
-  const gt = useGT();
-  const light = useAppearancePreferences().themeAppearance === "light";
-  const hint = gt`On desktop, open Sharing & access or run ${{ command: "t3 pair" }}.`;
-  if (props.compact && !props.cameraActive) {
-    return (
-      <View className="overflow-hidden rounded-[26px] border-continuous">
-        <ListRow
-          icon="qrcode.viewfinder"
-          label={gt`Scan QR code`}
-          description={hint}
-          onPress={props.onScanPress}
-        />
-      </View>
-    );
-  }
-  return (
-    <Pressable
-      accessibilityRole={props.cameraActive ? undefined : "button"}
-      accessibilityLabel={props.cameraActive ? undefined : gt`Scan QR code`}
-      disabled={props.cameraActive}
-      onPress={props.onScanPress}
-      className={cn(
-        "overflow-hidden rounded-[26px] border-continuous",
-        light ? "bg-white" : "bg-black",
-      )}
-      style={{ height: SCAN_CARD_HEIGHT }}
-    >
-      <Svg accessibilityElementsHidden height="100%" style={StyleSheet.absoluteFill} width="100%">
-        <Defs>
-          <RadialGradient id="pairing-scan-backdrop" cx="50%" cy="50%" r="50%">
-            <Stop offset="0%" stopColor={light ? "#f4f4f5" : "#2e2e2e"} />
-            <Stop offset="100%" stopColor={light ? "#d9d9dc" : "#0e0e0e"} />
-          </RadialGradient>
-        </Defs>
-        <Rect fill="url(#pairing-scan-backdrop)" height="100%" width="100%" />
-      </Svg>
-
-      {props.cameraActive ? (
-        <>
-          <CameraView
-            active
-            barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
-            onBarcodeScanned={props.onScan}
-            style={StyleSheet.absoluteFill}
-          />
-          <FrostedCutout
-            cutoutTop={SCAN_RETICLE_TOP}
-            cutoutWidth={SCAN_RETICLE_SIZE}
-            cutoutHeight={SCAN_RETICLE_SIZE}
-            cutoutRadius={SCAN_RETICLE_RADIUS}
-            appearance={light ? "light" : "dark"}
-          />
-        </>
-      ) : null}
-
-      <View
-        pointerEvents="none"
-        className="absolute inset-x-0 items-center gap-3.5"
-        style={{ top: SCAN_RETICLE_TOP }}
-      >
-        <View
-          className={cn(
-            "items-center justify-center gap-2 border-continuous border-[3px]",
-            light ? "border-black/70" : "border-white/80",
-          )}
-          style={{
-            borderRadius: SCAN_RETICLE_RADIUS,
-            height: SCAN_RETICLE_SIZE,
-            width: SCAN_RETICLE_SIZE,
-          }}
-        >
-          {props.cameraActive ? null : (
-            <>
-              <SymbolView
-                name="qrcode.viewfinder"
-                size={44}
-                tintColorClassName={light ? "accent-black/60" : "accent-white/70"}
-                type="monochrome"
-                weight="light"
-              />
-              <Text
-                className={cn("font-t3-medium text-sm", light ? "text-black/70" : "text-white/80")}
-              >
-                <T>Tap to scan</T>
-              </Text>
-            </>
-          )}
-        </View>
-        <Text className={cn("text-center text-sm", light ? "text-black/70" : "text-white/80")}>
-          {hint}
-        </Text>
-      </View>
-    </Pressable>
   );
 }
 

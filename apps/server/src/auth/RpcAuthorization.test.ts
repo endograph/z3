@@ -1,4 +1,5 @@
 import {
+  type AuthEnvironmentScope,
   AuthEnvironmentMaintainScope,
   AuthDiagnosticsReadScope,
   AuthFilesystemReadScope,
@@ -22,6 +23,7 @@ import {
   RunId,
 } from "@t3tools/contracts/baseSchemas";
 import { IssueTrackerKind } from "@t3tools/contracts/issue";
+import { MemberId } from "@t3tools/contracts/multiplayer";
 import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
@@ -33,6 +35,7 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as RpcTest from "effect/rpc/RpcTest";
 
+import { CurrentPerson, type Person, runAs } from "../multiplayer/CurrentPerson.ts";
 import { projectCommandsForScopes } from "../ws.ts";
 import {
   RPC_REQUIRED_SCOPES,
@@ -1014,5 +1017,61 @@ it.effect("requires provider management to send /logout through chat", () =>
       "kept-attachments-edit",
       "manager",
     ]);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("anyone in a commons signs in to a provider, and only there", () =>
+  Effect.gen(function* () {
+    const tested = [WS_METHODS.providerAuthStart, WS_METHODS.serverUpdateProvider] as const;
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, (typeof tested)[number]> =>
+          !(tested as ReadonlyArray<string>).includes(tag),
+      ),
+    );
+    const handled: Array<string | undefined> = [];
+    const handlers = group.toLayer({
+      [WS_METHODS.providerAuthStart]: () =>
+        CurrentPerson.pipe(
+          Effect.tap((person) => Effect.sync(() => handled.push(person?.name))),
+          Effect.as({
+            instanceId: ProviderInstanceId.make("codex"),
+            phase: "idle" as const,
+            flowId: null,
+            authorizationUrl: null,
+            expiresAt: null,
+            message: null,
+          }),
+        ),
+      [WS_METHODS.serverUpdateProvider]: () => Effect.die("reached a server setting"),
+    });
+    const attempt = Effect.fn("attempt")(function* (
+      person: Person | undefined,
+      scopes: ReadonlyArray<AuthEnvironmentScope>,
+      method: (typeof tested)[number] = WS_METHODS.providerAuthStart,
+    ) {
+      const client = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(Layer.merge(handlers, RpcAuthorization.layer(scopes))),
+        runAs(person),
+      );
+      return yield* method === WS_METHODS.providerAuthStart
+        ? client[method]({ instanceId: ProviderInstanceId.make("codex"), callbackMode: "server" })
+        : client[method]({ provider: ProviderDriverKind.make("codex") });
+    });
+    const bob = { id: MemberId.make("bob"), name: "Bob" };
+    const member = [AuthOrchestrationOperateScope, AuthTerminalOperateScope];
+    const denied = { requiredPermission: AuthProvidersManageScope };
+
+    expect(yield* attempt(undefined, member).pipe(Effect.flip)).toMatchObject(denied);
+    expect(yield* attempt(bob, [AuthOrchestrationOperateScope]).pipe(Effect.flip)).toMatchObject(
+      denied,
+    );
+    expect(
+      yield* attempt(bob, member, WS_METHODS.serverUpdateProvider).pipe(Effect.flip),
+    ).toMatchObject(denied);
+    expect(handled).toEqual([]);
+
+    yield* attempt(bob, member);
+    expect(handled).toEqual(["Bob"]);
   }).pipe(Effect.scoped),
 );

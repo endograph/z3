@@ -40,6 +40,7 @@ import { appAtomRegistry } from "../../../state/atom-registry";
 import { authEnvironment } from "../../../state/auth";
 import { readEnvironmentScope } from "../../../state/session";
 import { useAtomCommand } from "../../../state/use-atom-command";
+import { useMultiplayer } from "../../multiplayer/useMultiplayer";
 import { SettingsScreen } from "../components/SettingsScreen";
 import { SettingsSection } from "../components/SettingsSection";
 import { accessEnvironmentsAtom } from "./accessClients";
@@ -60,6 +61,7 @@ export function SettingsPairingLinkRouteScreen({
   const environment = useAtomValue(accessEnvironmentsAtom).find(
     (candidate) => candidate.environmentId === environmentId,
   );
+  const isShared = useMultiplayer(environmentId) !== null;
   const form = usePairingLinkForm({
     environmentId,
     onCreated: setCreatedId,
@@ -84,8 +86,6 @@ export function SettingsPairingLinkRouteScreen({
         ref={scroll}
         contentInsetAdjustmentBehavior="automatic"
         automaticallyAdjustKeyboardInsets
-        // Lets the first section scroll clear of the bar.
-        scrollToOverflowEnabled
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         className="flex-1"
@@ -115,7 +115,7 @@ export function SettingsPairingLinkRouteScreen({
                 <T>That link was used, revoked or has expired.</T>
               </Text>
             ) : null}
-            <PairingLinkForm form={form} />
+            <PairingLinkForm form={form} isShared={isShared} />
           </>
         )}
       </ScreenScrollView>
@@ -211,7 +211,14 @@ function usePairingLinkForm({
   };
 }
 
-function PairingLinkForm({ form }: { readonly form: ReturnType<typeof usePairingLinkForm> }) {
+function PairingLinkForm({
+  form,
+  isShared,
+}: {
+  readonly form: ReturnType<typeof usePairingLinkForm>;
+  /** An ordinary link makes its device the owner's, so it must not be sent to anyone else. */
+  readonly isShared: boolean;
+}) {
   const gt = useGT();
   const messages = useMessages();
   const { creating, delegatable, selected, setSelected } = form;
@@ -221,7 +228,14 @@ function PairingLinkForm({ form }: { readonly form: ReturnType<typeof usePairing
   const preset = matchingPairingScopePreset(selected, delegatable);
   return (
     <>
-      <SettingsSection problem={form.error ?? undefined} footer={gt`Works once, for one device.`}>
+      <SettingsSection
+        problem={form.error ?? undefined}
+        footer={
+          isShared
+            ? gt`Only for your own devices: whoever uses this link acts as you here. To let someone else in, add them under People.`
+            : gt`Works once, for one device.`
+        }
+      >
         <ListInputRow
           label={gt`Label`}
           accessibilityLabel={gt`Client label (optional)`}
