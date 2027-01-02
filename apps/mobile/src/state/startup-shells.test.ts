@@ -25,6 +25,7 @@ describe("startup shells", () => {
           hiddenThreadTags: [],
           threadGroupsEnabled: false,
           snoozePresets: [],
+          snoozeRandomOption: false,
         },
       };
       showStartupShells(

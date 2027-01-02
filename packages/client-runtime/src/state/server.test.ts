@@ -87,6 +87,7 @@ it.effect("hides tagged threads from the first read, before an environment's con
       hiddenThreadTags,
       threadGroupsEnabled: true,
       snoozePresets: [],
+      snoozeRandomOption: false,
     });
     const projection = yield* SubscriptionRef.make(Option.none<ServerConfigProjection>());
     const runtime = Atom.runtime(

@@ -8,6 +8,8 @@ import {
   canSnooze,
   effectiveSnoozed,
   hasUnseenRunFailure,
+  pickSnoozePreset,
+  RANDOM_SNOOZE_ID,
   resolveSnoozePresets,
   threadWokeAt,
   isThreadWokeUnseen,
@@ -298,6 +300,75 @@ describe("resolveSnoozePresets", () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+
+  it("adds Random before Indefinitely, with no time shown, once there are two options", () => {
+    // Wednesday 15:00.
+    const now = localDate(2026, 4, 8, 15);
+    const presets: ReadonlyArray<SnoozePresetSetting> = [
+      { kind: "at", day: "tomorrow", time: "09:00" },
+      { kind: "after", minutes: 60 },
+    ];
+    const random = (options: { presets: ReadonlyArray<SnoozePresetSetting>; random: boolean }) =>
+      resolveSnoozePresets(now, { formatTime, ...options }).find(
+        (preset) => preset.id === "random",
+      );
+    expect(
+      resolveSnoozePresets(now, { formatTime, presets, random: true }).map((preset) => preset.id),
+    ).toEqual(["after:60", "at:tomorrow:09:00", "random", "indefinite"]);
+    expect(random({ presets, random: true })).toMatchObject({
+      label: "Random",
+      whenLabel: "",
+      snoozedUntil: localDate(2026, 4, 9, 9).toISOString(),
+    });
+    expect(random({ presets, random: false })).toBeUndefined();
+    expect(random({ presets: presets.slice(1), random: true })).toBeUndefined();
+  });
+});
+
+describe("pickSnoozePreset", () => {
+  it("rolls Random within the shown options, keeping to daytime when the window has any", () => {
+    const pickAt = (now: Date, presets: ReadonlyArray<SnoozePresetSetting>, roll: number) =>
+      pickSnoozePreset({
+        shown: resolveSnoozePresets(now, { presets, random: true }),
+        id: "random",
+        now,
+        roll: () => roll,
+      })?.snoozedUntil;
+    // Wednesday 19:00: 20:00 to Thursday 9:00 has daytime only from 8:00 to 9:00.
+    const overnight: ReadonlyArray<SnoozePresetSetting> = [
+      { kind: "after", minutes: 60 },
+      { kind: "at", day: "tomorrow", time: "09:00" },
+    ];
+    const wednesday = localDate(2026, 4, 8, 19);
+    expect(pickAt(wednesday, overnight, 0)).toBe(localDate(2026, 4, 9, 8).toISOString());
+    expect(pickAt(wednesday, overnight, 0.5)).toBe(localDate(2026, 4, 9, 8, 30).toISOString());
+    // 22:00 to midnight has no daytime, so the whole window is fair.
+    const evening: ReadonlyArray<SnoozePresetSetting> = [
+      { kind: "after", minutes: 60 },
+      { kind: "after", minutes: 180 },
+    ];
+    expect(pickAt(localDate(2026, 4, 8, 21), evening, 0.5)).toBe(
+      localDate(2026, 4, 8, 23).toISOString(),
+    );
+  });
+
+  it("rolls Random for the shortcut while the menus leave it out", () => {
+    const now = localDate(2026, 4, 8, 10);
+    const pick = (presets: ReadonlyArray<SnoozePresetSetting>) =>
+      pickSnoozePreset({
+        shown: resolveSnoozePresets(now, { presets, random: false }),
+        id: RANDOM_SNOOZE_ID,
+        now,
+        roll: () => 0.5,
+      })?.snoozedUntil;
+    expect(
+      pick([
+        { kind: "after", minutes: 60 },
+        { kind: "after", minutes: 180 },
+      ]),
+    ).toBe(localDate(2026, 4, 8, 12).toISOString());
+    expect(pick([{ kind: "after", minutes: 60 }])).toBeUndefined();
   });
 });
 
