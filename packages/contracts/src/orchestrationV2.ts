@@ -3068,6 +3068,18 @@ export const latestResultCompletedAt = (
   >,
 ) => (shell.latestRunQuiet === true ? shell.lastResultAt : shell.latestRunCompletedAt) ?? null;
 
+/** Activity shared by Watch and Follow. A stopped agent said nothing new. */
+export const spokeAt = (thread: OrchestrationV2ThreadShell) => {
+  const message = thread.latestUserAuthoredMessageAt ?? thread.latestUserMessageAt;
+  const result =
+    thread.status === "interrupted" || thread.status === "cancelled"
+      ? null
+      : latestResultCompletedAt(thread);
+  return message == null || (result != null && result.epochMilliseconds > message.epochMilliseconds)
+    ? (result ?? undefined)
+    : message;
+};
+
 export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   createdBy: Schema.optionalKey(OrchestrationV2ThreadShell.fields.createdBy),
   creationSource: Schema.optionalKey(OrchestrationV2ThreadShell.fields.creationSource),

@@ -57,6 +57,7 @@ import {
   readThreadShell,
 } from "../state/entities";
 import { readIsSomeoneElses } from "../state/multiplayer";
+import { changeWatch, readWatching } from "../state/threadWatches";
 import { usePrimaryEnvironmentId } from "../state/environments";
 import { readLocalApi } from "../localApi";
 import { settleAndAdvance, snoozeAndAdvance } from "../settleAndAdvance";
@@ -240,6 +241,7 @@ export function useThreadActionMenu(input: {
         supports,
         snoozePresets,
         canShareWithGuest,
+        watching: readWatching(threadRef),
         isSomeoneElses: readIsSomeoneElses(threadRef),
         canMoveWorkspace: canMoveThreadWorkspace(thread),
         canContinueElsewhere:
@@ -470,6 +472,10 @@ export function useThreadActionMenu(input: {
           return;
         case "continue-elsewhere":
           openThreadHandoffDialog(threadRef);
+          return;
+        case "watch":
+        case "unwatch":
+          changeWatch(threadRef, action);
           return;
         case "share-guest":
           openGuestShareDialog(threadRef);
