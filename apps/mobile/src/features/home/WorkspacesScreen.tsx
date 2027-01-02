@@ -98,9 +98,10 @@ export function ThreadFiltersScreen() {
                   label={fields[index]!}
                   value={menu.value}
                   borderTop={index > 0}
-                  actions={menu.items.map(({ id, title, on }) => ({
+                  actions={menu.items.map(({ id, title, on, offline }) => ({
                     id,
                     title,
+                    ...(offline ? { subtitle: gt({ context: "connection status" })`Offline` } : {}),
                     state: on ? "on" : "off",
                     attributes: { keepsMenuPresented: id !== "all" },
                   }))}

@@ -13,6 +13,7 @@ import { useState } from "react";
 import { useProjects } from "../../state/entities";
 import { useEnvironmentIdentities } from "../../state/environments";
 import { sharedEnvironmentsAtom } from "../../state/multiplayer";
+import { ProjectOfflineLabel } from "../ProjectEnvironmentBadge";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -68,8 +69,11 @@ function FilterField({
               closeOnClick={false}
               onCheckedChange={() => change(item.id)}
             >
-              <span dir="auto" className="truncate">
-                {item.title}
+              <span className="flex min-w-0 items-center gap-2">
+                <span dir="auto" className="truncate">
+                  {item.title}
+                </span>
+                {item.offline ? <ProjectOfflineLabel /> : null}
               </span>
             </MenuCheckboxItem>
           ))}

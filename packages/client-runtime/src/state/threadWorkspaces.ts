@@ -98,17 +98,23 @@ export function workspaceMenus(
   function menu<T extends string>(
     all: string,
     getSelected: (filter: FilterGroup) => readonly T[],
-    options: readonly { key: T; label: string; detail?: string | undefined }[],
+    options: readonly {
+      key: T;
+      label: string;
+      detail?: string | undefined;
+      offline?: boolean | undefined;
+    }[],
     patch: (values: readonly T[]) => Partial<FilterGroup>,
   ) {
     const selected = getSelected(draft);
     const names = options.filter((o) => selected.includes(o.key)).map((o) => o.label);
     const items = [
-      { id: "all", title: all, on: !selected.length },
+      { id: "all", title: all, on: !selected.length, offline: false },
       ...options.map((o) => ({
         id: o.key,
         title: o.detail ? o.label + " · " + o.detail : o.label,
         on: selected.includes(o.key),
+        offline: o.offline ?? false,
       })),
     ];
     return {
@@ -305,6 +311,7 @@ export function filterChoices(
         key: scoped(p.environmentId, p.id),
         label: p.title,
         detail: labels.get(p.environmentId),
+        offline: p.offline,
       }))
       .sort(sorted),
     users: named
