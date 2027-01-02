@@ -1,12 +1,40 @@
 {
   "added": {
+    "0f04528ca014063c": "Avatar-Farbe",
+    "1271a367269a1468": "Die ausgewählte Datei konnte nicht gelesen werden.",
     "14b17ca721181383": "Diese Optionen erscheinen in jedem Menü zum Zurückstellen, die früheste zuerst. Wochentage beziehen sich auf den nächsten solchen Tag nach heute. „Zufällig“ wählt eine Zeit zwischen der frühesten und der spätesten Option, möglichst tagsüber.",
+    "259f5a1ad6721cb5": "Ungültiges SVG-Markup.",
+    "2c77e0d452cd0833": "Ungültiges SVG-Markup",
+    "2e5d1571ba755c86": "Bilddateien des Projekts durchsuchen",
+    "393678b568da76aa": "Kein Bild ausgewählt",
+    "4748a8e050c5ad5d": "Avatar festlegen…",
+    "57d86c341a92e17e": "Avatar entfernen",
+    "5e09836590522c1b": ["Oder aus den Dateien von ", { "i": 1, "v": "v" }, " auswählen"],
     "626fb172e89e6fbe": "Thread zufällig zurückstellen",
+    "63bc917f1d9ff94f": "Bild / SVG",
+    "664acf35508e2d90": "Thread-Avatar auswählen",
+    "6ada044527389050": "Aktuelles Bild",
+    "6f3d6d821b79d09a": "Das Avatar-Bild konnte nicht gespeichert werden.",
+    "838f6b4ae8f00909": "Oder SVG-Markup einfügen",
+    "90e965ee8a9af9da": "Eigenes SVG",
+    "91e390310e9638e4": "Avatar ändern…",
     "9dd7e2ff978102d6": "Zwei weitere Optionen erforderlich",
+    "a0dc2f8a31b4cbea": "Keine Bilddateien in diesem Projekt gefunden.",
+    "a6aa20f79269b0af": "Oder aus den Projektdateien auswählen",
+    "ac5540f4c34f4e93": "Avatar speichern",
+    "b6a7e20461726a99": "Wähle ein Emoji, Symbol, Monogramm, SVG oder Bild für diesen Thread.",
     "c5e52435710be245": "Für zufälliges Zurückstellen sind zwei Zeitoptionen nötig.",
+    "c68153eaf8888b59": "Verbinde dich mit einem Server mit Schreibzugriff, um eine Bilddatei aus dem Projekt zu verwenden.",
+    "c7efe26d6d86b614": "Projektbilder filtern (.svg, .png, .ico…)",
+    "dec6597ee39042e1": ["Die Datei scheint kein gültiges ", ["element"], "-Markup zu enthalten."],
+    "df56ffc82bd72047": "SVG, PNG, WebP, ICO, JPG, AVIF, GIF oder ICNS",
     "f2c8881fc8c8661d": "zurückstellen voreinstellungen zeiten später heute abend morgen nächste woche erinnern zufällig",
-    "f866ba54c717850a": "Zufällig"
+    "f47c6d3f9c584e4c": "Bilddatei auswählen…",
+    "f866ba54c717850a": "Zufällig",
+    "fbed9afcbdfa5d51": "Avatar-Typ"
   },
-  "changed": { "924e0352121dc0b3": { "upstream": "Verknüpfung lösen", "z3": "Verknüpfung aufheben" } },
+  "changed": {
+    "924e0352121dc0b3": { "upstream": "Verknüpfung lösen", "z3": "Verknüpfung aufheben" }
+  },
   "removed": ["e5ff1b8fe8ba62ee", "f1057208d1899124"]
 }

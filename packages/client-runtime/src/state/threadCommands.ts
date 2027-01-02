@@ -63,6 +63,7 @@ import {
   assignThreadCaptain,
   setThreadCaptain,
   setThreadGroup,
+  setThreadTag,
   setThreadToolOverrides,
   pinThread,
   reorderPinnedThread,
@@ -339,6 +340,7 @@ export function createThreadEnvironmentAtoms<R, E>(
     unpin: threadCommand("unpin", unpinThread),
     reorderPin: threadCommand("reorder-pin", reorderPinnedThread),
     setAutoSettle: threadCommand("set-auto-settle", setThreadAutoSettle),
+    setTag: threadCommand("set-tag", setThreadTag),
     reorderActive: threadCommand("reorder-active", reorderActiveThread),
     visit: threadCommand("visit", visitThread),
     markUnread: threadCommand("mark-unread", markThreadUnread),
@@ -554,6 +556,18 @@ export function createThreadEnvironmentAtoms<R, E>(
       "snooze",
     ),
     setAutoSettle: optimistic.wrap(commands.setAutoSettle, ThreadShellUpdates.setAutoSettle),
+    setTag: optimistic.wrap(commands.setTag, (input) => (thread) => {
+      const current = thread.tags ?? [];
+      const tags = input.tagged
+        ? current.includes(input.tag)
+          ? current
+          : [...current, input.tag]
+        : current.filter((tag) => tag !== input.tag);
+      return {
+        ...thread,
+        tags,
+      };
+    }),
     pin: optimistic.wrap(commands.pin, ThreadShellUpdates.pin),
     unpin: optimistic.wrap(commands.unpin, () => ThreadShellUpdates.unpin),
     reorderPin: optimistic.wrap(commands.reorderPin, ThreadShellUpdates.reorderPin),

@@ -124,7 +124,7 @@ function dispatchLocalStorageChange(key: string) {
   }
 }
 
-function readSerializedValue(key: string): string | null {
+export function readSerializedValue(key: string): string | null {
   try {
     return read(key);
   } catch (error) {

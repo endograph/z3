@@ -74,6 +74,7 @@ import { isThreadPoppedOut, useThreadPopoutStore } from "./threadPopoutStore";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { environmentProjects } from "./state/projects";
 import { primaryRelayTracingAllowedAtom, primaryServerConfigAtom } from "./state/server";
+import { installImageWarmer } from "./state/imageWarmer";
 import { environmentShell } from "./state/shell";
 import { startWorkspaceFocus } from "./lib/workspaceFocus";
 import { startI18n, whenLocaleReady } from "./i18n/runtime";
@@ -383,6 +384,7 @@ export function startAppServices(): AppRouter {
     catalogValueAtom: environmentCatalog.catalogValueAtom,
   });
   installIdleThreadPages();
+  installImageWarmer();
   startMainAppLocationTracking(router);
   startWorkspaceFocus(router);
   startThreadVisitedMigration(appAtomRegistry);

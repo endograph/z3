@@ -18,9 +18,24 @@ const COLOR_SCHEME_CONDITION_RE =
 
 export type FaviconColorScheme = "light" | "dark";
 
+// Every row that mounts asks again, and decoding a large SVG takes milliseconds on a phone.
+const MAX_RESOLVED_URLS = 64;
+const resolvedUrls = { light: new Map<string, string>(), dark: new Map<string, string>() };
+
 // CoreSVG ignores root stylesheet colors and misreads @media; resolve both before decoding.
 export function resolveProjectFaviconColorScheme(url: string, scheme: FaviconColorScheme) {
   if (!url.startsWith(SVG_DATA_URL_PREFIX)) return url;
+  const known = resolvedUrls[scheme];
+  let resolved = known.get(url);
+  if (resolved === undefined) {
+    resolved = resolveInlineSvg(url, scheme);
+    if (known.size >= MAX_RESOLVED_URLS) known.delete(known.keys().next().value!);
+    known.set(url, resolved);
+  }
+  return resolved;
+}
+
+function resolveInlineSvg(url: string, scheme: FaviconColorScheme) {
   const decoded = Base64.decodeString(url.slice(SVG_DATA_URL_PREFIX.length));
   if (Result.isFailure(decoded)) return url;
   const svg = decoded.success;

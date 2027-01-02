@@ -9,6 +9,7 @@ import type {
 } from "@t3tools/contracts/assets";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ProjectCloneSnapshot } from "@t3tools/contracts/projectClone";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { mediaMimeTypeFromExtension } from "@t3tools/shared/mediaPreview";
 import { isWindowsAbsolutePath } from "@t3tools/shared/path";
 import {
@@ -21,6 +22,7 @@ import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
@@ -29,10 +31,17 @@ import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import type { ProjectFaviconCache, ProjectFaviconTarget } from "../projectFaviconCache.ts";
+import type { PreparedConnection } from "../connection/model.ts";
+import type { ThreadAvatarCache, ThreadAvatarTarget } from "../threadAvatarCache.ts";
 import * as AssetUrlMinter from "./assetUrlMinter.ts";
 import { resolveAssetUrl } from "./assetUrlMinter.ts";
 import * as ProjectFaviconUrls from "./projectFaviconUrls.ts";
-import { createEnvironmentQueryAtomFamily, createRuntimeCommand } from "./runtime.ts";
+import {
+  createEnvironmentCommand,
+  createEnvironmentQueryAtomFamily,
+  createEnvironmentRpcCommand,
+  createRuntimeCommand,
+} from "./runtime.ts";
 
 const ASSET_URL_REFRESH_INTERVAL_MS = 30 * 60_000;
 const ASSET_URL_IDLE_TTL_MS = 60 * 60_000;
@@ -373,6 +382,25 @@ export function createAssetEnvironmentAtoms<R, E>(
       }).pipe(Atom.withLabel("markdown-app-icons")),
   );
 
+  /** One URL for a download nobody is looking at. Unlike `createUrl`, nothing renews or keeps it. */
+  const mintUrl = createEnvironmentCommand(runtime, {
+    label: "environment-command:assets:mint-url",
+    execute: Effect.fnUntraced(function* (resource: AssetResource) {
+      const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+      const minter = yield* AssetUrlMinter.AssetUrlMinter;
+      const asset = yield* minter.mint({ resource });
+      return Option.match(yield* SubscriptionRef.get(supervisor.prepared), {
+        onNone: () => null,
+        onSome: ({ httpBaseUrl }) => resolveAssetUrl(httpBaseUrl, asset.relativeUrl),
+      });
+    }, Effect.timeout("30 seconds")),
+  });
+
+  const saveThreadAvatar = createEnvironmentRpcCommand(runtime, {
+    label: "environment-command:assets:save-thread-avatar",
+    tag: WS_METHODS.assetsSaveThreadAvatar,
+  });
+
   return {
     createUrl,
     appLinkIcons: (context: AppLinkContext | undefined, urls: Iterable<string>) => {
@@ -384,6 +412,8 @@ export function createAssetEnvironmentAtoms<R, E>(
       readonly environmentId: EnvironmentId;
       readonly resources: ReadonlyArray<AssetResource>;
     }) => createUrlsFamily(JSON.stringify([target.environmentId, target.resources])),
+    mintUrl,
+    saveThreadAvatar,
   };
 }
 
@@ -463,6 +493,55 @@ export function createProjectFaviconUrlAtomFamily<R, E>(input: {
       family(getProjectFaviconResourceKey(target.environmentId, target.cwd, target.faviconPath)),
     { refresh },
   );
+}
+
+/**
+ * The image of a thread's uploaded avatar. A kept copy of the asset shows without asking the
+ * server. Otherwise the thread's last known avatar shows until the new one has loaded, and null
+ * means there is nothing to show yet.
+ */
+export function createThreadAvatarImageAtomFamily(input: {
+  readonly createUrl: (
+    target: AssetUrlTarget,
+  ) => Atom.Atom<AsyncResult.AsyncResult<AssetCreateUrlResult, unknown>>;
+  readonly preparedConnectionValueAtom: (
+    environmentId: EnvironmentId,
+  ) => Atom.Atom<Option.Option<PreparedConnection>>;
+  readonly cache: ThreadAvatarCache;
+}) {
+  const { cache } = input;
+  // Plain-object keys compare structurally (Effect `Equal`/`Hash`).
+  return Atom.family((target: ThreadAvatarTarget) => {
+    const { environmentId, assetId } = target;
+    const kept = Atom.make((get) => {
+      get.addFinalizer(cache.subscribe(target, () => get.setSelf(cache.peek(target))));
+      return cache.peek(target);
+    });
+    const url = Atom.make((get) => {
+      const connection = get(input.preparedConnectionValueAtom(environmentId));
+      const state = assetUrlStateFromResult(
+        get(
+          input.createUrl({
+            environmentId,
+            input: { resource: { _tag: "thread-avatar", assetId } },
+          }),
+        ),
+        Option.isSome(connection) ? connection.value.httpBaseUrl : null,
+      );
+      return state._tag === "Success" ? state.url : null;
+    });
+    const loaded = Atom.make((get) => {
+      const current = get(url);
+      return Effect.promise(async (signal) =>
+        current === null ? null : cache.resolve(target, current, signal),
+      );
+    });
+    return Atom.make((get): string | null => {
+      const current = get(kept);
+      if (current?.assetId === assetId) return current.dataUrl;
+      return AsyncResult.getOrElse(get(loaded), () => null) ?? current?.dataUrl ?? null;
+    }).pipe(Atom.withLabel("thread-avatar-image"));
+  });
 }
 
 export { resolveAssetUrl } from "./assetUrlMinter.ts";

@@ -1,3 +1,4 @@
+import { openGuestShareDialog } from "../components/chat/guestShareDialogState";
 import {
   joinableGroups,
   openThreadGroupDialog,
@@ -11,7 +12,7 @@ import {
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
 import { requestCustomSnooze } from "../components/customSnoozeDialogStore";
-import { openGuestShareDialog } from "../components/chat/guestShareDialogState";
+import { requestThreadAvatar } from "../components/threadAvatarDialogState";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
@@ -81,6 +82,7 @@ import { captainRefOf, readCaptainsFor, useMoveToCaptain } from "./useMoveToCapt
 import { useSetThreadCaptain } from "./useSetThreadCaptain";
 import { useClientSettings } from "./useSettings";
 import { canTurnThreadIntoProject, useThreadActions } from "./useThreadActions";
+import { getThreadAvatar, saveThreadAvatar } from "../threadAvatars";
 
 function failureToast(title: string, error: unknown, m: M) {
   toastManager.add(
@@ -146,6 +148,9 @@ export function useThreadActionMenu(input: {
   const regenerateThreadTitle = useOrchestrationCommand(threadEnvironment.regenerateTitle, {
     reportFailure: false,
   });
+  const setThreadTag = useOrchestrationCommand(threadEnvironment.setTag, {
+    reportFailure: false,
+  });
   const handleNewThread = useNewThreadHandler();
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
   const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
@@ -202,6 +207,7 @@ export function useThreadActionMenu(input: {
       (thread.lastVisitedAt === undefined || canOperate);
     // The menu item the user reads decides the action, also when the pop-out closes meanwhile.
     const wasPoppedOut = isThreadPoppedOut(threadRef);
+    const threadKey = scopedThreadKey(threadRef);
     const items = buildThreadActionMenuItems(
       {
         canOperate,
@@ -233,6 +239,7 @@ export function useThreadActionMenu(input: {
           threadCanStartHandoff(thread.handoff) && readCanMoveThreads(threadRef.environmentId),
         canTurnIntoProject: canTurnThreadIntoProject(threadRef),
         ...(shortcutLabel ? { shortcutLabel } : {}),
+        hasCustomAvatar: getThreadAvatar(threadKey, thread.source?.tags) !== null,
       },
       m,
     );
@@ -373,6 +380,40 @@ export function useThreadActionMenu(input: {
         case "rename":
           onStartRename?.();
           return;
+        case "avatar:set": {
+          const currentTags = thread.source?.tags;
+          const canWriteTags =
+            configLoaded &&
+            readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope);
+          const threadProject = readProjects().find(
+            (candidate) =>
+              candidate.environmentId === thread.environmentId && candidate.id === thread.projectId,
+          );
+          const picked = await requestThreadAvatar({
+            threadTitle: thread.title,
+            current: getThreadAvatar(threadKey, currentTags),
+            environmentId: threadRef.environmentId,
+            threadId: threadRef.threadId,
+            projectCwd: projectCwd ?? threadProject?.workspaceRoot ?? null,
+            projectName: threadProject?.title ?? null,
+            canUploadAsset: canWriteTags,
+          });
+          if (picked !== undefined) {
+            await saveThreadAvatar({
+              threadKey,
+              currentTags,
+              avatar: picked,
+              setServerTag: canWriteTags
+                ? (tag, tagged) =>
+                    setThreadTag({
+                      environmentId: threadRef.environmentId,
+                      input: { threadId: threadRef.threadId, tag, tagged },
+                    })
+                : undefined,
+            });
+          }
+          return;
+        }
         case "regenerate-title": {
           if (isRegeneratingTitle) return;
           const toast = titleRegenerationToast(

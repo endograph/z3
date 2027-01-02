@@ -68,7 +68,8 @@ describe("saved project icons at a launch", () => {
     const module = await import("./projectFaviconDatabaseCache");
     const entry = { ...target, revision: "1", dataUrl: `data:image/png;base64,${png}` };
     const listCache = vi.fn(() => Effect.succeed([JSON.stringify(entry)]));
-    module.attachProjectFaviconDatabase(
+    const { attachImageDatabase } = await import("./imageDatabase");
+    attachImageDatabase(
       { listCache, removeCache: () => Effect.void } as unknown as MobileDatabase["Service"],
       () => launch.promise,
     );
