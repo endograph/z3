@@ -17,6 +17,7 @@ import type {
   OrchestrationV2Run,
   OrchestrationV2AppThread,
 } from "@t3tools/contracts/orchestrationV2";
+import { ThreadTag } from "@t3tools/contracts/threadTags";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 
@@ -101,9 +102,10 @@ function taskFixture() {
   return { projection: { ...projection, runs: [run] }, run };
 }
 
-it("starts a subagent child with none of the parent's issues or linked threads", () => {
+it("starts a subagent child with none of the parent's issues, linked threads or bot tags", () => {
   const parent: OrchestrationV2AppThread = {
     ...makeParentThread(),
+    tags: ["bot", "bot-order:k", "release"].map((tag) => ThreadTag.make(tag)),
     issues: [
       {
         tracker: IssueTrackerKind.make("github"),
@@ -143,6 +145,7 @@ it("starts a subagent child with none of the parent's issues or linked threads",
   });
   assert.deepStrictEqual(child.issues ?? [], []);
   assert.strictEqual(child.linkedThreads, undefined);
+  assert.deepStrictEqual(child.tags, ["release"]);
 });
 
 it("truncates long subagent titles at a grapheme boundary", () => {
