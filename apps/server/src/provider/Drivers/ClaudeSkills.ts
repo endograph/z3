@@ -16,6 +16,7 @@ import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 
 import { claudeAccountConfigPath, readClaudeOauthAccount } from "../claudeResetCredits.ts";
+import * as CommonsSkills from "../../multiplayer/CommonsSkills.ts";
 import { parseGitfileTarget } from "../../project/worktreeContainer.ts";
 import { quoteColonPlainScalars, quoteSpecialValues } from "./skillFrontmatter.ts";
 
@@ -1316,4 +1317,17 @@ export const discoverClaudeSkills = Effect.fn("discoverClaudeSkills")(function* 
   }
 
   return [...skillsByName.values()].sort((left, right) => left.name.localeCompare(right.name));
+});
+
+/** Has Claude load the skills Z3 brings to a commons, unless this workspace has its own. */
+export const withCommonsSkills = Effect.fn("withCommonsSkills")(function* (
+  settings: ClaudeSettings,
+  plugin: string | undefined,
+  cwd: string | undefined,
+  environment: NodeJS.ProcessEnv,
+) {
+  if (plugin === undefined) return settings;
+  const skills = yield* discoverClaudeSkills(settings, cwd, environment);
+  if (CommonsSkills.isReplaced(skills, plugin)) return settings;
+  return { ...settings, launchArgs: `--plugin-dir "${plugin}" ${settings.launchArgs}` };
 });

@@ -62,6 +62,7 @@ import {
   type CodexResetCreditsSummary,
 } from "./codexUsageLimits.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as CommonsSkills from "../multiplayer/CommonsSkills.ts";
 import { isAccountFolder } from "../multiplayer/accountFolders.ts";
 import packageJson from "../../package.json" with { type: "json" };
 const isCodexAppServerSpawnError = Schema.is(CodexErrors.CodexAppServerSpawnError);
@@ -714,12 +715,42 @@ const codexProcessEnvironment = Effect.fn("codexProcessEnvironment")(function* (
   };
 });
 
+/** A Codex too old for this request goes without the skills Z3 brings to a commons. */
+const setCommonsSkills = Effect.fn("CodexProvider.setCommonsSkills")(
+  function* (client: Pick<CodexClient.CodexAppServerClient["Service"], "request">, plugin: string) {
+    yield* client.request("skills/extraRoots/set", {
+      extraRoots: [CommonsSkills.skillsDirectory(plugin)],
+    });
+  },
+  Effect.timeout("5 seconds"),
+  Effect.ignore({ log: true }),
+);
+
+/**
+ * Sets them for a session's process, unless the folder it opens in has its own. Threads in other
+ * folders can share the process; there both are listed, and the plugin name tells them apart.
+ */
+export const addCommonsSkills = Effect.fn("CodexProvider.addCommonsSkills")(
+  function* (
+    client: Pick<CodexClient.CodexAppServerClient["Service"], "request">,
+    plugin: string,
+    cwd: string | null,
+  ) {
+    const { data } = yield* client.request("skills/list", { cwds: cwd === null ? [] : [cwd] });
+    if (data.some(({ skills }) => CommonsSkills.isReplaced(skills, plugin))) return;
+    yield* setCommonsSkills(client, plugin);
+  },
+  Effect.timeout("10 seconds"),
+  Effect.ignore({ log: true }),
+);
+
 export const withCodexAppServerClient = Effect.fn("withCodexAppServerClient")(function* (input: {
   readonly binaryPath: string;
   readonly homePath?: string | undefined;
   readonly launchArgs?: string | undefined;
   readonly cwd: string;
   readonly environment?: NodeJS.ProcessEnv | undefined;
+  readonly commonsSkills?: string | undefined;
 }) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const CodexClient = yield* Effect.tryPromise({
@@ -758,12 +789,19 @@ export const withCodexAppServerClient = Effect.fn("withCodexAppServerClient")(fu
   const pluginSkillsReady = yield* makeCodexPluginSkillsReady(client);
   const initialize = yield* client.request("initialize", buildCodexInitializeParams());
   yield* client.notify("initialized", undefined);
+  const { commonsSkills } = input;
+  if (commonsSkills !== undefined) yield* setCommonsSkills(client, commonsSkills);
   const listSkills = (cwd: string, forceReload = false) =>
     pluginSkillsReady.pipe(
       Effect.andThen(
         client.request("skills/list", { cwds: [cwd], ...(forceReload ? { forceReload } : {}) }),
       ),
-      Effect.map((response) => parseCodexSkillsListResponse(response, cwd)),
+      Effect.map((response) => {
+        const skills = parseCodexSkillsListResponse(response, cwd);
+        return commonsSkills !== undefined && CommonsSkills.isReplaced(skills, commonsSkills)
+          ? skills.filter((skill) => !CommonsSkills.isBundled(skill, commonsSkills))
+          : skills;
+      }),
     );
   return { client, initialize, pid: child.pid, listSkills };
 });
@@ -1014,14 +1052,16 @@ export const probeCodexSkillsForCwd = Effect.fn("probeCodexSkillsForCwd")(functi
 const CODEX_SKILLS_HELPER_IDLE_TTL = "30 seconds";
 
 /** Reuses one app-server per launch identity; each read runs on the warm process. */
-export const makeCodexAppServerHelper = Effect.fn("makeCodexAppServerHelper")(function* () {
+export const makeCodexAppServerHelper = Effect.fn("makeCodexAppServerHelper")(function* (
+  commonsSkills?: string,
+) {
   const helpers = yield* RcMap.make({
     lookup: (launch: {
       readonly binaryPath: string;
       readonly homePath?: string | undefined;
       readonly launchArgs?: string | undefined;
       readonly environment: NodeJS.ProcessEnv;
-    }) => withCodexAppServerClient({ ...launch, cwd: process.cwd() }),
+    }) => withCodexAppServerClient({ ...launch, cwd: process.cwd(), commonsSkills }),
     idleTimeToLive: CODEX_SKILLS_HELPER_IDLE_TTL,
   });
   const invalidateAll = Effect.gen(function* () {
