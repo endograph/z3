@@ -1,6 +1,7 @@
 {
   "features": {
     "feature-history": "Trace each patch and each hand edit in a merge to its feature. Check the stack before pushing or building main.",
-    "translations": "Keep Z3 texts in separate catalogs and merge them with upstream translations when loading or bundling each client."
+    "translations": "Keep Z3 texts in separate catalogs and merge them with upstream translations when loading or bundling each client.",
+    "markdown-math": "Load the Markdown math node declarations for packages that import the link parser."
   }
 }
