@@ -1,3 +1,4 @@
+import { hasFeature } from "@t3tools/shared/distribution";
 import { type AuthEnvironmentScope, AuthStandardClientScopes } from "@t3tools/contracts/auth";
 import { PortSchema } from "@t3tools/contracts/baseSchemas";
 import {
@@ -101,7 +102,9 @@ export class IncompatibleServerProtocolError extends Schema.TaggedError<Incompat
   override get message(): string {
     return [
       `The running T3 Code server (${this.serverVersion}) speaks orchestration protocol ${String(this.serverProtocolVersion)}, but this CLI speaks protocol ${String(ORCHESTRATION_PROTOCOL_VERSION)}.`,
-      `Pair with the matching CLI instead: \`${this.pairCommand}\`.`,
+      !this.pairCommand
+        ? "Pair with the Z3 CLI that matches the running server."
+        : `Pair with the matching CLI instead: \`${this.pairCommand}\`.`,
     ].join("\n");
   }
 
@@ -638,7 +641,9 @@ export const pairCommand = Command.make("pair", {
         return yield* new IncompatibleServerProtocolError({
           serverVersion: target.descriptor.serverVersion,
           serverProtocolVersion,
-          pairCommand: `npx t3@${target.descriptor.serverVersion} pair${baseDirArgs}`,
+          pairCommand: !hasFeature("serverUpdates")
+            ? ""
+            : `npx t3@${target.descriptor.serverVersion} pair${baseDirArgs}`,
         });
       }
 
