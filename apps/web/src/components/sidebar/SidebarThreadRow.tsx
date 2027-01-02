@@ -64,6 +64,7 @@ import {
   GitBranchIcon,
   PinIcon,
   PinOffIcon,
+  ShipWheelIcon,
   SquarePenIcon,
   TerminalIcon,
   Undo2Icon,
@@ -2371,6 +2372,21 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               </span>
             ) : multiline ? (
               titleLineItems
+            ) : null}
+            {isCompact && isCaptain ? (
+              <SharedTooltipTrigger
+                render={
+                  <span
+                    role="img"
+                    aria-label={gt`Captain`}
+                    className="inline-flex shrink-0 items-center"
+                  />
+                }
+                side="top"
+                label={gt`Captain`}
+              >
+                <ShipWheelIcon aria-hidden className="size-3.5 shrink-0 text-icon-muted" />
+              </SharedTooltipTrigger>
             ) : null}
             {pinIndicator}
             {hostPressureIcon}

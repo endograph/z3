@@ -1113,7 +1113,9 @@ export const PinnedBotsBar = memo(function PinnedBotsBar<Row extends { readonly 
                     >
                       <Pressable
                         accessibilityRole="button"
-                        accessibilityLabel={gt`Open ${{ title }}`}
+                        accessibilityLabel={[gt`Open ${{ title }}`, bot.captain && gt`Captain`]
+                          .filter(Boolean)
+                          .join(", ")}
                         hitSlop={hitSlop}
                         onPress={() => onSelectThread(bot)}
                         className="relative items-center justify-center"
@@ -1124,6 +1126,21 @@ export const PinnedBotsBar = memo(function PinnedBotsBar<Row extends { readonly 
                         })}
                       >
                         <ThreadFace thread={bot} project={project} size={faceSize} />
+                        {bot.captain ? (
+                          <View
+                            className={cn(
+                              "absolute -top-0.5 -right-0.5 size-3.5 items-center justify-center rounded-full",
+                              pane === "sidebar" ? "bg-drawer" : "bg-screen",
+                            )}
+                          >
+                            <SymbolView
+                              name="square.stack.3d.up"
+                              size={11}
+                              tintColorClassName="accent-foreground"
+                              type="monochrome"
+                            />
+                          </View>
+                        ) : null}
                         {dot ? (
                           <View
                             className={cn(

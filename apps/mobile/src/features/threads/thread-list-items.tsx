@@ -1760,7 +1760,13 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     },
     m,
   );
-  const rowAccessibilityLabel = [baseAccessibilityLabel, captainLine?.text, hostPressure?.title]
+  const isCaptainBot = variant === "compact" && thread.captain != null;
+  const rowAccessibilityLabel = [
+    baseAccessibilityLabel,
+    isCaptainBot ? gt`Captain` : null,
+    captainLine?.text,
+    hostPressure?.title,
+  ]
     .filter(Boolean)
     .join(", ");
 
@@ -3009,6 +3015,14 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
               />
             ) : null}
           </View>
+          {isCaptainBot ? (
+            <SymbolView
+              name="square.stack.3d.up"
+              size={14}
+              tintColorClassName={rowItemContent.tone.icon}
+              type="monochrome"
+            />
+          ) : null}
           {pinnedRow ? (
             <SymbolView
               name="pin"

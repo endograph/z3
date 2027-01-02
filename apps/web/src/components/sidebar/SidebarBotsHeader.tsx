@@ -7,7 +7,7 @@ import { botsToggleWidth, layoutBotRow } from "@t3tools/client-runtime/state/bot
 import { BOT_ROW_DOT } from "@t3tools/shared/statusSizing";
 import { CSS } from "@dnd-kit/utilities";
 import { useGT } from "gt-react";
-import { ChevronDownIcon, FolderIcon } from "lucide-react";
+import { ChevronDownIcon, FolderIcon, ShipWheelIcon } from "lucide-react";
 import { memo, useEffect, useRef, useState } from "react";
 
 import { observeResize } from "~/lib/observeResize";
@@ -179,7 +179,9 @@ function BotFace(props: {
         <button
           ref={setNodeRef}
           type="button"
-          aria-label={gt`Open ${{ label }}`}
+          aria-label={[gt`Open ${{ label }}`, thread.captain && gt`Captain`]
+            .filter(Boolean)
+            .join(", ")}
           onClick={() => props.onSelectThread(scopeThreadRef(thread.environmentId, thread.id))}
           {...listeners}
           style={{ transform: CSS.Translate.toString(transform), transition }}
@@ -205,6 +207,14 @@ function BotFace(props: {
           ) : (
             <FolderIcon className="size-[32px] text-sidebar-muted-foreground" />
           )}
+          {thread.captain ? (
+            <span
+              aria-hidden
+              className="absolute -top-0.5 -right-0.5 flex size-3.5 items-center justify-center rounded-full bg-sidebar text-sidebar-foreground"
+            >
+              <ShipWheelIcon className="size-3" />
+            </span>
+          ) : null}
           {dot ? (
             <span
               aria-hidden
