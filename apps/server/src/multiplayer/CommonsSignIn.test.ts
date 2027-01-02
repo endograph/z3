@@ -1386,6 +1386,21 @@ it.effect("without a service, or with one that is out, links and keys go on", ()
   }).pipe(Effect.scoped),
 );
 
+it.effect("a commons can reopen only when its legacy email rule is inactive", () =>
+  Effect.gen(function* () {
+    const { sql } = yield* makeCommons({ isPlain: true });
+    yield* sql`ALTER TABLE shared_environment ADD COLUMN email_issuer TEXT`;
+    yield* sql`UPDATE shared_environment SET email_issuer = 'https://auth.example.com'`;
+    const blocked = yield* Effect.exit(makeCommons({ database: sql, isPlain: true }));
+    expect(Exit.isFailure(blocked) && Cause.squash(blocked.cause)).toMatchObject({
+      message: "Unsupported commons database with a legacy email rule.",
+    });
+    yield* sql`UPDATE shared_environment SET email_issuer = NULL`;
+    const reopened = yield* makeCommons({ database: sql, isPlain: true });
+    expect(reopened.store.isShared()).toBe(true);
+  }).pipe(Effect.scoped),
+);
+
 const own: SignInSetting = { issuer, clientId, lasts: Duration.days(7) };
 /** What `t3 commons-sign-in --confirm` does to the database while no server runs. */
 const move = (
