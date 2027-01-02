@@ -22,11 +22,16 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
+import { isPeerGitProjectId } from "@t3tools/contracts/peerLink";
+import * as ServerConfig from "../config.ts";
 import { withCommandMetrics } from "../observability/Metrics.ts";
+import { hubDirectory, hubsRoot } from "../peer/gitBridge/hubPath.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as LegacyV1ThreadImporter from "../orchestration-v2/legacy/LegacyV1ThreadImporter.ts";
@@ -38,6 +43,7 @@ import {
   type ProjectCommand,
 } from "../orchestration-v2/ProjectCommands.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import { projectMatcher } from "./projectQuery.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import { planThreadDeletion } from "../orchestration-v2/ThreadDeletion.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -196,6 +202,8 @@ export class ProjectService extends Context.Service<
     readonly listPage: (input: {
       readonly cursor: number;
       readonly limit: number;
+      /** Keeps projects that `projectMatcher` accepts, and counts `cursor` in those. */
+      readonly query?: string | undefined;
     }) => Effect.Effect<
       { readonly projects: ReadonlyArray<Project>; readonly nextCursor: number | null },
       ProjectOperationError
@@ -214,6 +222,7 @@ export class ProjectService extends Context.Service<
 const FOLDER_SYNC_INTERVAL_MS = 30_000;
 
 export const make = Effect.gen(function* () {
+  const { stateDir } = yield* ServerConfig.ServerConfig;
   const projects = yield* ProjectStore.ProjectStoreV2;
   const projectEnrichment = yield* ProjectEnrichmentService.ProjectEnrichmentService;
   const workspacePaths = yield* WorkspacePaths.WorkspacePaths;
@@ -225,6 +234,7 @@ export const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner);
   const isManagedWorktreePath = yield* makeIsManagedWorktreePath;
   const isWorktreeContainer = yield* makeIsWorktreeContainer.pipe(
     Effect.provide(ProcessRunner.layer),
@@ -1067,6 +1077,38 @@ export const make = Effect.gen(function* () {
       yield* commit({ type: "project.delete", commandId: input.commandId, projectId });
       if (isFirstDelete) {
         yield* clearProjectSettingsOverrides(projectId);
+        if (
+          isPeerGitProjectId(projectId) &&
+          (yield* fileSystem.lstat(hubsRoot(path, stateDir)).pipe(
+            Effect.map((info) => info.type === "Directory"),
+            Effect.orElseSucceed(() => false),
+          ))
+        ) {
+          const hubDir = hubDirectory(path, stateDir, projectId);
+          if (
+            Option.isSome(spawner) &&
+            (yield* fileSystem.exists(hubDir).pipe(Effect.orElseSucceed(() => false))) &&
+            (yield* fileSystem
+              .exists(existing.value.workspaceRoot)
+              .pipe(Effect.orElseSucceed(() => false)))
+          ) {
+            // Remove the local hub redirect so the remaining checkout does not point at a deleted path.
+            yield* spawner.value
+              .spawn(
+                ChildProcess.make(
+                  "git",
+                  ["config", "--local", "--remove-section", `url.${hubDir}`],
+                  { cwd: existing.value.workspaceRoot },
+                ),
+              )
+              .pipe(
+                Effect.flatMap((child) => child.exitCode),
+                Effect.scoped,
+                Effect.ignore,
+              );
+          }
+          yield* fileSystem.remove(hubDir, { recursive: true, force: true }).pipe(Effect.ignore);
+        }
       }
       yield* projectEnrichment.invalidate([existing.value.workspaceRoot]);
       return yield* readCommitted(projectId);
@@ -1127,10 +1169,13 @@ export const make = Effect.gen(function* () {
   });
 
   const listPage: ProjectService["Service"]["listPage"] = Effect.fn("ProjectService.listPage")(
-    function* ({ cursor, limit }) {
-      const rows = yield* listRows({ page: { cursor, limit: limit + 1 } });
+    function* ({ cursor, limit, query }) {
+      // A repository's name is not in the table, so a query reads every project before it pages.
+      const rows = yield* listRows(
+        query === undefined ? { page: { cursor, limit: limit + 1 } } : undefined,
+      );
       const projects = yield* Effect.forEach(
-        rows.slice(0, limit),
+        query === undefined ? rows.slice(0, limit) : rows,
         (row) =>
           // A catalog lookup needs repository identities. Refreshing every project's folders
           // here competes with turn startup for the same filesystem workers.
@@ -1146,6 +1191,13 @@ export const make = Effect.gen(function* () {
           ),
         { concurrency: 8 },
       );
+      if (query !== undefined) {
+        const matches = projects.filter(projectMatcher(query));
+        return {
+          projects: matches.slice(cursor, cursor + limit),
+          nextCursor: matches.length > cursor + limit ? cursor + limit : null,
+        };
+      }
       return { projects, nextCursor: rows.length > limit ? cursor + limit : null };
     },
   );

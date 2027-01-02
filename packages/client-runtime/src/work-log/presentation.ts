@@ -1050,6 +1050,8 @@ function summaryActionPriority(action: ToolGroupAction | T3McpToolSummaryAction)
     case "project-create":
     case "project-update":
     case "project-delete":
+    case "git-bridge-send":
+    case "git-bridge-receive":
     case "project-clone":
     case "environment-update":
     case "theme-set":
