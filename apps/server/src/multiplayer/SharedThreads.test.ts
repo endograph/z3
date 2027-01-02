@@ -373,6 +373,19 @@ it.effect(
     }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("keeps each person's own answer about a new model, and a yes stays a yes", () =>
+  Effect.gen(function* () {
+    const { store } = yield* setUp;
+    const model = "claude-opus-5-7";
+    yield* store.answerModelUpgrade(bob, { model, accepted: false });
+    expect(yield* store.modelUpgrades(alice)).toEqual([]);
+    expect(yield* store.modelUpgrades(bob)).toEqual([{ model, accepted: false }]);
+    yield* store.answerModelUpgrade(bob, { model, accepted: true });
+    yield* store.answerModelUpgrade(bob, { model, accepted: false });
+    expect(yield* store.modelUpgrades(bob)).toEqual([{ model, accepted: true }]);
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("tells agents of a project from Z3's git bridge that its origin is not a forge", () =>
   Effect.gen(function* () {
     const { store } = yield* setUp;

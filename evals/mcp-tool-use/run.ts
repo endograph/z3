@@ -100,6 +100,7 @@ import { EnvironmentToolkit } from "../../apps/server/src/mcp/toolkits/environme
 import { SVG_TEXT_STRETCH_WARNING } from "../../apps/server/src/htmlRender/headlessChrome.ts";
 import { FollowToolkit } from "../../apps/server/src/mcp/toolkits/follow/tools.ts";
 import { GitBridgeToolkit } from "../../apps/server/src/mcp/toolkits/gitBridge/tools.ts";
+import { ModelUpgradeToolkit } from "../../apps/server/src/mcp/toolkits/modelUpgrade/tools.ts";
 import { HtmlToolkit } from "../../apps/server/src/mcp/toolkits/html/tools.ts";
 import { IssuesToolkit } from "../../apps/server/src/mcp/toolkits/issues/tools.ts";
 import { MessageToolkit } from "../../apps/server/src/mcp/toolkits/message/tools.ts";
@@ -623,6 +624,7 @@ const t3SourceTools: ReadonlyArray<Tool.Any> = [
   ThreadToolkit,
   FollowToolkit,
   GitBridgeToolkit,
+  ModelUpgradeToolkit,
   AttachmentToolkit,
   ProjectToolkit,
   EnvironmentToolkit,

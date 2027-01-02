@@ -71,6 +71,14 @@ A thread can follow one on any machine that its own [links to](./remote-access.m
 - When other people can write in the followed thread's environment and not in yours, you have to accept that first. Their text will reach an agent that can use everything on your computer, and someone could use it to talk the agent into something you do not want. An agent can ask for such a follow, but only you can accept it. Accepting that news arrives does not accept that it starts work: you are asked again when you turn that on.
 - News from a linked machine takes up to a minute longer. If the machine is away, nothing is lost: your thread catches up when it is back. If you unlink it, news that already came is held back too, and arrives if you link it again.
 
+## Move to a new model version
+
+When a new version of a model you use comes out, such as the next Opus, Z3 asks once whether to move to it. One answer counts for all your devices and environments. **Not now** is final for that version.
+
+**Upgrade** starts a thread whose agent does the work. It updates the coding agent where needed, then moves your open threads, scheduled tasks and default models. Settled threads stay as they are, and a thread that is at work moves later. If something is unusual, the agent tells you in that thread. You can also ask any agent to move you to a new version.
+
+A model you pick by hand afterwards stays.
+
 ## Thread and environment links
 
 **Copy link** in a thread's menu, on an environment's page and in its menu copies a link to it. The link lets nobody in: it opens only for people who already have access. To give someone access, [share the thread](./guest-links.md) or [the commons](./share-with-people.md#add-people) instead.
