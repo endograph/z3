@@ -12,7 +12,11 @@ import { type EnvMode, type EnvironmentOption } from "../BranchToolbar.logic";
 import { BranchToolbar } from "../BranchToolbar";
 import GitActionsControl from "../GitActionsControl";
 import ProjectScriptsControl, { type ProjectScriptActionResult } from "../ProjectScriptsControl";
-import { T } from "gt-react";
+import { T, useMessages } from "gt-react";
+import { SHARING, threadSharingSummary } from "@t3tools/client-runtime/state/thread-access";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { canShareThreadAtom, useThreadPeople } from "../../state/threadSharing";
+import { shareThreadDialog } from "../multiplayer/shareThreadDialogState";
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { ThreadDetailsCard } from "./ThreadDetailsCard";
 import { OpenInPicker } from "./OpenInPicker";
@@ -47,12 +51,13 @@ import { ThreadDetailsThreadIssueRows } from "./ThreadDetailsIssueRows";
 import { ThreadDetailsThreadPrRows } from "./ThreadDetailsPrRows";
 import { shortcutLabelForCommand } from "../../keybindings";
 import { cn } from "../../lib/utils";
-import { SlidersHorizontalIcon } from "lucide-react";
+import { SlidersHorizontalIcon, UsersIcon } from "lucide-react";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import {
   THREAD_DETAILS_PANEL_ICON_CLASS,
   THREAD_DETAILS_PANEL_LABEL_CLASS,
 } from "./threadDetailsPanelStyles";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Menu, MenuPopup } from "../ui/menu";
 
 interface ThreadDetailsPanelProps extends Pick<
@@ -238,6 +243,10 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               badgeWorkspaceMode={!show.workspace}
             />
           ) : null,
+          sharing:
+            visible.sharing && props.isServerThread ? (
+              <ThreadSharingRow threadRef={activeThreadRef} />
+            ) : null,
           workspace: show.workspace ? (
             <BranchToolbar
               {...runContextProps}
@@ -413,5 +422,34 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         );
       }}
     </ThreadDetailsCard>
+  );
+}
+
+function ThreadSharingRow({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+  const m = useMessages();
+  const canShare = useAtomValue(canShareThreadAtom(threadRef.environmentId));
+  const { commons, people } = useThreadPeople(threadRef);
+  const summary = threadSharingSummary(canShare, people, commons, m);
+  if (!summary) return null;
+  return (
+    <SharedTooltipTrigger
+      label={summary.description}
+      disabled={!summary.description}
+      render={
+        <ThreadDetailsControl
+          aria-haspopup="dialog"
+          aria-description={summary.description}
+          onClick={() => shareThreadDialog.open(threadRef)}
+        />
+      }
+    >
+      <UsersIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+      <span className={THREAD_DETAILS_PANEL_LABEL_CLASS}>{m(SHARING)}</span>
+      {summary.count > 0 ? (
+        <span aria-hidden className="ms-auto text-xs text-muted-foreground tabular-nums">
+          {summary.count}
+        </span>
+      ) : null}
+    </SharedTooltipTrigger>
   );
 }

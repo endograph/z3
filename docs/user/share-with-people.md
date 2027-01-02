@@ -58,15 +58,23 @@ Send the host's `/join` URL to the owner, key holders, and email invitees. That 
 
 ## Add people
 
-Open **Settings → Sharing & access → People** of the commons. On the phone, **People** is also in **Settings** itself as soon as you are connected to a commons, and you tap a person for what you can do with them. Everything in this section works there too.
+Before you invite anyone, open **Settings → Sharing & access → People** of the commons. On the phone, **People** is also in **Settings** itself as soon as you are connected to a commons.
 
-1. Choose **Change name** for yourself, so that others see who you are.
+1. Choose **Change name** in the menu beside your own name, so that others see who you are.
 2. Under **Purpose**, write what this commons is for, who it is for, and what does and does not belong here. Everyone here can read it, and their agents use it to [choose where work belongs](#start-work-there-from-your-own-computer). Leave it empty if you don't need it.
 3. Under **Instructions for agents here**, write what every agent should know or avoid. This text is injected into every agent session in this commons, just like an `AGENTS.md` file. It guides agents and does not restrict them.
-4. Enter the person's name and choose **Email** (when email sign-in is set up) or **Invite link**. Under **More options**, you can also pin allowed public keys or require a one-time invite link alongside email/keys.
-5. Choose **Add person** and send them the link. The phone also shows it as a QR code and can share it with another app. A secret invitation works once for a day; send it privately. Without a secret, the link is the commons's `/join` URL and only opens sign-in.
 
-Until they use it, they show as **Not connected yet**. **New link** replaces a link that got lost.
+Then choose **Share**. It is at the top of the commons's page, in **People** and in the command palette. On the phone it is on the commons's page, under **Explore** or **Settings → Environments**.
+
+1. Type or paste the email addresses, one or a whole list. Commas, spaces and new lines all separate them, and `Sam Lee <sam@example.com>` works too. People who are already here are left out, and anything that is not an address stays in the field for you to correct.
+2. Check the suggested names, which everyone here sees, and add them. If someone could not be added, they stay in the list with the reason.
+3. Choose **Copy link** and send it to them. No email is sent. The link is the commons's `/join` URL: it is the same for everyone, keeps working, and lets in only people you added, so you can post it in a group chat.
+
+To add someone without an email address, choose **Invite someone without an email**. They get a link of their own, which works once for a day; send it privately. If email sign-in is not set up on the commons, this is the way to add everyone. Under **More options** you can also require such a link in addition to the email, or pin the public keys of one person.
+
+**People with access** lists everyone. Until someone joins, they show as **Not connected yet**. Only the owner sees the email addresses there. Each address belongs to one person, so remove that person before you add it again under another name. What you can do with someone is in the menu beside their name; on the phone, tap them. **New link** replaces a one-time link that got lost.
+
+Everyone in the commons can open **Share** to see who is there and copy the link, but only the owner can add and remove people.
 
 When you get such a link, open it. If the app doesn't open by itself, a page says which commons it is and asks where you want to use it. Nothing joins until you choose:
 
@@ -86,7 +94,7 @@ After joining, each device connects independently. If you replace a computer, op
 
 If you lose a device, sign it out of your linked computers first so it can’t rejoin automatically. In the commons, open **People → Your devices** and sign it out there too.
 
-If you remove the commons, open **Add environment** to add it again through a linked computer when available. Otherwise use an invitation. In a standalone browser, choose **Add your phone** (on a phone, **Add another device**), or later use **Add a device** in the People list.
+If you remove the commons, open **Add environment** to add it again through a linked computer when available. Otherwise use an invitation. In a standalone browser, choose **Add your phone** (on a phone, **Add another device**), or later use **Add a device** in the menu beside your name under **People**.
 
 Before your first message, [sign in to your own coding agents](#coding-agent-accounts). Nothing else needs setting up.
 
@@ -117,9 +125,11 @@ In a project sent this way, `origin` on the commons is a hub that Z3 keeps there
 
 After you send newer commits, someone on the commons has to pull them into the checkout there.
 
-## Let Claude in Slack read along
+## Let Claude in Slack read and comment
 
-The owner of a commons can let [Claude in Slack](https://claude.com/docs/claude-tag/overview) read it, so you can ask @Claude what is going on there. Claude appears under **People** as itself, not as one of you. It can list, search and read what people and agents wrote. It also sees whose thread it is, which agent and model it uses, and whether it is running or waiting for someone, and can find a thread by its project, branch or pull request. It cannot send messages, start work, or open files, terminals or settings.
+The owner of a commons can let [Claude in Slack](https://claude.com/docs/claude-tag/overview) read it, so you can ask @Claude what is going on there. Claude appears under **People** as itself, not as one of you. It can list, search and read what people and agents wrote. It also sees whose thread it is, which agent and model it uses, and whether it is running or waiting for someone, and can find a thread by its project, branch or pull request. It cannot start work, or open files, terminals or settings.
+
+If you allow it, Claude can also leave comments in threads, for example when someone in Slack asks it to pass something on. A comment stands in the thread under Claude's name and marks an idle thread unread. It starts and interrupts nothing. The thread's agent reads it together with the next message its person sends, and is told that it comes from Claude and not from that person.
 
 **Everyone who can ask Claude can learn what is in the threads**, including anything private that was pasted or quoted there. Use a private Slack channel with only people of the commons in it.
 
@@ -128,15 +138,17 @@ You need a Claude Team or Enterprise plan with Claude set up in Slack, and a com
 1. In the browser you will use, sign in to the commons as its owner.
 2. In Claude's organization settings, open **Claude Tag**, then the page of that Slack channel. Adding the connector there keeps it out of your other channels.
 3. Add a custom connector of the type **MCP Connector**, with the address of your commons followed by `/mcp`, such as `https://commons.example.com/mcp`.
-4. Choose to sign in, and approve it on the page your commons shows. Only approve a sign-in you just started.
+4. Choose to sign in, and approve it on the page your commons shows, where you choose between **Can comment** and **Can read**. Only approve a sign-in you just started.
 
-The sign-in lasts 30 days. Then connect it again the same way. To end it sooner, choose **Disconnect** beside Claude under **People**.
+The sign-in lasts 30 days. Then connect it again the same way. To end it sooner, choose **Disconnect** beside Claude under **People**. Its comments then stay in their threads, but agents are not told the ones they have not read yet. To change what it may do, disconnect it and connect it again. A Claude you connected before comments existed can only read until then.
+
+A thread takes at most five comments that its agent has not read, each up to 4,000 characters, and Claude can leave 60 an hour.
 
 ## Work beside each other
 
 Every thread belongs to one person and runs their agent. You work in your own threads and can read everyone's.
 
-- The sidebar and its search show your threads. For everyone's, open the environment from the row above the sidebar's search, or choose **View environment** from any thread's menu. In a browser, the commons' own address opens it too. Its page shows the purpose and lists every thread there with its person. You can filter by person, search, or start a **New thread** in the project used last. Threads that follow each other stand together. Offline, it shows the list from when it was last in sync.
+- The sidebar and its search show your threads. For everyone's, open the environment from the row above the sidebar's search, or choose **View environment** from any thread's menu. On a computer, you can also click the environment on a thread's row or its icon beside the model below the message box. A two-person icon marks your threads in a commons, because everyone there can read them, at the end of their rows in the list and in the corner of the message box. A new thread shows it before you send its first message. The list leaves it out when you opened the commons at its own address. In a browser, the commons' own address opens it too. Its page shows the purpose and lists every thread there with its person. You can filter by person, search, or start a **New thread** in the project used last. Threads that follow each other stand together. Offline, it shows the list from when it was last in sync.
 - On the phone, open **Environments** and choose the commons to browse everyone’s threads, or choose **View environment** from a thread's menu.
 - Someone else's thread is read-only, and reading it is quiet. You can **Stop** what its agent is doing now, or fork it.
 - To work on the same thing, choose **Join**. You get a thread of your own in the same folder and branch, with your own agent, and the two threads [follow each other](./thread-sidebar.md#follow-another-thread): each shows what is said in the other, and each agent hears it the next time it starts to work. To let news start work by itself, turn that on in the list behind the link button at the top. While your thread and theirs follow each other in the same folder, however that came about, the button says **Open your thread** instead. A thread of yours that only follows theirs does not count. If either stops following, **Join** gives you a new one.

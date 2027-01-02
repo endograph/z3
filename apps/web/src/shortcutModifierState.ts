@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { useOwnerWindow } from "./lib/ownerWindow";
 import { isEditableFocused } from "./lib/editableFocus";
+import { isMacPlatform } from "./lib/utils";
 
 interface ShortcutModifierState {
   metaKey: boolean;
@@ -140,6 +141,17 @@ function modifierStoreFor(view: Window) {
 export function useShiftHeld(enabled: boolean) {
   const store = modifierStoreFor(useOwnerWindow());
   return useSyncExternalStore(store.subscribe, () => enabled && store.getSnapshot().shiftKey);
+}
+
+/** ⌘ on a Mac and Ctrl elsewhere. */
+export function hasModKey(event: Pick<ShortcutModifierState, "metaKey" | "ctrlKey">) {
+  return isMacPlatform(navigator.platform) ? event.metaKey : event.ctrlKey;
+}
+
+export function useModKeyHeld() {
+  return useSyncExternalStore(shortcutModifierStore.subscribe, () =>
+    hasModKey(shortcutModifierStore.getSnapshot()),
+  );
 }
 
 export function useShortcutModifierState(ignoreEditable = false): ShortcutModifierState {

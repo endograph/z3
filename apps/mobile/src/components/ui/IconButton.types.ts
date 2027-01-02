@@ -1,3 +1,5 @@
+import type { ColorValue } from "react-native";
+
 import type { AppSymbolName } from "./AppSymbol";
 
 export interface IconButtonProps {
@@ -8,6 +10,8 @@ export interface IconButtonProps {
   readonly selected?: boolean;
   readonly variant?: "standard" | "primary" | "tonal" | "danger";
   readonly tintColorClassName?: string;
+  /** Android only. Takes the place of `tintColorClassName` while enabled. */
+  readonly tintColor?: ColorValue;
   /** Android only. */
   readonly iconScale?: number;
 }

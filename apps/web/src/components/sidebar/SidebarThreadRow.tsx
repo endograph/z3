@@ -4,6 +4,7 @@ import {
 } from "@t3tools/client-runtime/state/follows";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
+import { SHARED_THREAD } from "@t3tools/client-runtime/state/thread-access";
 import { watchingLabel, threadByline } from "@t3tools/client-runtime/state/thread-watches";
 import {
   readCanOperateThread,
@@ -12,9 +13,11 @@ import {
   useCanOperateThread,
 } from "~/state/multiplayer";
 import { threadWatches } from "~/state/threadWatches";
+import { useIsMarkedShared } from "~/state/threadSharing";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
 import { MemberPill } from "../multiplayer/MemberProfile";
+import { SharedThreadMark } from "../multiplayer/SharedThreadMark";
 import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
 import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
 import { discardComposerDraft } from "../../lib/discardComposerDraft";
@@ -79,6 +82,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type ComponentProps,
   type CSSProperties,
   type FocusEvent as ReactFocusEvent,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -120,6 +124,8 @@ import { parseTimestampDate } from "../../timestampFormat";
 import type { SidebarThreadSummary } from "../../types";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { cn } from "~/lib/utils";
+import { hasModKey, useModKeyHeld } from "~/shortcutModifierState";
+import { SidebarGroup } from "../ui/sidebar";
 import { textDirection } from "~/textDirection";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import {
@@ -323,6 +329,8 @@ function useThreadByline(threadRef: ScopedThreadRef) {
 export function SidebarProviderStack(props: {
   thread: SidebarThreadSummary;
   providerEntryByInstanceId: ReadonlyMap<string, SidebarProviderEntry>;
+  /** As small as the environment's icon beside it. */
+  small?: boolean;
 }) {
   const stack = resolveThreadProviderStack(props.thread);
   const currentInstanceId = stack[stack.length - 1]!;
@@ -342,7 +350,7 @@ export function SidebarProviderStack(props: {
       showBadge={showInstanceBadge}
       badgeText={currentEntry.initials}
       size="compact"
-      iconClassName="opacity-60"
+      iconClassName={cn("opacity-60", props.small && "size-3")}
     />
   );
   if (stack.length === 1) {
@@ -358,7 +366,12 @@ export function SidebarProviderStack(props: {
             key={instanceId}
             // The next icon overlaps this one. The mask cuts a circle around that icon's whole box
             // out of it, in rem so the cut follows the interface font size.
-            className="-mr-1.5 [mask-image:radial-gradient(circle_at_0.78125rem_50%,transparent_0.5625rem,black_0.59375rem)]"
+            className={cn(
+              "-mr-1.5",
+              props.small
+                ? "[mask-image:radial-gradient(circle_at_0.75rem_50%,transparent_0.5rem,black_0.53125rem)]"
+                : "[mask-image:radial-gradient(circle_at_0.78125rem_50%,transparent_0.5625rem,black_0.59375rem)]",
+            )}
             driverKind={entry.driverKind}
             displayName={entry.displayName}
             acpRegistryAgentId={entry.acpRegistryAgentId}
@@ -976,6 +989,8 @@ export function ThreadTopStatusLabel(props: {
   );
 }
 
+export type SidebarRowPage = "project" | "provider" | "environment";
+
 type SidebarThreadRowProps = {
   thread: SidebarThreadSummary;
   // "compact" is a one-line row with full-contrast title and live status for Bots rows;
@@ -1050,6 +1065,8 @@ type SidebarThreadRowProps = {
   onUnsnooze: (threadRef: ScopedThreadRef) => void;
   onUnpin: (threadRef: ScopedThreadRef) => void;
   onAcknowledgeWoke: (threadRef: ScopedThreadRef, visitedAt: string) => void;
+  /** Opens the page of a part of the row on ⌘/Ctrl-click. Left out, the parts are only shown. */
+  onOpenRowPage?: ((thread: SidebarThreadSummary, page: SidebarRowPage) => void) | undefined;
   onFileDropThreads?: ((threadRef: ScopedThreadRef, files: File[]) => void) | undefined;
   /** A sample row in the layout editor: no live git, pull request or issue lookups, no hover card. */
   preview?: boolean | undefined;
@@ -1172,10 +1189,53 @@ export function FollowedThreadLines({
             <span dir="auto" className="truncate">
               {followedThreadLabel(line, gt`Untitled thread`)}
             </span>
+            {target ? (
+              <FollowedThreadSharedMark
+                threadRef={scopeThreadRef(target.environmentId, target.id)}
+              />
+            ) : null}
           </button>
         );
       })}
     </div>
+  );
+}
+
+function FollowedThreadSharedMark({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+  return useIsMarkedShared(threadRef) ? <SharedThreadMark className="ms-auto" /> : null;
+}
+
+/** Holds the rows, whose parts show that they are clickable while ⌘/Ctrl is held. */
+export function SidebarRowTargetsGroup(props: ComponentProps<typeof SidebarGroup>) {
+  return <SidebarGroup {...props} data-row-targets={useModKeyHeld() || undefined} />;
+}
+
+/** A part of a row that opens its own page on ⌘/Ctrl-click. Any other click is the row's. */
+function RowPageTarget({
+  onOpen,
+  className,
+  onClick,
+  ...props
+}: ComponentProps<"span"> & { readonly onOpen: (() => void) | undefined }) {
+  return (
+    <span
+      {...props}
+      className={cn(
+        onOpen &&
+          // The hit area reaches the neighboring items without moving them.
+          "relative after:absolute after:-inset-x-1 after:-inset-y-0.5 after:rounded-sm empty:after:hidden in-data-row-targets:cursor-pointer in-data-row-targets:hover:text-foreground in-data-row-targets:hover:after:bg-foreground/10",
+        className,
+      )}
+      onClick={(event) => {
+        if (onOpen && hasModKey(event)) {
+          event.preventDefault();
+          event.stopPropagation();
+          onOpen();
+          return;
+        }
+        onClick?.(event);
+      }}
+    />
   );
 }
 
@@ -1199,6 +1259,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     onUnsnooze,
     onUnpin,
     onAcknowledgeWoke,
+    onOpenRowPage,
     readOpensPullRequestsInRightPanel,
     renamingTitle,
     thread,
@@ -1210,6 +1271,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const layout = isCaptainCard ? CAPTAIN_CARD_LAYOUT : props.layout;
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
   const { readOnly, watching, prefix, pill } = useThreadByline(threadRef);
+  const isShared = useIsMarkedShared(props.preview ? null : threadRef);
   const links = useAtomValue(followedThreadLines(props.preview ? null : threadRef));
   const linkedRows = links.length ? (
     <FollowedThreadLines lines={links} open={onThreadActivate} />
@@ -1589,7 +1651,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     ) : null;
 
   const accessibility = resolveSidebarRowAccessibility({
-    title: (watching ? messages(watchingLabel) + ", " : "") + prefix + thread.title,
+    title:
+      (watching ? messages(watchingLabel) + ", " : "") +
+      (isShared ? messages(SHARED_THREAD) + ", " : "") +
+      prefix +
+      thread.title,
     statusLabel:
       [pendingSync ? gt`Pending` : topStatus?.label, captainLine?.text]
         .filter(Boolean)
@@ -1799,9 +1865,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       className="size-3.5 shrink-0 text-icon-muted"
     />
   );
+  const pageOpener = (page: SidebarRowPage) => onOpenRowPage && (() => onOpenRowPage(thread, page));
   // Components are created here rather than in itemNode, where the compiler cannot cache them:
   // a fresh element would re-render each one whenever the row does.
-  const projectFavicon = resolvedAvatar ? (
+  const projectFaviconImage = resolvedAvatar ? (
     <ThreadAvatar
       avatar={resolvedAvatar.avatar}
       environmentId={thread.environmentId}
@@ -1822,11 +1889,20 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       )}
     />
   ) : null;
+  const projectFavicon = projectFaviconImage ? (
+    <RowPageTarget
+      onOpen={props.project ? pageOpener("project") : undefined}
+      className="inline-flex shrink-0 items-center"
+    >
+      {projectFaviconImage}
+    </RowPageTarget>
+  ) : null;
   const compactEnvironment =
     props.environmentLabel === null ? null : (
       <SharedTooltipTrigger
         render={
-          <span
+          <RowPageTarget
+            onOpen={pageOpener("environment")}
             role="img"
             aria-label={props.environmentLabel}
             className="inline-flex shrink-0 items-center"
@@ -1837,6 +1913,15 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       >
         {environmentIcon}
       </SharedTooltipTrigger>
+    );
+  const namedEnvironment =
+    props.environmentLabel === null ? null : (
+      <>
+        {environmentIcon}
+        <span className="min-w-0 truncate" dir={textDirection(props.environmentLabel)}>
+          {props.environmentLabel}
+        </span>
+      </>
     );
   const worktreePath = props.project?.isScratch
     ? null
@@ -1874,6 +1959,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     <SidebarProviderStack
       thread={thread}
       providerEntryByInstanceId={props.providerEntryByInstanceId}
+      small
     />
   );
   const activityTime = <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />;
@@ -1935,32 +2021,31 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         return projectFavicon;
       case "projectName":
         return props.projectDisplayName ? (
-          <span
+          <RowPageTarget
+            onOpen={props.project ? pageOpener("project") : undefined}
             className={cn(
-              "truncate font-normal text-secondary-label text-xs",
+              "flex font-normal text-secondary-label text-xs",
               sidebarRowItemFlexClassName(token, titleStretches),
             )}
-            dir={textDirection(props.projectDisplayName)}
           >
-            {props.projectDisplayName}
-          </span>
+            <span className="min-w-0 truncate" dir={textDirection(props.projectDisplayName)}>
+              {props.projectDisplayName}
+            </span>
+          </RowPageTarget>
         ) : null;
       case "environment":
         if (props.environmentLabel === null) return null;
-        return token.form === "compact" ? (
-          compactEnvironment
-        ) : (
-          <span
+        if (token.form === "compact") return compactEnvironment;
+        return (
+          <RowPageTarget
+            onOpen={pageOpener("environment")}
             className={cn(
               "flex items-center gap-1.5 text-secondary-label text-xs",
               sidebarRowItemFlexClassName(token, titleStretches),
             )}
           >
-            {environmentIcon}
-            <span className="min-w-0 truncate" dir={textDirection(props.environmentLabel)}>
-              {props.environmentLabel}
-            </span>
-          </span>
+            {namedEnvironment}
+          </RowPageTarget>
         );
       case "branch":
         if (!checkoutThread.branch && !worktreePath) return null;
@@ -1987,9 +2072,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         return issueBadge;
       case "agents":
         return (
-          <span aria-hidden className="pointer-events-none inline-flex shrink-0 items-center gap-1">
+          <RowPageTarget
+            aria-hidden
+            onOpen={pageOpener("provider")}
+            className="inline-flex shrink-0 items-center gap-1"
+          >
             {providerIcon}
-          </span>
+          </RowPageTarget>
         );
       case "spacer":
         return (
@@ -2047,9 +2136,24 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const inFolderVariant = variant !== "card" && variant !== "slim";
   // Folder and outline rows sit under a heading and draw the title themselves: the title's line
   // keeps its other items, and every other line joins one line under it.
-  // An outline row ends the line under its title with its pull request and provider icon.
+  // In the row layout an end sits right after a spacer, or after a title stretching on a line
+  // without one. The joined line has no title, and may have lost its spacers, so it adds one back.
+  const sitsRight = (token: SidebarRowToken) => {
+    const line =
+      (["top", "middle", "bottom"] as const)
+        .map((name) => layout[name])
+        .find((tokens) => tokens.includes(token)) ?? [];
+    const before = line.slice(0, line.indexOf(token));
+    return (
+      before.some((item) => item.id === "spacer") ||
+      (before.some((item) => item.id === "title") && !line.some((item) => item.id === "spacer"))
+    );
+  };
+  // An outline row ends the line under its title with its pull request, and with its provider icon
+  // unless the layout puts that further left.
   const endsOutline = (token: SidebarRowToken) =>
-    variant === "outline" && (token.id === "pullRequest" || token.id === "agents");
+    variant === "outline" &&
+    (token.id === "pullRequest" || (token.id === "agents" && sitsRight(token)));
   const withoutFolderItems = (tokens: ReadonlyArray<SidebarRowToken>) =>
     tokens.filter(
       // Folder rows show the time in their own slot.
@@ -2071,19 +2175,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       .flatMap((line) => withoutFolderItems(layout[line]))
       .concat(outlineEnd),
   );
-  // In the row layout an end sits right after a spacer, or after a title stretching on a line
-  // without one. The joined line has no title, and may have lost its spacers, so it adds one back.
-  const sitsRight = (token: SidebarRowToken) => {
-    const line =
-      (["top", "middle", "bottom"] as const)
-        .map((name) => props.layout[name])
-        .find((tokens) => tokens.includes(token)) ?? [];
-    const before = line.slice(0, line.indexOf(token));
-    return (
-      before.some((item) => item.id === "spacer") ||
-      (before.some((item) => item.id === "title") && !line.some((item) => item.id === "spacer"))
-    );
-  };
   // The provider icon decides, or the pull request when it is the only end item that draws.
   const endLead = outlineEnd.filter((token) => nodeFor(token) !== null).at(-1);
   const endSitsRight = endLead !== undefined && sitsRight(endLead);
@@ -2105,9 +2196,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           },
           titleLine: "middle",
           // The merged line keeps whenever any of the card's lines is kept. Outline rows keep it
-          // when an end item draws, so the provider icon stays under the title.
+          // when an end item or the provider icon draws, so that icon stays under the title.
           keepLines:
-            layout.keepLines.length > 0 || (variant === "outline" && endLead !== undefined)
+            layout.keepLines.length > 0 ||
+            (variant === "outline" &&
+              (endLead !== undefined || joinedLine.some((token) => token.id === "agents")))
               ? ["bottom"]
               : [],
           hasContent: (token) => nodeFor(token) !== null,
@@ -2131,6 +2224,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const topTokens = tokensFor("top").filter((token) => token !== slotTime);
   // The pin sits after a leading project icon, where it sat before the line could be arranged.
   const leadingTopTokens = topTokens[0]?.id === "projectIcon" ? 1 : 0;
+  // Beside the time on every row, however many lines it has.
+  const sharedMark = isShared ? <SharedThreadMark /> : null;
   const metaLine = bottomFolds ? null : (
     <div
       className={cn(
@@ -2297,7 +2392,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 </span>
               ) : null
             ) : (
-              <span
+              <RowPageTarget
+                onOpen={props.project ? pageOpener("project") : undefined}
                 className={cn(
                   "flex shrink-0 items-center transition-opacity",
                   props.statusDimmed === true
@@ -2325,7 +2421,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     className="size-4"
                   />
                 ) : null}
-              </span>
+              </RowPageTarget>
             )}
             {outline && shows("projectIcon") ? projectFavicon : null}
             {draftIndicator}
@@ -2371,6 +2467,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     snoozeMenuOpen && "pointer-events-none absolute right-0 opacity-0",
                   )}
                 >
+                  {sharedMark}
                   {watching ? <WatchIndicator /> : null}
                   {pendingSync ? (
                     <span className="text-xs">
@@ -2615,6 +2712,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     "flex items-center gap-1.5 self-center justify-self-end tabular-nums text-secondary-label",
                   )}
                 >
+                  {sharedMark}
                   {statusInSlot && watching ? <WatchIndicator /> : null}
                   {statusInSlot && statusNode !== null ? (
                     statusNode
@@ -2752,8 +2850,13 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
     props.thread;
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
   const { watching, prefix, pill } = useThreadByline(threadRef);
+  const isShared = useIsMarkedShared(threadRef);
   const accessibility = resolveSidebarRowAccessibility({
-    title: (watching ? messages(watchingLabel) + ", " : "") + prefix + thread.title,
+    title:
+      (watching ? messages(watchingLabel) + ", " : "") +
+      (isShared ? messages(SHARED_THREAD) + ", " : "") +
+      prefix +
+      thread.title,
     statusLabel: null,
     projectDisplayName: props.projectDisplayName,
     isActive: props.isRouteActive,
@@ -2967,6 +3070,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
               />
             </span>
             <span className="inline-flex min-w-8 shrink-0 items-center justify-end gap-1.5 text-xs text-muted-foreground/55 tabular-nums">
+              {isShared ? <SharedThreadMark /> : null}
               {watching ? <WatchIndicator /> : null}
               <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />
             </span>

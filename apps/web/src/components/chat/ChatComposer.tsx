@@ -302,9 +302,14 @@ import {
 import {
   CollapsedComposerStopAction,
   ComposerPrimaryActions,
+  SendSharingBadge,
   type ComposerStopHandle,
 } from "./ComposerPrimaryActions";
 import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
+import { composerSharingLabel } from "@t3tools/client-runtime/state/thread-access";
+import { useThreadPeople } from "../../state/threadSharing";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { ComposerEnvironmentButton } from "./ComposerThreadPlace";
 import { FileLinkOpenerContext } from "../files/fileLinkOpener";
 import { openFileLinkFromChat } from "../files/FilePreviewDialog";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
@@ -554,6 +559,8 @@ export interface ChatComposerProps {
   routeKind: "server" | "draft";
   routeThreadRef: ScopedThreadRef;
   draftId: DraftId | null;
+  /** Auto balance has not picked the draft's machine yet, so `environmentId` is only a stand-in. */
+  environmentUndecided: boolean;
   multipleModelSelections: ReadonlyArray<ModelSelection> | null;
   supportsMultipleModels: boolean;
   onMultipleModelSelectionsChange: React.Dispatch<
@@ -821,6 +828,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     routeKind,
     routeThreadRef,
     draftId,
+    environmentUndecided,
     multipleModelSelections,
     supportsMultipleModels,
     onMultipleModelSelectionsChange: setMultipleModelSelections,
@@ -5215,6 +5223,22 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     : shortcutLabelForCommand(keybindings, "thread.stop", {
         context: { composerEmpty: true, turnRunning: true },
       });
+  const { commons, people } = useThreadPeople(
+    environmentUndecided ? null : routeThreadRef,
+    routeKind === "draft",
+  );
+  const sharingLabel = composerSharingLabel(
+    commons !== null || people.length > 0,
+    routeKind === "draft",
+    m,
+  );
+  const collapsedSharingLabel = showResumeAction ? undefined : (sharingLabel ?? undefined);
+  const environmentButton = environmentUndecided ? null : (
+    <ComposerEnvironmentButton
+      environmentId={environmentId}
+      size={composerControlsCollapsed ? "xs" : "sm"}
+    />
+  );
   const composerForm = (
     <form
       ref={composerFormRef}
@@ -5392,21 +5416,28 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   onInterrupt={handleInterruptPrimaryActionStable}
                   stopRef={collapsedStopRef}
                 >
-                  <button
-                    type="button"
-                    data-chat-composer-transition-actions="true"
-                    className="flex size-8 shrink-0 items-center justify-center rounded-full bg-message-action text-message-action-foreground hover:bg-message-action-hover disabled:opacity-64"
-                    disabled={collapsedComposerPrimaryActionDisabled}
-                    aria-label={collapsedComposerPrimaryActionLabel}
-                    aria-busy={composerSendHeld || isSendBusy || undefined}
-                    onPointerDown={(event) => event.preventDefault()}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      if (showResumeAction) onResume();
-                      else if (props.resumeCompactionTokens !== null && !props.keepFullHistory)
-                        expandMobileComposer();
-                      else submitComposer();
-                    }}
+                  <SharedTooltipTrigger
+                    label={collapsedSharingLabel}
+                    disabled={!collapsedSharingLabel}
+                    render={
+                      <button
+                        type="button"
+                        data-chat-composer-transition-actions="true"
+                        className="relative flex size-8 shrink-0 items-center justify-center rounded-full bg-message-action text-message-action-foreground hover:bg-message-action-hover disabled:opacity-64"
+                        disabled={collapsedComposerPrimaryActionDisabled}
+                        aria-label={collapsedComposerPrimaryActionLabel}
+                        aria-description={collapsedSharingLabel}
+                        aria-busy={composerSendHeld || isSendBusy || undefined}
+                        onPointerDown={(event) => event.preventDefault()}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          if (showResumeAction) onResume();
+                          else if (props.resumeCompactionTokens !== null && !props.keepFullHistory)
+                            expandMobileComposer();
+                          else submitComposer();
+                        }}
+                      />
+                    }
                   >
                     {composerSendHeld || isSendBusy ? (
                       <Spinner size="sm" aria-hidden="true" />
@@ -5429,7 +5460,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                         />
                       </svg>
                     )}
-                  </button>
+                    {collapsedSharingLabel ? <SendSharingBadge /> : null}
+                  </SharedTooltipTrigger>
                 </CollapsedComposerStopAction>
               </div>
             ) : null}
@@ -5445,8 +5477,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               }}
               data-chat-composer-body="true"
               className={cn(
-                "relative px-4 pb-2",
-                "pt-3.5 sm:pt-4",
+                "relative px-4 pb-2 pt-3.5 sm:pt-4",
                 isComposerCollapsedMobile && "hidden",
               )}
             >
@@ -5639,7 +5670,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 {showMobilePendingAnswerActions ? (
                   <div
                     data-chat-composer-mobile-pending-actions="true"
-                    className="absolute bottom-0 right-0 flex items-center justify-end gap-1"
+                    className="absolute bottom-0 end-0 flex items-center justify-end gap-1"
                   >
                     <ComposerPrimaryActions
                       compact
@@ -5721,11 +5752,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     data-chat-composer-footer-controls="true"
                     className={cn("relative flex min-w-0 flex-1 items-center justify-end gap-0.5")}
                   >
+                    {environmentButton}
                     {composerControls}
                   </div>
                   <ComposerFooterPrimaryActions
                     // Stop state belongs to one thread; the composer stays mounted across threads.
                     key={`${environmentId}:${activeThreadId ?? "new"}`}
+                    sharingLabel={sharingLabel}
                     compact={isComposerPrimaryActionsCompact}
                     canOperateThread={canOperateThread}
                     pendingAction={pendingPrimaryAction}
@@ -5795,6 +5828,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       !restingControlsVisible && "invisible",
                     )}
                   >
+                    {environmentButton}
                     {composerControls}
                   </div>
                 </div>

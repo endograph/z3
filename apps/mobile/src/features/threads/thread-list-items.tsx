@@ -15,6 +15,10 @@ import {
 } from "@t3tools/client-runtime/state/thread-groups";
 import { useAtomValue } from "@effect/atom-react";
 import * as Dialog from "../../components/ui/Dialog";
+import { SHARED_THREAD } from "@t3tools/client-runtime/state/thread-access";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { useIsMarkedShared } from "../../state/threadSharing";
+import { SHARED_TINT_CLASS_NAME } from "./guestMessageStyle";
 import type { ThreadRowProviderInstance } from "./thread-provider-instance";
 import {
   THREAD_LIST_FOLDER_ROW_CONTENT_CLASS_NAME,
@@ -1661,6 +1665,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     gt`Read only`,
   );
   const displayTitle = prefix + thread.title;
+  const isShared = useIsMarkedShared(props.preview ? null : ref);
   const links = useAtomValue(
     followedThreadLines(props.preview || props.selectionMode ? null : ref),
   );
@@ -1784,7 +1789,10 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         : null;
   const baseAccessibilityLabel = threadListRowAccessibilityLabel(
     {
-      title: watching ? m(watchingLabel) + ", " + displayTitle : displayTitle,
+      title:
+        (watching ? m(watchingLabel) + ", " : "") +
+        (isShared ? m(SHARED_THREAD) + ", " : "") +
+        displayTitle,
       variant,
       woke: !pendingSync && showsWoke,
       statusLabel: pendingSync ? undefined : (statusLabel?.label ?? undefined),
@@ -2629,10 +2637,15 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     </Pressable>
   ) : null;
   const titleText = owner ? thread.title : displayTitle;
+  const sharedMark = isShared ? (
+    <SharedThreadMark
+      tintColorClassName={selected ? selectedThreadRowColors.iconTintClassName : undefined}
+    />
+  ) : null;
   const rowItemContent: ThreadRowItemContent = {
     environmentId: thread.environmentId,
     title: titleText,
-    ownerPill,
+    beforeTitle: ownerPill,
     titleClassName: cn("text-base", titleColor, isRegeneratingTitle && "opacity-55"),
     project: props.project,
     projectDisplayName: props.projectDisplayName,
@@ -2651,6 +2664,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         : null,
     environmentLabel: props.environmentLabel,
     environmentMachine: props.environmentMachine,
+    sharedMark,
     watching,
     agents: providerInstance
       ? {
@@ -3032,7 +3046,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
             </>
           )}
           <View className="min-w-0 flex-1">
-            {withOwnerPill(
+            {withBeforeTitle(
               ownerPill,
               <Text
                 className={cn(
@@ -3092,6 +3106,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
             ? threadRowItemNode({ id: "issues", form: null, key: "issues" }, rowItemContent, m)
             : null}
           {props.hasQueuedMessages ? <QueuedMessageIcon selected={selected} /> : null}
+          {sharedMark}
           {watching ? (
             <SymbolView name="eye" size={14} tintColorClassName={rowItemContent.tone.icon} />
           ) : null}
@@ -3171,11 +3186,17 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
                   {label}
                 </Text>
                 {target ? (
-                  <SymbolView
-                    name="chevron.right"
-                    size={11}
-                    tintColorClassName={rowAppearance.tertiaryIconTintClassName}
-                  />
+                  <>
+                    <FollowedThreadSharedMark
+                      environmentId={target.environmentId}
+                      threadId={target.id}
+                    />
+                    <SymbolView
+                      name="chevron.right"
+                      size={11}
+                      tintColorClassName={rowAppearance.tertiaryIconTintClassName}
+                    />
+                  </>
                 ) : null}
               </Pressable>
             );
@@ -3286,7 +3307,8 @@ export function useThreadRowMetrics() {
 export interface ThreadRowItemContent {
   readonly environmentId: EnvironmentId;
   readonly title: string;
-  readonly ownerPill?: ReactNode;
+  /** Whose thread it is. */
+  readonly beforeTitle?: ReactNode;
   readonly titleClassName: string;
   readonly project:
     | (Pick<
@@ -3308,6 +3330,8 @@ export interface ThreadRowItemContent {
   readonly pullRequestAction?: { readonly label: string; readonly onPress: () => void } | null;
   readonly environmentLabel: string | null;
   readonly environmentMachine?: EnvironmentMachineKind | undefined;
+  /** Marks a thread other people can see, at the end of its last line. */
+  readonly sharedMark?: ReactNode;
   readonly watching?: boolean;
   readonly agents: {
     readonly instance: ThreadRowProviderInstance;
@@ -3357,11 +3381,27 @@ function ThreadWorktreeSymbol(props: {
   );
 }
 
-function withOwnerPill(pill: ReactNode, title: ReactNode) {
-  if (!pill) return title;
+/** Marks a thread other people can see. */
+function SharedThreadMark(props: { readonly tintColorClassName?: string | undefined }) {
+  return (
+    <SymbolView
+      name="person.2"
+      size={14}
+      tintColorClassName={props.tintColorClassName ?? SHARED_TINT_CLASS_NAME}
+      type="monochrome"
+    />
+  );
+}
+
+function FollowedThreadSharedMark(ref: ScopedThreadRef) {
+  return useIsMarkedShared(ref) ? <SharedThreadMark /> : null;
+}
+
+function withBeforeTitle(before: ReactNode, title: ReactNode) {
+  if (!before) return title;
   return (
     <View className="min-w-0 flex-row items-start gap-1.5">
-      {pill}
+      {before}
       <View className="min-w-0 shrink">{title}</View>
     </View>
   );
@@ -3376,8 +3416,8 @@ export function threadRowItemNode(
   const { metrics, tone, project, pr, agents } = content;
   switch (token.id) {
     case "title":
-      return withOwnerPill(
-        content.ownerPill,
+      return withBeforeTitle(
+        content.beforeTitle,
         <Text
           className={content.titleClassName}
           numberOfLines={token.form === "truncate" ? 1 : 2}
@@ -3527,16 +3567,16 @@ export function threadRowItemNode(
       return agents ? (
         <View className="flex-row items-center">
           {agents.earlier?.map((provider) => (
-            // Clipped, not covered: the next logo starts 6px in, and a clip holds on any row
+            // Clipped, not covered: the next logo starts 5px in, and a clip holds on any row
             // background, including the hover one.
-            <View key={provider.instanceId} className="mr-px w-[5px] overflow-hidden opacity-30">
-              <ProviderIcon provider={provider.driver} iconUrl={provider.iconUrl} size={12} />
+            <View key={provider.instanceId} className="mr-px w-1 overflow-hidden opacity-30">
+              <ProviderIcon provider={provider.driver} iconUrl={provider.iconUrl} size={10} />
             </View>
           ))}
           <ProviderInstanceIcon
             iconUrl={agents.iconUrl}
             provider={agents.instance.driverKind}
-            size={14}
+            size={12}
             displayName={agents.instance.displayName}
             accentColor={agents.instance.accentColor}
             badgeText={agents.instance.initials}
@@ -3646,7 +3686,8 @@ export function ThreadRowLines(props: {
     layout[line].some((token) => token.id === "time"),
   );
   const trailing = slotTime ? itemNode(slotTime) : timeShown ? null : withWatch(status);
-  const showsTopTrailing = trailing !== null || Boolean(props.topTrailing);
+  const showsTopTrailing =
+    trailing !== null || Boolean(props.topTrailing) || Boolean(content.sharedMark);
   // Lines under the title start where the title text does.
   const titleTextInset = layout[titleLine]
     .slice(
@@ -3723,6 +3764,7 @@ export function ThreadRowLines(props: {
                   }}
                 >
                   {props.topTrailing}
+                  {content.sharedMark}
                   {trailing}
                 </View>
               ) : null}
