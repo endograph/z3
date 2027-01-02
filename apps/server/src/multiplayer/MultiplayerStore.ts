@@ -6,6 +6,7 @@ import {
   MemberId,
   MemberLinkAccess,
   type MemberThread,
+  type ModelUpgradeAnswer,
   MultiplayerError,
   type ThreadWatch,
   type ThreadWatchAction,
@@ -87,6 +88,7 @@ export type StoreChange =
   /** Who can open a single thread, or which threads someone invited can open. */
   | { readonly type: "access" }
   | { readonly type: "watch"; readonly memberId: MemberId; readonly threadId: ThreadId }
+  | { readonly type: "modelUpgrade"; readonly memberId: MemberId }
   | { readonly type: "thread"; readonly thread: MemberThread };
 
 /** Typed codes are read without case, spaces or dashes, so they are hashed that way too. */
@@ -109,6 +111,9 @@ export const createTables = Effect.fn("MultiplayerStore.createTables")(function*
       `CREATE TABLE IF NOT EXISTS thread_watches (
         member_id TEXT NOT NULL, thread_id TEXT NOT NULL, seen INTEGER NOT NULL,
         PRIMARY KEY (member_id, thread_id))`,
+      `CREATE TABLE IF NOT EXISTS model_upgrade_answers (
+        member_id TEXT NOT NULL, model TEXT NOT NULL, accepted INTEGER NOT NULL,
+        PRIMARY KEY (member_id, model))`,
       `CREATE TABLE IF NOT EXISTS shared_environment (
         id INTEGER PRIMARY KEY CHECK (id = 1), instructions TEXT NOT NULL DEFAULT '',
         purpose TEXT NOT NULL DEFAULT '', public_url TEXT, guest_links_ended_at INTEGER,
@@ -436,6 +441,28 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  const modelUpgrades = Effect.fn("MultiplayerStore.modelUpgrades")(function* (memberId: MemberId) {
+    const rows = yield* sql<{ model: string; accepted: number }>`
+      SELECT model, accepted FROM model_upgrade_answers WHERE member_id = ${memberId}`.pipe(
+      Effect.tapError((cause) => Effect.logWarning("Could not load model answers.", { cause })),
+      Effect.mapError(() => new MultiplayerError({ detail: "Could not load model answers." })),
+    );
+    return rows.map(({ model, accepted }) => ({ model, accepted: accepted === 1 }));
+  });
+
+  const answerModelUpgrade = Effect.fn("MultiplayerStore.answerModelUpgrade")(function* (
+    memberId: MemberId,
+    { model, accepted }: ModelUpgradeAnswer,
+  ) {
+    yield* sql`INSERT INTO model_upgrade_answers (member_id, model, accepted)
+      VALUES (${memberId}, ${model}, ${accepted ? 1 : 0})
+      ON CONFLICT (member_id, model) DO UPDATE SET accepted = MAX(accepted, excluded.accepted)`.pipe(
+      Effect.tapError((cause) => Effect.logWarning("Could not save a model answer.", { cause })),
+      Effect.mapError(() => new MultiplayerError({ detail: "Could not save a model answer." })),
+    );
+    yield* publish({ type: "modelUpgrade", memberId });
+  });
+
   return MultiplayerStore.of({
     isShared: () => isShared,
     instructions: () => instructions,
@@ -528,6 +555,8 @@ const make = Effect.gen(function* () {
     isActive,
     watches,
     changeWatch,
+    modelUpgrades,
+    answerModelUpgrade,
     compactions: Effect.fn("MultiplayerStore.compactions")(function* (threadId) {
       const [row] = yield* sql<{ count: number }>`
         SELECT COUNT(*) AS count FROM orchestration_v2_projection_turn_items
@@ -565,6 +594,13 @@ export class MultiplayerStore extends Context.Service<
     readonly changeWatch: (
       memberId: MemberId,
       action: ThreadWatchAction,
+    ) => Effect.Effect<void, MultiplayerError>;
+    readonly modelUpgrades: (
+      memberId: MemberId,
+    ) => Effect.Effect<ReadonlyArray<ModelUpgradeAnswer>, MultiplayerError>;
+    readonly answerModelUpgrade: (
+      memberId: MemberId,
+      answer: ModelUpgradeAnswer,
     ) => Effect.Effect<void, MultiplayerError>;
     readonly changes: PubSub.PubSub<StoreChange>;
     readonly peopleChanged: Effect.Effect<void>;

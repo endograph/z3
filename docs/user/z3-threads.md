@@ -32,6 +32,7 @@ On mobile, tap the **@name** on another person’s thread to see their threads y
 - **Turn bots or Tide off**: Both are switches in **Settings → Appearance**, saved on each device. With **Bots** off, bots keep running and are listed with your other threads. Their marks, pictures and order come back when you turn it on again. With **Tide** off, the strip at the right edge, its shortcut and the pull from the edge on iPhone and iPad are gone.
 - On web and desktop, hold `Cmd` or `Ctrl` and click the project, provider or environment on a thread row to open its page. Elsewhere on the row, the same shortcut selects the thread.
 - **Copy reference** prefers the PR. Use **Copy link** for the conversation or **Copy other → Thread ID** for scripts.
+- **Bots that are captains**: A bot you also made a captain has a small captain icon on its picture and its row: a ship's wheel on web and desktop, a stack on mobile.
 - **See all bots** (mobile): Up to two bots that work, need you or have news show as one-line rows below the faces. Pull the area down, from the faces, those rows or the small handle below them, until every bot shows as a row. If they do not all fit, scroll the rows. The threads below keep scrolling. Push the area back up to close it, or tap the arrow at its right to open and close it. When every bot already shows as a row, there is no handle or arrow.
 - **Arrange bots**: On web and desktop, drag a bot's row, or drag its picture in the row of bots to open a grid of all of them. **Move up** and **Move down** are in its menu. On mobile, use **Bots** in **Arrange threads**. Bots you have not placed come last. The order syncs across devices; for another person's bot it stays on the device where you set it.
 
@@ -51,7 +52,8 @@ On web and desktop, choose **Follow a thread…** from the thread's menu, the li
 
 On mobile, tap the thread title and choose **Followed threads**, or open it from the command palette. If it already has connections, open **Details** first. Choose **Follow a thread…** to bring updates here, or **Follow from another thread…** to send this thread’s updates to one of yours. Tap the × beside a thread to unfollow it.
 
-- **What arrives**: What is asked in the followed thread and what its agent answers. It appears between your messages with that thread's title, and your agent reads it as information. It never counts as a request from you.
+- **What arrives**: What is asked in the followed thread and what its agent answers. Your agent reads it as information. It never counts as a request from you.
+- **What you see**: One gray line between your messages with that thread's title and how much was said, however much arrives before you write again or your agent does some work. Select it to read what was said or to open the thread. The line also says when the followed thread is working or waits for you. Where news started a turn and your agent had nothing to do, the line holds its short answer too.
 - **When**: News waits and comes along with your next message. It starts nothing.
 - **Start work on news**: Turn this on when you follow a thread, or later beside it in the list. Once the followed thread has been quiet for two minutes, everything new starts one turn. If your thread is working, that waits until it is done. A settled, archived or snoozed thread is left alone.
 - **Two threads can follow each other**: A turn that news started never starts another one elsewhere. What it said still arrives with the next turn.
@@ -70,6 +72,14 @@ A thread can follow one on any machine that its own [links to](./remote-access.m
 
 - When other people can write in the followed thread's environment and not in yours, you have to accept that first. Their text will reach an agent that can use everything on your computer, and someone could use it to talk the agent into something you do not want. An agent can ask for such a follow, but only you can accept it. Accepting that news arrives does not accept that it starts work: you are asked again when you turn that on.
 - News from a linked machine takes up to a minute longer. If the machine is away, nothing is lost: your thread catches up when it is back. If you unlink it, news that already came is held back too, and arrives if you link it again.
+
+## Move to a new model version
+
+When a new version of a model you use comes out, such as the next Opus, Z3 asks once whether to move to it. One answer counts for all your devices and environments. **Not now** is final for that version.
+
+**Upgrade** starts a thread whose agent does the work. It updates the coding agent where needed, then moves your open threads, scheduled tasks and default models. Settled threads stay as they are. It tries once and then tells you in that thread what it could not move, such as threads that were at work or machines that were offline. It does nothing more about those until you ask. You can also ask any agent to move you to a new version.
+
+A model you pick by hand afterwards stays.
 
 ## Thread and environment links
 
