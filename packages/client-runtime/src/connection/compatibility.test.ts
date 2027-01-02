@@ -1,9 +1,10 @@
+import * as Distribution from "@t3tools/shared/distribution";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   ORCHESTRATION_PROTOCOL_VERSION,
   type ExecutionEnvironmentDescriptor,
 } from "@t3tools/contracts/environment";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   appendOrchestrationProtocol,
@@ -45,6 +46,17 @@ describe("orchestration protocol compatibility", () => {
     expect(error).toMatchObject({ reason: "unsupported" });
     expect(error?.message).toContain("This client is not supported");
     expect(error).not.toHaveProperty("serverUpdateRequired");
+  });
+
+  it("a branded client only offers a protocol upgrade on a known stock server", () => {
+    using _features = vi.spyOn(Distribution, "hasFeature").mockReturnValue(false);
+    const older = descriptor(ORCHESTRATION_PROTOCOL_VERSION - 1);
+    const offered = (capabilities: ExecutionEnvironmentDescriptor["capabilities"]) =>
+      orchestrationProtocolCompatibilityError({ ...older, capabilities })?.serverUpdateRequired;
+    const service = { repositoryIdentity: true, serverSelfUpdate: "boot-service" } as const;
+    expect(offered(service)).toBeUndefined();
+    expect(offered({ ...service, triage: true, multiplayer: true })).toBeUndefined();
+    expect(offered({ ...service, triage: true })).toBe(true);
   });
 
   it("offers a remote update only for an older host that can update itself", () => {

@@ -1,3 +1,5 @@
+import * as Distribution from "@t3tools/shared/distribution";
+import { vi } from "vite-plus/test";
 import { DESKTOP_UPDATE_RESTART_MARKER_FILE } from "@t3tools/contracts/desktopBootstrap";
 import * as NodeSqlite from "node:sqlite";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -373,6 +375,18 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
 });
 
 it.layer(NodeServices.layer)("boot service install", (it) => {
+  it.effect("does not install a cached stock runtime when server updates are disabled", () =>
+    Effect.gen(function* () {
+      using _features = vi.spyOn(Distribution, "hasFeature").mockReturnValue(false);
+      const { service, commands, fs, statePath } = yield* makeHarness();
+      const before = [...commands];
+      const error = yield* Effect.flip(service.install({ start: false }));
+      expect(error.message).toBe(Distribution.SERVER_UPDATE_DISABLED_REASON);
+      expect(commands).toEqual(before);
+      expect(yield* fs.exists(statePath)).toBe(false);
+    }),
+  );
+
   it.effect("refuses an incompatible runtime before stopping or replacing the service", () =>
     Effect.gen(function* () {
       const { service, fs, baseDir, statePath, markersAtStop } = yield* makeHarness();

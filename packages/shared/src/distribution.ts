@@ -39,5 +39,8 @@ export const distributionReleasesUrl =
 export const hasFeature = (feature: DistributionFeature): boolean =>
   distribution === null || distribution.features.includes(feature);
 
+export const SERVER_UPDATE_DISABLED_REASON =
+  "Z3 can’t update or install its background server yet, so the installed server is unchanged.";
+
 export const hasStoreListing = (platform: "ios" | "android"): boolean =>
   distribution === null || distribution.stores[platform] !== null;

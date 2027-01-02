@@ -1,3 +1,5 @@
+import * as Distribution from "@t3tools/shared/distribution";
+import { vi } from "vite-plus/test";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { ORCHESTRATION_PROTOCOL_VERSION } from "@t3tools/contracts/environment";
@@ -130,12 +132,16 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
     }),
   );
   it.effect.each([
+    { desktopAppUpdate: true, advertised: undefined, branded: true },
     { desktopAppUpdate: false, advertised: undefined },
     { desktopAppUpdate: true, advertised: true },
   ])(
-    "advertises desktop app updates only when the desktop can install them ($desktopAppUpdate)",
-    ({ desktopAppUpdate, advertised }) =>
+    "advertises desktop app updates only when the desktop can install them ($desktopAppUpdate, branded $branded)",
+    ({ desktopAppUpdate, advertised, branded }) =>
       Effect.gen(function* () {
+        using _features = branded
+          ? vi.spyOn(Distribution, "hasFeature").mockReturnValue(false)
+          : undefined;
         const fs = yield* FileSystem.FileSystem;
         const baseDir = yield* fs.makeTempDirectoryScoped();
         const config = yield* makeServerConfig(baseDir);
@@ -167,7 +173,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
           desktopAppChannelSwitch: capabilities.desktopAppChannelSwitch,
           serverSelfUpdateProgress: capabilities.serverSelfUpdateProgress,
         }).toEqual({
-          serverSelfUpdate: "desktop-managed",
+          serverSelfUpdate: branded ? undefined : "desktop-managed",
           desktopAppUpdate: advertised,
           desktopAppChannelSwitch: advertised,
           serverSelfUpdateProgress: advertised,
