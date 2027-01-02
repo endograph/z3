@@ -1,4 +1,8 @@
-import { captainsFor, type ListedCaptain } from "@t3tools/client-runtime/state/captain";
+import {
+  captainsFor,
+  groupThreadsFor,
+  type ListedCaptain,
+} from "@t3tools/client-runtime/state/captain";
 import {
   captainClaimEnvironments,
   type CaptainMove,
@@ -19,16 +23,19 @@ import { offerCaptainLink } from "../captainLinkStore";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { readEnvironmentCaptainsEnabled, readThreadShell } from "../state/entities";
+import { readIsMyThread } from "../state/multiplayer";
 import { environmentServerConfigsAtom } from "../state/server";
 import { environmentThreadShells, threadEnvironment } from "../state/threads";
 import { useAtomCommand } from "../state/use-atom-command";
 import { showThreadUndoNotice } from "./showThreadUndoNotice";
 
-/** The captains that take threads now, the newest first. */
+/** The captains of this person that take threads now, the newest first. */
 export const readCaptains = () =>
   appAtomRegistry
     .get(environmentThreadShells.listedCaptainsAtom)
-    .filter(({ environmentId }) => readEnvironmentCaptainsEnabled(environmentId));
+    .filter(
+      (captain) => readEnvironmentCaptainsEnabled(captain.environmentId) && readIsMyThread(captain),
+    );
 
 /** The machines that hand threads to captains on other machines. */
 export const readCaptainClaims = () =>
@@ -36,7 +43,13 @@ export const readCaptainClaims = () =>
 
 /** The captains these threads can move to now, the newest first. */
 export const readCaptainsFor = (threads: ReadonlyArray<EnvironmentThreadShell>) =>
-  captainsFor(threads, readCaptains(), readCaptainClaims());
+  threads.every(readIsMyThread) ? captainsFor(threads, readCaptains(), readCaptainClaims()) : [];
+
+/** The threads of a group that this captain can take over now. */
+export const readGroupThreadsFor = (
+  members: ReadonlyArray<EnvironmentThreadShell>,
+  captain: ListedCaptain,
+) => groupThreadsFor(members.filter(readIsMyThread), captain, readCaptainClaims());
 
 /** Moves threads to a captain, or takes them back from the one that runs them. Both can be undone. */
 export function useMoveToCaptain() {

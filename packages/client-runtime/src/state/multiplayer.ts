@@ -69,6 +69,15 @@ export const memberThreadOf = (state: MultiplayerState, threadId: ThreadId): Mem
 export const memberOf = (state: MultiplayerState, id: MemberId): Member | undefined =>
   state.people.members.find((member) => member.id === id);
 
+/** Whether this person's own agent works in a thread, as in every environment of their own. */
+export const isMyThread = (
+  shared: ReadonlyMap<EnvironmentId, MultiplayerState>,
+  thread: { readonly environmentId: EnvironmentId; readonly id: ThreadId },
+): boolean => {
+  const state = shared.get(thread.environmentId);
+  return state === undefined || memberThreadOf(state, thread.id).memberId === state.people.me;
+};
+
 /** Whose thread it is, when it is not this person's own. */
 export const otherMemberOf = (
   state: MultiplayerState | null,
