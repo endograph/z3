@@ -59,6 +59,7 @@ import {
   startOpeningEnvironmentThread,
   environmentThreadShells,
   steadyNavigationThreadShellsAtom,
+  takenOverBotsAtom,
   threadEnvironment,
 } from "../../state/threads";
 import {
@@ -215,6 +216,7 @@ export const GlobalStatusOrbHost = memo(function GlobalStatusOrbHost(props: {
   const threads = useMyThreads(
     useAtomValue(tideEnabled ? steadyNavigationThreadShellsAtom : noShellsAtom),
   );
+  const takenOverBots = useMyThreads(useAtomValue(botsEnabled ? takenOverBotsAtom : noShellsAtom));
   const reduceMotion = useReducedMotion();
   const activity = useEdgeActivity();
   const [bubbleShows, setBubbleShows] = useState(readBubbleShowsFromRoot);
@@ -292,7 +294,7 @@ export const GlobalStatusOrbHost = memo(function GlobalStatusOrbHost(props: {
     () =>
       modalOpen && botsEnabled
         ? partitionBotThreads({
-            threads,
+            threads: [...threads, ...takenOverBots],
             now,
             environmentId: null,
             settlementEnvironmentIds,
@@ -304,6 +306,7 @@ export const GlobalStatusOrbHost = memo(function GlobalStatusOrbHost(props: {
       modalOpen,
       botsEnabled,
       threads,
+      takenOverBots,
       now,
       settlementEnvironmentIds,
       snoozeEnvironmentIds,

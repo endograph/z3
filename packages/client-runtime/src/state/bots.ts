@@ -1,6 +1,10 @@
 import { botOrderKey, isBotOrderKey, isBotThread } from "@t3tools/contracts/botThreads";
-import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
+import {
+  isListedThreadLineage,
+  isProviderNativeSubagentThread,
+} from "@t3tools/contracts/orchestrationV2";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { linkedCaptainOf } from "./captain.ts";
 import { effectiveSnoozed } from "./threadSettled.ts";
 import { subagentParent, type EnvironmentThreadShell } from "./models.ts";
 import { type ThreadMoveDestination, threadOrderAfterMove } from "./threadOrder.ts";
@@ -206,6 +210,18 @@ export function layoutBotRow(
   return { visibleCount, overflowCount: total - visibleCount };
 }
 
+/**
+ * Whether a captain runs this bot, which then lists under its captain too. Only for bots: a shell
+ * does not tell a thread that was taken over from one that was delegated, which has no bot tag.
+ */
+export const isTakenOverBot = (
+  thread: Pick<EnvironmentThreadShell, "lineage" | "delegatedFrom" | "source">,
+): boolean =>
+  linkedCaptainOf(thread) !== null ||
+  (thread.lineage.relationshipToParent === "subagent" &&
+    thread.lineage.workflowStep !== true &&
+    !isProviderNativeSubagentThread(thread.source));
+
 export interface BotThreadsPartition {
   /** First-class bots shown in the pinned Bots bar and modal (sorted stably, oldest first). */
   readonly bots: ReadonlyArray<EnvironmentThreadShell>;
@@ -247,13 +263,15 @@ export function partitionBotThreads(input: {
       (input.settlementEnvironmentIds?.has(thread.environmentId) ?? true) &&
       thread.settledOverride === "settled" &&
       input.queuedThreadKeys?.has(key) !== true;
-    if (!snoozed && (settled || thread.pinnedAt != null)) {
+    const takenOver = isTakenOverBot(thread);
+    // The Pinned section does not list a thread under a captain.
+    if (!snoozed && (settled || (thread.pinnedAt != null && !takenOver))) {
       nonBots.push(thread);
       continue;
     }
     const inScope =
       thread.archivedAt === null &&
-      isListedThreadLineage(thread.lineage) &&
+      (takenOver || isListedThreadLineage(thread.lineage)) &&
       (input.botCandidates !== undefined ||
         input.environmentId === null ||
         thread.environmentId === input.environmentId);

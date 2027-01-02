@@ -174,6 +174,8 @@ export function extractInstantThreadPreview(thread: EnvironmentThreadShell): str
         : `${cleanErr.slice(0, MAX_FALLBACK_CHARS - 1).trimEnd()}…`;
     }
   }
+  // Its chat hides what it writes, so its own status line stands in.
+  if (thread.captain) return thread.captain.status ?? null;
   const latest = thread.source.latestVisibleMessage;
   if (!latest) return null;
   const cleaned = cleanMarkdownSnippet(latest.text);

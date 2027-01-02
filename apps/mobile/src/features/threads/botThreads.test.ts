@@ -174,13 +174,13 @@ describe("mobile bots", () => {
   });
 
   it("builds and recognizes the bot toggle menu action", () => {
-    const mark = buildBotToggleMenuAction(false, { mark: "Mark as bot", unmark: "Unmark as bot" });
+    const mark = buildBotToggleMenuAction(false, { mark: "Make bot", unmark: "Stop being bot" });
     const unmark = buildBotToggleMenuAction(true, {
-      mark: "Mark as bot",
-      unmark: "Unmark as bot",
+      mark: "Make bot",
+      unmark: "Stop being bot",
     });
-    expect(mark.title).toBe("Mark as bot");
-    expect(unmark.title).toBe("Unmark as bot");
+    expect(mark.title).toBe("Make bot");
+    expect(unmark.title).toBe("Stop being bot");
     expect(isBotToggleMenuEvent(mark.id!)).toBe(true);
     expect(isBotToggleMenuEvent("other")).toBe(false);
   });

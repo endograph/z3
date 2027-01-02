@@ -10,8 +10,10 @@ import {
   createBotMovePlanner,
   createBotOrderKeyOf,
   layoutBotRow,
+  partitionBotThreads,
   sortBotThreads,
 } from "./bots.ts";
+import type { EnvironmentThreadShell } from "./models.ts";
 
 const NOW = Date.parse("2026-12-26T12:00:00.000Z");
 const DAY = 24 * 60 * 60 * 1000;
@@ -87,6 +89,47 @@ describe("sortBotThreads", () => {
   it("ignores changes that only touch the thread", () => {
     const renamed = { ...bot("renamed", 90 * DAY), updatedAt: ago(0), lastVisitedAt: ago(0) };
     expect(order([renamed, bot("new", 1 * DAY)])).toEqual(["new", "renamed"]);
+  });
+});
+
+describe("partitionBotThreads", () => {
+  it("keeps a bot that a captain took over, here or from another machine", () => {
+    const listed = { relationshipToParent: "root", parentThreadId: null };
+    const child = { relationshipToParent: "subagent", parentThreadId: "captain" };
+    const thread = (id: string, fields: object = {}) =>
+      ({
+        ...bot(id, DAY),
+        archivedAt: null,
+        pinnedAt: null,
+        lineage: listed,
+        source: { tags: ["bot"], lineage: listed, creationSource: "web" },
+        ...fields,
+      }) as unknown as EnvironmentThreadShell;
+    const taken = { lineage: child, source: { tags: ["bot"], lineage: child } };
+    const { bots } = partitionBotThreads({
+      threads: [
+        thread("own"),
+        thread("taken", taken),
+        thread("taken-and-pinned", { ...taken, pinnedAt: ago(DAY) }),
+        thread("taken-from-afar", {
+          delegatedFrom: { environmentId: "env-2", threadId: "captain", claimId: "claim" },
+        }),
+        thread("captain", { captain: { promotedAt: ago(DAY) }, source: { tags: [] } }),
+        thread("provider-agent", {
+          lineage: child,
+          source: { tags: ["bot"], lineage: child, creationSource: "provider" },
+        }),
+        thread("archived", { ...taken, archivedAt: ago(DAY) }),
+      ],
+      now: ago(0),
+      environmentId: null,
+    });
+    expect(bots.map(({ id }) => id)).toEqual([
+      "own",
+      "taken",
+      "taken-and-pinned",
+      "taken-from-afar",
+    ]);
   });
 });
 

@@ -5,7 +5,11 @@
 import { isBotThread, planBotTagChanges } from "@t3tools/contracts/botThreads";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { type LocalBotOrder, resolveTideStatus } from "@t3tools/client-runtime/state/bots";
+import {
+  isTakenOverBot,
+  type LocalBotOrder,
+  resolveTideStatus,
+} from "@t3tools/client-runtime/state/bots";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import {
   isThreadWorking,
@@ -311,6 +315,23 @@ export function resolveBotStatusDot(
   return null;
 }
 
+/** The bots no list leaves out. One that a captain runs keeps its place among them. */
+function visibleBots<T extends EnvironmentThreadShell>(
+  bots: readonly T[],
+  delegatedUnderParent: ReadonlySet<string> | undefined,
+): { readonly thread: T; readonly pinned: boolean }[] {
+  const takenOver = bots.filter((thread) => thread.archivedAt === null && isTakenOverBot(thread));
+  const listed = filterVisibleThreadListThreads(
+    bots.filter((thread) => !isTakenOverBot(thread)),
+    { scopedProjectKeys: null, delegatedUnderParent },
+  );
+  return [
+    ...listed.map((thread) => ({ thread, pinned: thread.pinnedAt != null })),
+    // The Pinned section does not list a thread under a captain.
+    ...takenOver.map((thread) => ({ thread, pinned: false })),
+  ];
+}
+
 export function selectDesktopActivity(input: {
   readonly threads: readonly EnvironmentThreadShell[];
   readonly serverConfigs: ReadonlyMap<EnvironmentId, unknown> | ReadonlySet<EnvironmentId>;
@@ -375,10 +396,7 @@ export function partitionWithSidebarBots(
   } = input;
   const botBucket: EnvironmentThreadShell[] = [];
   const botLifecycle = new Map<string, ReturnType<typeof resolveThreadListSection>>();
-  for (const thread of filterVisibleThreadListThreads(globalBots, {
-    scopedProjectKeys: null,
-    delegatedUnderParent,
-  })) {
+  for (const { thread, pinned } of visibleBots(globalBots, delegatedUnderParent)) {
     const threadKey = sidebarBotsThreadKey(thread);
     if (optimisticDrop?.key === threadKey) continue;
 
@@ -386,7 +404,7 @@ export function partitionWithSidebarBots(
     const lifecycleSection = resolveThreadListSection({
       snoozed: configLoaded && effectiveSnoozed(thread, { now: preciseNow }),
       settled: configLoaded && thread.settledOverride === "settled",
-      pinned: thread.pinnedAt != null,
+      pinned,
     });
     // Settled and live Pinned threads win over Bots; otherwise Bots beats Active/Working/Snoozed.
     if (lifecycleSection === "pinned" || lifecycleSection === "settled") continue;

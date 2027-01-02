@@ -689,7 +689,8 @@ function AttentionDialogBody({
                             },
                           )}`
                         : null;
-                    const summaryEntry = summariesByKey.get(threadKey);
+                    // A captain's row shows its status line, which the shell has.
+                    const summaryEntry = thread.captain ? undefined : summariesByKey.get(threadKey);
                     const replyText = working ? null : (summaryEntry?.finalResponseSummary ?? null);
                     const summaryText =
                       replyText ??

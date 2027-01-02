@@ -421,7 +421,9 @@ function StatusModalThreadMetadata({ thread }: { readonly thread: EnvironmentThr
 const StatusModalThreadRow = memo(function StatusModalThreadRow(props: StatusModalThreadRowProps) {
   const gt = useGT();
   const resolve = useMessages();
-  const { thread, project, summaryEntry, wasLatchedRunning } = props;
+  const { thread, project, wasLatchedRunning } = props;
+  // A captain's row shows its status line, which the shell has.
+  const summaryEntry = thread.captain ? null : props.summaryEntry;
   const title = thread.title.trim() || gt`Untitled`;
   const isBot = useAtomValue(botsEnabledAtom) && isBotThread(thread.source.tags);
   const working = isThreadWorking(thread);
