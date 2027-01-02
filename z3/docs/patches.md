@@ -3,9 +3,10 @@
 ## Branches and builds
 
 Develop on `main` or a branch off it. Land each feature or fix as one commit that explains what
-must stay true. Between rewrites, [merge upstream releases](#merging-an-upstream-release).
+must stay true. [Merge upstream releases](#merging-an-upstream-release).
 
-`current` and the immutable `deployed/*` tags name what is deployed. The old tools history is on `archive/tools-main`.
+`current` names what is deployed. Only [tagged releases](desktop-release.md#ephemeral-builds-and-tagged-releases)
+get a version tag. The old tools history is on `archive/tools-main`.
 
 `z3/scripts/t3-mcp-build.py` builds the server and the web, desktop and Linux clients of release V
 from one commit: `$Z3_STACK` if set, else the branch `nightly/<build>` if there is one, else `main`.
@@ -47,9 +48,38 @@ differs from what Git merges by itself, and must name a feature for every file e
 Git's pre-push hook checks this for pushes to `main`. A checkout without installed dependencies has no
 hooks, so the builder and the signed Mac build also refuse a commit on `main` that fails. Fix missing labels before landing.
 
+## Building a fork on Z3
+
+Follow Z3's release tags (for example, `v0.1.19-z3.20261230.2049`), never `main`. Tags never
+move, but Z3 may rewrite `main` between releases. Fetch the tags and run
+`git rebase --onto <new tag> <old tag>` on your fork's branch to replay just your commits.
+Once Z3 stops rewriting `main`, you can use `git merge <new tag>` instead.
+
+In your first commit, add `z3-fork.json` at the repository root with these settings.
+
+```json
+{ "baseTags": "v*-z3.*", "featuresFile": "fork/features.json", "trailer": "Fork-Feature" }
+```
+
+Add `fork/features.json` in the same commit, for example `{"features":{"colors":"Custom colors"}}`,
+and end its message with `Fork-Feature: colors`. Leave `z3/features.json` alone. The feature report,
+`check` and the pre-push hook now track only your changes relative to the matching tags.
+
+Stay within about one tagged release of Z3. Apps and servers need the same
+`ORCHESTRATION_PROTOCOL_VERSION` in `packages/contracts/src/environment.ts`. Z3's release notes
+will say when it changes.
+
+Never add numbered database migrations. T3 Code uses those numbers. Create separate tables with
+`CREATE TABLE IF NOT EXISTS` as Z3 does. Never share a data folder between two brands.
+
 ## Rewriting the stack
 
-Only rewrite on the maintainer's explicit request. Fetch both remotes, record the exact
+For now, fold and rebase right before a tagged release or as part of an upstream update, when no
+other work is open. Between those, only add commits. Every open branch has to move after a rewrite,
+so tell its owner. Once Z3 is stable and has a few users, the maintainer ends this phase: then merge
+upstream releases and never rewrite `main`.
+
+Fetch both remotes, record the exact
 `origin/main` tip as `old` and tag it under a fresh `history/<date>-<name>` before replacing it.
 Choose the agreed commit on upstream `main` as the base. Integrate any upstream changes separately
 first so the rewrite itself can preserve every file.
@@ -64,29 +94,33 @@ If the lease fails, account for the new work before trying again.
 
 ## Name and artwork
 
-The repository keeps T3 Code's name, so a merge has nothing to resolve there. `z3/brand/brand.mjs` turns a
-build's own copy of the source into Z3: the public Mac app, the server, web and desktop client builds,
-and the iPhone builds all run it.
+The build scripts apply `z3/brand/brand.mjs` to their own copy of the source. They use
+[`assets/foxnet/z3`](../../assets/foxnet/z3) by default. To build another app, copy that
+folder, replace its artwork and edit `brand.json`. Set `export Z3_BRANDING_DIR="/path/to/folder"`
+before the usual Mac, server or phone commands. Use the same folder through signing and publishing.
 
-- `config.mjs` has the name, links, artwork, stores and which upstream features each build keeps. The
-  step writes them to `packages/shared/src/distribution.ts`, which is `null` in the repository. App code
-  asks `hasFeature`, never which build it is.
-- `rename.mjs` decides which mentions of T3 Code change. T3 Connect, T3 Chat, T3 accounts, the GitHub app
-  and names that other programs compare with stay.
-- `brand.mjs` has a short list of what a text rule cannot do. If it stops with "expected text not
-  found", upstream changed that file: update the list.
-- `check.mjs` only reads. Each build runs it on what it made and stops at T3 Code's name or icons, or at a
-  name that must not be Z3's. A sentence that should keep T3 Code's name goes in `KEEP_COPY`.
+- Choose a name, wordmark, GitHub `owner/repo`, automation email, reverse-DNS app and iOS IDs,
+  and a lowercase link scheme such as `acme-desk` without `://`. The scheme names the Mac profile,
+  home folders and service, and has at most 40 characters. Keep it and the IDs stable. The notice about T3 Tools is automatic.
+- `privacyUrl` is an optional HTTPS address for **Privacy**. Without it the apps open `PRIVACY.md` on
+  the `main` branch of the repository.
+- Use HTTPS links or `null` for the stores and TestFlight. For a separate TestFlight ID add
+  `testFlightBundleId`. Z3 keeps its existing phone build settings. Keep the feature lists unless
+  you also provide the services those features require.
+- Keep the image names and dimensions. `tile` names the square PNG. The Icon Composer project
+  includes its layers. The two SVG marks and favicons have no tile. The phone uses the PNG marks,
+  welcome images and splashes. Builds use the mark, welcome and splash images in the branding
+  folder. The copies in the apps are for development.
+  Run `node z3/brand/config.mjs digest` to validate the folder.
 
-The step's files are in the build keys, so changing one rebuilds the server and the clients. An iPhone
-tree gets the change as a generated commit on a detached HEAD; `z3-mobile-prepare.sh` starts again from
-the source branch. A TestFlight archive is a checkout of `main` that `z3-testflight.sh` gives the same
-commit. The builder runs the step of the checkout it is started from, not of the commit it builds.
-
-`apps/web/public/z3-mark.svg` is the logo without its tile, and `z3-mark-small.svg` has shorter tails
-for text size. The phone's PNGs are renders of them. Tab icons have no tile either: `favicon-*.png` in
-`assets/foxnet/z3` are renders of the two SVGs there, and the step puts a version in their address so
-that browsers fetch a changed one. Home screen, installed web app and Dock icons keep the dark tile.
+The step writes the distribution record, adjusts static links and replaces the artwork. It also puts
+your name wherever texts say T3 Code or Z3, so keep writing "Z3" in new texts. The sign-in service
+is not part of a build: set its `SERVICE_NAME`. It keeps
+the original wire protocol and version track. Email sign-ins return to the app at `<scheme>://attest`,
+which the sign-in service [has to allow](../../infra/relay/email-attester.md#allow-another-app). `rename.mjs` preserves T3
+service names. `check.mjs` checks the built app for upstream names and icons.
+The builder uses this checkout's branding scripts and includes the folder contents in the cache keys.
+After changing the folder, run phone preparation again or start a TestFlight archive from a clean tree.
 
 ## The desktop app: Z3 beside vanilla
 
@@ -188,7 +222,8 @@ code at each start unless you supply `--owner`. Keep pairing secrets out of the 
 
 ## Merging an upstream release
 
-For routine updates, merge a published release.
+For routine updates, merge a published release. While `main` is still rewritten, finish by
+[rewriting the stack](#rewriting-the-stack) onto the new release, with the merged files unchanged.
 Work in a worktree of its own, so `main` stays usable. V has no leading v, and `<build>` is its last
 number.
 
@@ -215,8 +250,8 @@ number.
    - New upstream code gets around the rules of a commons
      ([checklist](#merging-with-multiplayer)).
 4. Never change, reorder or renumber a migration that has already run, on either side. Databases
-   remember what ran and don't run it again. Take upstream's files as they are, and put what Z3 needs
-   in a new migration after them.
+   remember what ran and don't run it again. Keep upstream's migrations intact and create Z3's
+   separate tables with `CREATE TABLE IF NOT EXISTS`.
 5. Regenerate what is generated instead of resolving it by hand:
    - Translations: take upstream's catalogs (`src/i18n/translations`) exactly as they are, with
      `git checkout vV -- <folder>` in each app. Then run `vp run i18n:generate` in `apps/web` and
@@ -236,10 +271,10 @@ number.
    use it and ignore later commits on `main`.
 9. **Back up the database before a server moves to the new release.** Its migrations can stop the
    older build from starting, so going back means restoring that copy.
-10. After the rollout, tag the exact deployed commit as `deployed/<date>-<build>` and update
-    `current`. Use a new tag for each rollout and keep the old ones.
+10. After the rollout, move `current` to the exact deployed commit and note its hash.
 
-To go back to an older release after `main` has moved on, build its `deployed/*` tag with `Z3_STACK`.
+To go back to an older build after `main` has moved on, build its commit with `Z3_STACK`. The
+`deployed/*` tags name the rollouts until 2026-12-30.
 
 **Known type errors** (`.6911`): web has five in `threadAvatars.ts` and
 `ThreadAvatarDialog.tsx`, plus upstream's own in

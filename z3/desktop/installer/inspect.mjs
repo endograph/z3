@@ -4,6 +4,8 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import { APP_ID, LINK_SCHEME, NAME } from "../../brand/config.mjs";
+
 const run = (command, ...args) =>
   NodeChildProcess.execFileSync(command, args, {
     encoding: "utf8",
@@ -62,26 +64,36 @@ function outsideSignature(file, value) {
   }
 }
 
-export function inspect(zip, { repo, version, signed, notarized }) {
+export function inspect(zip, { repo, version, signed, notarized, feedUrl }) {
   const folder = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "z3-inspect-"));
   try {
     run("ditto", "-x", "-k", zip, folder);
-    const app = NodePath.join(folder, "Z3.app");
+    const app = NodePath.join(folder, `${NAME}.app`);
     const plist = JSON.parse(
       run("plutil", "-convert", "json", "-o", "-", NodePath.join(app, "Contents/Info.plist")),
     );
     const schemes = plist.CFBundleURLTypes.flatMap((type) => type.CFBundleURLSchemes);
     const problems = [];
     const values = [...privateValues(repo)].filter(([, value]) => value);
-    if (plist.CFBundleIdentifier !== "codes.foxnet.z3") problems.push("wrong bundle id");
+    if (plist.CFBundleIdentifier !== APP_ID) problems.push("wrong bundle id");
     if (plist.CFBundleShortVersionString !== version) problems.push("wrong version");
-    if (!schemes.includes("z3") || schemes.includes("t3code")) problems.push("wrong link scheme");
+    if (!schemes.includes(LINK_SCHEME) || schemes.includes("t3code"))
+      problems.push("wrong link scheme");
     if (/T3 Code/u.test(JSON.stringify(plist))) problems.push("T3 Code named in Info.plist");
     const feed = NodeFS.readFileSync(
       NodePath.join(app, "Contents/Resources/app-update.yml"),
       "utf8",
     );
-    if (!feed.includes("updaterCacheDirName: z3-updater")) problems.push("wrong update cache");
+    if (!feed.includes(`updaterCacheDirName: ${LINK_SCHEME}-updater`))
+      problems.push("wrong update cache");
+    if (
+      feedUrl &&
+      (!feed.includes("provider: generic") ||
+        !feed.includes(feedUrl) ||
+        !feed.includes("channel: latest"))
+    ) {
+      problems.push("wrong public update feed");
+    }
     if (/pingdotgg/u.test(feed)) problems.push("updates come from T3 Code's releases");
 
     // Every signature names its Apple team, so that value may be there and nowhere else.

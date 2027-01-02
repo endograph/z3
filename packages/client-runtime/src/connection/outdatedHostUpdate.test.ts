@@ -142,8 +142,8 @@ describe("updateOutdatedHost", () => {
           ...served,
           capabilities: {
             ...served.capabilities,
-            z3Version: "2026.1229.1",
-            z3Latest: "2026.1229.2",
+            z3Version: "0.1.19-z3.20261229.1",
+            z3Latest: "0.1.19-z3.20261229.2",
           },
         };
       const socketConnection = yield* resolveDirectBearerWebSocketConnection({
@@ -246,7 +246,9 @@ describe("updateOutdatedHost", () => {
         WS_METHODS.serverUpdateServer,
       ]);
       expect(sockets[0]?.requests[0]?.payload).toEqual(
-        z3 ? { targetVersion: "2026.1229.2", z3Action: "when-idle" } : { targetVersion: "0.0.46" },
+        z3
+          ? { targetVersion: "0.1.19-z3.20261229.2", z3Action: "when-idle" }
+          : { targetVersion: "0.0.46" },
       );
       expect(result.success.targetVersion).toBe("0.0.46");
     }),

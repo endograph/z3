@@ -11,9 +11,9 @@ import * as NodeUtil from "node:util";
 import { checkRelease } from "../../server/release.mjs";
 import { brand } from "../../brand/brand.mjs";
 import { check } from "../../brand/check.mjs";
-import { NAME, REPOSITORY } from "../../brand/config.mjs";
+import { ARTIFACT, DESKTOP_FEED, NAME, REPOSITORY, LINK_SCHEME } from "../../brand/config.mjs";
 import { BETA_NAMES, inspect, savedValues } from "./inspect.mjs";
-import { nextVersion, VERSION_PATTERN } from "./version.mjs";
+import { checkVersion, newVersion, upstreamVersionOf } from "./version.mjs";
 
 const { values: options } = NodeUtil.parseArgs({
   options: {
@@ -31,16 +31,7 @@ const capture = (command, args, cwd = repo) =>
   NodeChildProcess.execFileSync(command, args, { cwd, encoding: "utf8" }).trim();
 
 const commit = capture("git", ["rev-parse", `${options.ref}^{commit}`]);
-const upstreamVersion = capture("git", [
-  "describe",
-  "--tags",
-  "--match",
-  "v[0-9]*.[0-9]*.[0-9]*-nightly.*",
-  "--match",
-  "v0.*",
-  "--abbrev=0",
-  commit,
-]).slice(1);
+const upstreamVersion = upstreamVersionOf(repo, commit);
 if (options.signed) {
   NodeChildProcess.execFileSync(
     "python3",
@@ -48,16 +39,18 @@ if (options.signed) {
     { stdio: "inherit" },
   );
 }
-const version =
-  options.version ?? nextVersion(capture("git", ["tag", "--list", "v2*"]).split("\n"));
-if (!VERSION_PATTERN.test(version)) throw new Error(`${version} is not a version like 2026.1228.1`);
+const version = options.version ?? newVersion(upstreamVersion);
+checkVersion(version, upstreamVersion);
 const serverPublicKey = process.env.Z3_SERVER_PUBLIC_KEY;
 if (Boolean(serverPublicKey) !== Boolean(options.servers))
   throw new Error("Supply both --servers and Z3_SERVER_PUBLIC_KEY to ship server updates");
 const servers =
   options.servers &&
   checkRelease(options.servers, serverPublicKey, version, commit, upstreamVersion);
-const out = NodePath.resolve(options.out ?? NodePath.join(repo, "z3/private/desktop", version));
+const out = NodePath.resolve(
+  options.out ??
+    NodePath.join(repo, "z3/private/desktop", LINK_SCHEME === "z3" ? "" : LINK_SCHEME, version),
+);
 
 // Paths end up in source maps and build logs, so this one names no person.
 const work = "/private/tmp/z3-desktop-release";
@@ -86,7 +79,9 @@ const env = {
     NodePath.join(NodeOS.homedir(), ".cargo/bin"),
     "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
   ].join(":"),
-  ...(options["test-feed-port"] ? {} : { T3CODE_DESKTOP_UPDATE_REPOSITORY: REPOSITORY }),
+  ...(options["test-feed-port"] || DESKTOP_FEED
+    ? {}
+    : { T3CODE_DESKTOP_UPDATE_REPOSITORY: REPOSITORY }),
 };
 const saved = savedValues(repo);
 for (const name of BETA_NAMES) {
@@ -150,18 +145,21 @@ for (const [index, arch] of options.arch.entries()) {
     (built) => check("installer", NodePath.join(source, built), source),
   );
   if (leftovers.length > 0) throw new Error(`T3 Code is still in it:\n- ${leftovers.join("\n- ")}`);
-  inspect(NodePath.join(folder, `${NAME}-${version}-${arch}.zip`), {
+  inspect(NodePath.join(folder, `${ARTIFACT}-${version}-${arch}.zip`), {
     repo,
     version,
     signed: options.signed,
+    feedUrl: options["test-feed-port"] ? undefined : DESKTOP_FEED,
     notarized: options.signed && Boolean(env.APPLE_KEYCHAIN_PROFILE),
   });
   for (const name of NodeFS.readdirSync(folder)) {
-    if (!name.startsWith(`${NAME}-`)) continue;
+    if (!name.startsWith(`${ARTIFACT}-`)) continue;
     NodeFS.copyFileSync(NodePath.join(folder, name), NodePath.join(out, name));
   }
 }
-const manifests = options.arch.map((arch) => NodePath.join(work, "out", arch, "latest-mac.yml"));
+// The local mock feed alone takes its channel from the version suffix.
+const manifest = options["test-feed-port"] ? "z3-mac.yml" : "latest-mac.yml";
+const manifests = options.arch.map((arch) => NodePath.join(work, "out", arch, manifest));
 NodeFS.copyFileSync(manifests[0], NodePath.join(out, "latest-mac.yml"));
 if (manifests[1]) {
   run(
