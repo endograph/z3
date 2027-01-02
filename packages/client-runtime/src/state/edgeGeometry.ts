@@ -105,11 +105,14 @@ export function resolveEdgeTarget(input: {
   readonly roomBelow: number;
   /** Horizontal travel before going up or down counts. Without it, it always does. */
   readonly reach?: number;
+  /** False without bots: a pull up stays on Attention. */
+  readonly bots?: boolean;
 }): EdgeTarget {
   "worklet";
   const slack = input.current === "attention" ? 0 : EDGE_TARGET_REACH_SLACK;
   if (input.reach !== undefined && -input.dx < input.reach - slack) return "attention";
   const toward = input.dy < 0 ? "bots" : "workspaces";
+  if (toward === "bots" && input.bots === false) return "attention";
   const room = input.dy < 0 ? input.roomAbove : input.roomBelow;
   const reachable = Math.max(EDGE_TARGET_ENTER_MIN, room * EDGE_TARGET_ROOM_SHARE);
   const pastDrift = Math.max(

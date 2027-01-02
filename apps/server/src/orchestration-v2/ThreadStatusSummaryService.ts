@@ -885,6 +885,22 @@ export function createThreadStatusSummarizer(deps: ThreadStatusSummarizerDeps) {
         ),
       );
 
+    const { captain } = records.thread;
+    if (captain != null) {
+      // Its chat hides what it writes and does, so its own status line stands in for a summary.
+      const summary = captain.status ?? "";
+      return {
+        summary,
+        recentSummary: captain.status ?? null,
+        currentActivity: null,
+        finalResponseSummary: null,
+        completedResponseKey: null,
+        needsGeneration: false,
+        fingerprint: `captain:${summary}`,
+        generatedAt: DateTime.formatIso(DateTime.makeUnsafe(yield* readNowMs())),
+      };
+    }
+
     const context = buildThreadStatusSummaryContext({
       thread: records.thread,
       runs: records.runs,

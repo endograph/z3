@@ -1,3 +1,5 @@
+import { useEdgeDragGesture } from "../threads/edge/EdgeDragArea";
+import { swipeDismissTarget } from "./quick-snooze";
 import { msg, useMessages } from "gt-react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -50,7 +52,6 @@ import { AppText as Text } from "../../components/ui/AppText";
 import type { MessageResolver } from "../../i18n/messages";
 import { setListScrolling } from "../../lib/list-scroll-activity";
 import { useScaledTextRole } from "../settings/appearance/useScaledTextRole";
-import { useEdgeDragGesture } from "../threads/edge/EdgeDragArea";
 import {
   SwipeRowActivationContext,
   type SwipeRowActivation,
@@ -313,7 +314,6 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
   const hasSecondaryAction = props.secondaryAction !== null;
   const actionsWidth = swipeActionsWidth(hasSecondaryAction, props.lastAction !== undefined);
   const fullSwipeThreshold = Math.max(actionsWidth + 44, props.fullSwipeWidth * 0.58);
-  const leadingFullSwipeThreshold = Math.max(ACTION_ITEM_WIDTH + 44, props.fullSwipeWidth * 0.58);
   const fullSwipeAction =
     props.fullSwipeAction ?? (props.secondaryAction === undefined ? "delete" : "primary");
   const close = useCallback(() => swipeableRef.current?.close(), []);
@@ -342,7 +342,6 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
   const fallbackTranslation = useSharedValue(0);
   const actionOpacity = useSharedValue(1);
   const primaryAction = props.primaryAction;
-  const leadingAction = props.leadingAction;
   const onDelete = props.onDelete;
   const onSwipeableClose = props.onSwipeableClose;
   const listAnimatesLayout = props.listAnimatesLayout === true;
@@ -425,26 +424,20 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
       };
       actionOpacity.set(withTiming(0, timing));
       translation.set(
-        withTiming(
-          translation.value > 0
-            ? Math.max(translation.value, row.width)
-            : Math.min(translation.value, -row.width),
-          timing,
-          (finished) => {
-            if (!finished) return;
-            // LegendList re-measures rows only on React commits, so a UI-thread height animation
-            // reaches it in late jumps. Collapse through React and let its transition move rows.
-            if (listAnimatesLayout) {
-              runOnJS(collapseInList)(id);
-              return;
-            }
-            dismissHeight.set(
-              withTiming(0, { ...timing, duration: 180 }, (collapsed) => {
-                if (collapsed) runOnJS(finishDismiss)(id);
-              }),
-            );
-          },
-        ),
+        withTiming(swipeDismissTarget(translation.value, row.width), timing, (finished) => {
+          if (!finished) return;
+          // LegendList re-measures rows only on React commits, so a UI-thread height animation
+          // reaches it in late jumps. Collapse through React and let its transition move rows.
+          if (listAnimatesLayout) {
+            runOnJS(collapseInList)(id);
+            return;
+          }
+          dismissHeight.set(
+            withTiming(0, { ...timing, duration: 180 }, (collapsed) => {
+              if (collapsed) runOnJS(finishDismiss)(id);
+            }),
+          );
+        }),
       );
     },
     [actionOpacity, collapseInList, dismissHeight, finishDismiss, listAnimatesLayout],
@@ -490,6 +483,9 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
     primaryAction.onPress();
     if (!pendingDismissRef.current) swipeableRef.current?.close();
   }, [content, primaryAction]);
+  const leadingFullSwipeThreshold = Math.max(ACTION_ITEM_WIDTH + 44, props.fullSwipeWidth * 0.58);
+  const leadingAction = props.leadingAction;
+  const hasLeadingAction = leadingAction !== undefined;
   const commitLeadingAction = useCallback(() => {
     if (!mountedRef.current || contentRef.current !== content || !leadingAction) return;
     leadingAction.onPress();
@@ -504,7 +500,6 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
       onDelete();
     }
   }, [commitPrimaryAction, content, fullSwipeAction, onDelete]);
-  const hasLeadingAction = leadingAction !== undefined;
   const handleRelease = useCallback(
     (translation: SharedValue<number>, canceled: boolean) => {
       "worklet";
@@ -603,6 +598,30 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
     () => ({ width: actionsWidth, height: "100%" as const }),
     [actionsWidth],
   );
+  const renderLeftActions = (_progress: SharedValue<number>, translation: SharedValue<number>) => {
+    if (dormant || !leadingAction) return null;
+    return (
+      <View style={LEADING_ACTION_SLOT_STYLE}>
+        {actionsFor === content && (
+          <SwipeActionSlot
+            actionOpacity={actionOpacity}
+            activeTranslationRef={activeTranslationRef}
+            translation={translation}
+          >
+            <LeadingSwipeAction
+              action={{ ...leadingAction, onPress: commitLeadingAction }}
+              backgroundColor={backgroundColor}
+              compact={compactActions}
+              fullSwipeThreshold={leadingFullSwipeThreshold}
+              onFullSwipeArmedChange={handleFullSwipeArmedChange}
+              rowHeight={actionsHeight}
+              translation={translation}
+            />
+          </SwipeActionSlot>
+        )}
+      </View>
+    );
+  };
   const renderRightActions = (
     _progress: SharedValue<number>,
     translation: SharedValue<number>,
@@ -644,30 +663,6 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
                       },
                     },
                   })}
-              translation={translation}
-            />
-          </SwipeActionSlot>
-        )}
-      </View>
-    );
-  };
-  const renderLeftActions = (_progress: SharedValue<number>, translation: SharedValue<number>) => {
-    if (dormant || !leadingAction) return null;
-    return (
-      <View style={LEADING_ACTION_SLOT_STYLE}>
-        {actionsFor === content && (
-          <SwipeActionSlot
-            actionOpacity={actionOpacity}
-            activeTranslationRef={activeTranslationRef}
-            translation={translation}
-          >
-            <LeadingSwipeAction
-              action={{ ...leadingAction, onPress: commitLeadingAction }}
-              backgroundColor={backgroundColor}
-              compact={compactActions}
-              fullSwipeThreshold={leadingFullSwipeThreshold}
-              onFullSwipeArmedChange={handleFullSwipeArmedChange}
-              rowHeight={actionsHeight}
               translation={translation}
             />
           </SwipeActionSlot>

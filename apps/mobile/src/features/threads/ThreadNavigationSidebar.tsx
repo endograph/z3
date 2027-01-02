@@ -1,4 +1,3 @@
-import { filterOwnTasks, showInvitations } from "@t3tools/client-runtime/state/thread-workspaces";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 import {
@@ -45,7 +44,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
-import { useScrollToTopOnReselect } from "../layout/workspace/useScrollToTopOnReselect";
 import { useBarInset } from "../../components/ui/useBarInset";
 import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
 import { useProjects } from "../../state/entities";
@@ -57,8 +55,6 @@ import {
 import { useThreadListShelfPreferences } from "./use-thread-list-shelf-preferences";
 import { useThreadListNow } from "./use-thread-list-now";
 import { usePendingThreadOrder } from "../../state/thread-order";
-import { SharedWithYou, useNothingShared } from "../multiplayer/Watching";
-import { useThreadsOfInterest } from "../multiplayer/useMultiplayer";
 import { threadListEnvironmentsAtom, threadListSnoozePresetsAtom } from "../../state/presentation";
 import { threadRowPermissionsAtom } from "../../state/thread-row-permissions-atom";
 import { DEFAULT_THREAD_ROW_PERMISSIONS } from "../../state/thread-row-permissions";
@@ -106,7 +102,6 @@ import {
   ThreadListSnoozedShelfHeader,
   ThreadListWorkingShelfHeader,
 } from "./thread-list-items";
-import { PinnedBotsBar, usePinnedBotsBarLayout } from "./PinnedBotsBar";
 import { useThreadRowProviderInstanceResolver } from "./thread-provider-instance";
 import type { ThreadPrPresentation } from "../../state/thread-pr-presentation";
 import { ThreadPrDemandProvider } from "../../state/thread-pr-demand";
@@ -120,11 +115,18 @@ import {
 } from "./thread-list-shelf-anchor";
 import { useThreadListScrollAnchor } from "./thread-list-scroll-anchor";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
-import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { RecentSearchList } from "../home/RecentSearchList";
 import { useRememberThreadSearch } from "../home/useThreadSearchHistory";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
 import { useThreadListSelection } from "./ThreadListSelectionBar";
+import { filterOwnTasks, showInvitations } from "@t3tools/client-runtime/state/thread-workspaces";
+import { AddBotRow } from "./AddBot";
+import { useScrollToTopOnReselect } from "../layout/workspace/useScrollToTopOnReselect";
+import { botOrder } from "./botOrder";
+import { SharedWithYou, useNothingShared } from "../multiplayer/Watching";
+import { useThreadsOfInterest } from "../multiplayer/useMultiplayer";
+import { BotsAreaPane, BotsAreaListSpacer, renderSidebarScrollView, useBotsArea } from "./botsArea";
+import { PinnedBotsBar, useBotsPane } from "./PinnedBotsBar";
 import { useHasOnlyInvitations, useOwn } from "../../state/invitations";
 
 type SidebarListItem =
@@ -188,8 +190,9 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const { fabSize } = useAndroidControlSizing();
   const workspace = useWorkspaceTabControls();
   const listRef = useRef<LegendListRef>(null);
+  const botsArea = useBotsArea();
   useScrollToTopOnReselect("threads", () => {
-    // Under UIKit's automatic inset, offset 0 would leave the first row behind the bar.
+    // On iOS, offset 0 would leave the first row behind the bar.
     if (Platform.OS === "ios") return;
     void listRef.current?.scrollToOffset({ offset: 0, animated: true });
   });
@@ -200,15 +203,11 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   // list is off screen and catches up meanwhile.
   useThreadListOnScreen(tabActive && props.visible && !searching);
   const { filter, index: workspaceIndex } = useThreadWorkspaces();
-  const { threads, botCandidates } = useThreadsOfInterest(
-    useLaunchingThreads(
-      useAtomValueWhileVisible(
-        searching ? searchThreadShellsAtom : steadyNavigationThreadShellsAtom,
-        tabActive,
-      ),
-    ),
-    filter,
+  const shells = useAtomValueWhileVisible(
+    searching ? searchThreadShellsAtom : steadyNavigationThreadShellsAtom,
+    tabActive,
   );
+  const { threads, botCandidates } = useThreadsOfInterest(useLaunchingThreads(shells), filter);
   const selectedThreadKey = useSidebarRowThreadKey(props.selectedThreadKey);
   const { environments: allEnvironments, state: catalogState } = useWorkspaceState();
   const workspaceEnvironments = useOwn(allEnvironments);
@@ -232,7 +231,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   } = threadListActions;
   const [selection, setSelection] = useState<ThreadSelectionState>(IDLE_THREAD_SELECTION);
   const pendingTasks = filterOwnTasks(filter, usePendingNewTasks());
-
   const activeNewTask = useActiveNewTask();
   const queuedThreadKeys = useQueuedThreadKeys();
   const selectDetail = useSelectWorkspaceDetail();
@@ -388,15 +386,19 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   } = useThreadListSnoozePresets(snoozePresetsByEnvironmentId, now);
   const resolveProviderInstance = useThreadRowProviderInstanceResolver(providersByEnvironmentId);
   const pendingOrder = usePendingThreadOrder();
+  const botOrderKeyOf = useAtomValue(botOrder.orderKeyOfAtom);
   const {
     layout: threadListLayout,
     items: threadListItems,
     botThreads,
+    botItems,
+    activeBotCount,
     contentOnlyThreadKeys,
     olderSettledShelf,
     olderSettledFailed,
   } = useThreadList({
     botCandidates,
+    botsAreaInset: botsArea.listInset,
     threads,
     pendingTasks,
     environmentId: options.selectedEnvironmentId,
@@ -414,6 +416,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     settledLimit: settledVisibleCount,
     now,
     pendingOrder,
+    botOrderKeyOf,
     shelfPreferencesLoaded,
     workingShelfEnabled,
     workingShelfExpanded,
@@ -423,7 +426,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     selectedThreadKey,
     toggledGroupKeys,
   });
-  const visibleThreads = threadListItems.flatMap((item) =>
+  const shownItems = [...botItems.slice(0, activeBotCount), ...threadListItems];
+  const visibleThreads = shownItems.flatMap((item) =>
     item.type === "list-thread" ? [item.item.thread] : [],
   );
   const { selectionMode, selectedThreadKeys, startSelection, toggleSelection, selectionBar } =
@@ -466,16 +470,12 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
           insets.bottom + FLOATING_TABS.bottom + FLOATING_TABS.edge + fabSize) - insets.bottom
       : 16,
   );
-  const { onLayout: onBotsPaneLayout, ...botsBarLayout } = usePinnedBotsBarLayout(
-    botThreads.length,
-  );
-  const showPinnedBotsBar = !searching && botThreads.length > 0;
-  const pinnedBotsBarHeight = showPinnedBotsBar ? botsBarLayout.barHeight : 0;
+  const botsPane = useBotsPane(botThreads.length, activeBotCount, searching);
   const shelfAnchor = useThreadListShelfAnchor({
     listRef,
     listMounted: Platform.OS === "ios" || listItems.length > 0,
     estimatedItemSize: 64,
-    nativeTopInset: Platform.OS === "ios" ? barInset + pinnedBotsBarHeight : 0,
+    nativeTopInset: Platform.OS === "ios" ? barInset + botsPane.height : 0,
     paddingBottom: Platform.OS === "ios" ? iosListPaddingBottom : androidListPaddingBottom,
     hasShelves: listItems !== baseListItems,
   });
@@ -519,10 +519,15 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     onSelectThread(thread);
     openSwipeableRef.current?.close();
   };
-  const listHeader =
-    !searching && showInvitations(filter) ? (
-      <SharedWithYou onSelectThread={handleSelectThread} />
-    ) : undefined;
+  const listHeader = (
+    <>
+      {Platform.OS === "ios" ? null : <BotsAreaListSpacer />}
+      {searching ? null : <AddBotRow pane="sidebar" />}
+      {!searching && showInvitations(filter) ? (
+        <SharedWithYou onSelectThread={handleSelectThread} />
+      ) : null}
+    </>
+  );
   const handleOpenThreadPullRequests = (
     thread: EnvironmentThreadShell,
     pr: ThreadPrPresentation,
@@ -539,7 +544,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     onScrollBeginDrag: handleScrollBeginDrag,
   });
   const jumpHintByKey = useThreadJumpShortcuts(
-    threadListItems,
+    shownItems,
     listActive,
     handleSelectThread,
     props.onOpenPendingTask,
@@ -584,18 +589,19 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     }
     return false;
   };
-  const renderListItem = ({ item }: { readonly item: SidebarListItem }) => {
+  const renderListItem = ({ item }: { readonly item: SidebarListItem }) => renderHintedRow(item);
+  const renderHintedRow = (item: SidebarListItem, inBotsArea = false) => {
     // Pending rows place their own hint, below the section divider they may start with.
     const jumpHint = item.type === "list-pending" ? undefined : jumpHintByKey?.get(item.key);
     // Always a fragment, so the hint coming and going never remounts the row under it.
     return (
       <>
-        {renderListRow(item)}
+        {renderListRow(item, inBotsArea)}
         {jumpHint ? <ThreadJumpHintBadge label={jumpHint} /> : null}
       </>
     );
   };
-  const renderListRow = (item: SidebarListItem) => {
+  const renderListRow = (item: SidebarListItem, inBotsArea: boolean) => {
     switch (item.type) {
       case "list-shelf-spacer":
         return <ThreadListShelfSpacer store={shelfAnchor.store} />;
@@ -725,7 +731,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             onMoveThread={moveThread}
             onSwipeableClose={handleSwipeableClose}
             onSwipeableWillOpen={handleSwipeableWillOpen}
-            simultaneousSwipeGesture={sidebarScrollGesture}
+            simultaneousSwipeGesture={inBotsArea ? undefined : sidebarScrollGesture}
           />
         );
       }
@@ -892,23 +898,21 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     />
   );
 
-  const botsBar = showPinnedBotsBar ? (
+  const botsBar = botsPane.visible ? (
     <View pointerEvents="box-none" className="absolute inset-0">
       <PinnedBotsBar
+        area={botsArea}
         bots={botThreads}
+        rows={botItems}
+        activeCount={activeBotCount}
+        renderRow={(item) => renderHintedRow(item, true)}
+        rowsStyle={Platform.OS === "ios" ? styles.threadListContent : undefined}
         topInset={Platform.OS === "ios" ? barInset : 0}
-        {...botsBarLayout}
+        bottomInset={Platform.OS === "ios" ? insets.bottom : androidListPaddingBottom}
+        {...botsPane.bar}
         pane="sidebar"
-        selectedThreadKey={selectedThreadKey}
         projectByKey={projectByKey}
-        canOperateEnvironment={(environmentId) => {
-          const perms =
-            rowPermissionsByEnvironmentId.get(environmentId) ?? DEFAULT_THREAD_ROW_PERMISSIONS;
-          return perms.canOperateThread && !perms.triageOnly;
-        }}
-        autoSettleOptOutEnvironmentIds={autoSettleOptOutEnvironmentIds}
         onSelectThread={handleSelectThread}
-        onSetThreadAutoSettle={setThreadAutoSettle}
       />
     </View>
   ) : null;
@@ -916,7 +920,13 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     return (
       <>
         {header}
-        <View ref={bindContainer} onLayout={onBotsPaneLayout} className="flex-1">
+        <BotsAreaPane
+          area={botsArea}
+          height={botsPane.height}
+          ref={bindContainer}
+          onLayout={botsPane.onLayout}
+          className="flex-1"
+        >
           <SwipeableScrollGateProvider enabled={swipeEnabled}>
             <GestureDetector gesture={sidebarScrollGesture}>
               <AnimatedLegendList
@@ -927,7 +937,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                   shelfAnchor.sync();
                 }}
                 onTouchStart={threadSearch.holdOrder}
-                renderScrollComponent={NativeScrollView}
+                renderScrollComponent={renderSidebarScrollView}
                 itemLayoutAnimation={THREAD_LIST_ROW_LAYOUT}
                 data={listItems}
                 drawDistance={500}
@@ -941,13 +951,15 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 keyExtractor={(item) => item.key}
                 renderItem={renderListItem}
                 automaticallyAdjustsScrollIndicatorInsets
-                // The column lays the list under its bar, glass or solid; UIKit insets it past both.
-                contentInsetAdjustmentBehavior="automatic"
+                // The column lays the list under its bar. UIKit's automatic inset would leave
+                // the list out of place when the bots area changes its height.
+                contentInsetAdjustmentBehavior="never"
+                contentInset={{ top: barInset + botsPane.height, bottom: insets.bottom }}
                 contentContainerStyle={[
                   styles.threadListContent,
                   {
                     paddingBottom: iosListPaddingBottom,
-                    paddingTop: 6 + pinnedBotsBarHeight,
+                    paddingTop: 6,
                   },
                 ]}
                 keyboardDismissMode="on-drag"
@@ -970,7 +982,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             onClearanceChange={setNoticeClearance}
             selectionBar={selectionBar}
           />
-        </View>
+        </BotsAreaPane>
       </>
     );
   }
@@ -978,9 +990,11 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   // Android: the bar floats below the list.
   return (
     <View testID="thread-navigation-sidebar" className="flex-1 bg-header">
-      <View
+      <BotsAreaPane
+        area={botsArea}
+        height={botsPane.height}
         ref={bindContainer}
-        onLayout={onBotsPaneLayout}
+        onLayout={botsPane.onLayout}
         className="flex-1"
         style={{
           marginHorizontal: 4,
@@ -996,7 +1010,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         ) : (
           <SwipeableScrollGateProvider enabled={swipeEnabled}>
             <GestureDetector gesture={sidebarScrollGesture}>
-              {/* oxlint-disable-next-line t3code/require-registered-list-scroll -- The Android sidebar has no native header to register with. */}
               <AnimatedLegendList
                 ref={listRef}
                 onLayout={shelfAnchor.sync}
@@ -1005,6 +1018,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                   shelfAnchor.sync();
                 }}
                 onTouchStart={threadSearch.holdOrder}
+                renderScrollComponent={renderSidebarScrollView}
                 itemLayoutAnimation={THREAD_LIST_ROW_LAYOUT}
                 data={listItems}
                 drawDistance={500}
@@ -1019,7 +1033,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 renderItem={renderListItem}
                 contentContainerStyle={{
                   paddingBottom: androidListPaddingBottom,
-                  paddingTop: 6 + pinnedBotsBarHeight,
+                  paddingTop: 6,
                 }}
                 keyboardDismissMode="on-drag"
                 keyboardShouldPersistTaps="handled"
@@ -1036,7 +1050,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         )}
         {recentSearchesOverlay}
         {botsBar}
-      </View>
+      </BotsAreaPane>
       {header}
       <ThreadUndoNotice
         visible={props.visible}

@@ -11,7 +11,7 @@ import Reanimated, {
 } from "react-native-reanimated";
 
 import { cn } from "../../../lib/cn";
-import { BOT_DOT_CLASS_NAME } from "../PinnedBotsBar";
+import { BOT_DOT_CLASS_NAME } from "../botStatusDot";
 import type { EdgeContentProps, EdgeTake } from "./edgeTake";
 import { MAX_TICKS, resolveShownTicks } from "./edgeTicks";
 

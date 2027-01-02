@@ -21,6 +21,9 @@ import {
 import { isSimpleActiveInsertion } from "./thread-list-scroll-anchor";
 import { useThreadList, useThreadListSnoozePresets } from "./useThreadList";
 
+const noBotOrder = () => null;
+const closedBotsArea = Atom.make(0);
+
 vi.mock("../../state/threads", () => ({
   olderSettledThreads: { shelfAtom: vi.fn() },
   threadFamilies: { mountRows: () => () => {} },
@@ -62,6 +65,8 @@ it("reuses a large thread list across tab renders and updates when its inputs ch
     settledLimit: 10,
     now: "2026-01-02T00:00:00.000Z",
     pendingOrder: null,
+    botOrderKeyOf: noBotOrder,
+    botsAreaInset: closedBotsArea,
     shelfPreferencesLoaded: true,
     workingShelfEnabled: true,
     workingShelfExpanded: false,
@@ -346,6 +351,8 @@ it("keeps list layout, resolvers, and unaffected rows stable across 12 hosts bec
       settledLimit: 10,
       now,
       pendingOrder: null,
+      botOrderKeyOf: noBotOrder,
+      botsAreaInset: closedBotsArea,
       shelfPreferencesLoaded: true,
       workingShelfEnabled: props.workingShelfEnabled,
       workingShelfExpanded: false,
@@ -550,6 +557,8 @@ it("computes per-row reorderSupported accurately across single pinned, active, s
       settledLimit: 10,
       now,
       pendingOrder: null,
+      botOrderKeyOf: noBotOrder,
+      botsAreaInset: closedBotsArea,
       shelfPreferencesLoaded: true,
       workingShelfEnabled: props.workingShelfEnabled,
       workingShelfExpanded: false,
@@ -736,4 +745,85 @@ it("anchors a scrolled thread list only when new active chats are inserted", () 
     isSimpleActiveInsertion(base, list([pinned, row("p2", "card", true), a1, a2, settled])),
   ).toBe(false);
   expect(isSimpleActiveInsertion(base, list([pinned, row("n1"), a2, a1, settled]))).toBe(false);
+});
+
+it("keeps the bots area's rows in place until it has closed, and bots out of the list", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  using _globals = { [Symbol.dispose]: () => vi.unstubAllGlobals() };
+  vi.mocked(olderSettledThreads.shelfAtom).mockReturnValue(Atom.make(new Map()));
+  const registry = AtomRegistry.make();
+  using _registry = { [Symbol.dispose]: () => registry.dispose() };
+  const environmentId = EnvironmentId.make("environment-1");
+  const environmentIds = new Set([environmentId]);
+  const bots = (active: string, ids = ["a", "b", "c"]) => [
+    presentThreadShell(environmentId, makeRawThreadShell({ id: ThreadId.make("thread") })),
+    ...ids.map((id) => ({
+      ...presentThreadShell(
+        environmentId,
+        makeRawThreadShell({ id: ThreadId.make(id), tags: ["bot"] }),
+      ),
+      hasPendingApprovals: id === active,
+    })),
+  ];
+  const botsAreaInset = Atom.make(0);
+  let latest: ReturnType<typeof useThreadList> | undefined;
+  function Probe({ threads }: { readonly threads: ReturnType<typeof bots> }) {
+    const result = useThreadList({
+      threads,
+      pendingTasks: [],
+      environmentId: null,
+      projectRefs: null,
+      searchQuery: "",
+      searchMatches: new Map(),
+      settlementEnvironmentIds: environmentIds,
+      pinReorderEnvironmentIds: environmentIds,
+      activeReorderEnvironmentIds: environmentIds,
+      queuedThreadKeys: new Set(),
+      settledLimit: 10,
+      now: "2026-01-02T00:00:00.000Z",
+      pendingOrder: null,
+      botOrderKeyOf: noBotOrder,
+      botsAreaInset,
+      shelfPreferencesLoaded: true,
+      workingShelfEnabled: false,
+      workingShelfExpanded: false,
+      snoozedShelfExpanded: false,
+      settledShelfExpanded: false,
+      selectedThreadKey: null,
+    });
+    useLayoutEffect(() => {
+      latest = result;
+    });
+    return null;
+  }
+  const ids = (items: NonNullable<typeof latest>["items"]) =>
+    items.flatMap((item) => (item.type === "list-thread" ? [item.item.thread.id] : []));
+  const root = createRoot(document.createElement("div"));
+  using _root = { [Symbol.dispose]: () => act(() => root.unmount()) };
+  const render = (threads: ReturnType<typeof bots>) =>
+    act(async () =>
+      root.render(
+        <RegistryContext value={registry}>
+          <Probe threads={threads} />
+        </RegistryContext>,
+      ),
+    );
+
+  await render(bots("b"));
+  expect(ids(latest!.items)).toEqual(["thread"]);
+  expect(ids(latest!.botItems)).toEqual(["b", "a", "c"]);
+  expect(latest!.activeBotCount).toBe(1);
+
+  await act(async () => registry.set(botsAreaInset, 88));
+  await render(bots("c"));
+  expect(ids(latest!.botItems)).toEqual(["b", "a", "c"]);
+  expect(latest!.activeBotCount).toBe(1);
+  // One that left closes its gap, and a new one joins at the end.
+  await render(bots("c", ["0", "a", "c"]));
+  expect(ids(latest!.botItems)).toEqual(["a", "c", "0"]);
+  expect(latest!.activeBotCount).toBe(0);
+
+  await act(async () => registry.set(botsAreaInset, 0));
+  expect(ids(latest!.botItems)).toEqual(["c", "0", "a"]);
+  expect(latest!.activeBotCount).toBe(1);
 });

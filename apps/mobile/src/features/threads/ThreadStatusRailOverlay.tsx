@@ -59,6 +59,7 @@ import {
   startOpeningEnvironmentThread,
   environmentThreadShells,
   steadyNavigationThreadShellsAtom,
+  takenOverBotsAtom,
   threadEnvironment,
 } from "../../state/threads";
 import {
@@ -72,6 +73,7 @@ import { WorkspaceList, workspaceListHeight } from "../home/WorkspaceList";
 import { useMyThreads } from "../multiplayer/useMultiplayer";
 import { useQueuedThreadKeys } from "../../state/use-thread-outbox";
 import { selectWorkspaceDetail } from "../layout/workspace/workspace-detail-selection";
+import { botOrder } from "./botOrder";
 import {
   BotCurtainRow,
   computeStatusRailCurtainMetrics,
@@ -86,6 +88,7 @@ import { useEdgeActivity } from "./edge/edgeActivity";
 import { type EdgeDrag, EdgeDragContext } from "./edge/EdgeDragArea";
 import { EdgeCardPanels } from "./edge/EdgeCardPanels";
 import { edgeBubbleShowsOnRoute, edgeCardSpan, type EdgeTarget } from "./edge/edgeGeometry";
+import { botsEnabledAtom, tideEnabledAtom } from "../../state/botsAndTide";
 import { EdgeStatusLayer } from "./edge/EdgeStatusLayer";
 import { EDGE_TARGET_ICONS } from "./edge/EdgeTargetGuide";
 import { useEdgePull } from "./edge/useEdgePull";
@@ -207,7 +210,13 @@ export const GlobalStatusOrbHost = memo(function GlobalStatusOrbHost(props: {
     label: "set auto settle",
     reportFailure: false,
   });
-  const threads = useMyThreads(useAtomValue(steadyNavigationThreadShellsAtom));
+  const tideEnabled = useAtomValue(tideEnabledAtom);
+  const botsEnabled = useAtomValue(botsEnabledAtom);
+  // Turned off it keeps its place in the tree: taking it out would remount every screen under it.
+  const threads = useMyThreads(
+    useAtomValue(tideEnabled ? steadyNavigationThreadShellsAtom : noShellsAtom),
+  );
+  const takenOverBots = useMyThreads(useAtomValue(botsEnabled ? takenOverBotsAtom : noShellsAtom));
   const reduceMotion = useReducedMotion();
   const activity = useEdgeActivity();
   const [bubbleShows, setBubbleShows] = useState(readBubbleShowsFromRoot);
@@ -283,9 +292,9 @@ export const GlobalStatusOrbHost = memo(function GlobalStatusOrbHost(props: {
   );
   const unsortedBots = useMemo(
     () =>
-      modalOpen
+      modalOpen && botsEnabled
         ? partitionBotThreads({
-            threads,
+            threads: [...threads, ...takenOverBots],
             now,
             environmentId: null,
             settlementEnvironmentIds,
@@ -293,10 +302,23 @@ export const GlobalStatusOrbHost = memo(function GlobalStatusOrbHost(props: {
             queuedThreadKeys,
           }).bots
         : NO_THREADS,
-    [modalOpen, threads, now, settlementEnvironmentIds, snoozeEnvironmentIds, queuedThreadKeys],
+    [
+      modalOpen,
+      botsEnabled,
+      threads,
+      takenOverBots,
+      now,
+      settlementEnvironmentIds,
+      snoozeEnvironmentIds,
+      queuedThreadKeys,
+    ],
   );
   const botOrderMs = botOrderTimeMs(unsortedBots, Date.parse(now));
-  const bots = useMemo(() => sortBotThreads(unsortedBots, botOrderMs), [unsortedBots, botOrderMs]);
+  const botOrderKeyOf = useAtomValue(botOrder.orderKeyOfAtom);
+  const bots = useMemo(
+    () => sortBotThreads(unsortedBots, botOrderMs, botOrderKeyOf),
+    [unsortedBots, botOrderMs, botOrderKeyOf],
+  );
   // The bot rows render just after the card starts out, not in the frame that has to start it.
   const deferredOpen = useDeferredValue(modalOpen);
   const botsMounted = target === "bots" || deferredOpen;
@@ -433,6 +455,7 @@ export const GlobalStatusOrbHost = memo(function GlobalStatusOrbHost(props: {
   });
   const pull = useEdgePull({
     span: edgeCardSpan(windowWidth, take.docked),
+    bots: botsEnabled,
     progress: modalProgress,
     onStart: useStableCallback(() => mountModal("attention")),
     onTarget: showTarget,
@@ -471,7 +494,7 @@ export const GlobalStatusOrbHost = memo(function GlobalStatusOrbHost(props: {
 
   // Before any thread or workspace exists the card would be empty.
   const hasDestination = threads.length > 0 || savedCount > 0;
-  const visible = (bubbleShows && hasDestination) || modalOpen;
+  const visible = tideEnabled && ((bubbleShows && hasDestination) || modalOpen);
   // Stays on while open, or a pull would cancel itself as the card mounts.
   const dragEnabled = visible && (modalOpen || activity !== "swiping");
   const edgeDrag = useMemo((): EdgeDrag => ({ enabled: dragEnabled, pull }), [dragEnabled, pull]);
@@ -577,13 +600,14 @@ export const GlobalStatusOrbHost = memo(function GlobalStatusOrbHost(props: {
         progress={modalProgress}
         pull={pull}
         target={target}
+        bots={botsEnabled}
         attentionHeight={attentionMetrics.maxCurtainHeight}
         botsHeight={botsMetrics.maxCurtainHeight}
         workspacesHeight={workspacesCardHeight}
         accessibilityLabel={gt`Attention: running threads (${{ count: runningCount }}), waiting on you (${{ waiting: needsYouCount }})`}
         accessibilityHint={gt`Opens Attention. Swipe right to close.`}
         accessibilityActions={[
-          { name: "bots", label: gt`Open Bots` },
+          ...(botsEnabled ? [{ name: "bots", label: gt`Open Bots` }] : []),
           { name: "workspaces", label: gt`Open Workspaces` },
         ]}
         onAccessibilityAction={(name) => {
@@ -623,12 +647,14 @@ export const GlobalStatusOrbHost = memo(function GlobalStatusOrbHost(props: {
                 label={gt`Show Attention`}
                 onPress={switchTarget}
               />
-              <CardTargetButton
-                target="bots"
-                selected={target === "bots"}
-                label={gt`Show Bots`}
-                onPress={switchTarget}
-              />
+              {botsEnabled ? (
+                <CardTargetButton
+                  target="bots"
+                  selected={target === "bots"}
+                  label={gt`Show Bots`}
+                  onPress={switchTarget}
+                />
+              ) : null}
               <CardTargetButton
                 target="workspaces"
                 selected={target === "workspaces"}
