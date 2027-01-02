@@ -31,6 +31,8 @@ import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../../state/ol
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
 import { resolveThreadListSnoozePresetsByEnvironment } from "./threadList";
 import { computeThreadMoveAvailability } from "./threadOrder";
+import { botOrderTimeMs, sortBotThreads } from "@t3tools/client-runtime/state/bots";
+import { partitionBotThreads } from "./botThreads";
 
 /**
  * Screens' select handlers read the content-only key set; a fresh one per list rebuild gave
@@ -61,6 +63,7 @@ export function useThreadListSnoozePresets(
 type LayoutInput = Parameters<typeof buildThreadListItems>[0];
 
 const EMPTY_ENVIRONMENT_IDS: ReadonlySet<EnvironmentId> = new Set();
+const EMPTY_BOT_THREADS: ReadonlyArray<EnvironmentThreadShell> = [];
 
 function reorderableSectionMask(
   ordered: ReadonlyArray<LayoutInput["threads"][number]>,
@@ -205,11 +208,37 @@ export function useThreadList(input: {
       observeInbox(workingShelfEnabled && projectFolders === null ? threads : null, inboxVersion),
     [threads, workingShelfEnabled, projectFolders, inboxVersion],
   );
+  // Bots live in the pinned Bots bar (ignoring project filters); search includes all threads.
+  const searching = input.searchQuery.trim().length > 0;
+  const botPartition = useMemo(() => {
+    if (searching) return null;
+    return partitionBotThreads({
+      threads,
+      now: layoutTime,
+      environmentId: input.environmentId,
+      settlementEnvironmentIds: input.settlementEnvironmentIds,
+      queuedThreadKeys: input.queuedThreadKeys,
+    });
+  }, [
+    searching,
+    threads,
+    layoutTime,
+    input.environmentId,
+    input.settlementEnvironmentIds,
+    input.queuedThreadKeys,
+  ]);
+  const unsortedBots = botPartition?.bots ?? EMPTY_BOT_THREADS;
+  const botOrderMs = botOrderTimeMs(unsortedBots, Date.parse(input.now));
+  const botThreads = useMemo(
+    () => sortBotThreads(unsortedBots, botOrderMs),
+    [unsortedBots, botOrderMs],
+  );
+  const listThreads = botPartition?.nonBots ?? threads;
   // Section order does not depend on reorder permissions, so host readiness updates skip re-sorting.
   const orderedReorderSections = useMemo(
     () => ({
       pinned: getThreadListOrderedSection({
-        threads,
+        threads: listThreads,
         section: "pinned",
         pendingOrder: input.pendingOrder,
         now: layoutTime,
@@ -218,7 +247,7 @@ export function useThreadList(input: {
       active: activeReorderDisabled
         ? []
         : getThreadListOrderedSection({
-            threads,
+            threads: listThreads,
             section: "active",
             pendingOrder: input.pendingOrder,
             now: layoutTime,
@@ -245,7 +274,7 @@ export function useThreadList(input: {
       ordered.length === 0
         ? []
         : computeThreadMoveAvailability({
-            allThreads: threads,
+            allThreads: listThreads,
             section,
             pendingOrder: input.pendingOrder,
             reorderableEnvironmentIds: reorderableEnvironmentIdsForMask(ordered, reorderMask),
@@ -258,7 +287,7 @@ export function useThreadList(input: {
         : sectionAvailability("active", orderedReorderSections.active, activeReorderMask)),
     ]);
   }, [
-    threads,
+    listThreads,
     input.pendingOrder,
     orderedReorderSections,
     pinnedReorderMask,
@@ -288,7 +317,7 @@ export function useThreadList(input: {
     () =>
       buildThreadListItems({
         pendingOrder: input.pendingOrder,
-        threads: threads.filter((thread) => thread.archivedAt === null),
+        threads: listThreads.filter((thread) => thread.archivedAt === null),
         environmentId: input.environmentId,
         projectRefs: input.projectRefs,
         searchQuery: input.searchQuery,
@@ -327,6 +356,7 @@ export function useThreadList(input: {
     [
       input.pendingOrder,
       threads,
+      listThreads,
       input.environmentId,
       input.projectRefs,
       input.searchQuery,
@@ -421,7 +451,14 @@ export function useThreadList(input: {
     input.shelfPreferencesLoaded,
     messages,
   ]);
-  return { layout, items, contentOnlyThreadKeys, olderSettledShelf, olderSettledFailed };
+  return {
+    layout,
+    items,
+    botThreads,
+    contentOnlyThreadKeys,
+    olderSettledShelf,
+    olderSettledFailed,
+  };
 }
 
 const EMPTY_PROJECT_SCOPES: ReadonlyMap<string, HomeProjectScope> = new Map();
