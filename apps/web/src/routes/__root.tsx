@@ -26,6 +26,7 @@ import { ThreadHandoffDialogHost } from "../components/chat/ThreadHandoffDialog"
 import { ThreadGroupDialogHost } from "../components/ThreadGroupDialog";
 import { ThreadPopoutHost } from "../components/ThreadPopoutHost";
 import { ThreadAvatarDialogHost } from "../components/ThreadAvatarDialog";
+import { SidebarBotsSyncHost } from "../sidebarBotsStore";
 import { CaptainLinkDialogHost } from "../components/CaptainLinkDialog";
 import { ThreadWorkspaceDialogHost } from "../components/chat/ThreadWorkspaceDialog";
 import { ConfirmDialogHost } from "../components/ConfirmDialogHost";
@@ -220,6 +221,7 @@ function RootRouteBranch() {
       <CustomSnoozeDialogHost />
       <ThreadGroupDialogHost />
       <ThreadAvatarDialogHost />
+      <SidebarBotsSyncHost />
       <ThreadHandoffDialogHost />
       <ThreadWorkspaceDialogHost />
       <CaptainLinkDialogHost />

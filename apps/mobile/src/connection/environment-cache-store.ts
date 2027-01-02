@@ -34,11 +34,10 @@ import { compressText } from "../native/textCompression";
 import * as MobileDatabase from "../persistence/mobile-database";
 import { whenLaunchPainted } from "../lib/launchPaintGate";
 import { waitUntilScrollIdle } from "../lib/list-scroll-activity";
-import {
-  attachProjectFaviconDatabase,
-  projectFaviconDatabaseCache,
-} from "../lib/projectFaviconDatabaseCache";
-import { attachThreadAvatarDatabase, clearThreadAvatarCache } from "../lib/threadAvatarCache";
+import { attachImageDatabase } from "../lib/imageDatabase";
+import { projectFaviconDatabaseCache } from "../lib/projectFaviconDatabaseCache";
+import { threadAvatarCache } from "../lib/threadAvatarCache";
+import { attachEnvironmentCaches, clearEnvironmentCaches } from "../lib/environmentCacheHooks";
 
 const yieldToScrollIdle = yieldToHostTimer.pipe(Effect.andThen(waitUntilScrollIdle));
 
@@ -246,10 +245,11 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* (
   compress: (text: string) => Promise<string | Uint8Array> = compressText,
 ) {
   const database = yield* MobileDatabase.MobileDatabase;
-  attachProjectFaviconDatabase(database, launchFresh);
-  // A list asks for its icons itself once it is there. Reading them all before that held up the app.
-  void launchFresh().then(() => projectFaviconDatabaseCache.hydrate());
-  attachThreadAvatarDatabase(database);
+  attachImageDatabase(database, launchFresh);
+  attachEnvironmentCaches(database);
+  void launchFresh().then(() =>
+    Promise.all([projectFaviconDatabaseCache.hydrate(), threadAvatarCache.hydrate()]),
+  );
   const encodeStoredShellSnapshot = makeStoredShellSnapshotEncoder({
     yieldToHost: yieldToScrollIdle,
   });
@@ -584,11 +584,16 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* (
     clear: Effect.fn("MobileEnvironmentCache.clear")((environmentId) => {
       threadWriteOrder.clearEnvironment(environmentId);
       serverConfigs.forget(environmentId);
-      return Effect.promise(() => projectFaviconDatabaseCache.clearEnvironment(environmentId)).pipe(
+      return Effect.promise(() =>
+        Promise.all([
+          projectFaviconDatabaseCache.clearEnvironment(environmentId),
+          threadAvatarCache.clearEnvironment(environmentId),
+        ]),
+      ).pipe(
         Effect.andThen(database.clearEnvironmentCache(environmentId)),
         Effect.tap(() =>
           Effect.sync(() => {
-            clearThreadAvatarCache(environmentId);
+            clearEnvironmentCaches(environmentId);
           }),
         ),
         Effect.mapError(mapDatabaseError("clear-environment")),

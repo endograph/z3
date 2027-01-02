@@ -81,6 +81,7 @@ import {
 import { captainRefOf, readCaptainsFor, useMoveToCaptain } from "./useMoveToCaptain";
 import { useSetThreadCaptain } from "./useSetThreadCaptain";
 import { useClientSettings } from "./useSettings";
+import { readIsBotThread, setSidebarThreadBot } from "../sidebarBotsActions";
 import { canTurnThreadIntoProject, useThreadActions } from "./useThreadActions";
 import { getThreadAvatar, saveThreadAvatar } from "../threadAvatars";
 
@@ -135,6 +136,7 @@ export function useThreadActionMenu(input: {
     snoozeThread,
     unsnoozeThread,
     pinThread,
+    unpinThread,
     confirmAndUnpinThread,
     setThreadAutoSettle,
     archiveThread,
@@ -208,6 +210,7 @@ export function useThreadActionMenu(input: {
     // The menu item the user reads decides the action, also when the pop-out closes meanwhile.
     const wasPoppedOut = isThreadPoppedOut(threadRef);
     const threadKey = scopedThreadKey(threadRef);
+    const isBot = readIsBotThread(threadKey);
     const items = buildThreadActionMenuItems(
       {
         canOperate,
@@ -227,6 +230,7 @@ export function useThreadActionMenu(input: {
         autoSettleEnabled: thread.autoSettleDisabledAt == null,
         isSnoozed: supports.snooze && effectiveSnoozed(thread, { now: now.toISOString() }),
         canSnoozeNow: canSnooze(thread, { now: now.toISOString() }),
+        isBot,
         isRegeneratingTitle,
         isRunning: !threadRuntimeCanArchive(thread.runtime),
         hasCompletedRun: canMarkLatestRunUnread(thread.latestRun, thread.source),
@@ -257,6 +261,33 @@ export function useThreadActionMenu(input: {
           new Error(m(msg("This connection cannot change threads."))),
           m,
         );
+        return;
+      }
+      if (action === "bot:toggle") {
+        const nextIsBot = !readIsBotThread(threadKey);
+        setSidebarThreadBot(threadKey, nextIsBot);
+        if (nextIsBot) {
+          if (
+            thread.pinnedAt != null &&
+            readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope)
+          ) {
+            void unpinThread(threadRef);
+          }
+          if (
+            supports.settlement &&
+            thread.settledOverride === "settled" &&
+            threadTriagePermitted(threadRef.environmentId)
+          ) {
+            void unsettleThread(threadRef);
+          }
+          if (
+            supports.autoSettleOptOut &&
+            thread.autoSettleDisabledAt == null &&
+            threadTriagePermitted(threadRef.environmentId)
+          ) {
+            void setThreadAutoSettle(threadRef, false);
+          }
+        }
         return;
       }
       if (action.startsWith("snooze:")) {

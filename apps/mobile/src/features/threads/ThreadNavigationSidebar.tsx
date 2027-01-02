@@ -107,6 +107,7 @@ import {
   ThreadListSnoozedShelfHeader,
   ThreadListWorkingShelfHeader,
 } from "./thread-list-items";
+import { PinnedBotsBar, usePinnedBotsBarLayout } from "./PinnedBotsBar";
 import { useThreadRowProviderInstanceResolver } from "./thread-provider-instance";
 import type { ThreadPrPresentation } from "../../state/thread-pr-presentation";
 import { ThreadPrDemandProvider } from "../../state/thread-pr-demand";
@@ -268,7 +269,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   ).map((scope) => ({
     key: scope.key,
     label: scope.title,
-    offline: scope.offline,
   }));
   const projectIconFallbacksByKey = useMemo(
     () => homeProjectIconFallbacksByKey(projectScopes),
@@ -395,6 +395,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const {
     layout: threadListLayout,
     items: threadListItems,
+    botThreads,
     contentOnlyThreadKeys,
     olderSettledShelf,
     olderSettledFailed,
@@ -468,11 +469,16 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
           insets.bottom + FLOATING_TABS.bottom + FLOATING_TABS.edge + fabSize) - insets.bottom
       : 16,
   );
+  const { onLayout: onBotsPaneLayout, ...botsBarLayout } = usePinnedBotsBarLayout(
+    botThreads.length,
+  );
+  const showPinnedBotsBar = !searching && botThreads.length > 0;
+  const pinnedBotsBarHeight = showPinnedBotsBar ? botsBarLayout.barHeight : 0;
   const shelfAnchor = useThreadListShelfAnchor({
     listRef,
     listMounted: Platform.OS === "ios" || listItems.length > 0,
     estimatedItemSize: 64,
-    nativeTopInset: Platform.OS === "ios" ? barInset : 0,
+    nativeTopInset: Platform.OS === "ios" ? barInset + pinnedBotsBarHeight : 0,
     paddingBottom: Platform.OS === "ios" ? iosListPaddingBottom : androidListPaddingBottom,
     hasShelves: listItems !== baseListItems,
   });
@@ -901,7 +907,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     return (
       <>
         {header}
-        <View ref={bindContainer} className="flex-1">
+        <View ref={bindContainer} onLayout={onBotsPaneLayout} className="flex-1">
           <SwipeableScrollGateProvider enabled={swipeEnabled}>
             <GestureDetector gesture={sidebarScrollGesture}>
               <AnimatedLegendList
@@ -932,7 +938,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                   styles.threadListContent,
                   {
                     paddingBottom: iosListPaddingBottom,
-                    paddingTop: 6,
+                    paddingTop: 6 + pinnedBotsBarHeight,
                   },
                 ]}
                 keyboardDismissMode="on-drag"
