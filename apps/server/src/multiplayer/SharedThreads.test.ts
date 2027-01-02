@@ -56,7 +56,11 @@ const layerTest = Layer.mergeAll(
   ProviderReplayHarness.layerWithRegistry(
     { name: "shared-threads" },
     ProviderAdapterRegistry.layerFromAdapters([adapter]),
-    { databaseLayer: layerDatabase, runEffectWorker: false },
+    {
+      databaseLayer: layerDatabase,
+      runEffectWorker: false,
+      settings: { captainsEnabled: true },
+    },
   ),
 );
 
@@ -256,6 +260,54 @@ it.effect("someone else's thread takes no commands, and reading it leaves it unr
       deletedAt: null,
       lastVisitedAt: null,
     });
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("a captain takes over threads of its own person only", () =>
+  Effect.gen(function* () {
+    const { as, refusal, thread } = yield* setUp;
+    const own = ThreadId.make("own");
+    yield* as(bob, { ...createPlan, threadId: own });
+    for (const [member, threadId] of [
+      [alice, plan],
+      [bob, own],
+    ] as const) {
+      const captainId = ThreadId.make(`captain-of-${member}`);
+      yield* as(member, { ...createPlan, threadId: captainId, captain: true });
+      yield* as(member, {
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        messageId: MessageId.make(`start:${member}`),
+        threadId: captainId,
+        text: "Hello",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+      });
+      const other = threadId === plan ? own : plan;
+      const assign = (id: ThreadId) =>
+        as(member, {
+          type: "thread.captain.assign",
+          threadId: id,
+          captainThreadId: captainId,
+        });
+      // Neither their thread to one's own captain, nor one's own thread to theirs.
+      expect(yield* refusal(assign(other))).toContain("the person it belongs to");
+      expect(
+        yield* refusal(
+          as(member === alice ? bob : alice, {
+            type: "thread.captain.assign",
+            threadId: other,
+            captainThreadId: captainId,
+          }),
+        ),
+      ).toContain("the person it belongs to");
+      expect((yield* thread(other)).lineage.parentThreadId).toBeNull();
+      yield* assign(threadId);
+      expect((yield* thread(threadId)).lineage.parentThreadId).toBe(captainId);
+      yield* as(member, { type: "thread.captain.assign", threadId, captainThreadId: null });
+      expect((yield* thread(threadId)).lineage.parentThreadId).toBeNull();
+    }
   }).pipe(Effect.provide(layerTest)),
 );
 

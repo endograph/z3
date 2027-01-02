@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
+  isMyThread,
   memberThreadOf,
   type MultiplayerState,
   otherMemberOf,
@@ -109,6 +110,14 @@ export const useMultiplayer = (environmentId: EnvironmentId | null) =>
 
 const isMine = (state: MultiplayerState, threadId: ThreadId) =>
   memberThreadOf(state, threadId).memberId === state.people.me;
+
+/** Whether the thread is this person's own, for an action that runs its agent. */
+export const readIsMyThread = (thread: {
+  readonly environmentId: EnvironmentId;
+  readonly id: ThreadId;
+}) =>
+  !readIsInvited(thread.environmentId) &&
+  isMyThread(appAtomRegistry.get(sharedEnvironmentsAtom), thread);
 
 /** Drops other people's threads. Their environment's page lists those, or "Shared with you". */
 export function useMyThreads<

@@ -206,6 +206,18 @@ export const layerOrchestrator = Layer.effectContext(
       const target = targetOf(command);
       if (target === null) return yield* base.dispatch(command);
       const { memberId } = yield* store.memberThread(target);
+      // A captain reads and steers the threads it runs, on its own owner's account.
+      if (
+        command.type === "thread.captain.assign" &&
+        command.captainThreadId !== null &&
+        (yield* store.memberThread(command.captainThreadId)).memberId !== memberId
+      ) {
+        return yield* new Orchestrator.OrchestratorCommandRejectedError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: new Error("A captain can only run threads of the person it belongs to."),
+        });
+      }
       // Whoever asks, the work and the coding agent it reaches are the thread owner's.
       const asOwner = runAs(store.personOf(memberId));
       if (

@@ -20,7 +20,10 @@ import {
   type ThreadGroup,
   withMessageSenderNote,
 } from "@t3tools/contracts/orchestrationV2";
-import type { OrchestratorMcpThreadListResult } from "@t3tools/contracts/orchestratorMcp";
+import type {
+  OrchestratorMcpThreadListResult,
+  OrchestratorMcpThreadReadResult,
+} from "@t3tools/contracts/orchestratorMcp";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { makeSubagentChildThread } from "@t3tools/provider-core/server/subagentProjection";
@@ -38,6 +41,7 @@ import * as McpServer from "effect/ai/McpServer";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
+import { HIDDEN, makeCaptainWriter } from "../../testkit/captainThread.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -530,6 +534,77 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
       // Reads are not fenced.
       const read = yield* call(laptop, "t3_thread_read", { threadId: users });
       assert.equal(read.isError, false);
+    }),
+  );
+
+  it.effect("reads what a captain told its user as its messages, page by page", () =>
+    Effect.gen(function* () {
+      const threadId = yield* launch(laptop, "A captain");
+      const captain = makeCaptainWriter(threadId);
+      yield* captain.before;
+      yield* captain.promote;
+      yield* captain.work("first");
+      yield* captain.work("second");
+      const read = (
+        args: Record<string, unknown>,
+        scope: McpInvocationContext.McpInvocationScope = laptop,
+      ) =>
+        call(scope, "t3_thread_read", { threadId, ...args }).pipe(
+          Effect.map((result) => {
+            assert.equal(result.isError, false, JSON.stringify(result.content));
+            return result.structuredContent as OrchestratorMcpThreadReadResult;
+          }),
+        );
+      const messages: Array<readonly [string, string | null]> = [];
+      let position = -1;
+      let more = true;
+      while (more) {
+        const page = yield* read({ afterPosition: position, limit: 2 });
+        assert.isAtMost(page.items.length, 2);
+        messages.push(...page.items.map((item) => [item.type, item.text] as const));
+        more = page.hasMore;
+        position = page.nextPosition ?? position;
+      }
+      const turn = [
+        ["user_message", "Ask of the user"],
+        ["assistant_message", "Told the user"],
+        ["assistant_message", "Posted"],
+      ] as const;
+      assert.deepEqual(messages, [["assistant_message", "Before the role"], ...turn, ...turn]);
+      assert.notInclude(JSON.stringify(yield* read({})), HIDDEN);
+
+      // The user's own can look at the work. What others let in ask for never shows it.
+      assert.include(JSON.stringify(yield* read({ view: "activity", limit: 100 })), HIDDEN);
+      const follower = { ...laptop, client: { ...laptop.client!, onlyThreads: [threadId] } };
+      const app = {
+        ...claudeCode,
+        client: { ...claudeCode.client!, commonsApp: { name: "Tracker", canComment: false } },
+      };
+      const followed = JSON.stringify(yield* read({ view: "messages" }, follower));
+      assert.include(followed, "Told the user");
+      assert.notInclude(followed, HIDDEN);
+      for (const args of [{}, { itemId: "item:first-reply" }, { itemId: "first-told" }]) {
+        assert.notInclude(JSON.stringify(yield* read(args, app)), HIDDEN);
+      }
+
+      // The same once it is an ordinary thread again.
+      const later = DateTime.add(yield* DateTime.now, { minutes: 1 });
+      yield* captain.demote;
+      yield* captain.message("since", "assistant", "agent", "Since then", later);
+      for (const scope of [laptop, follower, app]) {
+        const items = (yield* read({ view: "messages", limit: 100 }, scope)).items;
+        assert.deepEqual(
+          items.map(({ text }) => text),
+          ["Before the role", ...[...turn, ...turn].map(([, text]) => text), "Since then"],
+        );
+      }
+      assert.notInclude(JSON.stringify(yield* read({ itemId: "item:first-reply" }, app)), HIDDEN);
+      const search = (query: string) =>
+        Effect.map(call(app, "t3_thread_search", { query }), (result) =>
+          JSON.stringify(result.structuredContent),
+        );
+      assert.include(yield* search("Before the role"), threadId);
+      assert.notInclude(yield* search(HIDDEN), threadId);
     }),
   );
 

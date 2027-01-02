@@ -17,6 +17,7 @@ import {
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { isMyThread } from "@t3tools/client-runtime/state/multiplayer";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -35,6 +36,8 @@ import { relayEnvironmentDiscovery } from "../../state/relay";
 import { environmentServerConfigsAtom } from "../../state/server";
 import { environmentThreadShells, threadEnvironment } from "../../state/threads";
 import { rootNavigationRef, whenRootNavigationReady } from "../../lib/rootNavigation";
+import { myThreads } from "../multiplayer/otherPeople";
+import { sharedEnvironmentsAtom } from "../multiplayer/useMultiplayer";
 import { showThreadUndoNotice } from "../home/thread-undo-notice";
 
 /** The machines that hand threads to captains on other machines. */
@@ -79,6 +82,13 @@ function askAboutGroup(offer: CaptainGroupOffer) {
   });
 }
 
+/** This person's captains, the newest first. One of someone else's runs on that person's account. */
+export const myCaptainsAtom = Atom.make((get) => {
+  const shared = get(sharedEnvironmentsAtom);
+  const captains = get(environmentThreadShells.listedCaptainsAtom);
+  return shared.size === 0 ? captains : captains.filter((captain) => isMyThread(shared, captain));
+}).pipe(Atom.withLabel("mobile-my-captains"));
+
 /**
  * Makes a thread a captain, or an ordinary thread again. A thread in a group asks first whether
  * the rest of the group moves to it. Resolves to whether it did.
@@ -89,7 +99,10 @@ export function setThreadCaptain(thread: ThreadRef, captain: boolean, m: M): Pro
     {
       ref: { environmentId: thread.environmentId, threadId: thread.id },
       readThreads: () =>
-        appAtomRegistry.get(environmentThreadShells.liveNavigationThreadShellsAtom),
+        myThreads(
+          appAtomRegistry.get(sharedEnvironmentsAtom),
+          appAtomRegistry.get(environmentThreadShells.liveNavigationThreadShellsAtom),
+        ),
       claims: appAtomRegistry.get(captainClaimEnvironmentsAtom),
       ask: askAboutGroup,
       promote: () => sendCaptain(thread, true, m),

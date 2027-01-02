@@ -14,6 +14,9 @@ import type {
 } from "@t3tools/contracts/orchestrationV2";
 
 import { guestTurnItem } from "../guest/GuestShareService.ts";
+import { type CaptainTerm, isDuringCaptain } from "@t3tools/shared/captain";
+
+import { captainHistoryPage, makeCaptainStreamFilter } from "../orchestration-v2/captainView.ts";
 
 /*
  * What someone invited to one thread is sent of it. The records that name other threads, folders,
@@ -63,6 +66,7 @@ const invitedThread = (thread: OrchestrationV2AppThread): OrchestrationV2AppThre
 });
 
 export const invitedThreadShell = (
+  terms: ReadonlyArray<CaptainTerm>,
   thread: OrchestrationV2ThreadShell,
 ): OrchestrationV2ThreadShell => ({
   ...pick(thread, [
@@ -94,6 +98,20 @@ export const invitedThreadShell = (
   ...standsAlone(thread.id),
   pendingBackgroundTasks: [],
   providerInstanceHistory: [],
+  // What the captain itself writes, asks and starts is not for them; see `captainView`.
+  // Its last message stays the latest one until someone writes again.
+  ...(thread.latestVisibleMessage !== null &&
+  isDuringCaptain(terms, thread.latestVisibleMessage.updatedAt)
+    ? { latestVisibleMessage: null }
+    : {}),
+  ...(thread.captain == null
+    ? {}
+    : {
+        latestVisibleMessage: null,
+        pendingRuntimeRequest: null,
+        hasActionableProposedPlan: false,
+        runningSubagentCount: 0,
+      }),
 });
 
 /** The name, and a folder that says nothing but still tells projects apart. */
@@ -256,8 +274,7 @@ const invitedEvent = (event: OrchestrationV2DomainEvent): OrchestrationV2DomainE
   }
 };
 
-/** Null for an item that is left out. The client's cursor moves on with the next one. */
-export const invitedStreamItem = (
+const invitedStreamItem = (
   item: OrchestrationV2ThreadStreamItem,
 ): OrchestrationV2ThreadStreamItem | null => {
   if (item.kind === "snapshot") {
@@ -269,18 +286,34 @@ export const invitedStreamItem = (
   return event === null ? null : { ...item, event };
 };
 
+/**
+ * One for each stream, from its snapshot on. Null for an item that is left out. The client's
+ * cursor moves on with the next one.
+ */
+export const makeInvitedStreamFilter = (terms: ReadonlyArray<CaptainTerm>) => {
+  const ofCaptain = makeCaptainStreamFilter(terms);
+  return (item: OrchestrationV2ThreadStreamItem): OrchestrationV2ThreadStreamItem | null => {
+    const shown = ofCaptain(item);
+    return shown === null ? null : invitedStreamItem(shown);
+  };
+};
+
 export const invitedHistoryPage = (
-  page: OrchestrationV2ThreadHistoryPage,
-): OrchestrationV2ThreadHistoryPage => ({
-  ...pick(page, [
-    "snapshotSequence",
-    "nextCursor",
-    "hasMoreHistory",
-    "deferredTurn",
-    "detached",
-    "hasEarlierUserMessage",
-  ]),
-  items: invitedRows(page.items),
-  ...(page.subagents === undefined ? {} : { subagents: page.subagents.map(invitedSubagent) }),
-  ...(page.messages === undefined ? {} : { messages: page.messages.map(invitedMessage) }),
-});
+  terms: ReadonlyArray<CaptainTerm>,
+  loaded: OrchestrationV2ThreadHistoryPage,
+): OrchestrationV2ThreadHistoryPage => {
+  const page = captainHistoryPage(terms, loaded);
+  return {
+    ...pick(page, [
+      "snapshotSequence",
+      "nextCursor",
+      "hasMoreHistory",
+      "deferredTurn",
+      "detached",
+      "hasEarlierUserMessage",
+    ]),
+    items: invitedRows(page.items),
+    ...(page.subagents === undefined ? {} : { subagents: page.subagents.map(invitedSubagent) }),
+    ...(page.messages === undefined ? {} : { messages: page.messages.map(invitedMessage) }),
+  };
+};

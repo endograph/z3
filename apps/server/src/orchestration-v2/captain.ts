@@ -29,6 +29,7 @@ import * as Option from "effect/Option";
 
 import * as ServerConfig from "../config.ts";
 import { isActiveRun } from "./CommandPolicy.ts";
+import { BECAME_CAPTAIN, STOPPED_BEING_CAPTAIN } from "./captainTerms.ts";
 import { delegatedTaskAwaitsWork } from "./RestartBackgroundNote.ts";
 import { isSlashCommandMessage, quoteStoredText } from "./ContextHandoffDelivery.ts";
 import type { ProjectionStoreV2 } from "./ProjectionStore.ts";
@@ -99,7 +100,7 @@ export const captainRoleNotice = (command: CaptainCommand, now: DateTime.Utc) =>
   captainNotice(
     `${CAPTAIN_ROLE_ITEM_PREFIX}${command.commandId}`,
     command.threadId,
-    command.captain ? "Became a captain" : "Stopped being a captain",
+    command.captain ? BECAME_CAPTAIN : STOPPED_BEING_CAPTAIN,
     now,
   );
 

@@ -50,6 +50,7 @@ import * as ServerConfig from "../../config.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as ServerHttp from "../../http.ts";
 import * as McpHttpServer from "../../mcp/McpHttpServer.ts";
+import { captainRoleNotice } from "../../orchestration-v2/captain.ts";
 import * as CommandReceiptStore from "../../orchestration-v2/CommandReceiptStore.ts";
 import * as EventSink from "../../orchestration-v2/EventSink.ts";
 import * as EventStore from "../../orchestration-v2/EventStore.ts";
@@ -467,6 +468,8 @@ const makeLaptop = (
           getDescriptor: Effect.succeed(laptop),
         }),
       ),
+      // The links have a database of their own here. The threads are in this one.
+      Layer.provide(Layer.succeed(SqlClient.SqlClient, Context.get(core, SqlClient.SqlClient))),
       Layer.provide(Layer.succeedContext(linking)),
       Layer.provide(threadsHere),
       Layer.provide(Layer.succeedContext(core)),
@@ -1032,6 +1035,45 @@ it.live("a thread moves with the conversation it shows, across forks and rewinds
         reply,
       ]);
       // A captain's own text stays hidden. What it sent the user moves.
+      expect(yield* moved(threadId)).toEqual([
+        "user: BEFORE_FORK",
+        reply,
+        "user: TO_CAPTAIN",
+        "assistant: SENT_BY_CAPTAIN",
+      ]);
+
+      // Nor does it move once the thread is an ordinary one again.
+      const endedAt = DateTime.add(yield* DateTime.now, { seconds: 1 });
+      yield* a.sink.write({
+        events: [
+          {
+            type: "thread.metadata-updated",
+            id: EventId.make("event:former-captain"),
+            threadId,
+            occurredAt: endedAt,
+            payload: {
+              // As before the move, which can then happen again.
+              ...source.thread,
+              captain: null,
+              captainEndedAt: DateTime.formatIso(endedAt),
+            },
+          },
+          ...[true, false].map((captain) => {
+            const at = captain ? asked.requestedAt : endedAt;
+            const commandId = CommandId.make(`command:captain:${captain}`);
+            return {
+              type: "turn-item.updated" as const,
+              id: EventId.make(`event:marker:${captain}`),
+              threadId,
+              occurredAt: at,
+              payload: captainRoleNotice(
+                { type: "thread.captain.set", commandId, threadId, captain },
+                at,
+              ),
+            };
+          }),
+        ],
+      });
       expect(yield* moved(threadId)).toEqual([
         "user: BEFORE_FORK",
         reply,
