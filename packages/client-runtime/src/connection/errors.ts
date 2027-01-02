@@ -34,6 +34,12 @@ export function credentialMissingError(connectionId: string): ConnectionBlockedE
   });
 }
 
+/** A commons in the private beta wants a pass. The credential is fine, so nothing renews or drops it. */
+export const isBetaPassRequired = (error: { readonly _tag: string }): boolean =>
+  error._tag === "EnvironmentAuthInvalidError" &&
+  "credentialFailureReason" in error &&
+  error.credentialFailureReason === "beta_pass_required";
+
 /** The host itself answered and refused this device's credential, which pairing again fixes. */
 export function isHostCredentialRefusal(error: ConnectionAttemptError): boolean {
   return (
@@ -237,7 +243,17 @@ function mapEnvironmentAuthInvalidError(
   error: EnvironmentAuthInvalidError,
   via: "relay" | "direct",
   dpop: boolean,
-): ConnectionBlockedError {
+): ConnectionAttemptError {
+  // Retried, as this device may only be waiting to renew its pass.
+  if (isBetaPassRequired(error)) {
+    return new ConnectionTransientError({
+      reason: "remote-unavailable",
+      ...translatableDetail(msg("Sign in to the Z3 beta again to use this environment.")),
+      traceId: error.traceId,
+      hop: "server",
+      via,
+    });
+  }
   if (error.reason === "missing_credential") {
     return new ConnectionBlockedError({
       reason: "authentication",

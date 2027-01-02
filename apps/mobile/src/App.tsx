@@ -83,6 +83,8 @@ import {
   shouldHandleAppLink,
   takeCachedAndroidNotificationPath,
 } from "./lib/appLinking";
+import { BetaGate } from "./features/multiplayer/BetaGate";
+import { betaSignIn, installBetaPass, takeLaunchLink, hasHeldLink } from "./features/multiplayer/betaPass";
 import { pairingNavigationUrl } from "./features/multiplayer/pairingLinks";
 import { consumeAndroidLaunchIntent } from "./native/androidLaunchIntent";
 import { consumeIosLaunchURL } from "./native/iosLaunchURL";
@@ -190,7 +192,7 @@ const launchOpensHome = (url: string | null) =>
 
 async function readInitialURL(): Promise<string | null> {
   const url = await consumeInitialAppURL({
-    getInitialURL: () => Linking.getInitialURL(),
+    getInitialURL: () => takeLaunchLink(() => Linking.getInitialURL()),
     clearInitialURL: () => Linking.clearInitialURL(),
     consumeNativeLaunchIntent: (launchURL) =>
       Platform.OS === "ios" ? consumeIosLaunchURL(launchURL) : consumeAndroidLaunchIntent("url"),
@@ -206,6 +208,7 @@ const appLinking = {
   filter: (url: string) => shouldHandleAppLink(url, hasCloudPublicConfig()),
   subscribe(listener: (url: string) => void) {
     const subscription = Linking.addEventListener("url", ({ url }) => {
+      if (betaSignIn.accept(url) !== undefined) return;
       if (Platform.OS === "android" && rootNavigationRef.isReady()) {
         takeCachedAndroidNotificationPath(Linking, url);
       }
@@ -217,7 +220,8 @@ const appLinking = {
   getInitialURL: () => {
     const launch = knownLaunchURL();
     // A link that came after the launch URL was read shows up in the second one.
-    return launch !== undefined &&
+    return !hasHeldLink() &&
+      launch !== undefined &&
       launch.url === Linking.getLinkingURL() &&
       launchOpensHome(launch.url)
       ? launch.url
@@ -301,6 +305,7 @@ function installForegroundReturns(): () => void {
 }
 
 const appServiceDisposers = [
+  installBetaPass(),
   installUiRuntimeMemoryWarningGc(),
   installForegroundReturns(),
   subscribeComposerDraftModelReconciliation({
@@ -458,7 +463,9 @@ export default function App() {
       <CloudAuthProvider>
         <AppearancePreferencesProvider>
           <I18nProvider>
-            <AppContent />
+            <BetaGate>
+              <AppContent />
+            </BetaGate>
           </I18nProvider>
         </AppearancePreferencesProvider>
       </CloudAuthProvider>
