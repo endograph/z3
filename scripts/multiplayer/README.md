@@ -30,6 +30,10 @@ node scripts/multiplayer/links.ts
 # another agent's message, what others get, and how each way of taking it back ends a call.
 node scripts/multiplayer/personal-tools.ts
 
+# An outside app that may read or comment: its sign-in, what each agent reads of its comments and
+# when, what they never start, the limits, and what disconnecting it ends.
+node scripts/multiplayer/comments.ts
+
 # Threads that follow threads here and across the link: the warning, automatic turns, loops, the
 # budget, a machine that is away, a restart and the end of the link. With another checkout,
 # its server also opens the database, as after going one build back. Takes about five minutes.
