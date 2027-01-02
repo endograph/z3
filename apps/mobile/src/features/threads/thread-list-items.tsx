@@ -171,6 +171,7 @@ import {
 import {
   captainClaimEnvironmentsAtom,
   moveThreadToCaptain,
+  myCaptainsAtom,
   setThreadCaptain,
 } from "./threadCaptainActions";
 import {
@@ -2035,7 +2036,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     ];
   }, [gt, props.canGroupThreads, props.threadGroups, thread.group]);
   const captain = captainMenuState(thread, props.captainsEnabled === true);
-  const listedCaptains = useAtomValue(environmentThreadShells.listedCaptainsAtom);
+  const listedCaptains = useAtomValue(myCaptainsAtom);
   const captainClaims = useAtomValue(captainClaimEnvironmentsAtom);
   const linkedCaptain = linkedCaptainOf(thread);
   const captainMove = useMemo(
@@ -2308,10 +2309,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         void setThreadCaptain(thread, nativeEvent.event === "make-captain", m);
         return;
       }
-      const target = captainOfMenu(
-        nativeEvent.event,
-        appAtomRegistry.get(environmentThreadShells.listedCaptainsAtom),
-      );
+      const target = captainOfMenu(nativeEvent.event, appAtomRegistry.get(myCaptainsAtom));
       if (target) {
         void moveThreadToCaptain(
           thread,

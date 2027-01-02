@@ -180,14 +180,13 @@ import {
 import {
   captainMenuState,
   captainOfMenu,
-  groupThreadsFor,
   linkedCaptainOf,
 } from "@t3tools/client-runtime/state/captain";
 import {
   captainRefOf,
-  readCaptainClaims,
   readCaptains,
   readCaptainsFor,
+  readGroupThreadsFor,
   threadRefsOf,
   useMoveToCaptain,
 } from "../hooks/useMoveToCaptain";
@@ -2379,10 +2378,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         viewport?.bottom ?? Number.POSITIVE_INFINITY,
       );
       if (isOverMoveTarget(point.y, { top, height: bottom - top }, from)) {
-        const moving =
-          groupSection === undefined
-            ? threads
-            : groupThreadsFor(dragged, captain, readCaptainClaims());
+        const moving = groupSection === undefined ? threads : readGroupThreadsFor(dragged, captain);
         return moving.length > 0 && canOperateThreads(moving)
           ? { captain, threads: moving, row: target.row }
           : null;
@@ -4753,8 +4749,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 readCaptains().some(
                                   (captain) =>
                                     canOperateThreads([captain]) &&
-                                    groupThreadsFor(outline.members, captain, readCaptainClaims())
-                                      .length > 0,
+                                    readGroupThreadsFor(outline.members, captain).length > 0,
                                 ))
                             }
                             timestampFormat={timestampFormat}

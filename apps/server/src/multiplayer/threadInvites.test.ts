@@ -40,6 +40,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
+import { HIDDEN, makeCaptainWriter, SHOWN } from "../../testkit/captainThread.ts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import * as McpOAuth from "../auth/McpOAuth.ts";
@@ -421,6 +422,126 @@ it.live("an invited person sees their thread, and nothing of what surrounds it",
       entries: [{ kind: "invited", name: "Sam", email, opened: true, threadId: shared }],
       contacts: [{ name: "Sam", email }],
     });
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.live("an invited person gets of a captain only what its own chat shows", () =>
+  Effect.gen(function* () {
+    const { token } = yield* setUp;
+    const { session } = yield* signIn(token);
+    const call = yield* connect(session);
+    const captain = makeCaptainWriter(shared);
+    yield* captain.before;
+    yield* captain.promote;
+    yield* captain.work("first");
+
+    const received = Array.from(
+      yield* call(ORCHESTRATION_V2_WS_METHODS.subscribeThread, {
+        threadId: shared,
+        requestCompletionMarker: true,
+        acceptBoundedSnapshot: true,
+        acceptDeferredWork: true,
+        acceptDeferredTurns: true,
+      }).pipe(
+        Stream.tap((item) => (item.kind === "synchronized" ? captain.work("second") : Effect.void)),
+        Stream.takeUntil((item) => JSON.stringify(item).includes("second-comment")),
+        Stream.runCollect,
+      ),
+    );
+    const snapshot = received.find((item) => item.kind === "snapshot");
+    const live = received.filter((item) => item.kind === "event");
+    const shell = yield* call(ORCHESTRATION_V2_WS_METHODS.subscribeShell, {}).pipe(Stream.runHead);
+    for (const shown of SHOWN) expect(JSON.stringify(snapshot)).toContain(shown);
+    for (const shown of SHOWN.slice(1)) expect(JSON.stringify(live)).toContain(shown);
+    expect(JSON.stringify({ received, shell })).not.toContain(HIDDEN);
+
+    const read = (id: string) =>
+      call(ORCHESTRATION_V2_WS_METHODS.getTurnItem, {
+        threadId: shared,
+        itemId: TurnItemId.make(id),
+      });
+    const told = yield* read("first-told");
+    expect(JSON.stringify(told)).toContain("Told the user");
+    expect(JSON.stringify(told)).not.toContain(HIDDEN);
+    for (const id of ["first-thought", "first-command", "first-tool", "item:first-reply"]) {
+      expect(yield* refusal(read(id))).toMatchObject({ _tag: "EnvironmentAuthorizationError" });
+    }
+    expect(
+      yield* refusal(
+        call(ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput, {
+          threadId: shared,
+          itemId: TurnItemId.make("first-command"),
+        }),
+      ),
+    ).toMatchObject({ _tag: "EnvironmentAuthorizationError" });
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.live("an invited person gets nothing a captain hid once it is an ordinary thread again", () =>
+  Effect.gen(function* () {
+    const { token } = yield* setUp;
+    const { session } = yield* signIn(token);
+    const call = yield* connect(session);
+    const captain = makeCaptainWriter(shared);
+    yield* captain.before;
+    yield* captain.promote;
+    yield* captain.work("first");
+    yield* captain.message("last", "assistant", "agent", `${HIDDEN} last words`);
+    yield* captain.later;
+    yield* captain.demote;
+    const shell = yield* call(ORCHESTRATION_V2_WS_METHODS.subscribeShell, {}).pipe(Stream.runHead);
+    expect(JSON.stringify(shell)).not.toContain(HIDDEN);
+    yield* captain.later;
+    yield* captain.message("since", "assistant", "agent", "Since then");
+
+    // While it is read, it is a captain a second time.
+    const again = Effect.gen(function* () {
+      yield* captain.later;
+      yield* captain.promote;
+      yield* captain.work("second");
+      yield* captain.later;
+      yield* captain.demote;
+      yield* captain.later;
+      yield* captain.message("end", "assistant", "agent", "At the end");
+    });
+    const received = Array.from(
+      yield* call(ORCHESTRATION_V2_WS_METHODS.subscribeThread, {
+        threadId: shared,
+        requestCompletionMarker: true,
+        acceptBoundedSnapshot: true,
+        acceptDeferredWork: true,
+        acceptDeferredTurns: true,
+      }).pipe(
+        Stream.tap((item) => (item.kind === "synchronized" ? again : Effect.void)),
+        Stream.takeUntil((item) => JSON.stringify(item).includes("At the end")),
+        Stream.runCollect,
+      ),
+    );
+    const snapshot = received.find((item) => item.kind === "snapshot");
+    const live = received.filter((item) => item.kind === "event");
+    for (const shown of [...SHOWN, "Since then"]) expect(JSON.stringify(snapshot)).toContain(shown);
+    for (const shown of SHOWN.slice(1)) expect(JSON.stringify(live)).toContain(shown);
+    expect(JSON.stringify(received)).not.toContain(HIDDEN);
+
+    const read = (id: string) =>
+      call(ORCHESTRATION_V2_WS_METHODS.getTurnItem, {
+        threadId: shared,
+        itemId: TurnItemId.make(id),
+      });
+    const told = yield* read("first-told");
+    expect(JSON.stringify(told)).toContain("Told the user");
+    expect(JSON.stringify(told)).not.toContain(HIDDEN);
+    for (const id of ["first-thought", "first-command", "first-tool", "item:first-reply"]) {
+      expect(yield* refusal(read(id))).toMatchObject({ _tag: "EnvironmentAuthorizationError" });
+    }
+    expect(
+      yield* refusal(
+        call(ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput, {
+          threadId: shared,
+          itemId: TurnItemId.make("first-command"),
+        }),
+      ),
+    ).toMatchObject({ _tag: "EnvironmentAuthorizationError" });
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 

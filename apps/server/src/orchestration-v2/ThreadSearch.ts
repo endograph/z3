@@ -27,6 +27,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
+import { EXTERNAL_MESSAGE_ID_PREFIX, isDuringCaptain } from "@t3tools/shared/captain";
 import { CHAT_MARKDOWN_SANITIZE_SCHEMA } from "@t3tools/shared/markdownHast";
 import { visitMarkdownLines } from "@t3tools/shared/markdownLinks";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
@@ -56,6 +57,7 @@ import {
   plainSearchText,
   searchableThreadCondition,
 } from "./messageSearchIndex.ts";
+import { readCaptainTerms } from "./captainTerms.ts";
 import { loadOlderSettledThreadsPage } from "./ShellStream.ts";
 import { withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlToken.ts";
 
@@ -769,7 +771,11 @@ export class ThreadSearch extends Context.Service<
      * palette ranks them, then message matches for the remaining threads.
      */
     readonly searchThreads: (
-      input: OrchestrationSearchThreadsInput & { readonly projectId?: ProjectId | undefined },
+      input: OrchestrationSearchThreadsInput & {
+        readonly projectId?: ProjectId | undefined;
+        /** Leaves out what a captain's chat hides, also from when the thread was one. */
+        readonly outside?: boolean;
+      },
     ) => Effect.Effect<{ readonly matches: ReadonlyArray<ThreadSearchHit> }, ThreadSearchError>;
     /**
      * The settled threads before `before` that clients omitting older settled threads should
@@ -1053,6 +1059,30 @@ export const make = Effect.gen(function* () {
       ),
     );
 
+  const withoutCaptainText = Effect.fnUntraced(function* (
+    rows: ReadonlyArray<typeof SearchRow.Type>,
+  ) {
+    const terms = yield* readCaptainTerms(
+      sql,
+      rows.map((row) => row.threadId),
+    );
+    const during = rows.filter((row) =>
+      isDuringCaptain(
+        terms.get(row.threadId) ?? [],
+        row.messageCreatedAt === null ? null : DateTime.makeUnsafe(row.messageCreatedAt),
+      ),
+    );
+    if (during.length === 0) return rows;
+    const shown = yield* sql<{ id: string }>`
+      SELECT message_id AS id FROM orchestration_v2_projection_messages
+      WHERE message_id IN ${sql.in(during.map((row) => row.messageId))}
+        AND ((role = 'user' AND json_extract(payload_json, '$.createdBy') = 'user')
+          OR (role = 'assistant' AND message_id LIKE ${`${EXTERNAL_MESSAGE_ID_PREFIX}%`}))`;
+    const shownIds = new Set(shown.map(({ id }) => id));
+    const hidden = new Set(during.filter((row) => !shownIds.has(row.messageId)));
+    return rows.filter((row) => !hidden.has(row));
+  });
+
   // A project scope applies before ranking, so other projects' stronger hits
   // cannot use up the limit.
   const searchMessages = Effect.fn("ThreadSearch.search")(function* (
@@ -1062,6 +1092,7 @@ export const make = Effect.gen(function* () {
       readonly excludedThreadIds?: ReadonlySet<ThreadId>;
       /** Off for an agent's search, which has no use for the user's picks. */
       readonly picks?: boolean;
+      readonly outside?: boolean;
     },
   ) {
     // One message per thread: the best word match, then what the user wrote,
@@ -1093,8 +1124,9 @@ export const make = Effect.gen(function* () {
           excludedThreadIds: [...(input.excludedThreadIds ?? [])],
         };
         const sent = yield* captainMessages(scope);
+        const found = yield* searchRows({ ...messageSearch, ...scope });
         return [
-          ...(yield* searchRows({ ...messageSearch, ...scope })),
+          ...(input.outside === true ? yield* withoutCaptainText(found) : found),
           ...sent.flatMap((row): ReadonlyArray<typeof SearchRow.Type> => {
             const [toolName, output] = row.call;
             const text = sentMessageFromToolItem({ toolName, output });
@@ -1337,6 +1369,7 @@ export const make = Effect.gen(function* () {
       projectIds: input.projectId === undefined ? null : [input.projectId],
       excludedThreadIds: shown,
       picks: false,
+      outside: input.outside === true,
     });
     const messageHits = matches
       .filter((match) => titleById.has(match.threadId))

@@ -10,7 +10,8 @@ import {
 } from "@t3tools/contracts/orchestrationV2";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { resolveT3McpToolDefinition } from "@t3tools/shared/t3McpToolPresentation";
-import { CAPTAIN_ROLE_ITEM_PREFIX, sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
+import { currentCaptainTerm, isShownByCaptain } from "@t3tools/shared/captain";
+import { sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
 import * as DateTime from "effect/DateTime";
 import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
@@ -343,37 +344,6 @@ const isRunHereBy = (
 
 type Row = OrchestrationV2ProjectedTurnItem;
 
-/** Cards only the user can answer, failures, and the user's own Stop: T3 shows these, not the captain. */
-const SHOWN_TYPES: ReadonlySet<Row["item"]["type"]> = new Set([
-  "error",
-  "feedback_request",
-  "handoff_request",
-  "link_request",
-  "run_interrupt_request",
-  "secret_request",
-]);
-
-function isShownByCaptain({ item }: Row, promotedAtMs: number): boolean {
-  if (DateTime.toEpochMillis(item.startedAt ?? item.updatedAt) < promotedAtMs) return true;
-  switch (item.type) {
-    case "user_message":
-      return item.createdBy === "user";
-    case "dynamic_tool":
-      return item.status === "completed" && sentMessageFromToolItem(item) !== undefined;
-    case "system_notice":
-      // A move that was undone before the captain heard of it leaves a cancelled marker.
-      return item.id.startsWith(CAPTAIN_ROLE_ITEM_PREFIX) && item.status !== "cancelled";
-    // A lost session is handed to the same model again, which changes nothing for the user.
-    case "handoff":
-      return (
-        item.fromProviderInstanceIds.some((id) => id !== item.toProviderInstanceId) ||
-        item.fromModelSelections?.some(({ model }) => model !== item.toModel) === true
-      );
-    default:
-      return SHOWN_TYPES.has(item.type);
-  }
-}
-
 // Feeds reuse their last build while they get the same array, so the same rows give the same one.
 const selected = new WeakMap<
   ReadonlyArray<Row>,
@@ -382,7 +352,7 @@ const selected = new WeakMap<
 
 /**
  * The conversation a captain's user sees: everything from before the promotion, then only what the
- * user wrote and what the captain sent with `message_user`.
+ * user and outside apps wrote and what the captain sent with `message_user`.
  */
 export function selectCaptainConversation(
   rows: ReadonlyArray<Row>,
@@ -391,8 +361,8 @@ export function selectCaptainConversation(
   if (captain == null) return rows;
   const previous = selected.get(rows);
   if (previous?.promotedAt === captain.promotedAt) return previous.shown;
-  const promotedAtMs = Date.parse(captain.promotedAt);
-  const shown = rows.filter((row) => isShownByCaptain(row, promotedAtMs));
+  const term = currentCaptainTerm(captain);
+  const shown = rows.filter(({ item }) => isShownByCaptain(item, term));
   selected.set(rows, { promotedAt: captain.promotedAt, shown });
   return shown;
 }
