@@ -183,6 +183,7 @@ import { SidebarTide } from "./sidebar/StatusRailPopover";
 import {
   useEnvironmentIdentities,
   useConnectedEnvironmentIds,
+  useEnvironmentColors,
   useEnvironmentMachines,
   usePrimaryEnvironmentId,
 } from "../state/environments";
@@ -1269,6 +1270,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     routeTarget?.kind === "draft" ? store.getPromotedDraftRedirect(routeTarget.draftId) : null,
   );
   const environmentMachineById = useEnvironmentMachines();
+  const environmentColorById = useEnvironmentColors();
   const projectGroupsRef = useRef(projectGroups);
   const quickProjectKeys = useUiStateStore((store) => store.sidebarProjectScopeKeys);
   const persistedProjectScopeKeys = workspace ? [] : quickProjectKeys;
@@ -4719,6 +4721,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     environmentMachine={
                       environmentMachineById.get(thread.environmentId) ?? "server"
                     }
+                    environmentColor={environmentColorById.get(thread.environmentId)}
                     project={
                       projectByKey.get(`${thread.environmentId}:${thread.projectId}`) ?? null
                     }
@@ -4903,6 +4906,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           environmentMachine={
                             environmentMachineById.get(thread.environmentId) ?? "server"
                           }
+                          environmentColor={environmentColorById.get(thread.environmentId)}
                           project={
                             projectByKey.get(`${thread.environmentId}:${thread.projectId}`) ?? null
                           }
