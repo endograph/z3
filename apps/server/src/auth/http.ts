@@ -47,7 +47,7 @@ import * as EnvironmentAuth from "./EnvironmentAuth.ts";
 import * as SessionStore from "./SessionStore.ts";
 import * as ConnectRenewal from "./ConnectRenewal.ts";
 import { traceAuthenticatedRelayRequest, traceRelayRequest } from "../cloud/traceRelayRequest.ts";
-import { deriveAuthClientMetadata } from "./utils.ts";
+import { deriveAuthClientMetadata, sessionCookieNames } from "./utils.ts";
 import { checkRequestDpopProof } from "./dpop.ts";
 import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
 import { requestUrl } from "../requestUrl.ts";
@@ -325,10 +325,11 @@ export const layer = HttpApiBuilder.group(
             yield* annotateEnvironmentRequest(args.endpoint.identifier);
             const request = yield* HttpServerRequest.HttpServerRequest;
             const result = yield* serverAuth.getSessionState(request);
+            const names = sessionCookieNames(request, sessions);
             const credential = EnvironmentAuth.selectRequestCredential(
               request,
-              sessions.cookieName,
-              sessions.legacyCookieName,
+              names.cookieName,
+              names.legacyCookieName,
             );
             if (
               credential?.source === "legacy-cookie" &&
@@ -338,7 +339,7 @@ export const layer = HttpApiBuilder.group(
             ) {
               yield* appendSessionCookie(
                 request,
-                sessions.cookieName,
+                names.cookieName,
                 credential.token,
                 result.expiresAt,
               );
@@ -357,10 +358,11 @@ export const layer = HttpApiBuilder.group(
           function* (args) {
             yield* annotateEnvironmentRequest(args.endpoint.identifier);
             const request = yield* HttpServerRequest.HttpServerRequest;
+            const names = sessionCookieNames(request, sessions);
             const previousCredential = EnvironmentAuth.selectRequestCredential(
               request,
-              sessions.cookieName,
-              sessions.legacyCookieName,
+              names.cookieName,
+              names.legacyCookieName,
             );
             const result = yield* serverAuth.createBrowserSession(
               args.payload.credential,
@@ -373,7 +375,7 @@ export const layer = HttpApiBuilder.group(
                 ? yield* checkRequestDpopProof({ request })
                 : undefined,
             );
-            const cookieName = result.cookieName ?? sessions.cookieName;
+            const cookieName = result.cookieName ?? names.cookieName;
             const selectedCookie = yield* Effect.fromResult(
               Cookies.set(Cookies.empty, cookieName, result.sessionToken, {
                 ...sessionCookieOptions(request),
@@ -384,7 +386,7 @@ export const layer = HttpApiBuilder.group(
               ? yield* Effect.fromResult(
                   Cookies.expireCookie(
                     selectedCookie,
-                    sessions.cookieName,
+                    names.cookieName,
                     sessionCookieOptions(request),
                   ),
                 ).pipe(Effect.catch(() => failEnvironmentInternal("browser_session_cookie_failed")))
