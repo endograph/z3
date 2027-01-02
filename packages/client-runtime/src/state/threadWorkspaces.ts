@@ -383,11 +383,13 @@ export function workspaceRows(
   threads: readonly EnvironmentThreadShell[],
   shared: People,
   watched: Parameters<typeof withWatchedThreads>[1],
+  /** Bots under a captain, which `threads` leaves out. */
+  takenOverBots: readonly EnvironmentThreadShell[] = [],
 ) {
   const rows = workspaceThreads(filter, threads, shared, watched);
   const botCandidates = workspaceThreads(
     defaultFilter,
-    threads.filter((t) => isBotThread(t.source?.tags)),
+    [...threads.filter((t) => isBotThread(t.source?.tags)), ...takenOverBots],
     shared,
     watched.filter((w) => isBotThread(w.thread.source?.tags)),
   );

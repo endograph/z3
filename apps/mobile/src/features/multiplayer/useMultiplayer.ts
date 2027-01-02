@@ -35,7 +35,11 @@ import * as Dialog from "../../components/ui/Dialog";
 import { environmentCatalog } from "../../connection/catalog";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { serverEnvironment } from "../../state/server";
-import { environmentThreadShells, multiplayerEnvironment } from "../../state/threads";
+import {
+  environmentThreadShells,
+  multiplayerEnvironment,
+  takenOverBotsAtom,
+} from "../../state/threads";
 import { invitations, useIsInvited, useOwn } from "../../state/invitations";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { idleThreadShell, myThreads, type SharedEnvironments } from "./otherPeople";
@@ -67,6 +71,7 @@ export const useOwnSignIn = (environmentId: EnvironmentId) =>
   );
 
 const NO_BOTS: readonly EnvironmentThreadShell[] = [];
+const NO_BOTS_ATOM = Atom.make(NO_BOTS);
 
 export function useThreadsOfInterest(
   threads: readonly EnvironmentThreadShell[],
@@ -78,6 +83,7 @@ export function useThreadsOfInterest(
     useOwn(threads),
     useAtomValue(sharedEnvironmentsAtom),
     useAtomValue(threadWatches.rowsAtom),
+    useOwn(useAtomValue(botsEnabled ? takenOverBotsAtom : NO_BOTS_ATOM)),
   );
   // With no candidates every list keeps its bots among the other threads.
   return botsEnabled ? rows : { ...rows, botCandidates: NO_BOTS };
