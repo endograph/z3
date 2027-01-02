@@ -59,6 +59,7 @@ import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AnalyticsService from "../telemetry/AnalyticsService.ts";
 import { makeTestAnalytics } from "../../testkit/AnalyticsFixtures.ts";
+import { HIDDEN, makeCaptainWriter, SHOWN } from "../../testkit/captainThread.ts";
 import * as GuestShareService from "./GuestShareService.ts";
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 
@@ -738,6 +739,108 @@ it.effect("gives the guest a command's detail and output, but no file diffs", ()
       ];
     for (const request of refused) {
       assert.isTrue(Exit.isFailure(yield* Effect.exit(request)));
+    }
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("gives the guest of a captain only what its own chat shows", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(Date.UTC(2026, 11, 1));
+    const { orchestrator, guestShares, credential } = yield* shareThread;
+    const { token: session } = yield* guestShares.redeem({ credential, name: "Sam" });
+    const captain = makeCaptainWriter(threadId, yield* ownerRun);
+    yield* captain.before;
+    yield* captain.promote;
+    yield* captain.work("first");
+    const events = yield* guestShares.stream(session);
+    yield* captain.work("second");
+    yield* orchestrator.dispatch({
+      type: "thread.guest-share.close",
+      commandId: CommandId.make("close-after-captain"),
+      threadId,
+    });
+    const received = JSON.stringify(Array.from(yield* Stream.runCollect(events)));
+    for (const shown of SHOWN) assert.include(received, shown);
+    for (const id of ["first-told", "second-told"]) assert.include(received, id);
+    assert.notInclude(received, HIDDEN);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each([false, true])(
+  "refuses the guest every read of a captain's work (former: %s)",
+  (formerly) =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.UTC(2026, 11, 1));
+      const { guestShares, credential } = yield* shareThread;
+      const { token: session } = yield* guestShares.redeem({ credential, name: "Sam" });
+      const captain = makeCaptainWriter(threadId, yield* ownerRun);
+      yield* captain.before;
+      yield* captain.promote;
+      for (let index = 0; index < 12; index += 1) yield* captain.work(`work-${index}`);
+      if (formerly) {
+        yield* TestClock.adjust("1 minute");
+        yield* captain.demote;
+      }
+
+      const { item } = yield* guestShares.item(session, "work-0-told");
+      assert.include(JSON.stringify(item), "Told the user");
+      assert.notInclude(JSON.stringify(item), HIDDEN);
+      for (const id of ["work-0-command", "work-0-thought", "item:work-0-reply"]) {
+        assert.isTrue(Exit.isFailure(yield* Effect.exit(guestShares.item(session, id))), id);
+      }
+      assert.isTrue(
+        Exit.isFailure(yield* Effect.exit(guestShares.commandOutput(session, "work-0-command"))),
+      );
+
+      const [, opening] = Array.from(
+        yield* Stream.runCollect(Stream.take(yield* guestShares.stream(session), 2)),
+      );
+      if (opening?.type !== "thread" || opening.item.kind !== "snapshot") {
+        return assert.fail("Expected the thread snapshot second.");
+      }
+      assert.notInclude(JSON.stringify(opening), HIDDEN);
+      let cursor = opening.item.historyCursor ?? null;
+      assert.isNotNull(cursor);
+      let pages = "";
+      while (cursor !== null) {
+        const page: OrchestrationV2ThreadHistoryPage = yield* guestShares.history(session, cursor);
+        pages += JSON.stringify(page);
+        cursor = page.hasMoreHistory ? page.nextCursor : null;
+      }
+      assert.include(pages, "Before the role");
+      assert.notInclude(pages, HIDDEN);
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("keeps a captain's work from the guest once the thread is an ordinary one again", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(Date.UTC(2026, 11, 1));
+    const { orchestrator, guestShares, credential } = yield* shareThread;
+    const { token: session } = yield* guestShares.redeem({ credential, name: "Sam" });
+    const captain = makeCaptainWriter(threadId, yield* ownerRun);
+    yield* captain.before;
+    const live = yield* guestShares.stream(session);
+    for (const term of ["first", "second"]) {
+      yield* TestClock.adjust("1 minute");
+      yield* captain.promote;
+      yield* captain.work(term);
+      yield* TestClock.adjust("1 minute");
+      yield* captain.demote;
+      yield* TestClock.adjust("1 minute");
+      yield* captain.message(`since-${term}`, "assistant", "agent", `Since the ${term}`);
+    }
+    const expected = [...SHOWN, "Since the first", "Since the second"];
+    const late = yield* guestShares.stream(session);
+    yield* orchestrator.dispatch({
+      type: "thread.guest-share.close",
+      commandId: CommandId.make("close-after-terms"),
+      threadId,
+    });
+    for (const events of [live, late]) {
+      const received = JSON.stringify(Array.from(yield* Stream.runCollect(events)));
+      for (const shown of expected) assert.include(received, shown);
+      for (const id of ["first-told", "second-told"]) assert.include(received, id);
+      assert.notInclude(received, HIDDEN);
     }
   }).pipe(Effect.provide(layerTest)),
 );

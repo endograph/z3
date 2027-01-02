@@ -129,14 +129,18 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 
 import { MCP_APP_OUTPUT_KEY } from "@t3tools/shared/mcpApp";
+import { type CaptainTerm, EXTERNAL_MESSAGE_ID_PREFIX } from "@t3tools/shared/captain";
 import {
   homeWidgetIdFromToolItem,
   htmlRenderFromToolItem,
+  MESSAGE_USER_TOOL_NAME,
+  SEND_TO_USER_TOOL_NAME,
   sentMessageFromToolItem,
 } from "@t3tools/shared/toolOutput";
 import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
 import { TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS } from "@t3tools/shared/turnFoldReplies";
 import { threadHtmlRenderAttachmentIds } from "../attachmentStore.ts";
+import { duringCaptain } from "./captainTerms.ts";
 import { DELEGATED_TASK_MESSAGE_CONDITION } from "./delegatedTaskMessage.ts";
 import {
   DEFERRED_COMMAND_MESSAGE_CONDITION,
@@ -859,6 +863,11 @@ export interface ProjectionTimelinePageOptions {
   readonly itemId?: TurnItemId;
   readonly attachmentId?: string;
   readonly view?: "messages" | "activity";
+  /**
+   * The messages view of a thread that was a captain in these terms, as its chat shows it: what it
+   * sent instead of what it wrote. Nearly exact, so check the rows with `isShownByCaptain`.
+   */
+  readonly shownByCaptain?: ReadonlyArray<CaptainTerm>;
   readonly limit: number;
 }
 export interface ProjectionTimelinePage {
@@ -13518,6 +13527,26 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           })
         : readThreadHistoryPage(threadId, cursor, throughEntryId, conversationOnly, mode);
 
+    const shownByCaptainItem = (terms: ReadonlyArray<CaptainTerm>) => {
+      const during = duringCaptain(
+        sql,
+        terms,
+        sql`COALESCE(json_extract(payload_json, '$.startedAt'), updated_at)`,
+      );
+      const toolName = sql`json_extract(payload_json, '$.toolName')`;
+      return sql`(
+        (type IN ('user_message', 'assistant_message', 'proposed_plan') AND (
+          NOT ${during}
+          OR (type = 'user_message' AND json_extract(payload_json, '$.createdBy') = 'user')
+          OR (type = 'assistant_message'
+            AND json_extract(payload_json, '$.messageId') LIKE ${`${EXTERNAL_MESSAGE_ID_PREFIX}%`})))
+        OR (type = 'dynamic_tool' AND inline_work_output = 1 AND status = 'completed'
+          AND ${during}
+          AND payload_json LIKE '%sentMessage%'
+          AND (${toolName} LIKE ${`%${MESSAGE_USER_TOOL_NAME}%`}
+            OR ${toolName} LIKE ${`%${SEND_TO_USER_TOOL_NAME}%`} OR ${toolName} = 'execute')))`;
+    };
+
     /** Page from the requested end. Positions count all visible items, even in the messages view. */
     const readLocalTimelinePage = Effect.fn("ProjectionStore.readLocalTimelinePage")(function* (
       local: LocalTimeline,
@@ -13558,7 +13587,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       const activity = options.view === "activity";
       const matches = activity
         ? allItems
-        : sql`FROM orchestration_v2_projection_turn_items
+        : options.shownByCaptain !== undefined
+          ? sql`${allItems} AND ${shownByCaptainItem(options.shownByCaptain)}`
+          : sql`FROM orchestration_v2_projection_turn_items
             INDEXED BY orchestration_v2_projection_turn_items_conversation_idx
             WHERE thread_id = ${threadId} ${visible}
               AND type NOT IN ${CONVERSATION_INDEX_EXCLUDED_TYPES}
@@ -13680,12 +13711,26 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                         (row) => `${row.thread_id}:${row.turn_item_id}`,
                       ),
                     );
+              const ofCaptain =
+                options.shownByCaptain === undefined
+                  ? undefined
+                  : new Set(
+                      (yield* sql<{ thread_id: string; turn_item_id: string }>`
+          SELECT thread_id, turn_item_id FROM orchestration_v2_projection_turn_items
+          WHERE thread_id IN ${sql.in([...new Set(index.visible.map((row) => row.sourceThreadId))])}
+            AND inline_work_output >= 0 AND ${shownByCaptainItem(options.shownByCaptain)}`).map(
+                        (row) => `${row.thread_id}:${row.turn_item_id}`,
+                      ),
+                    );
               const inView = index.visible
                 .map((row, position) => ({ ...row, position }))
                 .filter((row) =>
                   options.itemId === undefined
                     ? options.view === "activity" ||
-                      ["user_message", "assistant_message", "proposed_plan"].includes(row.item.type)
+                      (ofCaptain?.has(`${row.sourceThreadId}:${row.sourceItemId}`) ??
+                        ["user_message", "assistant_message", "proposed_plan"].includes(
+                          row.item.type,
+                        ))
                     : row.sourceItemId === options.itemId,
                 )
                 .filter(

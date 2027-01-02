@@ -26,6 +26,7 @@ import type {
   OrchestrationV2ThreadStreamItem,
   OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
+import { isMessageShownByCaptain } from "@t3tools/shared/captain";
 import { htmlRenderFromToolItem } from "@t3tools/shared/toolOutput";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -57,6 +58,13 @@ import {
 import * as ServerConfig from "../config.ts";
 import { CloudManagedEndpointRuntime } from "../cloud/ManagedEndpointRuntime.ts";
 import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
+import {
+  captainHistoryPage,
+  captainItem,
+  captainProjection,
+  makeCaptainStreamFilter,
+} from "../orchestration-v2/captainView.ts";
+import { readThreadCaptainTerms } from "../orchestration-v2/captainTerms.ts";
 import * as CommandOutputHub from "../orchestration-v2/CommandOutputHub.ts";
 import { GUEST_FAILURE } from "../orchestration-v2/GuestShareDecider.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
@@ -310,6 +318,8 @@ const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const access = yield* MultiplayerStore.MultiplayerStore;
   yield* sql.unsafe(threadLinksTable).pipe(Effect.orDie);
+  const captainTerms = (threadId: ThreadId) =>
+    readThreadCaptainTerms(sql, threadId).pipe(Effect.orDie);
   const ownLink = (id: string) => findThreadLink(sql, id).pipe(Effect.orDie);
   const signer = yield* PayloadSigner.make(SIGNING_SECRET_NAME);
   /** A truncated HMAC keeps invite links short. 128 bits is still far beyond guessing range. */
@@ -703,9 +713,13 @@ const make = Effect.gen(function* () {
         pruneOffWindowMessages,
       })
       .pipe(Effect.mapError(() => inactive));
+    const terms = yield* captainTerms(thread.id);
     const snapshot = {
       ...stored,
-      projection: { ...stored.projection, thread: shownWith(own, stored.projection.thread) },
+      projection: captainProjection(terms, {
+        ...stored.projection,
+        thread: shownWith(own, stored.projection.thread),
+      }),
     };
     // The share can end between authorize and this read; the live tail starts after it.
     if (
@@ -725,6 +739,7 @@ const make = Effect.gen(function* () {
 
     const ended: GuestStreamEvent = { type: "ended" };
     const endsShare = endsShareFor(share.id);
+    const ofCaptain = makeCaptainStreamFilter(terms, snapshot.projection.runs);
     const liveThreadItems: Stream.Stream<OrchestrationV2ThreadStreamItem> = orchestrator
       .streamStoredEventsFrom({ threadId: thread.id, afterSequence: snapshot.snapshotSequence })
       .pipe(
@@ -732,6 +747,8 @@ const make = Effect.gen(function* () {
         Stream.map((item) => ({ ...item, event: eventShownWith(own, item.event) })),
         // Ending the source here flushes what the coalescer holds, so `ended` is not held back.
         Stream.takeUntil((item) => endsShare(item.event)),
+        Stream.map(ofCaptain),
+        Stream.filter((item) => item?.kind === "event"),
         coalesceThreadLiveStream,
         Stream.filter(
           (item): item is Extract<OrchestrationV2ThreadStreamItem, { readonly kind: "event" }> =>
@@ -870,7 +887,8 @@ const make = Effect.gen(function* () {
             Effect.map((page) => page.items[0]?.item ?? null),
             Effect.mapError(() => unavailable),
           ));
-    return item === null ? yield* unavailable : { thread, share, own, item };
+    const shown = item === null ? null : captainItem(yield* captainTerms(thread.id), item);
+    return shown === null ? yield* unavailable : { thread, share, own, item: shown };
   });
 
   const render = Effect.fn("GuestShareService.render")(function* (session: string, itemId: string) {
@@ -900,9 +918,13 @@ const make = Effect.gen(function* () {
     options?: { readonly compactItemBodies?: boolean },
   ) {
     const { thread, share } = yield* authorize(session, "session");
-    const page = yield* orchestrator
-      .getThreadHistoryPage(thread.id, cursor)
-      .pipe(Effect.mapError(() => unavailable));
+    const page = yield* orchestrator.getThreadHistoryPage(thread.id, cursor).pipe(
+      Effect.flatMap((loaded) =>
+        // After the page: whatever the captain did by then is left out.
+        Effect.map(captainTerms(thread.id), (terms) => captainHistoryPage(terms, loaded)),
+      ),
+      Effect.mapError(() => unavailable),
+    );
     rememberSent(
       share.id,
       page.items.map((row) => row.item),
@@ -954,6 +976,7 @@ const make = Effect.gen(function* () {
     const fromShare = share.messages
       .flatMap((message) => (message.status === "dismissed" ? [] : (message.attachments ?? [])))
       .find((candidate) => candidate.id === attachmentId);
+    const terms = yield* captainTerms(thread.id);
     const found =
       fromShare ??
       (yield* orchestrator
@@ -961,7 +984,9 @@ const make = Effect.gen(function* () {
         .pipe(
           Effect.map(({ messages }) =>
             messages
-              .flatMap((message) => message.attachments ?? [])
+              .flatMap((message) =>
+                isMessageShownByCaptain(message, terms) ? (message.attachments ?? []) : [],
+              )
               .find((candidate) => candidate.id === attachmentId),
           ),
           Effect.mapError(() => unavailable),
@@ -972,7 +997,11 @@ const make = Effect.gen(function* () {
         : yield* orchestrator.getTimelinePage(thread.id, { attachmentId, limit: 1 }).pipe(
             Effect.map(({ items }) =>
               items
-                .flatMap(({ item }) => (item.type === "user_message" ? item.attachments : []))
+                .flatMap(({ item }) =>
+                  item.type === "user_message" && captainItem(terms, item) !== null
+                    ? item.attachments
+                    : [],
+                )
                 .find((candidate) => candidate.id === attachmentId),
             ),
             Effect.mapError(() => unavailable),

@@ -10,7 +10,7 @@ import {
 } from "@t3tools/contracts/orchestrationV2";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { resolveT3McpToolDefinition } from "@t3tools/shared/t3McpToolPresentation";
-import { isShownByCaptain } from "@t3tools/shared/captain";
+import { currentCaptainTerm, isShownByCaptain } from "@t3tools/shared/captain";
 import { sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
 import * as DateTime from "effect/DateTime";
 import * as Atom from "effect/reactivity/Atom";
@@ -361,7 +361,8 @@ export function selectCaptainConversation(
   if (captain == null) return rows;
   const previous = selected.get(rows);
   if (previous?.promotedAt === captain.promotedAt) return previous.shown;
-  const shown = rows.filter(({ item }) => isShownByCaptain(item, captain));
+  const term = currentCaptainTerm(captain);
+  const shown = rows.filter(({ item }) => isShownByCaptain(item, term));
   selected.set(rows, { promotedAt: captain.promotedAt, shown });
   return shown;
 }
