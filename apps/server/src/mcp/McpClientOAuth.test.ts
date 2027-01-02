@@ -386,6 +386,8 @@ it.effect("keeps a grant through a token-endpoint outage, and forgets one the is
     mock.refresh = { status: 503, body: {} };
     assert.isUndefined(yield* oauth.accessToken(server, "first"));
     assert.isTrue(yield* oauth.holdsToken(server));
+    const grant = yield* oauth.grant(server);
+    assert.isTrue(grant.expected);
 
     // Back up, and answering without `expires_in`: the new token carries no old expiry.
     mock.refresh = { status: 200, body: { access_token: "third" } };
@@ -401,6 +403,9 @@ it.effect("keeps a grant through a token-endpoint outage, and forgets one the is
     mock.refresh = { status: 400, body: { error: "invalid_grant" } };
     assert.isUndefined(yield* oauth.accessToken(server, "third"));
     assert.isFalse(yield* oauth.holdsToken(server));
+    const ended = yield* oauth.grant(server);
+    assert.isFalse(ended.expected);
+    assert.notStrictEqual(ended.generation, grant.generation);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
