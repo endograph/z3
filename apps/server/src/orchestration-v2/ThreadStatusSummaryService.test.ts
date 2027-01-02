@@ -66,6 +66,41 @@ function makeMessage(
 }
 
 describe("ThreadStatusSummaryService", () => {
+  effectIt.effect("says of a captain what it says of itself, and reads nothing it wrote", () =>
+    Effect.gen(function* () {
+      for (const status of ["Two threads on the login bug", undefined]) {
+        const summarize = createThreadStatusSummarizer({
+          threads: {
+            getThreadRecords: () =>
+              Effect.succeed({
+                thread: {
+                  id: THREAD_ID,
+                  projectId: PROJECT_ID,
+                  captain: { promotedAt: "2026-12-09T12:00:00.000Z", status },
+                },
+                runs: [makeRun(1, "completed")],
+                messages: [makeMessage(1, "assistant", "HIDDEN reply", 1)],
+                turnItems: [],
+                runtimeRequests: [],
+              }),
+          },
+          textGeneration: {
+            generateTranscriptionPostProcessing: () => Effect.die("No model reads a captain"),
+          },
+          fileSystem: {},
+        } as unknown as Parameters<typeof createThreadStatusSummarizer>[0]);
+        const result = yield* summarize({ threadId: THREAD_ID, force: true });
+        expect(result).toMatchObject({
+          summary: status ?? "",
+          currentActivity: null,
+          finalResponseSummary: null,
+          needsGeneration: false,
+        });
+        expect(JSON.stringify(result)).not.toContain("HIDDEN");
+      }
+    }),
+  );
+
   it("extracts 1-line deterministic live activity matching the thread timeline verbatim", () => {
     expect(extractCommandProgramName("./scripts/z3-mobile-build.sh --force")).toBe(
       "z3-mobile-build.sh",
