@@ -1,4 +1,3 @@
-import type { SharedTimelineEntry } from "@t3tools/client-runtime/state/follows";
 import type { MultiplayerState } from "@t3tools/client-runtime/state/multiplayer";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentThreadState } from "@t3tools/client-runtime/state/threads";
@@ -164,41 +163,4 @@ export function myThreads<Thread extends EnvironmentThreadShell>(
     const state = shared.get(thread.environmentId);
     return state === undefined || threadMemberId(state, thread) === state.people.me;
   });
-}
-
-/** One thing another person or their agent said, as a row of this person's feed. */
-export interface SharedMessageFeedEntry {
-  readonly type: "shared-message";
-  readonly id: string;
-  readonly createdAt: string;
-  readonly entry: SharedTimelineEntry;
-}
-
-/** Places what others said by time. Agents still at work stay at the end. */
-export function mergeSharedMessages<Row extends { readonly createdAt: string }>(
-  rows: ReadonlyArray<Row>,
-  entries: ReadonlyArray<SharedTimelineEntry>,
-): ReadonlyArray<Row | SharedMessageFeedEntry> {
-  if (entries.length === 0) return rows;
-  const merged: Array<Row | SharedMessageFeedEntry> = [];
-  let next = 0;
-  for (const row of rows) {
-    while (next < entries.length && entries[next]!.createdAt < row.createdAt) {
-      merged.push(sharedMessage(entries[next++]!));
-    }
-    merged.push(row);
-  }
-  while (next < entries.length) merged.push(sharedMessage(entries[next++]!));
-  return merged;
-}
-
-const sharedMessages = new WeakMap<SharedTimelineEntry, SharedMessageFeedEntry>();
-
-function sharedMessage(entry: SharedTimelineEntry): SharedMessageFeedEntry {
-  let row = sharedMessages.get(entry);
-  if (row === undefined) {
-    row = { type: "shared-message", id: entry.id, createdAt: entry.createdAt, entry };
-    sharedMessages.set(entry, row);
-  }
-  return row;
 }

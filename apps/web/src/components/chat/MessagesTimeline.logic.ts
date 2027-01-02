@@ -1,5 +1,5 @@
 import type { WorkflowAgentCounts } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
-import type { SharedTimelineEntry } from "@t3tools/client-runtime/state/follows";
+import { type FollowedNews, sameFollowedNews } from "@t3tools/client-runtime/state/followed-news";
 import * as DateTime from "effect/DateTime";
 import { type M, mSource, msg, plural, part } from "gt-react";
 import {
@@ -784,10 +784,11 @@ type MessagesTimelineRowContent =
       text: string;
     }
   | {
-      kind: "shared-message";
+      kind: "followed-news";
       id: string;
-      createdAt: string;
-      entry: SharedTimelineEntry;
+      createdAt: string | null;
+      news: FollowedNews;
+      expanded: boolean;
     }
   | {
       kind: "home-widget";
@@ -3665,19 +3666,9 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
       return a.createdAt === bs.createdAt && a.text === bs.text;
     }
 
-    case "shared-message": {
-      // Every update of a followed thread rebuilds its entries.
-      const other = (b as typeof a).entry;
-      return (
-        a.createdAt === b.createdAt &&
-        a.entry.text === other.text &&
-        a.entry.title === other.title &&
-        a.entry.member?.name === other.member?.name &&
-        a.entry.activeRunId === other.activeRunId &&
-        a.entry.activity.type === other.activity.type &&
-        (a.entry.activity.type !== "working" ||
-          (other.activity.type === "working" && a.entry.activity.detail === other.activity.detail))
-      );
+    case "followed-news": {
+      const bf = b as typeof a;
+      return a.expanded === bf.expanded && sameFollowedNews(a.news, bf.news);
     }
 
     case "home-widget": {

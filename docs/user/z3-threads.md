@@ -52,7 +52,8 @@ On web and desktop, choose **Follow a thread…** from the thread's menu, the li
 
 On mobile, tap the thread title and choose **Followed threads**, or open it from the command palette. If it already has connections, open **Details** first. Choose **Follow a thread…** to bring updates here, or **Follow from another thread…** to send this thread’s updates to one of yours. Tap the × beside a thread to unfollow it.
 
-- **What arrives**: What is asked in the followed thread and what its agent answers. It appears between your messages with that thread's title, and your agent reads it as information. It never counts as a request from you.
+- **What arrives**: What is asked in the followed thread and what its agent answers. Your agent reads it as information. It never counts as a request from you.
+- **What you see**: One gray line between your messages with that thread's title and how much was said, however much arrives before you write again or your agent does some work. Select it to read what was said or to open the thread. The line also says when the followed thread is working or waits for you. Where news started a turn and your agent had nothing to do, the line holds its short answer too.
 - **When**: News waits and comes along with your next message. It starts nothing.
 - **Start work on news**: Turn this on when you follow a thread, or later beside it in the list. Once the followed thread has been quiet for two minutes, everything new starts one turn. If your thread is working, that waits until it is done. A settled, archived or snoozed thread is left alone.
 - **Two threads can follow each other**: A turn that news started never starts another one elsewhere. What it said still arrives with the next turn.

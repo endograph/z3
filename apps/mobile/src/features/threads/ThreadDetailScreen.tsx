@@ -11,6 +11,7 @@ import {
   composerQuestions,
   selectCaptainConversation,
 } from "@t3tools/client-runtime/state/captain";
+import { foldFollowReplies } from "@t3tools/client-runtime/state/followed-news";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { FORK_UNAVAILABLE } from "@t3tools/client-runtime/state/composer-dispatch";
 import { watchShownPage } from "./threadForkNavigation";
@@ -570,7 +571,12 @@ function ThreadTimelineFeed(
       : [];
   const captain = structure?.projection.thread.captain ?? null;
   const shownTurnItems = selectCaptainConversation(timelineVisibleTurnItems, captain);
-  const baseFeed = buildThreadFeed(shownTurnItems, {
+  // A captain's turns are hidden already, and what it says to its user is never an aside.
+  const { rows: feedTurnItems, replies: followReplies } =
+    captain === null
+      ? foldFollowReplies(feedProps.environmentId, shownTurnItems, structure?.projection.runs ?? [])
+      : { rows: shownTurnItems, replies: undefined };
+  const baseFeed = buildThreadFeed(feedTurnItems, {
     anchoredMessages: pendingCreation,
     attempts: structure?.projection.attempts,
     nodes: structure?.projection.nodes,
@@ -597,6 +603,7 @@ function ThreadTimelineFeed(
   const threadFeedProps = {
     ...feedProps,
     feed,
+    followReplies,
     cutOffRun: cutOffRun(
       feedProps.historyControls?.hasMoreHistory ? timelineVisibleTurnItems[0]?.item : undefined,
       structure?.projection.runs ?? [],
