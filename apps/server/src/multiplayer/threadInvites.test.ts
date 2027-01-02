@@ -429,7 +429,14 @@ it.live("an invited person gets of a captain only what its own chat shows", () =
   Effect.gen(function* () {
     const { token } = yield* setUp;
     const { session } = yield* signIn(token);
-    const call = yield* connect(session);
+    // Force the access watcher to start before the in-memory replay window.
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    const call = yield* connect(session).pipe(
+      Effect.provideService(ThreadManagementService.ThreadManagementService, {
+        ...threads,
+        getThreadEventSequence: () => Effect.succeed(-1),
+      }),
+    );
     const captain = makeCaptainWriter(shared);
     yield* captain.before;
     yield* captain.promote;

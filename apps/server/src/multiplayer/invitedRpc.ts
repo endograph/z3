@@ -178,12 +178,14 @@ const makeReach = Effect.fn("InvitedRpc.makeReach")(function* (
             while ((yield* PubSub.take(changes)).type !== "access");
           }
         });
-        const putAway = threads.streamStoredEventsFrom({ threadId, afterSequence }).pipe(
-          Stream.filter(
-            ({ event }) => event.type === "thread.archived" || event.type === "thread.deleted",
-          ),
-          Stream.runHead,
-        );
+        const putAway = threads
+          .streamStoredEventsFrom({ threadId, afterSequence, lifecycleOnly: true })
+          .pipe(
+            Stream.filter(
+              ({ event }) => event.type === "thread.archived" || event.type === "thread.deleted",
+            ),
+            Stream.runHead,
+          );
         yield* Effect.raceFirst(readable, putAway);
       }),
     ).pipe(Effect.ignore);
