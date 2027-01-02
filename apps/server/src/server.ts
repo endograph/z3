@@ -8,6 +8,7 @@ import * as DatabaseStorage from "./persistence/DatabaseStorage.ts";
 import * as StorageCleanup from "./storageCleanup.ts";
 import * as PullRequestSyncReactor from "./orchestration-v2/PullRequestSyncReactor.ts";
 import * as AgentPullRequestEnds from "./orchestration-v2/AgentPullRequestEnds.ts";
+import * as FollowTurns from "./orchestration-v2/FollowTurns.ts";
 import * as PullRequestWatchReactor from "./orchestration-v2/PullRequestWatchReactor.ts";
 import * as CaptainReplyReactor from "./orchestration-v2/CaptainReplyReactor.ts";
 import * as DelegatedTaskQuestionReactor from "./orchestration-v2/DelegatedTaskQuestionReactor.ts";
@@ -130,7 +131,7 @@ import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
 import * as HandoffGit from "./peer/handoff/HandoffGit.ts";
 import * as HandoffImport from "./peer/handoff/HandoffImport.ts";
 import * as ThreadHandoff from "./peer/handoff/ThreadHandoff.ts";
-import * as PeerLinks from "./peer/PeerLinks.ts";
+import * as LinkedFollows from "./peer/LinkedFollows.ts";
 import * as PeerMcpClient from "./peer/PeerMcpClient.ts";
 import * as PeerThreadRelay from "./peer/PeerThreadRelay.ts";
 import * as McpSessionRegistry from "./mcp/McpSessionRegistry.ts";
@@ -1144,6 +1145,12 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.effectDiscard(
     RemoteDelegation.RemoteDelegation.pipe(Effect.flatMap((remote) => remote.start())),
   ),
+  // Reads the followed threads of linked environments, and starts the turns follows call for.
+  Layer.effectDiscard(LinkedFollows.LinkedFollows.pipe(Effect.flatMap((linked) => linked.start))),
+  Layer.effectDiscard(FollowTurns.FollowTurns.pipe(Effect.flatMap((turns) => turns.start))).pipe(
+    Layer.provide(FollowTurns.layer),
+    Layer.provide(ProjectionStoreV2.layer),
+  ),
   // Settles takeovers between captains here and threads in linked environments.
   Layer.effectDiscard(CaptainClaims.CaptainClaims.pipe(Effect.flatMap((claims) => claims.start()))),
   // Runs moves that waited for a turn to end, and settles any a restart cut short.
@@ -1191,6 +1198,7 @@ const layerMakeRoutes = Layer.mergeAll(
       PeerForwarding.layer,
       PeerThreadRelay.layer,
       PeerClientPairing.layer,
+      LinkedFollows.layer,
     ).pipe(Layer.provideMerge(PeerMcpClient.layer), Layer.provideMerge(MemberLinks.layerPeerLinks)),
   ),
   // Grouped because `.pipe` is only typed up to 20 steps.

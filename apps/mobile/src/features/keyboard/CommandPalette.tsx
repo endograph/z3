@@ -1,10 +1,11 @@
-import { useNavigation } from "@react-navigation/native";
 import { watchLabel } from "@t3tools/client-runtime/state/thread-watches";
+import { useCanFollow } from "../../state/threadFollows";
 import { threadWatches } from "../../state/threadWatches";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { uuidv4 } from "../../lib/uuid";
+import { useNavigation } from "@react-navigation/native";
 import {
   filterSearchableThreads,
   leadFor,
@@ -333,6 +334,7 @@ export function CommandPalette(props: {
     serverConfigs.get(triageEnvironmentId)?.environment.capabilities.triage === true;
   const canShareWithGuest = useCanShareWithGuest(activeThreadRef?.environmentId ?? null);
   const canMoveThreads = useCanMoveThreads(activeThreadRef?.environmentId ?? null);
+  const canFollow = useCanFollow(activeThreadRef);
   const watching = useAtomValue(threadWatches.watching(activeThreadRef));
   const canMoveWorkspace = useCanMoveThreadWorkspace(activeThreadRef?.environmentId ?? null);
   const contentMatchByKey = useMemo(
@@ -500,6 +502,14 @@ export function CommandPalette(props: {
       });
     }
     if (activeThreadRef) {
+      if (canFollow)
+        actions.push({
+          key: "threadFollows",
+          kind: "action",
+          title: gt`Followed threads`,
+          searchTerms: ["follow", "unfollow", "budget"],
+          run: () => navigation.navigate("ThreadFollows", activeThreadRef),
+        });
       if (watching !== null)
         actions.push({
           key: "threadWatch",
@@ -636,6 +646,7 @@ export function CommandPalette(props: {
     activeThread,
     activeThreadRef,
     watching,
+    canFollow,
     boringSidebarEnabled,
     savePreferences,
     environments.length,

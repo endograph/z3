@@ -1,5 +1,10 @@
+import {
+  followedThreadLabel,
+  type FollowedThreadLine,
+} from "@t3tools/client-runtime/state/follows";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
+import { watchingLabel, threadByline } from "@t3tools/client-runtime/state/thread-watches";
 import {
   readCanOperateThread,
   useOtherPersonsThread,
@@ -45,6 +50,7 @@ import type { ContextMenuSource } from "@t3tools/contracts/ipc";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import {
   EyeIcon,
+  Link2Icon,
   AlarmClockIcon,
   AlarmClockOffIcon,
   ArrowRightLeftIcon,
@@ -92,6 +98,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import {
   captainRequestThreadsAtom,
   environmentThreadShells,
+  followedThreadLines,
   threadEnvironment,
 } from "../../state/threads";
 import {
@@ -105,11 +112,7 @@ import {
 } from "@t3tools/client-runtime/state/captain";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import * as Atom from "effect/reactivity/Atom";
-import {
-  readEnvironmentScope,
-  useEnvironmentScope,
-  useEnvironmentScopeDenied,
-} from "../../state/session";
+import { useEnvironmentScope, useEnvironmentScopeDenied } from "../../state/session";
 import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
 import { parseTimestampDate } from "../../timestampFormat";
 import type { SidebarThreadSummary } from "../../types";
@@ -1123,6 +1126,37 @@ const CAPTAIN_CARD_LAYOUT: SidebarRowLayout = {
   keepLines: ["bottom"],
 };
 
+export function FollowedThreadLines({
+  lines,
+  open,
+}: {
+  lines: readonly FollowedThreadLine[];
+  open: (ref: ScopedThreadRef) => void;
+}) {
+  const gt = useGT();
+  return (
+    <div role="group" aria-label={gt`Followed threads`}>
+      {lines.map((line) => {
+        const target = line.thread;
+        return (
+          <button
+            key={line.key}
+            type="button"
+            disabled={!target}
+            className="flex h-6 w-full items-center gap-1.5 rounded-md ps-7 pe-2 text-start text-xs text-muted-foreground enabled:hover:bg-accent enabled:hover:text-foreground disabled:opacity-60"
+            onClick={() => target && open(scopeThreadRef(target.environmentId, target.id))}
+          >
+            <Link2Icon className="size-3.5 shrink-0" aria-hidden />
+            <span dir="auto" className="truncate">
+              {followedThreadLabel(line, gt`Untitled thread`)}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowProps) {
   const gt = useGT();
   const messages = useMessages();
@@ -1154,6 +1188,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const layout = isCaptainCard ? CAPTAIN_CARD_LAYOUT : props.layout;
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
   const watching = useAtomValue(threadWatches.indicator(threadRef)) !== null;
+  const links = useAtomValue(followedThreadLines(props.preview ? null : threadRef));
+  const linkedRows = links.length ? (
+    <FollowedThreadLines lines={links} open={onThreadActivate} />
+  ) : null;
   const threadKey = scopedThreadKey(threadRef);
   const canOperateThread = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
   const canTriageThread = !useEnvironmentScopeDenied(
@@ -2007,7 +2045,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const sitsRight = (token: SidebarRowToken) => {
     const line =
       (["top", "middle", "bottom"] as const)
-        .map((name) => layout[name])
+        .map((name) => props.layout[name])
         .find((tokens) => tokens.includes(token)) ?? [];
     const before = line.slice(0, line.indexOf(token));
     return (
@@ -2142,7 +2180,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         {...(fileDropHandlers ?? {})}
         className={cn(
           "list-none",
-          !outline && skipOffscreenClassName,
+          !outline && !linkedRows && skipOffscreenClassName,
           sortable?.isDragging && "relative z-20",
           props.followsGroupDrag && "z-20 bg-sidebar",
           // A dragged row sits at the depth the drop gives it.
@@ -2291,7 +2329,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               >
                 <span
                   className={cn(
-                    "inline-flex justify-end tabular-nums text-secondary-label transition-opacity",
+                    "inline-flex items-center justify-end gap-1.5 tabular-nums text-secondary-label transition-opacity",
                     hoverControlRenders && "group-any-hover/sidebar-row:opacity-0",
                     // Snooze and Settle are wider than the time, so they take its place instead of
                     // covering the title. Hidden, it must not take their clicks.
@@ -2425,6 +2463,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           {multiline ? captainLineNode : null}
           {multiline ? metaLine : null}
         </ThreadHoverCardTrigger>
+        {linkedRows}
       </li>
     );
   }
@@ -2443,7 +2482,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         sortable?.isDragging && "relative z-20",
         props.dragInGroup && "ps-5",
       )}
-      style={{ ...sortableRootProps.style, containIntrinsicSize: `auto ${cardHeight}` }}
+      style={{
+        ...sortableRootProps.style,
+        containIntrinsicSize: linkedRows
+          ? `auto calc(${cardHeight} + ${links.length * 1.5}rem)`
+          : `auto ${cardHeight}`,
+      }}
     >
       {isCaptainCard ? (
         // The threads it runs, tucked under its card: more is in here, and it opens from here.
@@ -2537,7 +2581,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                           // put it.
                           snoozeMenuOpen && "absolute right-0 opacity-0",
                         ),
-                    "flex items-center self-center justify-self-end tabular-nums text-secondary-label",
+                    "flex items-center gap-1.5 self-center justify-self-end tabular-nums text-secondary-label",
                   )}
                 >
                   {statusInSlot && watching ? <WatchIndicator /> : null}
@@ -2634,6 +2678,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           {metaLine}
         </div>
       </ThreadHoverCardTrigger>
+      {linkedRows}
     </li>
   );
 });

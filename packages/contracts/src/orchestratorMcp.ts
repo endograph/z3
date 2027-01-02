@@ -620,6 +620,8 @@ export const OrchestratorMcpThreadDetail = Schema.Struct({
   movedTo: OrchestratorMcpThreadMovedTo,
   /** The linked environment's thread that delegated this one; absent otherwise. */
   delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
+  /** Whose thread it is, for a linked environment that reads one in a commons. */
+  person: Schema.optional(Schema.String),
   runCount: NonNegativeInt,
   itemCount: NonNegativeInt,
   pendingRequestCount: NonNegativeInt,
@@ -679,6 +681,8 @@ export const OrchestratorMcpThreadTimelineItem = Schema.Struct({
   commandOutput: Schema.optional(Schema.String),
   textTruncated: Schema.Boolean,
   nextTextOffset: Schema.optional(Schema.NullOr(NonNegativeInt)),
+  /** A reply of a turn a follow started, for a linked environment: it starts no turn there. */
+  startedByFollow: Schema.optional(Schema.Literal(true)),
   updatedAt: IsoDateTime,
 });
 export type OrchestratorMcpThreadTimelineItem = typeof OrchestratorMcpThreadTimelineItem.Type;
