@@ -12,6 +12,7 @@ import { useThreadHtmlPreviewTheme } from "../../hooks/useHtmlRenderTheme";
 import { getDocumentActivity, subscribeDocumentActivity } from "../../lib/documentActivity";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 import { useUiStateStore } from "../../uiStateStore";
+import { environmentShell } from "../../state/shell";
 import { environmentThreadShells, threadEnvironment } from "../../state/threads";
 import { threadWatches } from "~/state/threadWatches";
 import { threadOpens } from "~/state/threadOpens";
@@ -60,6 +61,7 @@ function makeTrackers(view: Window) {
     threadShellAtom: (ref) => wakeAwareVisitShell(threadKey(ref)),
     sessionGenerationAtom: environmentCatalog.sessionGenerationAtom,
     visit: threadEnvironment.visit,
+    markSeenOffline: environmentShell.markSeenOffline,
     markLocalVisit: (ref, visitedAt) =>
       useUiStateStore.getState().markThreadVisited(scopedThreadKey(ref), visitedAt),
     viewingAtom,

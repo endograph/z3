@@ -190,6 +190,7 @@ const makeHarness = Effect.fn("TestThreadCommands.makeHarness")(function* (optio
     );
   const shells = EnvironmentShells.EnvironmentShells.of({
     changes: shellChanges,
+    markSeenOffline: () => Effect.void,
   });
   const runtime = Atom.runtime(
     ThreadCommandQueue.layer.pipe(

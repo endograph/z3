@@ -29,6 +29,7 @@
     "commons-address": "A commons gets a public address below onz3.app with --public-url auto, approved by email in a browser. Each has its own Cloudflare Tunnel, made by a Worker of ours. See infra/relay/commons-addresses.md.",
     "own-sign-in": "Email sign-in to a commons, or to a thread of a personal environment, goes through one OpenID Connect service: Z3's, or one the owner names. The owner decides whether it is the only way in, with one fixed end for each sign-in, or one beside links and keys. t3 commons-sign-in changes either and corrects emails.",
     "copy-links": "Copy a link to a thread or environment that opens it for people who already have access and lets nobody in. Opens in the apps, on the web and through the launcher page on the link host, also after signing in.",
+    "seen-offline": "Leaving a thread whose machine is offline clears its unread or failed mark on this device. The machine's own state replaces it on reconnect.",
     "explore": "The Explore page for environments, people and projects.",
     "outside-reader": "The owner can authorize an outside app to list, search and read threads as itself, then disconnect it under People.",
     "outside-comments": "Claude in Slack can leave comments in a commons's threads, if the owner allowed it. They start nothing; the agent reads them with its person's next message.",

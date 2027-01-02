@@ -49,6 +49,11 @@ interface VisitedShell {
   readonly wokeAt?: string | null | undefined;
 }
 
+export interface SeenOfflineInput {
+  readonly ref: ScopedThreadRef;
+  readonly visitedAt: string;
+}
+
 export interface ThreadVisitTrackerOptions {
   readonly threadOpens: ThreadOpenLedger;
   readonly threadShellAtom: (ref: ScopedThreadRef) => Atom.Atom<VisitedShell | null>;
@@ -63,6 +68,11 @@ export interface ThreadVisitTrackerOptions {
    * that keeps its own watermark for them records the visit here instead.
    */
   readonly markLocalVisit?: (ref: ScopedThreadRef, visitedAt: string) => void;
+  /**
+   * The user left the thread before the server took their last visit. Only then: while the thread
+   * is open, a visit shown here would keep the real one from being sent after a reconnect.
+   */
+  readonly markSeenOffline?: AtomCommand<SeenOfflineInput, unknown, unknown>;
   /**
    * Whether the user can see the thread right now. While false, nothing is
    * recorded; the open and the watermark catch up when it turns true.
@@ -87,6 +97,7 @@ interface ThreadVisitTrackerHooks {
     onCancelled?: () => void,
   ) => void;
   readonly markLocalVisit?: ((ref: ScopedThreadRef, visitedAt: string) => void) | undefined;
+  readonly markSeenOffline?: ((ref: ScopedThreadRef, visitedAt: string) => void) | undefined;
 }
 
 /**
@@ -341,6 +352,12 @@ function startThreadVisitTracker(hooks: ThreadVisitTrackerHooks) {
     stop: () => {
       active = false;
       clearTimer();
+      if (
+        lastDispatchedUpdatedAt !== null &&
+        !(Date.parse(lastAcceptedUpdatedAt ?? "") >= Date.parse(lastDispatchedUpdatedAt))
+      ) {
+        hooks.markSeenOffline?.(ref, lastDispatchedUpdatedAt);
+      }
       if (openClaimed) hooks.threadOpens.release(ref.environmentId, ref.threadId);
     },
   };
@@ -379,6 +396,15 @@ export function createThreadVisitTracker(options: ThreadVisitTrackerOptions) {
           );
         },
         markLocalVisit: options.markLocalVisit,
+        markSeenOffline: (ref, visitedAt) => {
+          if (options.markSeenOffline === undefined) return;
+          void runAtomCommand(
+            registry,
+            options.markSeenOffline,
+            { ref, visitedAt },
+            { reportFailure: false },
+          );
+        },
       });
       get.addFinalizer(tracker.stop);
       // `subscribe`, not `get`: a rebuild would reset the open and throttle

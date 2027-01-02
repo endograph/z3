@@ -1,5 +1,6 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ServerConfig } from "@t3tools/contracts/server";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
@@ -10,6 +11,8 @@ import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connectio
 import * as EnvironmentShells from "./environmentShells.ts";
 import { EMPTY_SHELL_STATE, type EnvironmentShellState } from "./environmentShells.ts";
 import { groupUpdates } from "./groupedUpdates.ts";
+import { createRuntimeCommand } from "./runtime.ts";
+import type { SeenOfflineInput } from "./threadVisits.ts";
 
 export interface EnvironmentShellSummary {
   readonly hasSnapshot: boolean;
@@ -262,6 +265,14 @@ export function createEnvironmentShellAtoms<R, E>(
     ),
     statusAtom,
     hasSnapshotAtom,
+    /** Shows a thread as seen on this device when its server could not take the visit. */
+    markSeenOffline: createRuntimeCommand(runtime, {
+      label: "environment-shell:mark-seen-offline",
+      execute: ({ ref, visitedAt }: SeenOfflineInput) =>
+        EnvironmentShells.EnvironmentShells.use((shells) =>
+          shells.markSeenOffline(ref, DateTime.makeUnsafe(visitedAt)),
+        ),
+    }),
   };
 }
 

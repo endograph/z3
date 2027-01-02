@@ -1,7 +1,10 @@
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
+import type {
+  ExecutionEnvironmentDescriptor,
+  ScopedThreadRef,
+} from "@t3tools/contracts/environment";
 import {
   ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2ShellSnapshot,
@@ -267,6 +270,28 @@ type EarlyShellLoad =
   | ActiveEarlyShellLoad
   | { readonly prepared: PreparedConnection; readonly fiber: null };
 
+interface SeenThread {
+  readonly threadId: ThreadId;
+  readonly visitedAt: DateTime.Utc;
+}
+
+function withSeenThread(
+  snapshot: OrchestrationV2ShellSnapshot,
+  { threadId, visitedAt }: SeenThread,
+): OrchestrationV2ShellSnapshot {
+  const index = snapshot.threads.findIndex((thread) => thread.id === threadId);
+  const thread = snapshot.threads[index];
+  // Undefined: the server does not track visits.
+  if (thread === undefined || thread.lastVisitedAt === undefined) return snapshot;
+  if (thread.lastVisitedAt !== null && !DateTime.isLessThan(thread.lastVisitedAt, visitedAt)) {
+    return snapshot;
+  }
+  return {
+    ...snapshot,
+    threads: snapshot.threads.with(index, { ...thread, lastVisitedAt: visitedAt }),
+  };
+}
+
 interface LiveShell {
   readonly snapshot: OrchestrationV2ShellSnapshot;
   // Read together with the rows, so a save never pairs them with another snapshot's origin.
@@ -275,6 +300,7 @@ interface LiveShell {
 
 export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")(function* (
   removedAt = EMPTY_REMOVALS,
+  seenThreads?: Queue.Dequeue<SeenThread>,
 ) {
   const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
   const cache = yield* Persistence.EnvironmentCacheStore;
@@ -335,6 +361,8 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
   // would lose what these rows leave out.
   let partialRowEvents: Array<ShellStreamEvent> | undefined =
     Option.isSome(cached) && cached.value.loadFull !== undefined ? [] : undefined;
+  // Visits that the offline server could not take, for the full rows to get them too.
+  let seenOffline: ReadonlyArray<SeenThread> = [];
   // Rows still waiting for their deferred pull request links, which must not be saved:
   // the cache would keep them without links until the next server refresh.
   let pendingLinkRows: ReadonlySet<OrchestrationV2ThreadShell> = new Set();
@@ -945,7 +973,11 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
       const shown = current.snapshot.value;
       const full = applyShellStreamEvents(stored.value, partialRowEvents);
       const { threads } = reuseUnchangedThreadShells(shown, full, { keepPendingLinks: false });
-      const snapshot = { ...shown, threads, archivedThreads: full.archivedThreads };
+      const snapshot = seenOffline.reduce(withSeenThread, {
+        ...shown,
+        threads,
+        archivedThreads: full.archivedThreads,
+      });
       const live = yield* Ref.get(latestLive);
       if (Option.isSome(live)) {
         yield* Ref.set(latestLive, Option.some({ snapshot, origin: live.value.origin }));
@@ -977,6 +1009,38 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
         Effect.forkIn(stateScope),
       );
     }
+  }
+
+  // The server's own rows replace this one when it is back, so nothing has to be reconciled.
+  const markSeenOffline = Effect.fnUntraced(
+    function* (seen: SeenThread) {
+      const current = yield* SubscriptionRef.get(state);
+      if (current.status === "live" || Option.isNone(current.snapshot)) return;
+      const shown = current.snapshot.value;
+      const snapshot = withSeenThread(shown, seen);
+      if (snapshot === shown) return;
+      if (partialRowEvents !== undefined) seenOffline = [...seenOffline, seen];
+      const waiting = shown.threads.find(
+        (thread) => thread.id === seen.threadId && pendingLinkRows.has(thread),
+      );
+      if (waiting !== undefined) {
+        pendingLinkRows = new Set(
+          snapshot.threads.filter(
+            (thread) => pendingLinkRows.has(thread) || thread.id === seen.threadId,
+          ),
+        );
+      }
+      yield* Ref.set(latestLive, Option.some({ snapshot, origin: yield* Ref.get(origin) }));
+      yield* SubscriptionRef.set(state, { ...current, snapshot: Option.some(snapshot) });
+      yield* Queue.offer(persistence, snapshot);
+    },
+    (effect) => snapshotWriteLock.withPermit(effect),
+  );
+  if (seenThreads !== undefined) {
+    yield* Stream.fromQueue(seenThreads).pipe(
+      Stream.runForEach(markSeenOffline),
+      Effect.forkScoped,
+    );
   }
 
   const applyHttpSnapshot = Effect.fnUntraced(function* (
@@ -1486,6 +1550,11 @@ export class EnvironmentShells extends Context.Service<
   {
     /** The environment's shell state, then each change, for as long as the stream runs. */
     readonly changes: (environmentId: EnvironmentId) => Stream.Stream<EnvironmentShellState>;
+    /** Shows the thread as seen on this device, unless the environment's shell is live. */
+    readonly markSeenOffline: (
+      ref: ScopedThreadRef,
+      visitedAt: DateTime.Utc,
+    ) => Effect.Effect<void>;
   }
 >()("@t3tools/client-runtime/state/environmentShells") {}
 
@@ -1496,9 +1565,10 @@ const make = Effect.gen(function* () {
   const states = yield* RcMap.make({
     lookup: Effect.fn("EnvironmentShells.sync")(function* (environmentId: EnvironmentId) {
       const state = yield* SubscriptionRef.make(EMPTY_SHELL_STATE);
+      const seenThreads = yield* Queue.unbounded<SeenThread>();
       const sync = Effect.gen(function* () {
         let held = yield* SubscriptionRef.get(state);
-        const shell = yield* makeEnvironmentShellState(held.removedAt);
+        const shell = yield* makeEnvironmentShellState(held.removedAt, seenThreads);
         yield* SubscriptionRef.changes(shell).pipe(
           Stream.runForEach((next) => {
             // A resume can deliver tag changes and removals before its completion marker.
@@ -1522,13 +1592,22 @@ const make = Effect.gen(function* () {
       yield* followStreamInEnvironment(environmentId, Stream.fromEffect(sync), {
         onRemoved: Stream.fromEffect(SubscriptionRef.set(state, EMPTY_SHELL_STATE)),
       }).pipe(Stream.runDrain, Effect.forkScoped);
-      return state;
+      return { state, seenThreads };
     }),
     idleTimeToLive: IDLE_TIME_TO_LIVE,
   });
   return EnvironmentShells.of({
     changes: (environmentId) =>
-      Stream.unwrap(Effect.map(RcMap.get(states, environmentId), SubscriptionRef.changes)),
+      Stream.unwrap(
+        Effect.map(RcMap.get(states, environmentId), ({ state }) => SubscriptionRef.changes(state)),
+      ),
+    markSeenOffline: Effect.fn("EnvironmentShells.markSeenOffline")(function* (
+      { environmentId, threadId },
+      visitedAt,
+    ) {
+      const { seenThreads } = yield* RcMap.get(states, environmentId);
+      yield* Queue.offer(seenThreads, { threadId, visitedAt });
+    }, Effect.scoped),
   });
 });
 

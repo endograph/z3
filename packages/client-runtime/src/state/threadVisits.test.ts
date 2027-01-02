@@ -61,6 +61,7 @@ function setup(threadName: string, initial: Omit<Shell, "environmentId" | "id"> 
   // Visits the server accepted; offline ones fail without reaching it.
   const visits: Array<VisitThreadInput> = [];
   const localVisits: Array<string> = [];
+  const seenOffline: Array<string> = [];
   let online = true;
   let pendingResult: Effect.Effect<void, string> | undefined;
   const attempts: Array<VisitThreadInput> = [];
@@ -85,6 +86,10 @@ function setup(threadName: string, initial: Omit<Shell, "environmentId" | "id"> 
         }),
     },
     markLocalVisit: (_ref, visitedAt) => localVisits.push(visitedAt),
+    markSeenOffline: {
+      label: "test-seen-offline",
+      run: (_registry, { visitedAt }) => Effect.sync(() => seenOffline.push(visitedAt)),
+    },
     viewingAtom,
   });
   const registry = AtomRegistry.make();
@@ -93,6 +98,7 @@ function setup(threadName: string, initial: Omit<Shell, "environmentId" | "id"> 
     threadOpens,
     visits,
     localVisits,
+    seenOffline,
     attempts,
     deferNextVisit: () => {
       const deferred = Deferred.makeUnsafe<void, string>();
@@ -244,6 +250,105 @@ it("retries rejected opens only once per connection generation", async () => {
 });
 
 const encodeShellStreamItem = Schema.encodeSync(Schema.toCodecJson(OrchestrationV2ShellStreamItem));
+
+it("marks a thread seen offline when it is left before the server took the visit", async () => {
+  using t = setup("thread-seen-offline", {
+    updatedAt: at(10),
+    lastVisitedAt: at(0),
+    latestRun: { completedAt: at(10) },
+  });
+  const leaveOnline = t.mount();
+  await vi.advanceTimersByTimeAsync(0);
+  leaveOnline();
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(t.seenOffline).toEqual([]);
+
+  t.setOnline(false);
+  const leaveOffline = t.mount();
+  await vi.advanceTimersByTimeAsync(0);
+  // Not while it is open, or the visit would not be sent after a reconnect.
+  expect(t.seenOffline).toEqual([]);
+  leaveOffline();
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(t.seenOffline).toEqual([at(10)]);
+});
+
+effectIt.effect("keeps a thread seen offline until its server is back", () => {
+  const box = Story.Host.define("env-seen-offline", {
+    label: "Away Box",
+    httpBaseUrl: "https://env-seen-offline.example.test",
+  });
+  const threadId = ThreadId.make("thread-seen-offline");
+  const ref = { environmentId: box.environmentId, threadId };
+  const seenAt = DateTime.makeUnsafe(at(20));
+  const snapshot = {
+    ...v2ShellSnapshot,
+    snapshotSequence: 1,
+    threads: [
+      {
+        ...v2ThreadShell,
+        id: threadId,
+        updatedAt: seenAt,
+        lastVisitedAt: DateTime.makeUnsafe(at(0)),
+      },
+    ],
+  };
+  return Story.make({ name: "thread-seen-offline", hosts: [box] })(
+    Story.Client.registerBearer(box),
+    Story.Client.awaitConnected(box, { minGeneration: 1 }),
+    Story.do("see the thread while the host is away, then reconnect", (state) =>
+      Effect.gen(function* () {
+        const shellStream = yield* recordRpcStream(
+          state.host(box),
+          ORCHESTRATION_V2_WS_METHODS.subscribeShell,
+          { encode: encodeShellStreamItem },
+        );
+        const shells = Context.get(state.runtimeContext(), EnvironmentShells.EnvironmentShells);
+        const lastVisitOnce = (
+          accepts: (state: EnvironmentShells.EnvironmentShellState) => boolean,
+        ) =>
+          shells.changes(box.environmentId).pipe(
+            Stream.filter(accepts),
+            Stream.runHead,
+            Effect.map(
+              (current) =>
+                Option.getOrThrow(Option.getOrThrow(current).snapshot).threads[0]?.lastVisitedAt,
+            ),
+          );
+        yield* shells.changes(box.environmentId).pipe(Stream.runDrain, Effect.forkScoped);
+        (yield* shellStream.take()).send({ kind: "snapshot", snapshot }, { kind: "synchronized" });
+        yield* lastVisitOnce((current) => current.status === "live");
+
+        // The server decides while it is there.
+        yield* shells.markSeenOffline(ref, seenAt);
+        yield* TestClock.adjust("1 second");
+        expect(yield* lastVisitOnce((current) => current.status === "live")).toEqual(
+          DateTime.makeUnsafe(at(0)),
+        );
+
+        state.host(box).endpointBehavior().failSocketOpen = true;
+        state.host(box).dropSockets({ code: 1006 });
+        yield* lastVisitOnce((current) => current.status !== "live");
+        yield* shells.markSeenOffline(ref, seenAt);
+        yield* TestClock.adjust("30 seconds");
+        expect(yield* lastVisitOnce(() => true)).toEqual(seenAt);
+        const stored = state.storage.shellCache.get(box.environmentId);
+        expect(stored?.threads[0]?.lastVisitedAt).toEqual(seenAt);
+
+        state.host(box).endpointBehavior().failSocketOpen = false;
+        yield* TestClock.adjust("2 minutes");
+        const back = { ...snapshot, snapshotSequence: 2 };
+        (yield* shellStream.take()).send(
+          { kind: "snapshot", snapshot: back },
+          { kind: "synchronized" },
+        );
+        expect(yield* lastVisitOnce((current) => current.status === "live")).toEqual(
+          DateTime.makeUnsafe(at(0)),
+        );
+      }),
+    ),
+  );
+});
 
 effectIt.effect(
   "tracks a thread as a service through real runtime, respecting viewing gate and session retry",

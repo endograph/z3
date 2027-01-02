@@ -214,6 +214,7 @@ import {
   threadEnvironment,
 } from "../../state/threads";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { environmentShell } from "../../state/shell";
 import { threadStreamHaptics } from "./threadStreamHaptics";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { orchestrationEnvironment } from "../../state/orchestration";
@@ -498,6 +499,7 @@ function createScreenVisitTracker(screen: {
     threadShellAtom: (ref) => wakeAwareVisitShell(threadKey(ref)),
     sessionGenerationAtom: environmentCatalog.sessionGenerationAtom,
     visit: threadEnvironment.visit,
+    markSeenOffline: environmentShell.markSeenOffline,
     viewingAtom: Atom.make((get) => {
       const isViewed = () => screen.isFocused() && isAppActive();
       const update = () => get.setSelf(isViewed());
