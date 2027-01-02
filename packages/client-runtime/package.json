@@ -303,6 +303,7 @@
     "./state/thread-sharing": "./src/state/threadSharing.ts",
     "./state/copy-links": "./src/state/copyLinks.ts",
     "./state/member-links": "./src/state/memberLinks.ts",
+    "./state/model-upgrades": "./src/state/modelUpgrades.ts",
     "./state/thread-watches": "./src/state/threadWatches.ts",
     "./state/triage-target": "./src/state/triageTarget.ts",
     "./state/turn-item-presentation": "./src/state/turnItemPresentation.ts",

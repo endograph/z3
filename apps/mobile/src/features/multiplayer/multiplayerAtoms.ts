@@ -120,6 +120,7 @@ export function createMobileMultiplayer<E>(threadStateAtom: ThreadStateAtom<E>) 
     accessAtom: whereSupported(server.accessAtom),
     invitedThreadsAtom,
     watchSync: server.watchSync,
+    modelUpgradesAtom: whereSupported(server.modelUpgradesAtom),
     run: server.run,
   };
 }

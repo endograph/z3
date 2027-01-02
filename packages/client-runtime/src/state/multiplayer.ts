@@ -7,6 +7,7 @@ import {
   type Member,
   type MemberId,
   type MemberThread,
+  type ModelUpgradeAnswer,
   MultiplayerEvent,
   type MultiplayerPeople,
   type ThreadWatchAction,
@@ -47,6 +48,7 @@ export function applyMultiplayerEvent(
         threads: new Map(event.threads.map((thread) => [thread.threadId, thread])),
       };
     case "watch":
+    case "modelUpgrades":
     case "access":
     case "invited":
       return state;
@@ -164,6 +166,16 @@ export function applyWatchEvent(
   return { memberId: previous.memberId, seen };
 }
 
+/** Null for a server that keeps no answers about new models. */
+const modelUpgradesOf = (
+  previous: ReadonlyArray<ModelUpgradeAnswer> | null,
+  event: MultiplayerEvent,
+): ReadonlyArray<ModelUpgradeAnswer> | null => {
+  if (isUnknownUnionMember(event)) return previous;
+  if (event.type === "snapshot") return event.modelUpgrades ?? null;
+  return event.type === "modelUpgrades" ? event.answers : previous;
+};
+
 /**
  * Asks only servers that say they can share. Until one says what it can do, what this device
  * remembers of it counts.
@@ -193,12 +205,14 @@ export function createMultiplayerAtoms<R, ER>(
           (): {
             state: MultiplayerState | null;
             watches: MemberWatches | null;
+            modelUpgrades: ReadonlyArray<ModelUpgradeAnswer> | null;
             access: ThreadAccess | null;
             invited: ReadonlyArray<ThreadId> | null;
-          } => ({ state: null, watches: null, access: null, invited: null }),
+          } => ({ state: null, watches: null, modelUpgrades: null, access: null, invited: null }),
           (previous, event) => ({
             state: applyMultiplayerEvent(previous.state, event),
             watches: applyWatchEvent(previous.watches, event),
+            modelUpgrades: modelUpgradesOf(previous.modelUpgrades, event),
             access: eventOf(event, "access") ?? previous.access,
             invited: eventOf(event, "invited")?.threadIds ?? previous.invited,
           }),
@@ -266,6 +280,13 @@ export function createMultiplayerAtoms<R, ER>(
      * so that an invitation that ended is not taken for an environment of their own.
      */
     invitedThreadsAtom,
+    /** Undefined while loading, and null where the server keeps none. */
+    modelUpgradesAtom: Atom.family((environmentId: EnvironmentId) =>
+      Atom.make((get) => {
+        const live = get(liveAtom(environmentId));
+        return live?.state ? live.modelUpgrades : undefined;
+      }),
+    ),
     run,
     watchSync: {
       watchesAtom: Atom.family((environmentId: EnvironmentId) =>
