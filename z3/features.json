@@ -13,6 +13,7 @@
     "member-links": "Link a personal computer to a commons and let a trusted link enroll other devices for the same member.",
     "agent-launcher": "Let the owner of a commons run agents and terminals through a custom launcher.",
     "member-accounts": "In a commons, each person's coding agent sign-ins and usage are their own.",
-    "watch-threads": "Watch threads privately with read positions synced across devices."
+    "watch-threads": "Watch threads privately with read positions synced across devices.",
+    "follow-threads": "Bring updates from another thread into a conversation, locally or across a link. Joining threads sets up passive follows in both directions."
   }
 }

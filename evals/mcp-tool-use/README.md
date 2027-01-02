@@ -94,3 +94,5 @@ gzip -dc "mcp-tool-use/templates/$harness.json.gz" | less
 
 Inspect the trimmed output for user data before committing. Compare full runs with the old
 and new templates.
+
+See [Z3 tool use](./z3.md) for the additional cases and how to run them.

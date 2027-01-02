@@ -48,6 +48,7 @@
     "./model": "./src/model.ts",
     "./modelSelection": "./src/modelSelection.ts",
     "./multiplayer": "./src/multiplayer.ts",
+    "./threadFollows": "./src/threadFollows.ts",
     "./orchestrationDispatch": "./src/orchestrationDispatch.ts",
     "./orchestrationProject": "./src/orchestrationProject.ts",
     "./orchestrationV2": "./src/orchestrationV2.ts",

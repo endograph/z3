@@ -38,6 +38,7 @@ export type ThreadActionMenuId =
   | "share-guest"
   | "watch"
   | "unwatch"
+  | "follow"
   | "move-workspace"
   | "continue-elsewhere"
   | "copy"
@@ -158,6 +159,8 @@ export interface ThreadActionMenuState {
   };
   readonly snoozePresets: ReadonlyArray<SnoozePreset>;
   readonly watching?: boolean | null;
+  /** Threads of this environment can follow each other. */
+  readonly canFollow?: boolean;
   /** Someone else's thread: it can be read, copied and followed, and only its person changes it. */
   readonly isSomeoneElses?: boolean;
   /** Guest links need their own grant, so the caller checks it instead of `canOperate`. */
@@ -617,6 +620,9 @@ export function buildSidebarThreadMenuItems(
         handOff,
       ),
       ...watchAction(state.watching, resolve),
+      ...(state.canFollow
+        ? [{ id: "follow" as const, label: resolve(msg("Follow a thread…")) }]
+        : []),
       { id: "copy-thread", label: resolve(msg("Copy link")) },
       {
         id: "copy",
@@ -662,6 +668,7 @@ const READER_ACTIONS: ReadonlySet<ThreadActionMenuId> = new Set([
   "new-thread-on-branch",
   "watch",
   "unwatch",
+  "follow",
   "copy-thread",
   "copy",
   "project-settings",
@@ -773,6 +780,9 @@ export function buildThreadActionMenuItems(
       ? [{ id: "mark-unread" as const, label: resolve(msg("Mark unread")), icon: "mail-open" }]
       : []),
     ...watchAction(state.watching, resolve),
+    ...(state.canFollow
+      ? [{ id: "follow" as const, label: resolve(msg("Follow a thread…")), icon: "link" }]
+      : []),
     ...(state.canShareWithGuest
       ? [{ id: "share-guest" as const, label: resolve(msg("Share with guest")), icon: "user-plus" }]
       : []),

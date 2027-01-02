@@ -26,6 +26,9 @@ import {
 } from "../../state/session";
 import { useNowAfter } from "../../lib/clock";
 import { useThreadListActions } from "../home/useThreadListActions";
+import { useNavigation } from "@react-navigation/native";
+import { useCanFollow } from "../../state/threadFollows";
+import { useThreadPersonMenu } from "../multiplayer/useThreadPersonMenu";
 import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
 import { useThreadListNow } from "./use-thread-list-now";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -199,6 +202,17 @@ export function ThreadHeader(props: {
       icon: watching ? "eye.slash" : "eye",
       onPress: () => appAtomRegistry.set(threadWatches.status(ref), watching ? "unwatch" : "watch"),
     });
+  const navigation = useNavigation();
+  const canFollow = useCanFollow(threadRef);
+  if (canFollow)
+    titleMenu.push({
+      id: "thread-follows",
+      title: gt`Followed threads`,
+      icon: "link",
+      onPress: () => navigation.navigate("ThreadFollows", ref),
+    });
+  const personMenu = useThreadPersonMenu(ref);
+  if (personMenu) titleMenu.push(personMenu);
   const menus = [
     threadMenu,
     terminalMenu && serversMenu

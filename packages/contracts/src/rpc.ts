@@ -273,6 +273,13 @@ import {
   MultiplayerError,
   MultiplayerEvent,
 } from "./multiplayer.ts";
+import {
+  ThreadFollowError,
+  ThreadFollowLimitsSetInput,
+  ThreadFollowSetInput,
+  ThreadFollowsEvent,
+  ThreadFollowsSubscribeInput,
+} from "./threadFollows.ts";
 import { PullRequestReviewGuideResult } from "./pullRequestReviewGuide.ts";
 import {
   PullRequestActionInput,
@@ -762,6 +769,9 @@ export const WS_METHODS = {
   guestShareList: "guestShare.list",
   multiplayerSubscribe: "multiplayer.subscribe",
   multiplayerRun: "multiplayer.run",
+  threadFollowsSubscribe: "threadFollows.subscribe",
+  threadFollowsSet: "threadFollows.set",
+  threadFollowsSetLimits: "threadFollows.setLimits",
   scheduledTasksListWebhookDeliveries: "scheduledTasks.listWebhookDeliveries",
   scheduledTasksGetWebhookDelivery: "scheduledTasks.getWebhookDelivery",
 
@@ -2821,6 +2831,23 @@ const WsMultiplayerRunRpc = Rpc.make(WS_METHODS.multiplayerRun, {
   error: Schema.Union([MultiplayerError, EnvironmentAuthorizationError]),
 });
 
+const WsThreadFollowsSubscribeRpc = Rpc.make(WS_METHODS.threadFollowsSubscribe, {
+  payload: ThreadFollowsSubscribeInput,
+  success: ThreadFollowsEvent,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsThreadFollowsSetRpc = Rpc.make(WS_METHODS.threadFollowsSet, {
+  payload: ThreadFollowSetInput,
+  error: Schema.Union([ThreadFollowError, EnvironmentAuthorizationError]),
+});
+
+const WsThreadFollowsSetLimitsRpc = Rpc.make(WS_METHODS.threadFollowsSetLimits, {
+  payload: ThreadFollowLimitsSetInput,
+  error: EnvironmentAuthorizationError,
+});
+
 const WsSecretsAnswerRequestRpc = Rpc.make(WS_METHODS.secretsAnswerRequest, {
   payload: SecretRequestAnswerInput,
   error: Schema.Union([SecretRequestError, EnvironmentAuthorizationError]),
@@ -2894,6 +2921,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsGuestShareListRpc,
   WsMultiplayerSubscribeRpc,
   WsMultiplayerRunRpc,
+  WsThreadFollowsSubscribeRpc,
+  WsThreadFollowsSetRpc,
+  WsThreadFollowsSetLimitsRpc,
   WsServerProbeRpc,
   WsServerGetConfigRpc,
   WsServerRefreshProvidersRpc,

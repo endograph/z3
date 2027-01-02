@@ -83,6 +83,7 @@ import {
   scheduledResponseContext,
   withInlineContext,
 } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
+import { Followed, withFollowed, withAcpPrompt } from "./followed.ts";
 import { AttachmentToolkit } from "../../apps/server/src/mcp/toolkits/attachment/tools.ts";
 import { DeviceToolkit } from "../../apps/server/src/mcp/toolkits/device/tools.ts";
 import { FeedbackToolkit } from "../../apps/server/src/mcp/toolkits/feedback/tools.ts";
@@ -97,6 +98,7 @@ import {
 import { scrubFeedback } from "@t3tools/shared/telemetryScrub";
 import { EnvironmentToolkit } from "../../apps/server/src/mcp/toolkits/environment/tools.ts";
 import { SVG_TEXT_STRETCH_WARNING } from "../../apps/server/src/htmlRender/headlessChrome.ts";
+import { FollowToolkit } from "../../apps/server/src/mcp/toolkits/follow/tools.ts";
 import { HtmlToolkit } from "../../apps/server/src/mcp/toolkits/html/tools.ts";
 import { IssuesToolkit } from "../../apps/server/src/mcp/toolkits/issues/tools.ts";
 import { MessageToolkit } from "../../apps/server/src/mcp/toolkits/message/tools.ts";
@@ -455,6 +457,10 @@ export const McpToolUseCase = Schema.Struct({
     precedingScheduledResponse: Schema.optional(Schema.String),
     /** true: `prompt` is a pull request wake on a thread snoozed with no end, so T3 adds its note. */
     snoozedWake: Schema.optional(Schema.Literal(true)),
+    /** News T3 puts ahead of `prompt`. With an empty `prompt`, a follow starts the turn. */
+    followed: Schema.optional(Followed),
+    /** The last message comes as an ACP agent gets it in a new session: in T3's `<user_request>`. */
+    acpPrompt: Schema.optional(Schema.Boolean),
     remoteQuestion: Schema.optional(
       Schema.Struct({
         taskId: Schema.String,
@@ -470,6 +476,8 @@ export const McpToolUseCase = Schema.Struct({
         Schema.Struct({
           role: Schema.Literals(["user", "assistant"]),
           text: Schema.optional(Schema.String),
+          /** News T3 put ahead of `text`. Without `text`, a follow started the turn. */
+          followed: Schema.optional(Followed),
           toolCalls: Schema.optional(Schema.Array(PriorToolCall)),
         }),
       ),
@@ -491,7 +499,10 @@ export const McpToolUseCase = Schema.Struct({
       Schema.Struct({ parentThreadId: Schema.String, digest: Schema.Array(Schema.String) }),
     ),
   }),
-  /** Empty to resume a top-level thread without side-chat context after its last tool result. */
+  /**
+   * Empty to resume a top-level thread without side-chat context after its last tool result, or for
+   * a turn that `setup.followed` starts.
+   */
   prompt: Schema.String,
   /** Records for the context chips `prompt` links, projected as T3 sends them. */
   promptContext: Schema.optional(Schema.Struct({ records: Schema.Array(ComposerContextRecord) })),
@@ -609,6 +620,7 @@ export const normalizeToolInput = (name: string, input: unknown) => {
 const t3SourceTools: ReadonlyArray<Tool.Any> = [
   OrchestratorToolkit,
   ThreadToolkit,
+  FollowToolkit,
   AttachmentToolkit,
   ProjectToolkit,
   EnvironmentToolkit,
@@ -1449,7 +1461,7 @@ export const buildMessages = (sample: Sample) => {
     if (last?.role !== role) messages.push({ role, content: blocks });
     else messages[messages.length - 1] = { role, content: [...last.content, ...blocks] };
   };
-  const { role, context, delegateRole, priorTurns = [] } = testCase.setup;
+  const { role, context, delegateRole, followed, priorTurns = [] } = testCase.setup;
   const sideChat = testCase.setup.sideChat;
   if (testCase.prompt === "" && (role !== "top" || sideChat !== undefined)) {
     throw new Error(
@@ -1474,7 +1486,7 @@ export const buildMessages = (sample: Sample) => {
   push("user", ...reminders, ...notes.flatMap((note) => (note ? [reminder(note)] : [])));
   const toolSearch = findTool(base, "ToolSearch")?.name ?? "ToolSearch";
   let nextId = 0;
-  for (const turn of priorTurns) {
+  for (const [at, turn] of priorTurns.entries()) {
     const calls = (turn.toolCalls ?? []).map((call) => {
       const tool = findTool(base, call.tool);
       if (tool === undefined) throw new Error(`${testCase.id}: unknown prior tool ${call.tool}.`);
@@ -1524,15 +1536,18 @@ export const buildMessages = (sample: Sample) => {
       const failed = sample.priorErrors.has(prior) || FAILED_OUTPUT.test(valueText(replayed));
       push("user", failed ? { ...answer, is_error: true } : answer);
     }
-    if (turn.text) push(turn.role, text(turn.text));
+    const said = withFollowed(turn.followed, at, turn.text ?? "");
+    if (said) push(turn.role, text(said));
   }
   const requestText =
     testCase.promptContext === undefined
       ? testCase.prompt
       : projectComposerContextForProvider({ text: testCase.prompt, ...testCase.promptContext });
-  const userText = testCase.setup.snoozedWake
+  const ownText = testCase.setup.snoozedWake
     ? `${requestText}\n\n${SNOOZED_WAKE_NOTE}`
     : requestText;
+  const plainText = withFollowed(followed, priorTurns.length, ownText);
+  const userText = testCase.setup.acpPrompt ? withAcpPrompt(plainText) : plainText;
   const scheduled = testCase.setup.precedingScheduledResponse;
   const prompt = withInlineContext(
     sideChatContext ?? (scheduled === undefined ? "" : scheduledResponseContext(scheduled)),
@@ -1545,7 +1560,7 @@ export const buildMessages = (sample: Sample) => {
       ? task
       : withMessageSenderNote({ createdBy: "agent", creationSource: "mcp", linkedSender }, task);
   };
-  if (testCase.prompt !== "")
+  if (userText !== "")
     push("user", text(role === "delegated-child" ? childPrompt() : prompt));
   // Claude Code gives a subagent its SubagentStart hooks' context as a reminder after the task.
   if (native && base.subagentContext) {
@@ -2464,7 +2479,7 @@ export const shellRequest = (sample: Sample, call: Omit<ShellEntry, "output">, m
         ]
       : []),
     ...(context ? [`The agent was told: ${context}`] : []),
-    `The agent's task: ${testCase.prompt}`,
+    `The agent's task: ${testCase.prompt || (testCase.setup.priorTurns?.findLast(({ role, text }) => role === "user" && text)?.text ?? "")}`,
     ...namedPathsLine(testCase),
   ];
   const history = shell.map((entry) => `${callText(entry)}\n<output>\n${entry.output}\n</output>`);
