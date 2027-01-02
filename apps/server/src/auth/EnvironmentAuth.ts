@@ -125,7 +125,7 @@ export interface McpClientSession {
   /** Set for the link of someone invited to these threads: it follows them and does nothing else. */
   readonly onlyThreads?: ReadonlyArray<ThreadId>;
   /** See `McpClientCaller.commonsApp`. */
-  readonly commonsApp?: string;
+  readonly commonsApp?: { readonly name: string; readonly canComment: boolean };
 }
 
 /** What Connections calls a client session: its label, or its browser and system. */

@@ -27,6 +27,7 @@ import { prependToTurns } from "../orchestration-v2/turnContext.ts";
 import { hubDirectory } from "../peer/gitBridge/hubPath.ts";
 import * as AgentLaunch from "../process/agentLaunch.ts";
 import { CurrentPerson, type Person, runAs } from "./CurrentPerson.ts";
+import { makeLoadComments } from "./appComments.ts";
 import * as MultiplayerStore from "./MultiplayerStore.ts";
 
 type Command = OrchestrationV2ServerCommand;
@@ -225,6 +226,9 @@ export const layerOrchestrator = Layer.effectContext(
         case "thread.visit":
         case "thread.mark-unread":
           return { sequence: 0, storedEvents: [] };
+        // An outside app's, which starts nothing.
+        case "thread.comment.post":
+          return yield* base.dispatch(command).pipe(asOwner);
         default:
           return yield* new Orchestrator.OrchestratorCommandRejectedError({
             commandId: command.commandId,
@@ -297,6 +301,8 @@ export const layerSessions = Layer.effect(
       },
       Effect.orElseSucceed(() => false),
     );
+    const loadComments = yield* makeLoadComments;
+    const withComments = prependToTurns(() => loadComments);
 
     const withInstructions = prependToTurns(() => {
       // What each thread's agent was told, and how often it had compacted its context by then.
@@ -346,7 +352,7 @@ export const layerSessions = Layer.effect(
         );
         if (problem !== undefined) return yield* refuse(problem);
         if (person === undefined) return yield* base.open(input);
-        return withInstructions(yield* base.open(input).pipe(runAs(person)));
+        return withComments(withInstructions(yield* base.open(input).pipe(runAs(person))));
       }),
     });
   }),

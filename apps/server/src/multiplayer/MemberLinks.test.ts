@@ -488,7 +488,7 @@ const signIn = Effect.fnUntraced(function* (subject?: string) {
 });
 
 /** Connects Claude as the owner would and answers with its token. */
-const connectClaude = Effect.gen(function* () {
+const connectClaude = Effect.fnUntraced(function* (level: { readonly canComment?: boolean } = {}) {
   const { oauth, authorization, exchange } = yield* appSignIn();
   const { request } = yield* signIn();
   const approving = yield* oauth.approvingSession(request, authorization);
@@ -499,6 +499,7 @@ const connectClaude = Effect.gen(function* () {
       _tag: "browser-session",
       access: "read-only",
       csrfToken: approving?.csrfToken ?? "",
+      ...level,
     },
   });
   const code = new URL(redirect).searchParams.get("code") ?? "";
@@ -510,14 +511,43 @@ it.effect("the owner lets Claude into a commons as itself, to read, until it is 
     yield* share;
     const store = yield* MultiplayerStore.MultiplayerStore;
     const auth = yield* EnvironmentAuth.EnvironmentAuth;
-    const { token, reuse } = yield* connectClaude;
+    const { token, reuse } = yield* connectClaude();
     const client = yield* authenticate(token);
     // Its own word for its name counts for nothing.
-    expect(client).toMatchObject({ access: "read-only", peerLink: false, commonsApp: "Claude" });
+    expect(client).toMatchObject({
+      access: "read-only",
+      peerLink: false,
+      commonsApp: { name: "Claude", canComment: false },
+    });
     expect(store.linkSession(client.sessionId)).toBeUndefined();
     expect((yield* Effect.flip(reuse)).error).toBe("invalid_grant");
     yield* auth.revokeSession(client.sessionId);
     yield* Effect.flip(authenticate(token));
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("an app may comment only if the owner said so, also after a restart", () =>
+  Effect.gen(function* () {
+    yield* share;
+    const { token } = yield* connectClaude({ canComment: true });
+    const client = yield* authenticate(token);
+    // Its session itself still only reads.
+    expect(client).toMatchObject({
+      access: "read-only",
+      commonsApp: { name: "Claude", canComment: true },
+    });
+    const restarted = yield* Effect.map(
+      Layer.build(
+        Layer.fresh(
+          MultiplayerStore.layer.pipe(
+            Layer.provide(ProjectionStore.layer),
+            Layer.provide(NodeCrypto.layer),
+          ),
+        ),
+      ),
+      Context.get(MultiplayerStore.MultiplayerStore),
+    );
+    expect(restarted.appSession(client.sessionId)).toEqual({ name: "Claude", canComment: true });
   }).pipe(Effect.provide(layer)),
 );
 

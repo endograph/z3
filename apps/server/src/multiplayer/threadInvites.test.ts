@@ -696,7 +696,7 @@ it.live("only the owner disconnects an app, and nothing else goes that way", () 
     });
     const app = yield* issue;
     const other = yield* issue;
-    yield* store.bindAppSession(app.sessionId, "Claude");
+    yield* store.bindAppSession(app.sessionId, { name: "Claude", canComment: false });
     const sam = MemberId.make("sam");
     yield* store.saveMember({ id: sam, name: "Sam", removed: false });
     const member = { memberId: sam, scopes: Multiplayer.MEMBER_SCOPES };

@@ -1094,6 +1094,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.linked-thread.set":
     case "provider.switch":
     case "message.external.post":
+    case "thread.comment.post":
       return command.threadId;
     case "delegated_task.request":
     case "delegated_task.remote.request":
@@ -20292,6 +20293,48 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  /** Rewinds the visit marker like `thread.mark-unread`. A live or queued run marks unread itself. */
+  const markUnreadWhenIdle = Effect.fnUntraced(function* (
+    { thread, runs }: Pick<OrchestrationV2ThreadProjection, "thread" | "runs">,
+    now: DateTime.Utc,
+    emitEvent: ReturnType<typeof emit>,
+  ) {
+    const busy = runs.some(
+      (run) =>
+        run.status === "preparing" ||
+        run.status === "queued" ||
+        run.status === "starting" ||
+        run.status === "running" ||
+        run.status === "waiting",
+    );
+    const latestCompletedAt = runs.at(-1)?.completedAt ?? null;
+    if (busy || latestCompletedAt === null) return;
+    const rewound = DateTime.subtract(latestCompletedAt, { milliseconds: 1 });
+    if (
+      thread.lastVisitedAt !== null &&
+      DateTime.toEpochMillis(thread.lastVisitedAt) <= DateTime.toEpochMillis(rewound)
+    ) {
+      return;
+    }
+    yield* emitEvent({
+      type: "thread.marked-unread",
+      threadId: thread.id,
+      providerInstanceId: thread.providerInstanceId,
+      occurredAt: now,
+      payload: { ...thread, lastVisitedAt: rewound },
+    });
+  });
+
+  /**
+   * Transcript positions are bucketed by run, and run-less items sort before run 1. Anchored to the
+   * latest run, an item lands where it was posted.
+   */
+  const latestRunId = (runs: ReadonlyArray<OrchestrationV2Run>) =>
+    runs.reduce<OrchestrationV2Run | undefined>(
+      (latest, run) => (latest === undefined || run.ordinal > latest.ordinal ? run : latest),
+      undefined,
+    )?.id ?? null;
+
   /**
    * An external client's assistant message. It never starts a
    * run; its transcript item is positioned after the latest run's items. When nothing is live or queued it rewinds the visit marker like
@@ -20321,31 +20364,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       const now = yield* DateTime.now;
       const emitEvent = emit(events, command);
-      const busy = projection.runs.some(
-        (run) =>
-          run.status === "preparing" ||
-          run.status === "queued" ||
-          run.status === "starting" ||
-          run.status === "running" ||
-          run.status === "waiting",
-      );
-      const latestCompletedAt = projection.runs.at(-1)?.completedAt ?? null;
-      if (!busy && latestCompletedAt !== null) {
-        const rewound = DateTime.subtract(latestCompletedAt, { milliseconds: 1 });
-        if (
-          thread.lastVisitedAt === null ||
-          DateTime.toEpochMillis(thread.lastVisitedAt) > DateTime.toEpochMillis(rewound)
-        ) {
-          // Before message.updated, whose updatedAt bump must win.
-          yield* emitEvent({
-            type: "thread.marked-unread",
-            threadId: thread.id,
-            providerInstanceId: thread.providerInstanceId,
-            occurredAt: now,
-            payload: { ...thread, lastVisitedAt: rewound },
-          });
-        }
-      }
+      // Before message.updated, whose updatedAt bump must win.
+      yield* markUnreadWhenIdle(projection, now, emitEvent);
       const message: OrchestrationV2ConversationMessage = {
         createdBy: "agent",
         creationSource: "mcp",
@@ -20367,12 +20387,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         occurredAt: now,
         payload: message,
       });
-      // Transcript positions are bucketed by run, and run-less items sort before
-      // run 1. Anchor the item to the latest run so it lands where it was posted.
-      const anchorRun = projection.runs.reduce<(typeof projection.runs)[number] | undefined>(
-        (latest, run) => (latest === undefined || run.ordinal > latest.ordinal ? run : latest),
-        undefined,
-      );
       yield* emitEvent({
         type: "turn-item.updated",
         threadId: thread.id,
@@ -20381,7 +20395,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         payload: {
           id: TurnItemId.make(`turn-item:${command.messageId}`),
           threadId: thread.id,
-          runId: anchorRun?.id ?? null,
+          runId: latestRunId(projection.runs),
           nodeId: null,
           providerThreadId: null,
           providerTurnId: null,
@@ -20401,6 +20415,57 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     },
   );
+
+  /** Only an item: with no message behind it, no follow, handoff or answer takes it for anyone's words. */
+  const dispatchCommentPost = Effect.fn("Orchestrator.dispatchCommentPost")(function* (
+    command: Extract<OrchestrationV2InternalCommand, { readonly type: "thread.comment.post" }>,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  ) {
+    const projection = yield* projectionStore
+      .getThreadRecords(command.threadId, ["runs"])
+      .pipe(mapDispatchError(command));
+    const { thread } = projection;
+    if (thread.deletedAt !== null || thread.archivedAt !== null) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: `Thread ${command.threadId} was archived or deleted.`,
+      });
+    }
+    const now = yield* DateTime.now;
+    const emitEvent = emit(events, command);
+    yield* markUnreadWhenIdle(projection, now, emitEvent);
+    yield* emitEvent({
+      type: "turn-item.updated",
+      threadId: thread.id,
+      providerInstanceId: thread.providerInstanceId,
+      occurredAt: now,
+      payload: {
+        id: command.itemId,
+        threadId: thread.id,
+        // Nobody would see it in work that was taken back, and it must not come before a prompt.
+        runId: latestRunId(
+          projection.runs.filter((run) => run.startedAt !== null && run.status !== "rolled_back"),
+        ),
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: yield* nextTurnItemOrdinal(projection),
+        status: "completed",
+        title: null,
+        startedAt: now,
+        completedAt: now,
+        updatedAt: now,
+        type: "notification",
+        source: { kind: "comment", author: command.author },
+        outcome: "completed",
+        summary: `${command.author} commented`,
+        detail: command.text,
+      },
+    });
+  });
 
   const dispatchCheckpointRollbackFail = Effect.fn("Orchestrator.dispatchCheckpointRollbackFail")(
     function* (
@@ -22767,6 +22832,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         break;
       case "message.external.post":
         yield* dispatchExternalMessagePost(command, events);
+        break;
+      case "thread.comment.post":
+        yield* dispatchCommentPost(command, events);
         break;
       case "runtime-request.delivery.fail":
         yield* dispatchRuntimeRequestDeliveryFail(command, events);

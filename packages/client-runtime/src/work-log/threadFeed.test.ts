@@ -402,6 +402,38 @@ it("folds a stopped run once a newer run has finished after it", () => {
   });
 });
 
+it("keeps a comment in view, and folds the work around it as one answer", () => {
+  const at = (second: number) => `2026-06-20T00:00:${String(second).padStart(2, "0")}.000Z`;
+  const comment = (id: string, second: number, ordinal: number): OrchestrationV2TurnItem => ({
+    ...base(id, at(second), ordinal),
+    type: "notification",
+    source: { kind: "comment", author: "Claude" },
+    outcome: "completed",
+    summary: "Claude commented",
+    detail: "Does this cover refunds?",
+  });
+  const rowIds = (comments: boolean) =>
+    deriveThreadFeedPresentation(
+      buildThreadFeed(
+        [
+          userMessage(at(1)),
+          command(at(2)),
+          ...(comments ? [comment("comment-during", 3, 3)] : []),
+          { ...command(at(4)), ...base("command-2", at(4), 4) },
+          { ...assistantMessage(at(5)), ...base("answer", at(5), 5) },
+          ...(comments ? [comment("comment-later", 50, 6)] : []),
+        ].map((item, index) => projected(item, index)),
+      ),
+      { runId, status: "completed", startedAt: at(1), completedAt: at(5) },
+      new Set(),
+      new Set(),
+      null,
+    ).map((entry) => entry.id);
+  const shown = rowIds(true);
+  expect(shown.filter((id) => id.includes("comment-"))).toHaveLength(2);
+  expect(shown.filter((id) => !id.includes("comment-"))).toEqual(rowIds(false));
+});
+
 it("folds settled subagent wakes into the response that launched them", () => {
   const at = (second: number) => `2026-06-20T00:00:${String(second).padStart(2, "0")}.000Z`;
   const inRun = (run: string, item: OrchestrationV2TurnItem) => ({

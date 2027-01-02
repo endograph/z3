@@ -8,6 +8,7 @@ import type {
   OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
 import { isOrchestrationV2TurnItemVisible } from "@t3tools/shared/orchestrationV2Timeline";
+import { itemComment } from "../work-log/presentation.ts";
 import * as DateTime from "effect/DateTime";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Result from "effect/Result";
@@ -57,7 +58,9 @@ export function cutOffRun(
   runs: ReadonlyArray<OrchestrationV2Run>,
 ): CutOffRun | undefined {
   // A prompt, a wake's notification and a folded run's anchor are the start of their run.
-  return first === undefined || first.type === "notification" || first.deferredWork !== undefined
+  return first === undefined ||
+    (first.type === "notification" && itemComment(first) === undefined) ||
+    first.deferredWork !== undefined
     ? undefined
     : runs.find(
         (run) =>
@@ -832,10 +835,10 @@ export function shouldShowLoadEarlierControl(history: ThreadHistoryMeta): boolea
 }
 
 // Steers join a running turn; every other user message opens one. The timeline shows every
-// notification as a response boundary, whether it opened its run or arrived mid-run.
+// notification but a comment as a response boundary, whether it opened its run or arrived mid-run.
 function startsTurn(item: OrchestrationV2TurnItem): boolean {
   return (
-    item.type === "notification" ||
+    (item.type === "notification" && itemComment(item) === undefined) ||
     (item.type === "user_message" &&
       item.inputIntent !== "steer" &&
       item.inputIntent !== "promoted_queued_to_steer")

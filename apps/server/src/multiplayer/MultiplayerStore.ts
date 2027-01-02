@@ -25,6 +25,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import type { AuthenticatedSession } from "../auth/EnvironmentAuth.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import { commentsTable } from "./appComments.ts";
 import { CurrentPerson, type Person, runAs } from "./CurrentPerson.ts";
 import { grantTables, revokeGrants } from "./grants.ts";
 import { inviteTables, invitedThreads, isInvitedId } from "./threadInvites.ts";
@@ -46,6 +47,12 @@ export const memberOfSession = ({ subject }: Pick<AuthenticatedSession, "session
       : subject === "mcp-client"
         ? NOBODY
         : OWNER_MEMBER_ID;
+
+/** An outside app that the owner let in: what it is called here, and whether it may comment. */
+export interface AppBinding {
+  readonly name: string;
+  readonly canComment: boolean;
+}
 
 export interface StoredMember {
   readonly id: MemberId;
@@ -121,6 +128,7 @@ const createTables = Effect.fn("MultiplayerStore.createTables")(function* (
         session_id TEXT PRIMARY KEY, member_id TEXT NOT NULL, environment_id TEXT NOT NULL,
         label TEXT NOT NULL, access TEXT NOT NULL)`,
       `CREATE TABLE IF NOT EXISTS shared_app_sessions (session_id TEXT PRIMARY KEY, name TEXT NOT NULL)`,
+      commentsTable,
     ],
     (statement) => sql.unsafe(statement),
     { discard: true },
@@ -133,6 +141,11 @@ const createTables = Effect.fn("MultiplayerStore.createTables")(function* (
       );
     if (!fields.some((field) => field.name === "key_id"))
       yield* sql.unsafe(`ALTER TABLE ${table} ADD COLUMN key_id TEXT`);
+  }
+  // An app let in before comments existed was approved to read, so it stays at that.
+  const appFields = yield* sql<{ name: string }>`PRAGMA table_info(shared_app_sessions)`;
+  if (!appFields.some(({ name }) => name === "can_comment")) {
+    yield* sql`ALTER TABLE shared_app_sessions ADD COLUMN can_comment INTEGER NOT NULL DEFAULT 0`;
   }
   // A commons started by an earlier build has the table without it.
   const columns = yield* sql<{ name: string }>`PRAGMA table_info(shared_environment)`;
@@ -218,10 +231,10 @@ const make = Effect.gen(function* () {
     linkSessions.set(row.session_id, toBinding(row));
   }
 
-  const appSessions = new Map<string, string>();
-  for (const row of yield* sql<{ session_id: string; name: string }>`
-    SELECT session_id, name FROM shared_app_sessions`) {
-    appSessions.set(row.session_id, row.name);
+  const appSessions = new Map<string, AppBinding>();
+  for (const row of yield* sql<{ session_id: string; name: string; can_comment: number }>`
+    SELECT session_id, name, can_comment FROM shared_app_sessions`) {
+    appSessions.set(row.session_id, { name: row.name, canComment: row.can_comment !== 0 });
   }
 
   const publish = (change: StoreChange) => Effect.asVoid(PubSub.publish(changes, change));
@@ -438,9 +451,10 @@ const make = Effect.gen(function* () {
       return rows.length > 0;
     }, Effect.orDie),
     linkSession: (sessionId) => linkSessions.get(sessionId),
-    bindAppSession: Effect.fn("MultiplayerStore.bindAppSession")(function* (sessionId, name) {
-      yield* sql`INSERT INTO shared_app_sessions (session_id, name) VALUES (${sessionId}, ${name})`;
-      appSessions.set(sessionId, name);
+    bindAppSession: Effect.fn("MultiplayerStore.bindAppSession")(function* (sessionId, app) {
+      yield* sql`INSERT INTO shared_app_sessions (session_id, name, can_comment)
+        VALUES (${sessionId}, ${app.name}, ${app.canComment ? 1 : 0})`;
+      appSessions.set(sessionId, app);
       yield* peopleChanged;
     }, Effect.orDie),
     appSession: (sessionId) => appSessions.get(sessionId),
@@ -504,9 +518,9 @@ export class MultiplayerStore extends Context.Service<
     /** Kept once the session ends, so its threads stay their person's. */
     readonly linkSession: (sessionId: string) => LinkBinding | undefined;
     /** Marks a session as an outside app the owner let in as itself. */
-    readonly bindAppSession: (sessionId: string, name: string) => Effect.Effect<void>;
-    /** The app's name here. Undefined for every other session. */
-    readonly appSession: (sessionId: string) => string | undefined;
+    readonly bindAppSession: (sessionId: string, app: AppBinding) => Effect.Effect<void>;
+    /** Undefined for every session but an app's. */
+    readonly appSession: (sessionId: string) => AppBinding | undefined;
     readonly isActive: (memberId: MemberId) => Effect.Effect<boolean>;
     /** How often a thread's agent has replaced its context with a summary. */
     readonly compactions: (threadId: ThreadId) => Effect.Effect<number>;

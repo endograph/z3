@@ -38,6 +38,7 @@ import {
   workEntryCommandDescription,
   contextCompactionLabel,
   isCommandCompletion,
+  itemComment,
   providerErrorPresentation,
   liveThoughtLine,
   collapseWorkEntryWhitespace,
@@ -677,6 +678,8 @@ function itemIcon(item: OrchestrationV2TurnItem): ThreadFeedActivity["icon"] {
       case "background_task":
       case "system":
         return "zap";
+      case "comment":
+        return "message";
       default:
         source satisfies never;
         return "zap";
@@ -2330,7 +2333,7 @@ function startsResponse(feed: ReadonlyArray<ThreadFeedEntry>, index: number): bo
   if (entry.type !== "activity-group") return false;
   return entry.activities.some((activity, activityIndex) => {
     const item = activity.projectedItem.item;
-    if (item.type !== "notification") return false;
+    if (item.type !== "notification" || itemComment(item) !== undefined) return false;
     // A report delivered during a turn doesn't start a new response. A wake after the answer does.
     if (!isCommandCompletion(item)) return true;
     if (activityIndex > 0) return false;

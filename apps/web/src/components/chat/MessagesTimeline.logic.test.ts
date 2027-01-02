@@ -3446,6 +3446,89 @@ it("leaves the idle gap before a delegated task wakes the thread out of the work
   expect(fold).toMatchObject({ label: expect.not.stringMatching(/\d+h/) });
 });
 
+it("keeps a comment in view without ending the answer it stands in", () => {
+  const at = (minute: number) => new Date(Date.UTC(2026, 0, 1, 0, minute)).toISOString();
+  const run = RunId.make("run");
+  const message = (id: string, role: "user" | "assistant", minute: number): TimelineEntry => ({
+    kind: "message",
+    id,
+    createdAt: at(minute),
+    message: {
+      id: MessageId.make(id),
+      role,
+      text: id,
+      runId: run,
+      createdAt: at(minute),
+      updatedAt: at(minute),
+      streaming: false,
+    },
+  });
+  const work = (id: string, minute: number, comment = false): TimelineEntry => {
+    const item = {
+      type: "notification",
+      source: { kind: "comment", author: "Claude" },
+      outcome: "completed",
+      detail: "Does this cover refunds?",
+    };
+    return {
+      kind: "work",
+      id,
+      createdAt: at(minute),
+      entry: {
+        id,
+        runId: run,
+        createdAt: at(minute),
+        label: id,
+        tone: "info",
+        ...(comment
+          ? {
+              itemType: "notification",
+              structuredPayload: item as never,
+              projectedItem: { item } as never,
+            }
+          : { itemType: "command_execution", toolLifecycleStatus: "completed" }),
+      },
+    };
+  };
+  const rowsOf = (timelineEntries: TimelineEntry[], completed: boolean) =>
+    deriveMessagesTimelineRows({
+      timelineEntries,
+      latestRun: {
+        runId: run,
+        status: completed ? "completed" : "running",
+        startedAt: at(0),
+        completedAt: completed ? at(5) : null,
+      },
+      isWorking: !completed,
+      activeTurnStartedAt: completed ? null : at(0),
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    });
+  const withoutComments = (rows: ReturnType<typeof rowsOf>) =>
+    rows.filter((row) => !row.id.includes("comment"));
+  const entries = (comments: boolean, completed: boolean) => [
+    message("prompt", "user", 0),
+    work("before", 1),
+    ...(comments ? [work("comment-during", 2, true)] : []),
+    work("after", 3),
+    ...(completed ? [message("answer", "assistant", 5)] : []),
+    // Hours later, which nobody worked.
+    ...(completed && comments ? [work("comment-later", 600, true)] : []),
+  ];
+  const settled = rowsOf(entries(true, true), true);
+  expect(settled.map((row) => row.id)).toEqual(
+    expect.arrayContaining(["comment-during", "comment-later"]),
+  );
+  // What was worked, and for how long, reads as it does without the comments.
+  expect(withoutComments(settled)).toEqual(rowsOf(entries(false, true), true));
+
+  const live = rowsOf(entries(true, false), false);
+  expect(live.map((row) => row.id)).toContain("comment-during");
+  expect(live.filter((row) => row.kind === "working")).toHaveLength(
+    rowsOf(entries(false, false), false).filter((row) => row.kind === "working").length,
+  );
+});
+
 it("keeps the working header in place across worktree setup handoff", () => {
   const snapshot: WorktreeSetupSnapshot = {
     threadId: ThreadId.make("thread-setup"),
