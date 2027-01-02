@@ -19,23 +19,49 @@ Any machine with Linux or macOS works, such as a virtual machine or a server. Us
    ```
 
 2. As that account, install T3 Code, your agents and `gh`, and put the projects in its home. Use the same build of T3 Code that your own environment runs. If `t3 serve --help` does not list `--commons`, that build cannot start one.
-3. Start T3 Code:
+3. Choose the address people will open. Point one of your own, such as `https://commons.example.com`, at this machine, over [HTTPS or Tailscale](./remote-access.md). Or [get an address below onz3.app](#get-an-address-below-onz3app), which needs no domain and no open port.
+4. Start T3 Code with that address:
 
    ```sh
-   sudo -iu t3code t3 serve --commons
+   sudo -iu t3code t3 serve --commons --public-url https://commons.example.com
    ```
 
-   Have the machine run `t3 serve --commons` whenever it starts, for example from a systemd service with `User=t3code`.
+   A new commons does not start without it, because inviting people by email only works at an address the server knows. Give the scheme, the host and any unusual port, but no path. For several addresses, separate them with commas or repeat the option. If people reach the commons only through [T3 Connect](./remote-access.md), or only you use it on the machine itself, pass `--public-url none`. You can still invite people with one-time links then.
 
-4. Make it reachable for everyone who takes part, over [T3 Connect, Tailscale or HTTPS](./remote-access.md). Then pair your own device, with T3 Connect or with a link from this command:
+   Have the machine run the same command whenever it starts, for example from a systemd service with `User=t3code`.
+
+   The commons remembers the address, so later starts can leave the option out. To change it, start with another `--public-url`, and change the command the machine runs if it names the old one. `T3CODE_PUBLIC_URL` sets an address too, but only until the commons remembers one. After that it changes nothing, and the server log says so if the two differ.
+
+5. Pair your own device, with T3 Connect or with a link from this command:
 
    ```sh
    sudo -iu t3code t3 pair --ttl 15m
    ```
 
-5. Sign in to your own agents under **Settings → Providers**. Sign in to Git and `gh` in a terminal there.
+6. Sign in to your own agents under **Settings → Providers**. Sign in to Git and `gh` in a terminal there.
 
 Whoever pairs this way owns the commons.
+
+### Get an address below onz3.app
+
+This needs a build with email sign-in, and an email address that may use it. Start the commons with `--public-url auto`:
+
+```sh
+sudo -iu t3code t3 serve --commons --public-url auto
+```
+
+It prints a link and a code. Open the link on any device, check that the page shows the same code, and sign in with your email. Whoever started the request gets control of the address, so never approve a link that someone sent you. The commons then gets an address such as `https://quiet-otter-482.onz3.app` and keeps it. You cannot choose the name. You can have three addresses.
+
+`auto` needs someone to approve it the first time only. `t3 commons-address` prints the address later.
+
+- **Anyone on the internet can reach the sign-in page** of such a commons. Only people you added get further.
+- **Cloudflare carries the traffic and can read it**, and so could whoever runs onz3.app. Use an address of your own if that is not acceptable.
+- **The key to the address is on the machine**, where everyone in the commons can copy it. If it got out, run `t3 commons-address --renew` there and approve it with the same email. The old key stops working at once, and the running server takes the new one by itself.
+- **After removing someone you distrust, start a new commons.** They may have copied more than that key, including what the commons proves itself with. They could then ask you for a renewal that looks like your own.
+- **Only one machine may use the address.** Stop the old machine before you move its data to another.
+- **This is a beta.** An address can be turned off, for example after a report of abuse. Uploads over 100 MB do not go through. For a commons that must stay up, use an address of your own.
+
+### Set up its logins
 
 For Git, GitHub and everything else that is not a coding agent, one login serves everybody: every agent, terminal, commit and pull request here uses it. Take accounts made for this commons, not anyone's personal ones, and give them access to only what the work needs. You can also [limit what a tool does there](#limit-a-command-line-tool).
 
@@ -44,7 +70,8 @@ For GitHub you can also do without an account: ask an agent there to connect the
 To provision the owner without printing an administrative pairing secret, use **Copy my public key** on each owner device and pass the comma-separated identifiers to `--owner` on every start. On the web, copy the key from the bottom of the sign-in page of the commons, using the browser profile you will keep. On phones, use **Add environment**, or open a key or email invitation. To preauthorize people, repeat `--allow` or supply a JSON array of the same strings with `--allow-file`.
 
 ```sh
-t3 serve --commons --owner "key:mldsa65:<owner-fingerprint>" \
+t3 serve --commons --public-url https://commons.example.com \
+  --owner "key:mldsa65:<owner-fingerprint>" \
   --allow "Sam=email:sam+work@example.com" \
   --allow "Maya=key:mldsa65:<laptop>,key:es384:<phone>" \
   --allow "Alex=email:alex@example.com;key:mldsa65:<fingerprint>"
@@ -52,7 +79,7 @@ t3 serve --commons --owner "key:mldsa65:<owner-fingerprint>" \
 
 Replace the placeholders with the copied identifiers. Commas let any listed device sign in. A semicolon requires both factors. Startup grants are initial provisions. Repeating a name, email or key does not change an existing grant or restore a removed person. Keep a second owner key for recovery.
 
-Send the host's `/join` URL to the owner, key holders, and email invitees. That URL contains no secret and automatically runs key or email sign-in. Email requires a [configured attester](../../infra/relay/email-attester.md). Check the email, hostname and device on the confirmation page before continuing.
+Send the host's `/join` URL to the owner, key holders, and email invitees. That URL contains no secret and automatically runs key or email sign-in. Email requires the address from `--public-url`, and a build with a sign-in service or [one of your own](../../infra/relay/email-attester.md). Check the email, hostname and device on the confirmation page before continuing.
 
 `--commons` only takes an environment nobody has worked in, and it stays a commons from then on. `--shared`, its earlier name, still works. If something is in the way, the command ends and says what to do.
 
@@ -70,7 +97,7 @@ Then choose **Share**. It is at the top of the commons's page, in **People** and
 2. Check the suggested names, which everyone here sees, and add them. If someone could not be added, they stay in the list with the reason.
 3. Choose **Copy join link** and send it to them. No email is sent. The link is the commons's `/join` URL: it is the same for everyone, keeps working, and lets in only people you added, so you can post it in a group chat.
 
-To add someone without an email address, choose **Invite someone without an email**. They get a link of their own, which works once for a day; send it privately. If email sign-in is not set up on the commons, this is the way to add everyone. Under **More options** you can also require such a link in addition to the email, or pin the public keys of one person.
+To add someone without an email address, choose **Invite someone without an email**. They get a link of their own, which works once for a day; send it privately. If email sign-in is not set up on the commons, this is the way to add everyone. If the app says that email invitations need the address people open, start the server once with [`--public-url`](#set-up-the-machine), or set `T3CODE_PUBLIC_URL` for its service. A restart interrupts everyone who is working there. Under **More options** you can also require such a link in addition to the email, or pin the public keys of one person.
 
 **People with access** lists everyone. Until someone joins, they show as **Not connected yet**. Only the owner sees the email addresses there. Each address belongs to one person, so remove that person before you add it again under another name. What you can do with someone is in the menu beside their name; on the phone, tap them. **New link** replaces a one-time link that got lost.
 
@@ -150,7 +177,7 @@ A thread takes at most five comments that its agent has not read, each up to 4,0
 
 Every thread belongs to one person and runs their agent. You work in your own threads and can read everyone's.
 
-- The sidebar and its search show your threads. For everyone's, open the environment from the row above the sidebar's search, or choose **View environment** from any thread's menu. On a computer, you can also click the environment on a thread's row or its icon beside the model below the message box. A two-person icon marks your threads in a commons, because everyone there can read them, beside the time in the list and, on a computer or tablet, in the title bar. The send button shows a dot in the same color, even before you send a new thread's first message. The list leaves it out when you opened the commons at its own address. In a browser, the commons' own address opens it too. Its page shows the purpose and lists every thread there with its person. You can filter by person, search, or start a **New thread** in the project used last. Threads that follow each other stand together. Offline, it shows the list from when it was last in sync.
+- The sidebar and its search show your threads. For everyone's, open the environment from the row above the sidebar's search, or choose **View environment** from any thread's menu. On a computer, you can also hold `Cmd`/`Ctrl` and click the environment on a thread's row, or click its icon beside the model below the message box. A two-person icon marks your threads in a commons, because everyone there can read them, beside the time in the list and, on a computer or tablet, in the title bar. The send button shows a dot in the same color, even before you send a new thread's first message. The list leaves it out when you opened the commons at its own address. In a browser, the commons' own address opens it too. Its page shows the purpose and lists every thread there with its person. You can filter by person, search, or start a **New thread** in the project used last. Threads that follow each other stand together. Offline, it shows the list from when it was last in sync.
 - On the phone, open **Environments** and choose the commons to browse everyone’s threads, or choose **View environment** from a thread's menu.
 - Someone else's thread is read-only, and reading it is quiet. You can **Stop** what its agent is doing now, or fork it.
 - To work on the same thing, choose **Join**. You get a thread of your own in the same folder and branch, with your own agent, and the two threads [follow each other](./thread-sidebar.md#follow-another-thread): each shows what is said in the other, and each agent hears it the next time it starts to work. To let news start work by itself, turn that on in the list behind the link button at the top. While your thread and theirs follow each other in the same folder, however that came about, the button says **Open your thread** instead. A thread of yours that only follows theirs does not count. If either stops following, **Join** gives you a new one.

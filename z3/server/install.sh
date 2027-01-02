@@ -9,7 +9,12 @@ case "$(uname -s)-$(uname -m)" in
   Linux-x86_64) platform=linux-x64; expected='@linux-x64@' ;;
   *) echo "Z3 needs Apple silicon or Linux on arm64 or x64." >&2; exit 1 ;;
 esac
-case "${1:-}" in ""|--commons) ;; *) echo "Use install-z3.sh [--commons]" >&2; exit 1 ;; esac
+case "$#:${1:-}:${2:-}" in
+  0::|3:--commons:--public-url) ;;
+  *)
+    echo "Use install-z3.sh, or for a commons: install-z3.sh --commons --public-url https://commons.example.com, with the address people open. Use --public-url auto to get one below onz3.app, which you approve in a browser. Use --public-url none if it is reached only through T3 Connect or from this machine." >&2
+    exit 1 ;;
+esac
 base="$HOME/.z3"
 pending="$base/.z3-installing"
 request="$version ${1:-personal}"
@@ -56,6 +61,8 @@ if command -v sha256sum >/dev/null; then actual="$(sha256sum <"$archive")"; else
 mkdir "$tmp/content"
 tar -xzf "$archive" -C "$tmp/content" --strip-components=1
 [ -x "$tmp/content/t3" ]
+# Before anything is installed, so that a wrong address leaves nothing to repair.
+if [ "${1:-}" = --commons ]; then public_url="$("$tmp/content/t3" __public-url "$3")"; fi
 printf '%s\n' "$version" >"$tmp/content/.install-complete"
 if [ "$resume" = false ]; then mkdir "$base"; fi
 printf '%s\n' "$request" >"$tmp/request"
@@ -68,8 +75,15 @@ else
   mv "$tmp/content" "$runtime"
 fi
 export T3CODE_HOME="$base" T3CODE_INSTALL_BIN_DIR="$base/bin"
-if [ "${1:-}" = --commons ]; then printf 'T3CODE_SHARED=true\n' >"$base/service.env"; fi
+case "${public_url:-}" in
+  auto|auto,*)
+    # Here, where someone can still open the link. The service has nobody to ask.
+    address="$("$runtime/t3" commons-address --get --base-dir "$base")"
+    public_url="$address${public_url#auto}" ;;
+esac
+if [ "${1:-}" = --commons ]; then printf 'T3CODE_SHARED=true\nT3CODE_PUBLIC_URL=%s\n' "$public_url" >"$base/service.env"; fi
 "$runtime/t3" install
 "$runtime/t3" service install --base-dir "$base"
 rm "$pending"
 printf '%s\n' 'Z3 installed. Add "$HOME/.z3/bin" to PATH to use t3, or run ~/.z3/bin/t3 update.'
+if [ -n "${address:-}" ]; then echo "People open this commons at $address. To become its owner, run ~/.z3/bin/t3 pair and open the link."; fi

@@ -13,9 +13,13 @@ import {
   isTailnetHost,
   normalizeHostname,
 } from "@t3tools/shared/hostClassification";
+import { isServiceAddress } from "@t3tools/shared/commonsAddress";
 import * as Mac from "effect/crypto/Mac";
 import * as Base64Url from "effect/encoding/Base64Url";
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
+
+import { requestUrl } from "../requestUrl.ts";
 
 const SESSION_COOKIE_NAME = "t3_session";
 
@@ -56,6 +60,31 @@ export function resolveLegacySessionCookieName(input: {
   return input.mode === "web" && !input.development && isRemoteReachableHost(input.host)
     ? SESSION_COOKIE_NAME
     : undefined;
+}
+
+const isAtServiceAddress = (request: HttpServerRequest.HttpServerRequest) =>
+  Option.exists(requestUrl(request), (url) => isServiceAddress(url.origin));
+
+/**
+ * Whether a page of another commons made this request. Browsers send our cookies with it, and for a
+ * plain read no Origin. Following a link is fine.
+ */
+export const isFromNeighbor = (request: HttpServerRequest.HttpServerRequest) =>
+  request.headers["sec-fetch-site"] === "same-site" &&
+  request.headers["sec-fetch-dest"] !== "document" &&
+  isAtServiceAddress(request);
+
+/**
+ * The names of the cookies that sign this request in. At an address we hand out, any other commons
+ * could set a cookie for the common domain. Browsers accept a `__Host-` name only from the host itself.
+ */
+export function sessionCookieNames(
+  request: HttpServerRequest.HttpServerRequest,
+  names: { readonly cookieName: string; readonly legacyCookieName: string | undefined },
+): { readonly cookieName: string; readonly legacyCookieName: string | undefined } {
+  return isAtServiceAddress(request)
+    ? { cookieName: `__Host-${names.cookieName}`, legacyCookieName: undefined }
+    : names;
 }
 
 /**
