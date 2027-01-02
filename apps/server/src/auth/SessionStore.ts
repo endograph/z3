@@ -19,11 +19,18 @@ import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as Option from "effect/Option";
 
 import * as SqlClient from "effect/sql/SqlClient";
 import { grantTables } from "../multiplayer/grants.ts";
+import {
+  admitSession,
+  pairingAdmission,
+  sessionEnd,
+  signInTables,
+} from "../multiplayer/signInRecords.ts";
 import { inviteTables, isPersonSubject, personGrant } from "../multiplayer/threadInvites.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -52,6 +59,8 @@ export interface IssuedSession {
   readonly method: ServerAuthSessionMethod;
   readonly client: AuthClientMetadata;
   readonly expiresAt: DateTime.DateTime;
+  /** When the session itself ends, for one that renewing does not extend. */
+  readonly endsAt?: DateTime.Utc;
   readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
   readonly proofKeyThumbprint?: string;
 }
@@ -492,6 +501,12 @@ export class SessionStore extends Context.Service<
       SessionCredentialInternalError
     >;
     readonly streamChanges: Stream.Stream<SessionCredentialChange>;
+    /** The same, for a reader that must not miss what happens while it reads. */
+    readonly subscribeChanges: Effect.Effect<
+      PubSub.Subscription<SessionCredentialChange>,
+      never,
+      Scope.Scope
+    >;
     /** Completes when a live socket's session is revoked or expires without a renewal for its DPoP key. */
     readonly awaitInvalidation: (
       sessionId: AuthSessionId,
@@ -599,9 +614,11 @@ const make = Effect.gen(function* () {
   const secretStore = yield* ServerSecretStore.ServerSecretStore;
   const authSessions = yield* AuthSessions.AuthSessionRepository;
   const sql = yield* SqlClient.SqlClient;
-  yield* Effect.forEach([...grantTables, ...inviteTables], (statement) => sql.unsafe(statement), {
-    discard: true,
-  }).pipe(Effect.orDie);
+  yield* Effect.forEach(
+    [...grantTables, ...inviteTables, ...signInTables],
+    (statement) => sql.unsafe(statement),
+    { discard: true },
+  ).pipe(Effect.orDie);
   const signer = yield* PayloadSigner.fromSecret(
     yield* secretStore.getOrCreateRandom(SIGNING_SECRET_NAME, 32),
   );
@@ -779,18 +796,30 @@ const make = Effect.gen(function* () {
       const grant = isPersonSubject(input?.subject)
         ? yield* personGrant(sql, input.subject, issuedAt, { pairingId: input.pairingId ?? null })
         : undefined;
+      const admission =
+        input?.pairingId === undefined ? undefined : yield* pairingAdmission(sql, input.pairingId);
       const cap = (value: DateTime.Utc) =>
         grant?.expires && grant.expires.epochMilliseconds < value.epochMilliseconds
           ? grant.expires
           : value;
-      const expiresAt = cap(
+      const endsAt = admission && cap(DateTime.makeUnsafe(admission.endsAt));
+      if (endsAt && endsAt.epochMilliseconds <= issuedAt.epochMilliseconds) {
+        return yield* new SessionCredentialIssueError({ cause: "The sign-in is over." });
+      }
+      const ttlEnd = cap(
         DateTime.add(issuedAt, {
           milliseconds: Duration.toMillis(input?.ttl ?? DEFAULT_SESSION_TTL),
         }),
       );
-      const sessionExpiresAt = input?.renewalWindow
-        ? cap(DateTime.add(issuedAt, { milliseconds: Duration.toMillis(input.renewalWindow) }))
-        : expiresAt;
+      const expiresAt =
+        endsAt && (input?.ttl === undefined || DateTime.isLessThan(endsAt, ttlEnd))
+          ? endsAt
+          : ttlEnd;
+      const sessionExpiresAt = endsAt
+        ? endsAt
+        : input?.renewalWindow
+          ? cap(DateTime.add(issuedAt, { milliseconds: Duration.toMillis(input.renewalWindow) }))
+          : expiresAt;
       const claims: SessionClaims = {
         v: 1,
         kind: "session",
@@ -828,7 +857,17 @@ const make = Effect.gen(function* () {
         expiresAt: sessionExpiresAt,
         ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
       } satisfies AuthSessions.CreateAuthSessionInput;
-      const replacedSessionIds = yield* (
+      // An app shows no session when it signs in again, so its key says which one this replaces.
+      const earlier =
+        admission?.kind === "person" && claims.jkt !== undefined
+          ? yield* sql<{ id: AuthSessionId }>`UPDATE auth_sessions
+              SET revoked_at = ${DateTime.formatIso(issuedAt)}
+              WHERE proof_key_thumbprint = ${claims.jkt} AND revoked_at IS NULL
+                AND (subject = ${claims.sub}
+                  OR (${claims.sub} = 'member:owner' AND subject = 'one-time-token'))
+              RETURNING session_id AS id`
+          : [];
+      const replacedByInput = yield* (
         input?.replaceSessionId !== undefined || input?.replaceActiveForSubjectAndMethod
           ? authSessions.createReplacingActive({
               session: sessionRecord,
@@ -841,6 +880,13 @@ const make = Effect.gen(function* () {
       ).pipe(Effect.mapError((cause) => new SessionCredentialIssueError({ sessionId, cause })));
       if (grant)
         yield* sql`INSERT INTO shared_grant_sessions(session_id,grant_id,key_id) VALUES(${sessionId},${grant.id},${grant.key})`;
+      if (admission && endsAt) {
+        yield* admitSession(sql, sessionId, {
+          kind: admission.kind,
+          endsAt: endsAt.epochMilliseconds,
+        });
+      }
+      const replacedSessionIds = [...replacedByInput, ...earlier.map(({ id }) => id)];
       if (claims.jkt) latestSessionByProofKey.set(claims.jkt, sessionId);
       if (replacedSessionIds.length > 0) {
         yield* Ref.update(connectedSessionsRef, (current) => {
@@ -850,24 +896,24 @@ const make = Effect.gen(function* () {
           }
           return next;
         });
-        yield* Effect.forEach(replacedSessionIds, emitRemoved, {
-          concurrency: "unbounded",
-          discard: true,
-        });
+        // Whoever hears of it reads the rows, which only show it once this is committed.
+        yield* sql.afterCommit(Effect.forEach(replacedSessionIds, emitRemoved, { discard: true }));
       }
-      yield* emitUpsert(
-        toAuthClientSession({
-          sessionId,
-          subject: claims.sub,
-          scopes: claims.scopes,
-          method: claims.method,
-          client,
-          issuedAt,
-          expiresAt: sessionExpiresAt,
-          lastConnectedAt: null,
-          connected: false,
-          ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
-        }),
+      yield* sql.afterCommit(
+        emitUpsert(
+          toAuthClientSession({
+            sessionId,
+            subject: claims.sub,
+            scopes: claims.scopes,
+            method: claims.method,
+            client,
+            issuedAt,
+            expiresAt: sessionExpiresAt,
+            lastConnectedAt: null,
+            connected: false,
+            ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
+          }),
+        ),
       );
 
       return {
@@ -876,6 +922,7 @@ const make = Effect.gen(function* () {
         method: claims.method,
         client,
         expiresAt: expiresAt,
+        ...(endsAt ? { endsAt } : {}),
         scopes: claims.scopes,
         ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
       } satisfies IssuedSession;
@@ -1154,11 +1201,14 @@ const make = Effect.gen(function* () {
               grant?.expires ? grant.expires.epochMilliseconds - now.epochMilliseconds : Infinity,
             ),
           });
-        const expiresAt = cap(input.ttl);
+        const end = yield* sessionEnd(sql, claims.sid);
+        const endsAt = end === undefined ? undefined : DateTime.makeUnsafe(end);
+        const ttlEnd = cap(input.ttl);
+        const expiresAt = endsAt && DateTime.isLessThan(endsAt, ttlEnd) ? endsAt : ttlEnd;
         const extended = yield* authSessions
           .extend({
             sessionId: claims.sid,
-            expiresAt: cap(input.renewalWindow),
+            expiresAt: endsAt ?? cap(input.renewalWindow),
             now,
           })
           .pipe(
@@ -1170,9 +1220,9 @@ const make = Effect.gen(function* () {
         if (!extended) {
           return yield* new SessionTokenNotRenewableError({ sessionId: claims.sid });
         }
-        return expiresAt;
+        return { expiresAt, endsAt };
       });
-      const expiresAt = yield* (
+      const { expiresAt, endsAt } = yield* (
         isPersonSubject(claims.sub) ? sql.withTransaction(renewGrant) : renewGrant
       ).pipe(
         Effect.mapError((cause) =>
@@ -1200,6 +1250,7 @@ const make = Effect.gen(function* () {
         method: claims.method,
         client: toClientMetadata(row.value.client),
         expiresAt,
+        ...(endsAt ? { endsAt } : {}),
         scopes: row.value.scopes,
         proofKeyThumbprint: input.proofKeyThumbprint,
       } satisfies IssuedSession;
@@ -1513,6 +1564,7 @@ const make = Effect.gen(function* () {
     verifyWebSocketToken,
     listActive,
     awaitInvalidation,
+    subscribeChanges: PubSub.subscribe(changesPubSub),
     get streamChanges() {
       return Stream.fromPubSub(changesPubSub);
     },

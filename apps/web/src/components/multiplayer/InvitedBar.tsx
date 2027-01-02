@@ -16,6 +16,7 @@ import {
 import { environmentAvailabilityLabel } from "../environments/EnvironmentStatus";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
+import { SignInAgainButton } from "./SignInAgain";
 import { WatchButton } from "./Watching";
 
 /** Stands where the composer would in a thread this person was invited to. */
@@ -29,6 +30,7 @@ export function InvitedBar({ threadRef }: { readonly threadRef: ScopedThreadRef 
       actions={
         ended ? null : (
           <>
+            <SignInAgainButton environmentId={threadRef.environmentId} />
             <WatchButton threadRef={threadRef} />
             {availability === "online" ? <FollowFromOwnButton threadRef={threadRef} /> : null}
           </>

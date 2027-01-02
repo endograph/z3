@@ -352,6 +352,17 @@ const PAIRING_TOKEN_PATTERN = new RegExp(
   "i",
 );
 
+/**
+ * How a typed code is stored. Only credentials in the issued pairing-code formats are
+ * case-insensitive, and people type them in groups such as XXXX-XXXX-XXXX.
+ */
+export const storedCredential = (credential: string) => {
+  const compact = credential.replace(/[\s-]/g, "");
+  return PAIRING_TOKEN_PATTERN.test(compact)
+    ? compact.toUpperCase()
+    : (parseMcpApprovalCode(credential)?.code ?? credential);
+};
+
 const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const config = yield* ServerConfig.ServerConfig;
@@ -637,12 +648,7 @@ const make = Effect.gen(function* () {
         return yield* seededResult.error;
       }
 
-      // Only credentials in the issued pairing-code formats are case-insensitive.
-      // People type codes in groups such as XXXX-XXXX-XXXX.
-      const compactCredential = credential.replace(/[\s-]/g, "");
-      const pairingCredential = PAIRING_TOKEN_PATTERN.test(compactCredential)
-        ? compactCredential.toUpperCase()
-        : (parseMcpApprovalCode(credential)?.code ?? credential);
+      const pairingCredential = storedCredential(credential);
 
       // Check scopes in the UPDATE so rejected requests cannot spend one-time links.
       const consumed = yield* pairingLinks

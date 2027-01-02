@@ -1,12 +1,22 @@
 import { isTailnetHost } from "@t3tools/shared/hostClassification";
-import { enrollmentRefusal } from "../memberJoin.ts";
-import { MemberDevice, enrollMember, isEnrollmentCode } from "../memberEnrollment.ts";
+import { enrollmentFailure } from "../memberJoin.ts";
+import {
+  MemberDevice,
+  enrollMember,
+  isEnrollmentCode,
+  type MemberEnrollmentError,
+} from "../memberEnrollment.ts";
+import { SIGN_IN_NEEDS_DIRECT } from "../ownSignIn.ts";
 import { msg } from "gt-i18n";
 import { detailFromError, translatableDetail } from "../errors/translatable.ts";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
 import type { DesktopSshEnvironmentTarget } from "@t3tools/contracts/ipc";
-import { isThreadInviteToken, resolveRemotePairingTarget } from "@t3tools/shared/remote";
+import {
+  COMMONS_SIGN_IN_CODE,
+  isThreadInviteToken,
+  resolveRemotePairingTarget,
+} from "@t3tools/shared/remote";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -58,6 +68,7 @@ import {
   connectionRoutes,
   isRelayLearnedRoute,
   routeEntry,
+  signInAddresses,
   signsInThroughConnect,
   sshTargetKey,
   typedAddressRoute,
@@ -128,6 +139,13 @@ export class ConnectionOnboarding extends Context.Service<
     ) => Effect.Effect<void, ConnectionAttemptError | Persistence.ConnectionPersistenceError>;
     readonly updateBearer: (
       input: BearerConnectionUpdateInput,
+    ) => Effect.Effect<void, ConnectionAttemptError | Persistence.ConnectionPersistenceError>;
+    /**
+     * Signs the person in again at a commons with this device's key or their email. The environment
+     * stays the same record, with the same key on this device.
+     */
+    readonly signInAgain: (
+      environmentId: EnvironmentId,
     ) => Effect.Effect<void, ConnectionAttemptError | Persistence.ConnectionPersistenceError>;
     /** What answers at `host`, or null if nothing does. Nothing is sent but the question. */
     readonly describe: (host: string) => Effect.Effect<ExecutionEnvironmentDescriptor | null>;
@@ -269,12 +287,12 @@ const preparePairingRegistration = Effect.fn(
   let credential = target.credential;
   let threadId: ThreadId | undefined;
   if (isEnrollmentCode(credential)) {
-    const refusal = enrollmentRefusal(credential);
+    const linksWork = descriptor.commons === true && !descriptor.ownSignIn && !isInvite;
     const device = yield* Effect.serviceOption(MemberDevice);
-    const refused = () =>
+    const refused = (error?: MemberEnrollmentError) =>
       new ConnectionBlockedError({
         reason: "configuration",
-        ...translatableDetail(refusal),
+        ...translatableDetail(enrollmentFailure(error, credential, linksWork)),
       });
     if (Option.isNone(device) || Option.isNone(signer)) return yield* refused();
     const result = yield* enrollMember({
@@ -312,10 +330,7 @@ const preparePairingRegistration = Effect.fn(
     );
     const registration = new BearerConnectionRegistration({
       ...route,
-      credential: new DpopConnectionCredential({
-        accessToken: access.access_token,
-        expiresAtEpochMs: (yield* Clock.currentTimeMillis) + access.expires_in * 1_000,
-      }),
+      credential: DpopConnectionCredential.from(access, yield* Clock.currentTimeMillis),
     });
     return { registration, threadId, commons: descriptor.commons === true };
   }
@@ -489,6 +504,47 @@ const pairDirectlyConnection = Effect.fn("clientRuntime.connection.onboarding.pa
     }
   },
 );
+
+const signInAgain = Effect.fn("clientRuntime.connection.onboarding.signInAgain")(function* (
+  environmentId: EnvironmentId,
+) {
+  const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+  const credentials = yield* ConnectionCredentialStore.ConnectionCredentialStore;
+  const readAddresses = SubscriptionRef.get(registry.entries).pipe(
+    Effect.map((entries) => {
+      const saved = entries.get(environmentId);
+      return saved === undefined ? [] : signInAddresses(saved);
+    }),
+  );
+  const direct = yield* readAddresses;
+  for (const [index, { httpBaseUrl }] of direct.entries()) {
+    // The last one is tried in any case, for its own words about what went wrong.
+    if (
+      index < direct.length - 1 &&
+      (yield* describeEnvironment(httpBaseUrl))?.environmentId !== environmentId
+    )
+      continue;
+    yield* registerPairingConnection({
+      host: httpBaseUrl,
+      pairingCode: COMMONS_SIGN_IN_CODE,
+      expectedEnvironmentId: environmentId,
+    });
+    // The new session replaced the one this device had, at whichever address that was made.
+    const signedIn = bearerConnectionId(environmentId, httpBaseUrl);
+    const renewed = yield* credentials.get(signedIn);
+    const others = (yield* readAddresses).filter(
+      (other) => other.connectionId !== signedIn && other.httpBaseUrl.startsWith("https:"),
+    );
+    if (Option.isSome(renewed)) {
+      for (const other of others) yield* credentials.put(other.connectionId, renewed.value);
+    }
+    return yield* registry.retryNow(environmentId);
+  }
+  return yield* new ConnectionBlockedError({
+    reason: "configuration",
+    ...translatableDetail(SIGN_IN_NEEDS_DIRECT),
+  });
+});
 
 const REACHABILITY_TIMEOUT_MS = 6_000;
 
@@ -700,6 +756,15 @@ export const make = Effect.gen(function* () {
       },
       Effect.provideService(EnvironmentRegistry.EnvironmentRegistry, registry),
       Effect.provideService(ConnectionCredentialStore.ConnectionCredentialStore, credentials),
+    ),
+    signInAgain: Effect.fnUntraced(
+      function* (environmentId) {
+        return yield* signInAgain(environmentId);
+      },
+      Effect.provideService(EnvironmentRegistry.EnvironmentRegistry, registry),
+      Effect.provideService(ClientCapabilities.ClientPresentation, presentation),
+      Effect.provideService(ConnectionCredentialStore.ConnectionCredentialStore, credentials),
+      Effect.provideService(HttpClient.HttpClient, httpClient),
     ),
     describe: Effect.fnUntraced(
       function* (host) {

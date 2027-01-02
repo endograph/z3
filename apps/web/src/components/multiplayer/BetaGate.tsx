@@ -225,7 +225,7 @@ export function OwnerJoinRow({
   const connect = useAtomCommand(connectPairing, { reportFailure: false });
   const [busy, setBusy] = useState(false);
   const connection = Option.getOrUndefined(usePreparedConnection(environmentId));
-  if (connection === undefined || !mayNeedOwnerJoin(status, people)) return null;
+  if (connection === undefined || !mayNeedOwnerJoin(status, people, connection)) return null;
   const address = ownerJoinAddress(connection);
   if (address === null)
     return (

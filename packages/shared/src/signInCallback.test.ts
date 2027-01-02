@@ -1,10 +1,17 @@
 import { expect, it } from "vite-plus/test";
 
-import { isAppSignInCallback, SIGN_IN_CALLBACK } from "./signInCallback.ts";
+import { isAppSignInCallback, isSignInReturn, SIGN_IN_CALLBACK } from "./signInCallback.ts";
 
 // z3/scripts/tests/test_z3_installer.py checks a build with another name.
 it("returns to Z3 in a build without a name", () => {
   expect(SIGN_IN_CALLBACK).toBe("z3://attest");
+});
+
+it("knows its own return in any spelling, with or without what it brings", () => {
+  for (const url of ["z3://attest", "z3://attest/", "Z3://Attest#code=a", "z3://attest?code=a"])
+    expect(isSignInReturn(url), url).toBe(true);
+  for (const url of ["z3://attests", "z3://attest.example.com", "z3://pair", "https://attest"])
+    expect(isSignInReturn(url), url).toBe(false);
 });
 
 it("takes an installed app's own address and nothing a website could answer", () => {

@@ -255,7 +255,10 @@ export const hasAccessEnded = (
   invitedThreads: ReadonlyArray<ThreadId> | null,
   { lastFailure, phase }: Pick<SupervisorConnectionState, "lastFailure" | "phase">,
 ): boolean =>
-  invitedThreads !== null && phase === "blocked" && lastFailure?.reason === "authentication";
+  invitedThreads !== null &&
+  phase === "blocked" &&
+  lastFailure?.reason === "authentication" &&
+  lastFailure.failureCause !== "sign_in_required";
 
 export const ACCESS_ENDED = msg("Your access has ended");
 export const ACCESS_ENDED_DETAIL = msg(

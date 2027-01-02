@@ -38,6 +38,7 @@ import * as DeviceService from "./device/DeviceService.ts";
 import { flushCompileCache } from "./compileCache.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as OrchestrationMilestones from "./milestones/OrchestrationMilestones.ts";
+import { readIsClosed } from "./multiplayer/isCommons.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as EffectWorker from "./orchestration-v2/EffectWorker.ts";
 import * as LegacyV1ThreadImporter from "./orchestration-v2/legacy/LegacyV1ThreadImporter.ts";
@@ -474,7 +475,7 @@ export const openStartupBrowser = Effect.gen(function* () {
   const serverConfig = yield* ServerConfig.ServerConfig;
   const target =
     serverConfig.devUrl?.toString() ?? resolveLocalOrigin(serverConfig.host, serverConfig.port);
-  if (serverConfig.mode !== "desktop") {
+  if (serverConfig.mode !== "desktop" && !readIsClosed(serverConfig.dbPath)) {
     const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
     yield* announceStartupPairingUrl(yield* serverAuth.issueStartupPairingUrl(target));
   }

@@ -145,7 +145,7 @@ it("adds who it can and keeps the others with the reason", async () => {
   // Their own link follows right below, so only the commons's own needs a word.
   expect(addedPeople(result, mSource)).toBe("Added Alex.");
   expect(addedPeople({ ...result, links: [] }, mSource)).toBe(
-    "Added Alex. Now send them the link.",
+    "Added Alex. Z3 doesn’t email them, so send them the join link.",
   );
   const left = afterAdding(draft, result);
   expect(left.people).toMatchObject([{ email: "sam@example.com", problem: "Offline" }]);

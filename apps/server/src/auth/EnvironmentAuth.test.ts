@@ -11,9 +11,11 @@ import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as Schema from "effect/Schema";
 import { MemberChallenge, MemberEnrollResponse } from "@t3tools/contracts/multiplayer";
+import * as CommonsSignIn from "../multiplayer/CommonsSignIn.ts";
 import * as MultiplayerHttp from "../multiplayer/http.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -58,8 +60,10 @@ const layerEnvironmentAuth = (overrides?: Partial<ServerConfig.ServerConfig["Ser
   );
 
 const layerEnrollment = Enrollment.layer.pipe(
+  Layer.provideMerge(CommonsSignIn.layer),
   Layer.provide(MultiplayerStore.layer.pipe(Layer.provide(ProjectionStore.layer))),
   Layer.provideMerge(EnvironmentAuth.layer),
+  Layer.provide(FetchHttpClient.layer),
   Layer.provide(ManagedPolicy.layerTest()),
   Layer.provide(ServerSettings.layerTest()),
   Layer.provideMerge(
@@ -82,6 +86,7 @@ it.live("routes a signed owner enrollment through DPoP without exposing grants o
     const secretStore = yield* ServerSecretStore.ServerSecretStore;
     const routes = MultiplayerHttp.layer.pipe(
       Layer.provideMerge(Layer.succeed(Enrollment.Enrollment, enrollment)),
+      Layer.provideMerge(Layer.succeed(EnvironmentAuth.EnvironmentAuth, auth)),
       Layer.provideMerge(Layer.succeed(ServerSecretStore.ServerSecretStore, secretStore)),
       Layer.provideMerge(NodePlatformCrypto.layer),
     );
@@ -222,9 +227,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
               signMemberChallenge("es384", pair, { ...challenge, dpopJkt: proof.thumbprint }),
             );
             const body = { challengeToken: challenge.challengeToken, keyProof };
-            expect(yield* Effect.isFailure(enrollment.enroll(body, undefined))).toBe(true);
-            const result = yield* enrollment.enroll(body, proof);
-            expect(yield* Effect.isFailure(enrollment.enroll(body, proof))).toBe(true);
+            const address = new URL("https://commons.example.com");
+            expect(yield* Effect.isFailure(enrollment.enroll(body, undefined, address))).toBe(true);
+            const result = yield* enrollment.enroll(body, proof, address);
+            expect(yield* Effect.isFailure(enrollment.enroll(body, proof, address))).toBe(true);
             return result;
           });
           const first = yield* device;

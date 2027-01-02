@@ -33,6 +33,7 @@ import { useGT, useMessages } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { environmentCatalog } from "../../connection/catalog";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { serverEnvironment } from "../../state/server";
 import { environmentThreadShells, multiplayerEnvironment } from "../../state/threads";
 import { invitations, useIsInvited, useOwn } from "../../state/invitations";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -56,6 +57,13 @@ export const useHasSharedEnvironment = () => useAtomValue(sharedEnvironmentsAtom
 /** Null in a personal environment. */
 export const useMultiplayer = (environmentId: EnvironmentId | null) =>
   useAtomValue(environmentId === null ? NOTHING : multiplayerEnvironment.stateAtom(environmentId));
+
+/** Whether people sign in to this commons at the service its owner chose. */
+export const useOwnSignIn = (environmentId: EnvironmentId) =>
+  useAtomValue(
+    serverEnvironment.configValueAtom(environmentId),
+    (config) => config?.environment.ownSignIn === true,
+  );
 
 export function useThreadsOfInterest(
   threads: readonly EnvironmentThreadShell[],

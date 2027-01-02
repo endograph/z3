@@ -8,12 +8,13 @@ import { memberPairingUrl } from "@t3tools/client-runtime/member-link";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { type MultiplayerPeople, OWNER_MEMBER_ID } from "@t3tools/contracts/multiplayer";
 import { useLocation } from "@tanstack/react-router";
-import { T, useGT } from "gt-react";
+import { SIGN_IN_WITH_INVITED_EMAIL } from "@t3tools/client-runtime/own-sign-in";
+import { T, useGT, useMessages } from "gt-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
-import { usePrimaryEnvironmentId } from "../../state/environments";
-import { useMultiplayer } from "../../state/multiplayer";
+import { usePrimaryEnvironment } from "../../state/environments";
+import { useMultiplayer, useOwnSignIn } from "../../state/multiplayer";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -40,9 +41,12 @@ export function AddDeviceOffer() {
 }
 
 function Offer() {
-  const environmentId = usePrimaryEnvironmentId();
+  const environment = usePrimaryEnvironment();
+  const environmentId = environment?.environmentId ?? null;
   const people = useMultiplayer(environmentId)?.people;
   if (environmentId === null || people === undefined) return null;
+  // No link can be made then, and the toast would cover the button to sign in again.
+  if (environment?.connection.signInRequired) return null;
   // The owner's own link needs a device that may manage people.
   if (people.me === OWNER_MEMBER_ID && !people.canManage) return null;
   return <OfferedDevice environmentId={environmentId} people={people} />;
@@ -121,7 +125,12 @@ function OfferedDevice({
           </DialogDescription>
         </DialogHeader>
         {link === null ? null : (
-          <DeviceLink link={link} used={isMemberLinkUsed(people, link)} handheld={handheld} />
+          <DeviceLink
+            environmentId={environmentId}
+            link={link}
+            used={isMemberLinkUsed(people, link)}
+            handheld={handheld}
+          />
         )}
         <DialogFooter>
           <Button onClick={() => setOpen(false)}>
@@ -134,15 +143,19 @@ function OfferedDevice({
 }
 
 function DeviceLink({
+  environmentId,
   link,
   used,
   handheld,
 }: {
+  readonly environmentId: EnvironmentId;
   readonly link: NewMemberLink;
   readonly used: boolean;
   readonly handheld: boolean;
 }) {
   const gt = useGT();
+  const m = useMessages();
+  const ownSignIn = useOwnSignIn(environmentId);
   const pairingUrl = memberPairingUrl(window.location.origin, link.token);
   const url = sharedPairingUrl(pairingUrl);
   const appLink = commonsAppLink(pairingUrl, readClientOs());
@@ -159,7 +172,9 @@ function DeviceLink({
             scannable={!handheld}
             copyLabel={gt`Copy device link`}
             note={
-              isSignInLink(link.token) ? (
+              ownSignIn ? (
+                m(SIGN_IN_WITH_INVITED_EMAIL)
+              ) : isSignInLink(link.token) ? (
                 <T>Sign in there with the email or key you were invited with.</T>
               ) : (
                 <T>

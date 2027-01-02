@@ -23,7 +23,7 @@ import * as ServerConfig from "./config.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import { hostShellWord } from "./cli/invocation.ts";
 import * as DirectEndpoints from "./environment/DirectEndpoints.ts";
-import { isCommons, readPublicOrigin } from "./multiplayer/isCommons.ts";
+import { isCommons, readIsClosed, readPublicOrigin } from "./multiplayer/isCommons.ts";
 import { resolveBaseDir } from "./os-jank.ts";
 
 export interface HeadlessServeAccessInfo {
@@ -355,6 +355,16 @@ export const headlessServeOutput = Effect.fn("headlessServeOutput")(function* (o
   /** Ends with whether Tailscale Serve setup published this server. */
   readonly awaitTailscaleServePublished?: Effect.Effect<boolean>;
 }) {
+  const { dbPath } = yield* ServerConfig.ServerConfig;
+  // Nobody pairs there: a code would let no one in.
+  if (readIsClosed(dbPath)) {
+    return [
+      "T3 Code server is ready.",
+      `People you added join at ${readPublicOrigin(dbPath)}/join, and sign in there.`,
+      "If the sign-in service is out for good, `t3 pair` on this machine lets you in for 24 hours, and `t3 commons-sign-in` changes to another.",
+      "",
+    ].join("\n");
+  }
   if ((yield* ServerConfig.ServerConfig).memberOwnerConfigured) {
     return `T3 Code server is ready.\nConnection string: ${yield* resolveServeConnectionString}\n`;
   }

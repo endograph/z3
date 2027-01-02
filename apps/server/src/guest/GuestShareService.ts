@@ -388,9 +388,12 @@ const make = Effect.gen(function* () {
       }),
     );
   });
-  // A beta: while it is off, no link opens and every guest request is refused.
+  // A beta: while it is off, no link opens and every guest request is refused. Nor does one where
+  // signing in is the only way in.
+  const isClosed = access.isClosed();
+  const linksEndedAt = access.guestLinksEndedAt() ?? -Infinity;
   const sharingEnabled = serverSettings.getSettings.pipe(
-    Effect.map((settings) => settings.guestSharingEnabled),
+    Effect.map((settings) => settings.guestSharingEnabled && !isClosed),
     Effect.orElseSucceed(() => false),
   );
 
@@ -432,6 +435,7 @@ const make = Effect.gen(function* () {
       !(yield* sharingEnabled) ||
       !share ||
       share.id !== claims.value.shareId ||
+      Date.parse(share.createdAt) <= linksEndedAt ||
       thread.archivedAt !== null ||
       thread.deletedAt !== null ||
       DateTime.toEpochMillis(now) >= Date.parse(share.expiresAt) ||

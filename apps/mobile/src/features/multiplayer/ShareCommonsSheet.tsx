@@ -18,6 +18,7 @@ import {
   KEYS_FOR_ONE,
   knownEmails,
   MEMBER_NAME_MAX_LENGTH,
+  needsJoinLink,
   EMAIL_NEEDS_ADDRESS,
   NO_EMAIL_INVITES,
   NO_INVITES,
@@ -26,6 +27,7 @@ import {
   typeInvites,
   whoCanJoin,
 } from "@t3tools/client-runtime/commons-share";
+import { COMMONS_INVITE_NOTE } from "@t3tools/client-runtime/member-join";
 import { memberPairingUrl } from "@t3tools/client-runtime/member-link";
 import {
   isMemberLinkUsed,
@@ -40,6 +42,7 @@ import { Keyboard, View } from "react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
 import { AppText as Text } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { FitSheet } from "../../components/ui/FitSheet";
 import { ListActionRow } from "../../components/ui/ListActionRow";
@@ -48,15 +51,16 @@ import { ListRow } from "../../components/ui/ListRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { ListToggleRow } from "../../components/ui/ListToggleRow";
 import { SheetHeader } from "../../components/ui/SheetHeader";
+import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { createV5StackNavigator } from "../../native/createV5StackNavigator";
 import { multiplayerEnvironment } from "../../state/threads";
 import { readInviteAddress } from "../../state/threadSharing";
 import { useSheetStackOptions } from "../layout/nested-stacks";
-import { SendLinkRows } from "../settings/access/PairingLinkDetails";
+import { SendLinkRows, shareLink } from "../settings/access/PairingLinkDetails";
 import { MemberLink, MemberRow, PersonDetails, useCommons } from "./CommonsPeople";
 import { sharedPairingUrl } from "./pairingLinks";
 import { LocalOnly } from "./ShareThreadSheet";
-import { useMultiplayerAction } from "./useMultiplayer";
+import { useMultiplayerAction, useOwnSignIn } from "./useMultiplayer";
 
 type Commons = { readonly environmentId: EnvironmentId };
 type CommonsRoutes = {
@@ -116,6 +120,7 @@ function AccessPage({ route }: Page<"Access">) {
   const navigation = useSteps();
   const { people, label, connected } = useCommons(environmentId);
   const access = useAtomValue(multiplayerEnvironment.accessAtom(environmentId));
+  const ownSignIn = useOwnSignIn(environmentId);
   const byEmail = access?.canInvite === true;
   const add = (withoutEmail: boolean) => navigation.push("Add", { environmentId, withoutEmail });
   return (
@@ -147,12 +152,14 @@ function AccessPage({ route }: Page<"Access">) {
                   onPress={() => add(false)}
                 />
               ) : null}
-              <ListRow
-                icon="link"
-                label={gt`Invite someone without an email`}
-                disabled={!connected}
-                onPress={() => add(true)}
-              />
+              {ownSignIn ? null : (
+                <ListRow
+                  icon="link"
+                  label={gt`Invite someone without an email`}
+                  disabled={!connected}
+                  onPress={() => add(true)}
+                />
+              )}
             </ListSection>
           ) : null}
           <CommonsLink environmentId={environmentId} people={people} byEmail={byEmail} />
@@ -172,6 +179,11 @@ function AccessPage({ route }: Page<"Access">) {
   );
 }
 
+function commonsJoinLink(environmentId: EnvironmentId) {
+  const { url, isLocalOnly } = readInviteAddress(environmentId);
+  return { url: sharedPairingUrl(memberPairingUrl(url, "")), isLocalOnly };
+}
+
 /** The commons's own link, which only opens sign-in, so it stays here after someone used it. */
 function CommonsLink({
   environmentId,
@@ -180,7 +192,7 @@ function CommonsLink({
 }: Commons & { readonly people: MultiplayerPeople; readonly byEmail: boolean }) {
   const gt = useGT();
   const m = useMessages();
-  const { url, isLocalOnly } = readInviteAddress(environmentId);
+  const { url, isLocalOnly } = commonsJoinLink(environmentId);
   return (
     <>
       <ListSection
@@ -188,10 +200,7 @@ function CommonsLink({
         title={gt`Who can join`}
         footer={m(whoCanJoin(people.canManage, byEmail))}
       >
-        <SendLinkRows
-          url={sharedPairingUrl(memberPairingUrl(url, ""))}
-          copyLabel={gt`Copy join link`}
-        />
+        <SendLinkRows url={url} copyLabel={gt`Copy join link`} />
       </ListSection>
       {isLocalOnly ? <LocalOnly /> : null}
     </>
@@ -240,6 +249,7 @@ function AddPage({ route }: Page<"Add">) {
   const run = useMultiplayerAction(environmentId, (reason) => {
     refusal.current = reason;
   });
+  const ownSignIn = useOwnSignIn(environmentId);
   const byEmail = !withoutEmail;
   const [draft, setDraft] = useState(NO_INVITES);
   const [name, setName] = useState("");
@@ -250,6 +260,7 @@ function AddPage({ route }: Page<"Add">) {
   const [added, setAdded] = useState<AddedPeople | null>(null);
   const [links, setLinks] = useState<ReadonlyArray<NewMemberLink>>([]);
   const [done, setDone] = useState(false);
+  const [copied, setCopied] = useState(false);
   const back = () => navigation.goBack();
   if (people === null || !people.canManage) {
     return (
@@ -268,6 +279,10 @@ function AddPage({ route }: Page<"Add">) {
   const enter = (next: InviteDraft) => {
     setDraft(next);
     setAdded(null);
+  };
+  const joinLink = commonsJoinLink(environmentId);
+  const copyJoinLink = async () => {
+    if (await tryCopyTextWithHaptic(joinLink.url, { target: "join link" })) setCopied(true);
   };
   const add = async (invitees: ReadonlyArray<Invitee>) => {
     Keyboard.dismiss();
@@ -315,14 +330,14 @@ function AddPage({ route }: Page<"Add">) {
       {added === null ? null : (
         <View className="gap-2 px-2" accessibilityLiveRegion="polite">
           <Text className="text-xl font-t3-semibold text-foreground">{addedPeople(added, m)}</Text>
-          {byEmail ? (
+          {byEmail && !ownSignIn ? (
             <Text textRole="footnote" className="text-foreground-muted">
               {m(SIGN_IN_LIST_NOTE)}
             </Text>
           ) : null}
         </View>
       )}
-      {added !== null && links.length === 0 ? (
+      {!done && added !== null && links.length === 0 ? (
         <CommonsLink environmentId={environmentId} people={people} byEmail={byEmail} />
       ) : null}
       {openLinks.map((link) => (
@@ -339,9 +354,35 @@ function AddPage({ route }: Page<"Add">) {
     return (
       <CommonsSheet key="result" header={<AppBar title={gt`Add people`} onBack={back} />}>
         {result}
-        <ListSection>
-          <ListActionRow label={gt`Done`} onPress={back} />
-        </ListSection>
+        {/* Nobody hears that they were added until they get the link. */}
+        {needsJoinLink(added) && links.length === 0 ? (
+          <>
+            {joinLink.isLocalOnly ? <LocalOnly /> : null}
+            <View className="gap-2">
+              <Button
+                fullWidth
+                tone={copied ? "secondary" : "primary"}
+                label={copied ? gt`Copied` : gt`Copy join link`}
+                onPress={() => void copyJoinLink()}
+              />
+              <Button
+                fullWidth
+                label={gt({ context: "verb, opens the system share sheet" })`Share link`}
+                onPress={() => shareLink(joinLink.url)}
+              />
+              <Button
+                fullWidth
+                tone={copied ? "primary" : "text"}
+                label={gt`Done`}
+                onPress={back}
+              />
+            </View>
+          </>
+        ) : (
+          <ListSection>
+            <ListActionRow label={gt`Done`} onPress={back} />
+          </ListSection>
+        )}
       </CommonsSheet>
     );
   }
@@ -415,14 +456,14 @@ function AddPage({ route }: Page<"Add">) {
           ))}
         </ListSection>
       ) : null}
-      <ListSection
-        footer={gt`A commons is a separate machine you share with people who were invited. Everyone in it can see and change everything there. Each person signs in to their own coding agents. All other logins saved there, such as GitHub, are for everyone.`}
-      >
-        <ListActionRow
-          icon={showsOptions ? "chevron.up" : "chevron.down"}
-          label={showsOptions ? gt`Less options` : gt`More options`}
-          onPress={() => setShowsOptions(!showsOptions)}
-        />
+      <ListSection footer={m(COMMONS_INVITE_NOTE)}>
+        {ownSignIn ? null : (
+          <ListActionRow
+            icon={showsOptions ? "chevron.up" : "chevron.down"}
+            label={showsOptions ? gt`Less options` : gt`More options`}
+            onPress={() => setShowsOptions(!showsOptions)}
+          />
+        )}
         {showsOptions && (count <= 1 || draft.keys !== "") ? (
           <ListInputRow
             label={gt`Public keys`}

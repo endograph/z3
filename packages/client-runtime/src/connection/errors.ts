@@ -1,10 +1,12 @@
 import type { ClientConnectionMethod, EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
 import type { EnvironmentAuthInvalidError } from "@t3tools/contracts/environmentHttp";
 import type { RelayProtectedError } from "@t3tools/contracts/relay";
 import type { ManagedRelayClientError } from "../relay/managedRelay.ts";
 import { msg } from "gt-i18n";
 import { dpopFailureText, relayProtectedErrorText } from "../relay/errorPresentation.ts";
 import type { RemoteEnvironmentAuthError } from "../authorization/remote.ts";
+import { SIGN_IN_OR_LINK_REQUIRED, SIGN_IN_REQUIRED } from "../ownSignIn.ts";
 import { NETWORK_BLOCKING_HINT } from "../errors/network.ts";
 import {
   detailFromError,
@@ -34,11 +36,14 @@ export function credentialMissingError(connectionId: string): ConnectionBlockedE
   });
 }
 
-/** A commons in the private beta wants a pass. The credential is fine, so nothing renews or drops it. */
-export const isBetaPassRequired = (error: { readonly _tag: string }): boolean =>
+const refusedFor = (error: { readonly _tag: string }, reason: string) =>
   error._tag === "EnvironmentAuthInvalidError" &&
   "credentialFailureReason" in error &&
-  error.credentialFailureReason === "beta_pass_required";
+  error.credentialFailureReason === reason;
+
+/** An older commons in the private beta wants a pass. The credential is fine, so nothing renews it. */
+export const isBetaPassRequired = (error: { readonly _tag: string }): boolean =>
+  refusedFor(error, "beta_pass_required");
 
 /** The host itself answered and refused this device's credential, which pairing again fixes. */
 export function isHostCredentialRefusal(error: ConnectionAttemptError): boolean {
@@ -46,9 +51,40 @@ export function isHostCredentialRefusal(error: ConnectionAttemptError): boolean 
     error._tag === "ConnectionBlockedError" &&
     error.hop === "server" &&
     (error.reason === "authentication" || error.reason === "permission") &&
-    error.failureCause !== "clock_skew"
+    error.failureCause !== "clock_skew" &&
+    error.failureCause !== "sign_in_required"
   );
 }
+
+type SignInHost = Pick<ExecutionEnvironmentDescriptor, "emailSignIn" | "ownSignIn">;
+
+/** Their session has ended where they can sign in with their email. */
+export const signInRequired = (
+  host: SignInHost,
+  from: Pick<ConnectionBlockedError, "traceId" | "via">,
+) =>
+  new ConnectionBlockedError({
+    reason: "authentication",
+    ...translatableDetail(host.ownSignIn ? SIGN_IN_REQUIRED : SIGN_IN_OR_LINK_REQUIRED),
+    ...(from.traceId === undefined ? {} : { traceId: from.traceId }),
+    ...(from.via === undefined ? {} : { via: from.via }),
+    hop: "server",
+    failureCause: host.ownSignIn ? "sign_in_required" : "sign_in_or_link_required",
+  });
+
+/** Where people sign in with an email, a refused session only means doing that again. */
+export const orSignInRequired =
+  (host: SignInHost | undefined) =>
+  <E extends ConnectionAttemptError>(error: E): E | ConnectionBlockedError =>
+    host !== undefined &&
+    (host.ownSignIn === true || host.emailSignIn === true) &&
+    error._tag === "ConnectionBlockedError" &&
+    error.reason === "authentication" &&
+    isHostCredentialRefusal(error) &&
+    error.failureCause !== "missing_credential" &&
+    error.failureCause !== "dpop_proof_rejected"
+      ? signInRequired(host, error)
+      : error;
 
 export function environmentMismatchError(input: {
   readonly expected: EnvironmentId;

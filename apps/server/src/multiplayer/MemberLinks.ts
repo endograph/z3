@@ -125,7 +125,14 @@ export const layerAuth = Layer.effect(
                 if (!isLive || !(yield* isFollowerRequest(request))) return yield* notFollowing;
               } else if (store.isShared() && store.appSession(sessionId) === undefined) {
                 const link = store.linkSession(sessionId);
-                if (!link || !(yield* store.isLinkActive(link))) return yield* notLinked;
+                if (!link || !(yield* store.isLinkActive(link))) {
+                  return yield* link && (yield* store.isLinkPaused(link))
+                    ? new EnvironmentAuth.ServerAuthInvalidCredentialError({
+                        diagnostic: "The link's person has no current sign-in to this commons.",
+                        credentialFailureReason: "commons_sign_in_required",
+                      })
+                    : notLinked;
+                }
               }
             }),
           );

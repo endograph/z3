@@ -1,18 +1,26 @@
 import { Alert, AlertDescription } from "../ui/alert";
 import type { AuthSessionState } from "@t3tools/contracts/auth";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { readLinkOrCode } from "@t3tools/client-runtime/member-link";
+import { USE_LINK_OR_CODE } from "@t3tools/client-runtime/own-sign-in";
 import { type M, msg, T, useGT, useMessages, Var } from "gt-react";
 import React, { startTransition, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { connectPairing } from "../../connection/onboarding";
 import {
+  isPairingCredentialRejected,
   peekPairingTokenFromUrl,
   stripPairingTokenFromUrl,
   submitServerAuthCredential,
 } from "../../environments/primary";
 import { readHostedPairingRequest } from "../../hostedPairing";
 import { resolveRemotePairingTarget } from "@t3tools/shared/remote";
+import { serverPairingUrl } from "../multiplayer/pairingLinks";
+import { COMMONS_APP_NAME } from "../multiplayer/z3App";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { StandalonePage, StandalonePageHeader } from "../ui/standalone-page";
@@ -35,11 +43,15 @@ export function PairingRouteSurface({
   auth,
   initialErrorMessage,
   onAuthenticated,
+  onBackToSignIn,
 }: {
   auth: AuthSessionState["auth"];
   initialErrorMessage?: string;
   onAuthenticated: () => void;
+  /** Only in a commons, where the sign-in with an email offers this page as another way in. */
+  onBackToSignIn?: () => void;
 }) {
+  const isCommons = onBackToSignIn !== undefined;
   const gt = useGT();
   const messages = useMessages();
   const [autoPairToken] = useState(peekPairingTokenFromUrl);
@@ -54,7 +66,10 @@ export function PairingRouteSurface({
 
     const submitError = await submitServerAuthCredential(nextCredential).then(
       () => null,
-      (error) => errorMessageFromUnknown(error, messages),
+      (error) =>
+        isCommons && isPairingCredentialRejected(error)
+          ? gt`That code does not work. Check it, or ask for a new one.`
+          : errorMessageFromUnknown(error, messages),
     );
 
     setIsSubmitting(false);
@@ -71,7 +86,20 @@ export function PairingRouteSurface({
 
   const handleSubmit = async (event?: React.SubmitEvent<HTMLFormElement>) => {
     event?.preventDefault();
-    await submitCredential(credential);
+    const entry = readLinkOrCode(serverPairingUrl(credential), window.location.origin);
+    if (entry.kind === "link") {
+      // The page starts over with it, as if it had been opened from elsewhere.
+      window.history.replaceState(null, "", entry.href);
+      window.location.reload();
+      return;
+    }
+    if (entry.kind === "other-site") {
+      setErrorMessage(
+        gt`That link is for another site. Here you can only use a link that starts with ${{ site: window.location.origin }}.`,
+      );
+      return;
+    }
+    await submitCredential(entry.code);
   };
 
   const autoSubmit = useEffectEvent((token: string) => {
@@ -92,14 +120,19 @@ export function PairingRouteSurface({
   return (
     <StandalonePage>
       <StandalonePageHeader
-        title={gt`Pair with this environment`}
-        description={describeAuthGate(auth.bootstrapMethods, messages)}
+        {...(isCommons ? { appName: COMMONS_APP_NAME } : {})}
+        title={isCommons ? messages(USE_LINK_OR_CODE) : gt`Pair with this environment`}
+        description={
+          isCommons
+            ? gt`Paste the link or code you were sent.`
+            : describeAuthGate(auth.bootstrapMethods, messages)
+        }
       />
 
       <form className="mt-6 space-y-4" onSubmit={(event) => void handleSubmit(event)}>
         <div className="space-y-2">
           <label className="text-sm font-medium" htmlFor="pairing-token">
-            <T>Pairing token</T>
+            {isCommons ? <T>Link or code</T> : <T>Pairing token</T>}
           </label>
           <Input
             id="pairing-token"
@@ -109,7 +142,7 @@ export function PairingRouteSurface({
             disabled={isSubmitting}
             nativeInput
             onChange={(event) => setCredential(event.currentTarget.value)}
-            placeholder={gt`Paste a one-time token or pairing secret`}
+            {...(isCommons ? {} : { placeholder: gt`Paste a one-time token or pairing secret` })}
             spellCheck={false}
             data-broadcast-field
             value={credential}
@@ -123,23 +156,29 @@ export function PairingRouteSurface({
         ) : null}
 
         <div className="flex flex-wrap gap-2">
-          <Button disabled={isSubmitting} size="sm" type="submit">
+          <Button
+            disabled={isSubmitting || (isCommons && credential.trim() === "")}
+            size="sm"
+            type="submit"
+          >
             {isSubmitting ? gt`Pairing...` : gt`Continue`}
           </Button>
           <Button
             disabled={isSubmitting}
-            onClick={() => window.location.reload()}
+            onClick={onBackToSignIn ?? (() => window.location.reload())}
             size="sm"
             variant="outline"
           >
-            <T>Reload app</T>
+            {isCommons ? <T>Back to sign-in</T> : <T>Reload app</T>}
           </Button>
         </div>
       </form>
 
-      <div className="mt-6 rounded-lg border border-border/70 bg-background/55 px-3 py-3 text-xs leading-relaxed text-muted-foreground">
-        {describeSupportedMethods(auth.bootstrapMethods, messages)}
-      </div>
+      {isCommons ? null : (
+        <div className="mt-6 rounded-lg border border-border/70 bg-background/55 px-3 py-3 text-xs leading-relaxed text-muted-foreground">
+          {describeSupportedMethods(auth.bootstrapMethods, messages)}
+        </div>
+      )}
     </StandalonePage>
   );
 }
@@ -165,9 +204,12 @@ export function HostedPairingRouteSurface() {
   const [status, setStatus] = useState<"confirm" | "pairing" | "paired" | "error">(
     origin ? "confirm" : "error",
   );
+  const question = m(
+    msg("This link adds a backend to this browser. Continue only if you trust it."),
+  );
   const [message, setMessage] = useState(() =>
     origin
-      ? m(msg("This link adds a backend to this browser. Continue only if you trust it."))
+      ? question
       : request
         ? m(msg("This pairing link has an invalid backend host."))
         : m(msg("This pairing link is missing its backend host or token.")),
@@ -215,8 +257,13 @@ export function HostedPairingRouteSurface() {
     }
 
     tokenSubmittedRef.current = false;
-    setStatus("error");
     setCanRetry(true);
+    if (isAtomCommandInterrupted(result)) {
+      setStatus("confirm");
+      setMessage(question);
+      return;
+    }
+    setStatus("error");
     setMessage(
       gt`${{ error: errorMessageFromUnknown(squashAtomCommandFailure(result), m) }} If the backend accepted this one-time token, request a new pairing link before retrying.`,
     );

@@ -24,6 +24,7 @@ import type { checkPublicUrlCommand } from "./cli/checkPublicUrl.ts";
 import type { claudeHistoryCommand } from "./cli/claudeHistory.ts";
 import type { mcpCommand } from "./cli/connect.ts";
 import type { commonsAddressCommand } from "./cli/commonsAddress.ts";
+import type { commonsSignInCommand } from "./cli/commonsSignIn.ts";
 import type { doctorCommand } from "./cli/doctor.ts";
 import type { environmentCommand } from "./cli/environment.ts";
 import type { feedbackCommand } from "./cli/feedback.ts";
@@ -132,6 +133,7 @@ type LoadedCliSubcommand =
   | typeof authCommand
   | typeof environmentCommand
   | typeof commonsAddressCommand
+  | typeof commonsSignInCommand
   | typeof mcpCommand
   | typeof browserCommand
   | typeof projectCommand
@@ -224,6 +226,11 @@ function makeSubcommandEntries(
       name: "commons-address",
       description: "Print the onz3.app address of this commons.",
       load: () => import("./cli/commonsAddress.ts").then((m) => m.commonsAddressCommand),
+    },
+    {
+      name: "commons-sign-in",
+      description: "Show or change who signs people in to this commons.",
+      load: () => import("./cli/commonsSignIn.ts").then((m) => m.commonsSignInCommand),
     },
     {
       name: "mcp",

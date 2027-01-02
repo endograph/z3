@@ -2,6 +2,7 @@ import {
   connectionStatusText,
   type EnvironmentConnectionPresentation,
 } from "@t3tools/client-runtime/connection";
+import { SIGNED_OUT } from "@t3tools/client-runtime/own-sign-in";
 import { mSource, msg } from "gt-react";
 
 import type { MessageResolver } from "~/i18n/messages";
@@ -17,6 +18,9 @@ export function presentSavedCloudEnvironmentConnection(
   connection: EnvironmentConnectionPresentation,
   resolve: MessageResolver = mSource,
 ): SavedCloudEnvironmentConnectionPresentation {
+  if (connection.signInRequired) {
+    return { buttonLabel: resolve(SIGNED_OUT), statusText: resolve(SIGNED_OUT), tone: "idle" };
+  }
   switch (connection.phase) {
     case "connected":
       return {

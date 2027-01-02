@@ -7,6 +7,7 @@ import {
   mapManagedRelayError,
   mapRemoteDpopEnvironmentError,
   mapRemoteEnvironmentError,
+  orSignInRequired,
 } from "./errors.ts";
 import { ManagedRelayRequestFailedError } from "../relay/managedRelay.ts";
 
@@ -123,5 +124,31 @@ describe("mapRemoteEnvironmentError / mapRemoteDpopEnvironmentError", () => {
       reason: "authentication",
       failureCause: "dpop_proof_rejected",
     });
+  });
+
+  it("asks for a new sign-in only where people can sign in with an email", () => {
+    const ended = mapRemoteDpopEnvironmentError(
+      new EnvironmentAuthInvalidError({
+        code: "auth_invalid",
+        reason: "invalid_credential",
+        credentialFailureReason: "session_expired",
+        traceId: "trace-ended",
+      }),
+      "direct",
+    );
+    // Also what an older commons gets.
+    expect(orSignInRequired({})(ended)).toBe(ended);
+    expect(orSignInRequired({ emailSignIn: false })(ended)).toBe(ended);
+    const signIn = orSignInRequired({ ownSignIn: true })(ended);
+    expect(signIn).toMatchObject({
+      _tag: "ConnectionBlockedError",
+      failureCause: "sign_in_required",
+      traceId: "trace-ended",
+    });
+    // Not a refusal that pairing this device anew would help with.
+    expect(isHostCredentialRefusal(signIn)).toBe(false);
+    const either = orSignInRequired({ emailSignIn: true })(ended);
+    expect(either).toMatchObject({ failureCause: "sign_in_or_link_required" });
+    expect(isHostCredentialRefusal(either)).toBe(true);
   });
 });

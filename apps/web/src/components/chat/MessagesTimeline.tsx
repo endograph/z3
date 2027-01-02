@@ -398,6 +398,8 @@ interface MessagesTimelineProps {
   onFooterGrow?: () => void;
   findOpen?: boolean;
   hideEmptyPlaceholder?: boolean;
+  /** Someone who only reads here is not told to send a message. */
+  onlyReads?: boolean;
   /** Composer space to center the empty state against; held steady through collapse. */
   emptyPlaceholderInset: number;
   topFadeEnabled?: boolean;
@@ -558,6 +560,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   onViewportAttach,
   onFooterGrow,
   hideEmptyPlaceholder = false,
+  onlyReads = false,
   emptyPlaceholderInset,
   topFadeEnabled = false,
   historyControls,
@@ -2005,9 +2008,11 @@ const ConversationTimeline = memo(function ConversationTimeline({
                 <EmptyTitle>
                   <T>No messages yet</T>
                 </EmptyTitle>
-                <EmptyDescription>
-                  <T>Send a message to start the conversation.</T>
-                </EmptyDescription>
+                {onlyReads ? null : (
+                  <EmptyDescription>
+                    <T>Send a message to start the conversation.</T>
+                  </EmptyDescription>
+                )}
               </EmptyHeader>
             </Empty>
           )}

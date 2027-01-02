@@ -16,6 +16,7 @@ import * as Stream from "effect/Stream";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
+import { LINK_RESUMES, signInToAgain } from "./ownSignIn.ts";
 import { subscriptionRetryDelay } from "./rpc/client.ts";
 import {
   deriveRunlessWorkStartedAt,
@@ -124,12 +125,23 @@ const hasStringField = <K extends string>(value: unknown, key: K): value is Reco
   value !== null &&
   typeof (value as Record<string, unknown>)[key] === "string";
 
-/** Whether a failed read can succeed later with nothing changed: the linked environment was only out of reach. */
-const isLinkedThreadUnreachable = (error: unknown): boolean =>
+/** The link rests until its person signs in to that commons again, on any device. */
+const isSignInRequired = (error: unknown): boolean =>
   hasStringField(error, "_tag") &&
   error._tag === "PeerLinkThreadReadError" &&
-  hasStringField(error, "reason") &&
-  error.reason === "unreachable";
+  "signInRequired" in error &&
+  error.signInRequired === true;
+
+/**
+ * Whether a failed read can succeed later with nothing changed here: the linked environment was
+ * out of reach, or waits for a sign-in.
+ */
+const isLinkedThreadWaiting = (error: unknown): boolean =>
+  isSignInRequired(error) ||
+  (hasStringField(error, "_tag") &&
+    error._tag === "PeerLinkThreadReadError" &&
+    hasStringField(error, "reason") &&
+    error.reason === "unreachable");
 
 export interface LinkedThreadFailure {
   readonly title: string;
@@ -159,8 +171,10 @@ export function linkedThreadFailure(
       retryable: true,
     };
   }
-  const retryable = isLinkedThreadUnreachable(error);
+  const retryable = isLinkedThreadWaiting(error);
   const label = hasStringField(error, "label") ? error.label : names.label;
+  if (isSignInRequired(error))
+    return { title: signInToAgain(label, resolve), detail: resolve(LINK_RESUMES), retryable };
   const reason = hasStringField(error, "reason") ? error.reason : "";
   switch (reason) {
     case "disabled":
@@ -437,7 +451,7 @@ export const followLinkedThread = <E, R, E2, R2>(source: {
               }),
               Stream.concat(Stream.succeed<StreamUpdate>({ kind: "eof", attempt: resync })),
               Stream.catch((error) =>
-                isLinkedThreadUnreachable(error)
+                isLinkedThreadWaiting(error)
                   ? Stream.succeed<StreamUpdate>({ kind: "unreachable", error }).pipe(
                       Stream.ensuring(Deferred.succeed(resync, LINKED_THREAD_RETRY_MS)),
                     )

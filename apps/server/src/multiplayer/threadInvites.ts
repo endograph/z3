@@ -15,7 +15,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 
-import { AdmissionDenied, reserveNonce, sessionGrant } from "./grants.ts";
+import { AdmissionDenied, sessionGrant, type SignedInAccount } from "./grants.ts";
 
 /**
  * People invited to single threads. They are not members: their sessions have a subject, a scope
@@ -154,37 +154,35 @@ export const removeInvite = Effect.fn("ThreadInvites.remove")(function* (
 });
 
 /**
- * Lets someone in who proved an email, by the invitation their link names. The email alone never
- * selects one: it may belong to a member too. The caller holds a transaction.
+ * Lets someone in who signed in, by the invitation their link names, and only to what they were
+ * invited to. The email alone never selects one: it may belong to a member too, and this makes
+ * nobody one. The caller holds a transaction.
  */
 export const admitInvited = Effect.fn("ThreadInvites.admit")(function* (
   sql: SqlClient.SqlClient,
-  proof: {
-    readonly token: string;
-    readonly nonce: string;
-    readonly exp: number;
-    readonly identity:
-      | { readonly email: string; readonly iss: string; readonly sub: string }
-      | undefined;
-  },
+  token: string,
+  { issuer, subject, email }: SignedInAccount,
 ) {
-  yield* reserveNonce(sql, proof);
-  const { identity } = proof;
-  if (identity === undefined) return yield* new AdmissionDenied({ required: "email" });
   const rows = yield* sql<{
     invite_id: string;
     person_id: string;
     thread_id: string;
     name: typeof MemberName.Type;
-  }>`SELECT i.invite_id, i.person_id, i.thread_id, p.name FROM shared_thread_invites i
-    JOIN shared_thread_people p ON p.person_id = i.person_id
-    WHERE i.revoked_at IS NULL AND p.email = ${identity.email}
-      AND (p.verified_sub IS NULL
-        OR (p.verified_issuer = ${identity.iss} AND p.verified_sub = ${identity.sub}))`;
-  const found = rows.find((row) => threadInviteToken(row.invite_id) === proof.token);
-  if (found === undefined) return yield* new AdmissionDenied();
-  yield* sql`UPDATE shared_thread_people
-    SET verified_issuer = ${identity.iss}, verified_sub = ${identity.sub}
+    email: string;
+    account: string | null;
+  }>`SELECT i.invite_id, i.person_id, i.thread_id, p.name, p.email,
+      CASE WHEN p.verified_issuer = ${issuer} THEN p.verified_sub END AS account
+    FROM shared_thread_invites i JOIN shared_thread_people p ON p.person_id = i.person_id
+    WHERE i.revoked_at IS NULL`;
+  const found = rows.find((row) => threadInviteToken(row.invite_id) === token);
+  if (found === undefined) return yield* new AdmissionDenied({ problem: "link_invalid" });
+  const known = rows.find((row) => row.account === subject);
+  const isTheirs =
+    known === undefined
+      ? found.account === null && found.email === email
+      : known.person_id === found.person_id;
+  if (!isTheirs) return yield* new AdmissionDenied({ problem: "other_person" });
+  yield* sql`UPDATE shared_thread_people SET verified_issuer = ${issuer}, verified_sub = ${subject}
     WHERE person_id = ${found.person_id}`;
   yield* sql`UPDATE shared_thread_invites SET opened_at = ${yield* nowIso}
     WHERE person_id = ${found.person_id} AND opened_at IS NULL AND revoked_at IS NULL`;
@@ -231,10 +229,10 @@ export const inviteEntries = (sql: SqlClient.SqlClient, withEmails: boolean) =>
 /** Everyone invited by email before, to a thread or to a commons. */
 export const inviteContacts = (sql: SqlClient.SqlClient) =>
   sql<ThreadInviteContact>`SELECT name, email FROM shared_thread_people
-    UNION SELECT m.name, g.require_email AS email FROM shared_grants g
+    UNION SELECT m.name, COALESCE(g.verified_email, g.require_email) AS email FROM shared_grants g
       JOIN shared_members m ON m.id = g.member_id
-      WHERE g.require_email IS NOT NULL AND m.removed = 0
-        AND g.require_email NOT IN (SELECT email FROM shared_thread_people)
+      WHERE COALESCE(g.verified_email, g.require_email) IS NOT NULL AND m.removed = 0
+        AND COALESCE(g.verified_email, g.require_email) NOT IN (SELECT email FROM shared_thread_people)
     ORDER BY name, email`;
 
 const FOLLOW_CODE_TTL_MS = 3 * 60_000;

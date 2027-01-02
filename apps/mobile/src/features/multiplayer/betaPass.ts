@@ -4,7 +4,7 @@
  */
 import { makeBetaPass } from "@t3tools/client-runtime/beta-pass";
 import { makeBetaSignIn } from "@t3tools/client-runtime/beta-sign-in";
-import { BETA_PASS_NATIVE_CALLBACK } from "@t3tools/shared/betaPass";
+import { SIGN_IN_CALLBACK } from "@t3tools/shared/signInCallback";
 import { ManagedRelay } from "@t3tools/client-runtime/relay";
 import * as Effect from "effect/Effect";
 import Constants from "expo-constants";
@@ -48,7 +48,7 @@ export const betaPass = makeBetaPass({
   device: "Z3-Mobile",
   open: async (url) => {
     const { openAuthSessionAsync } = await import("expo-web-browser");
-    const result = await openAuthSessionAsync(url, BETA_PASS_NATIVE_CALLBACK);
+    const result = await openAuthSessionAsync(url, SIGN_IN_CALLBACK);
     if (result.type === "success") await betaSignIn.accept(result.url);
   },
   fetch: liveFetch,

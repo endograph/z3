@@ -7,6 +7,7 @@ import {
   listedMembers,
   unlinkWarning,
 } from "@t3tools/client-runtime/member-people";
+import { SIGNED_OUT_DEVICE } from "@t3tools/client-runtime/own-sign-in";
 import { useGT, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { type StaticScreenProps, useNavigation } from "@react-navigation/native";
@@ -18,6 +19,7 @@ import {
   type MultiplayerAction,
   type MultiplayerPeople,
 } from "@t3tools/contracts/multiplayer";
+import * as Atom from "effect/reactivity/Atom";
 import { type ReactNode, useState } from "react";
 import { Keyboard } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -31,10 +33,15 @@ import { ListRow } from "../../../components/ui/ListRow";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
 import { tryCopyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
+import { serverEnvironment } from "../../../state/server";
 import { OwnerJoinSection } from "../../multiplayer/BetaGate";
 import { MemberRow, PersonDetails, useCommons } from "../../multiplayer/CommonsPeople";
 import { memberIdentity } from "../../multiplayer/memberDevice";
-import { sharedEnvironmentsAtom, useMultiplayerAction } from "../../multiplayer/useMultiplayer";
+import {
+  sharedEnvironmentsAtom,
+  useMultiplayerAction,
+  useOwnSignIn,
+} from "../../multiplayer/useMultiplayer";
 import { SettingsScreen } from "../components/SettingsScreen";
 import { SettingsSection } from "../components/SettingsSection";
 import { pushSettingsPage } from "../settings-navigation";
@@ -58,7 +65,7 @@ export function SettingsPeopleRouteScreen({
           {shown.map((environmentId) => (
             <CommonsPeople key={environmentId} environmentId={environmentId} />
           ))}
-          <MyPublicKey />
+          <MyPublicKey commons={shown} />
         </>
       )}
     </PeoplePage>
@@ -71,6 +78,7 @@ function CommonsPeople({ environmentId }: { readonly environmentId: EnvironmentI
   const m = useMessages();
   const { people, label, connected } = useCommons(environmentId);
   const run = useMultiplayerAction(environmentId);
+  const ownSignIn = useOwnSignIn(environmentId);
   if (people === null) return null;
   return (
     <>
@@ -141,7 +149,7 @@ function CommonsPeople({ environmentId }: { readonly environmentId: EnvironmentI
                 onPress={() =>
                   void Dialog.confirm({
                     title: gt`Sign out ${{ device: device.label }}?`,
-                    message: m(deviceSignOutWarning),
+                    message: m(ownSignIn ? SIGNED_OUT_DEVICE : deviceSignOutWarning),
                     confirmText: gt`Sign out`,
                     destructive: true,
                     onConfirm: () =>
@@ -158,7 +166,7 @@ function CommonsPeople({ environmentId }: { readonly environmentId: EnvironmentI
           <SettingsSection
             key={machine.sessionId}
             title={machine.label}
-            footer={memberLinkDescription(machine, m)}
+            footer={memberLinkDescription(machine, m, ownSignIn)}
           >
             <ListActionRow
               icon="xmark.circle"
@@ -168,7 +176,7 @@ function CommonsPeople({ environmentId }: { readonly environmentId: EnvironmentI
               onPress={() =>
                 void Dialog.confirm({
                   title: gt`Unlink ${{ source: machine.label }}?`,
-                  message: m(unlinkWarning),
+                  ...(ownSignIn ? {} : { message: m(unlinkWarning) }),
                   confirmText: gt`Unlink`,
                   destructive: true,
                   onConfirm: () => void run({ type: "link.revoke", sessionId: machine.sessionId }),
@@ -353,8 +361,20 @@ function UnavailablePage({ people }: { readonly people: MultiplayerPeople | null
   );
 }
 
-function MyPublicKey() {
+const takesKeysAtom = Atom.family((key: string) =>
+  Atom.make((get) =>
+    key
+      .split("\n")
+      .some(
+        (id) => !get(serverEnvironment.configValueAtom(id as EnvironmentId))?.environment.ownSignIn,
+      ),
+  ),
+);
+
+/** Left out where each commons in view signs people in at a service of its own. */
+function MyPublicKey({ commons }: { readonly commons: ReadonlyArray<EnvironmentId> }) {
   const gt = useGT();
+  if (!useAtomValue(takesKeysAtom(commons.join("\n")))) return null;
   return (
     <SettingsSection footer={gt`Identifies this device to an owner who invites people by key.`}>
       <ListActionRow

@@ -11,6 +11,7 @@ import {
   memberLinkHosts,
   memberLinkStanding,
   memberPairingUrl,
+  readLinkOrCode,
 } from "./memberLink.ts";
 import { BearerConnectionProfile } from "./connection/catalog.ts";
 import { BearerConnectionTarget } from "./connection/model.ts";
@@ -198,4 +199,31 @@ it("keeps a tailnet address out of a commons' links while it has another", () =>
   expect(base("http://127.0.0.1:3773", [tailnet, open], work)).toBe(work);
   // With no other https address, the tailnet's is what there is.
   expect(base("http://192.168.1.5:3773", [tailnet])).toBe(tailnet.httpBaseUrl);
+});
+
+it("opens a pasted link of its own site only, and takes anything else for a code", () => {
+  const own = "https://work.example";
+  const read = (value: string) => readLinkOrCode(value, own);
+  const thread = `${own}/pair#token=z3t_${"a".repeat(43)}`;
+  for (const href of [`${own}/join`, `${own}/threads/env-1/thread-1`, thread]) {
+    expect(read(` ${href}\n`)).toEqual({ kind: "link", href });
+    expect(read(href.replace("https://", ""))).toEqual({ kind: "link", href });
+  }
+  expect(read(`z3://pair?pairingUrl=${encodeURIComponent(thread)}`)).toEqual({
+    kind: "link",
+    href: thread,
+  });
+  for (const [link, host] of [
+    ["https://other.example/pair#token=z3i_secret", "other.example"],
+    ["other.example/join", "other.example"],
+    ["http://work.example/join", "work.example"],
+    ["https://work.example:8443/join", "work.example:8443"],
+    ["https://work.example@other.example/join", "other.example"],
+    ["https://someone@work.example/join", "work.example"],
+  ] as const) {
+    expect(read(link)).toEqual({ kind: "other-site", host });
+  }
+  for (const code of ["ABCD-1234", "z3i_secret"]) {
+    expect(read(` ${code} `)).toEqual({ kind: "code", code });
+  }
 });

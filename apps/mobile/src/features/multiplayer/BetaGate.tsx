@@ -208,7 +208,7 @@ export function OwnerJoinSection({
   const connect = useAtomCommand(connectPairingUrl, { reportFailure: false });
   const [busy, setBusy] = useState(false);
   const connection = Option.getOrUndefined(usePreparedConnection(environmentId));
-  if (connection === undefined || !mayNeedOwnerJoin(status, people)) return null;
+  if (connection === undefined || !mayNeedOwnerJoin(status, people, connection)) return null;
   const join = async () => {
     // The link would pair this device at an address of T3 Connect, which does not last.
     const address = ownerJoinAddress(connection);

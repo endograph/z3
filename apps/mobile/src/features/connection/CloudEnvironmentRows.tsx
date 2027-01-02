@@ -8,6 +8,7 @@ import {
   hasSavedBearerRoute,
   type EnvironmentConnectionPhase,
 } from "@t3tools/client-runtime/connection";
+import { SIGNED_OUT } from "@t3tools/client-runtime/own-sign-in";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
   EnvironmentMachineKind,
@@ -216,6 +217,7 @@ function ConnectedCloudEnvironmentRow(props: {
   readonly onToggleError: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const serverConfig = useAtomValue(
     serverEnvironment.configValueAtom(props.environment.environmentId),
   );
@@ -225,6 +227,7 @@ function ConnectedCloudEnvironmentRow(props: {
   );
   const canRetry = presentation !== null && hasSavedBearerRoute(presentation.entry);
   const enabled = props.environment.isEnabled && !unsupported;
+  const signedOut = enabled && presentation?.connection.signInRequired === true;
   const { diagnosis } = useConnectionDiagnosis(props.environment.environmentId, presentation);
   const [lastDescriptor, setLastDescriptor] = useState(props.descriptor);
   if (props.descriptor !== undefined && props.descriptor !== lastDescriptor) {
@@ -235,12 +238,18 @@ function ConnectedCloudEnvironmentRow(props: {
       opensDetails={props.onOpen !== undefined}
       onOpen={props.onOpen}
       onRemove={props.onRemove}
-      connectionError={enabled || unsupported ? props.environment.connectionError : null}
+      connectionError={
+        (enabled && !signedOut) || unsupported ? props.environment.connectionError : null
+      }
       {...((enabled || unsupported) && props.environment.i18nConnectionError !== undefined
         ? { i18nConnectionError: props.environment.i18nConnectionError }
         : {})}
-      connectionErrorTraceId={enabled ? props.environment.connectionErrorTraceId : null}
-      connectionState={enabled || unsupported ? props.environment.connectionState : "available"}
+      connectionErrorTraceId={
+        enabled && !signedOut ? props.environment.connectionErrorTraceId : null
+      }
+      connectionState={
+        (enabled && !signedOut) || unsupported ? props.environment.connectionState : "available"
+      }
       awaitingApproval={enabled && presentation?.connection.awaitingApproval === true}
       errorExpanded={props.errorExpanded}
       label={props.environment.environmentLabel}
@@ -255,9 +264,11 @@ function ConnectedCloudEnvironmentRow(props: {
       onToggleError={props.onToggleError}
       disabled={unsupported && !canRetry}
       {...(enabled || unsupported
-        ? diagnosis
-          ? { statusText: diagnosis.headline }
-          : {}
+        ? signedOut
+          ? { statusText: m(SIGNED_OUT) }
+          : diagnosis
+            ? { statusText: diagnosis.headline }
+            : {}
         : { statusText: gt({ context: "environment is switched off" })`Off` })}
       value={enabled}
     />

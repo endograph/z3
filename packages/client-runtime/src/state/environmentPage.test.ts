@@ -3,11 +3,8 @@ import { MemberId, OWNER_MEMBER_ID } from "@t3tools/contracts/multiplayer";
 import * as DateTime from "effect/DateTime";
 import { expect, it } from "vite-plus/test";
 
-import { ConnectionTransientError } from "../connection/model.ts";
-import {
-  environmentAvailability,
-  environmentPageRows,
-} from "./environmentPage.ts";
+import { ConnectionBlockedError, ConnectionTransientError } from "../connection/model.ts";
+import { environmentAvailability, environmentPageRows } from "./environmentPage.ts";
 import { applyThreadFollowsEvent } from "./follows.ts";
 import { presentThreadShell } from "./models.ts";
 import type { MultiplayerState } from "./multiplayer.ts";
@@ -63,6 +60,21 @@ it("lists newest first and keeps threads that follow each other together", () =>
     ["plan", null, true],
     ["old", null, true],
   ]);
+});
+
+it("does not call an environment offline that only needs its person to sign in", () => {
+  const ended = (failureCause: "sign_in_required" | "sign_in_or_link_required") =>
+    environmentAvailability("error", "cached", {
+      attempt: 40,
+      stage: "opening",
+      lastFailure: new ConnectionBlockedError({
+        reason: "authentication",
+        failureCause,
+        detail: "Sign in again",
+      }),
+    });
+  expect(ended("sign_in_required")).toBe("signed-out");
+  expect(ended("sign_in_or_link_required")).toBe("signed-out");
 });
 
 it("calls an environment offline once it has failed to answer for a while", () => {

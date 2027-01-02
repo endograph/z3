@@ -5,10 +5,15 @@
   "compatibility_date": "2026-01-01",
   "workers_dev": false,
   "preview_urls": false,
+  // Secrets, never here: ATTESTER_SEED, ACCESS_GROUP_TOKEN, RENEWAL_KEY, and for OpenID Connect
+  // OIDC_SIGNING_KEY and OIDC_CODE_KEY.
   "vars": {
     "ACCESS_ISSUER": "https://team.cloudflareaccess.com",
     "ACCESS_AUD": "replace-with-access-application-aud",
+    // Also the issuer for OpenID Connect.
     "ATTESTER_ORIGIN": "https://auth.example.com",
+    // Whose sign-in the pages say it is. Leave it out for "Z3".
+    "SERVICE_NAME": "Example Co",
     "ACCESS_ACCOUNT_ID": "replace-with-account-id",
     "ACCESS_GROUP_ID": "replace-with-access-group-id",
   },

@@ -13,7 +13,7 @@ Choose **Sharing** in thread details or, on a phone, in the thread’s header me
 
 A fuchsia dot appears on the send button. A two-person icon in the same color appears in the title bar on a computer or tablet, where it opens the sharing window, and, among your own threads, beside the time in the list. Both appear as soon as you invite someone, before they open the thread.
 
-To invite a person, enter their email and name and choose **Invite**. People you invited before are suggested as you type. T3 Code sends no email: choose **Copy invitation link** and send it yourself. Only that person can use it, and it keeps working for them, so there is no harm in sending it again. Inviting needs [email sign-in](../../infra/relay/email-attester.md) on the machine.
+To invite a person, enter their email and name and choose **Invite**. People you invited before are suggested as you type. T3 Code sends no email: choose **Copy invitation link** and send it yourself. Only that person can use it, and it keeps working for them, so there is no harm in sending it again. Inviting needs a [sign-in service](./share-with-people.md#choose-how-people-sign-in), which Z3 builds name, and an `https://` address of the machine, given to `t3 serve` as `--public-url`.
 
 For a link without a name, choose **Create anonymous link**. You can make several; they are listed as anon1, anon2 and so on. The name a visitor types is not checked. These links need two things:
 
@@ -40,10 +40,10 @@ If your thread [follows](./thread-sidebar.md#follow-another-thread) others:
 
 Open the link. The page says where you can open the thread:
 
-- **Open in Z3** opens the app on an iPhone, iPad or Mac. You can also paste the link into **Settings → Environments → Add environment**, or scan it there as a QR code on a phone.
-- **Continue in browser** works everywhere else.
+- **Continue in browser** works on any device.
+- **Open in Z3** opens the app on an iPhone, iPad or Mac; on an iPhone or iPad it comes first. You can also paste the link into **Settings → Environments → Add environment**, or scan it there as a QR code on a phone.
 
-Sign in with the email address you were invited with. The thread then stands under **Shared with you** in the sidebar, or in the list of threads on a phone. To read it on another device, open the same link there.
+Sign in with the email address you were invited with. If you used another one, choose **Try another email**. The thread then stands under **Shared with you** in the sidebar, or in the list of threads on a phone. To read it on another device, open the same link there.
 
 What you can do with it:
 

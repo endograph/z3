@@ -235,6 +235,7 @@ import {
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import * as EnvironmentAuthPolicy from "./auth/EnvironmentAuthPolicy.ts";
 import * as CloudHttp from "./cloud/http.ts";
+import * as CommonsSignIn from "./multiplayer/CommonsSignIn.ts";
 import * as MemberLinks from "./multiplayer/MemberLinks.ts";
 import * as Multiplayer from "./multiplayer/Multiplayer.ts";
 import * as Enrollment from "./multiplayer/Enrollment.ts";
@@ -1027,6 +1028,13 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   Layer.provideMerge(layerRepositoryIdentityResolver),
   Layer.provideMerge(CodexManagedTokenBroker.layer),
   Layer.provideMerge(layerServerEnvironment),
+  Layer.provideMerge(
+    CommonsSignIn.layer.pipe(
+      Layer.provide(MultiplayerStore.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
+      Layer.provide(ServerEnvironment.layerIdentity),
+      Layer.provide(ManagedPolicy.layer),
+    ),
+  ),
   Layer.provideMerge(layerAuth),
   Layer.provideMerge(
     Layer.mergeAll(AssetSigner.layer, EnvironmentKeys.layer, WorkspacePreviewRevisions.layer),
@@ -1126,6 +1134,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerAttachmentUploadRoute,
     GuestHttp.layer,
     MultiplayerHttp.layer,
+    CommonsSignIn.layerRoutes,
     LinkThreadHttp.layer,
     LinkGitHttp.layer.pipe(HttpRouter.provideRequest(CommonsGitHubs.layer)),
     PersonalToolsHttp.layer.pipe(HttpRouter.provideRequest(ProjectionStoreV2.layer)),

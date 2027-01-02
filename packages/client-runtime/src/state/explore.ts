@@ -1,4 +1,5 @@
 import { msg, plural, part, type M } from "gt-i18n";
+import { SIGNED_OUT } from "../ownSignIn.ts";
 import { memberHandle } from "./threadWatches.ts";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { MemberId } from "@t3tools/contracts/multiplayer";
@@ -143,6 +144,7 @@ const exploreStatuses = {
   offline: msg("Offline"),
   connecting: msg("Reconnecting"),
   syncing: msg("Syncing"),
+  "signed-out": SIGNED_OUT,
   ended: msg("Access ended"),
 };
 export function exploreSummary(item: ExploreItem, m: M) {

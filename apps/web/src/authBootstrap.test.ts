@@ -19,6 +19,8 @@ import { __setPrimaryHttpRunnerForTests } from "./lib/runtime";
 
 type TestWindow = {
   location: URL;
+  isSecureContext: boolean;
+  localStorage?: { getItem: () => string };
   history: {
     state: unknown;
     replaceState: (_data: unknown, _unused: string, url?: string) => void;
@@ -63,6 +65,7 @@ const browserSession = (scopes: AuthBrowserSessionResult["scopes"]): AuthBrowser
 function installTestBrowser(url: string) {
   const testWindow: TestWindow = {
     location: new URL(url),
+    isSecureContext: new URL(url).hostname === "localhost",
     history: {
       state: null,
       replaceState: (data, _unused, nextUrl) => {
@@ -95,30 +98,38 @@ function createSignal() {
 
 let disposeHttpTest: (() => Promise<void>) | undefined;
 
-const environment = (commons: boolean): ExecutionEnvironmentDescriptor => ({
+type Commons = Pick<ExecutionEnvironmentDescriptor, "commons" | "emailSignIn" | "ownSignIn">;
+const environment = ({
+  commons,
+  emailSignIn,
+  ownSignIn,
+}: Commons): ExecutionEnvironmentDescriptor => ({
   environmentId: EnvironmentId.make("environment-test"),
   label: "Example Studio",
   platform: { os: "linux", arch: "arm64" },
   serverVersion: "0.0.0",
   ...(commons ? { commons } : {}),
+  ...(ownSignIn ? { ownSignIn } : {}),
+  ...(emailSignIn ? { emailSignIn } : {}),
   capabilities: { repositoryIdentity: true },
 });
 
-async function installAuthApi(input: {
-  readonly commons?: boolean;
-  readonly session?: () => AuthSessionState;
-  readonly browserSession?: (
-    credential: string,
-  ) => Effect.Effect<AuthBrowserSessionResult, EnvironmentAuthInvalidError>;
-  readonly pairingCredential?: (payload: AuthCreatePairingCredentialInput) => Effect.Effect<{
-    readonly id: string;
-    readonly credential: string;
-    readonly label?: string;
-    readonly expiresAt: DateTime.Utc;
-  }>;
-}) {
+async function installAuthApi(
+  input: Commons & {
+    readonly session?: () => AuthSessionState;
+    readonly browserSession?: (
+      credential: string,
+    ) => Effect.Effect<AuthBrowserSessionResult, EnvironmentAuthInvalidError>;
+    readonly pairingCredential?: (payload: AuthCreatePairingCredentialInput) => Effect.Effect<{
+      readonly id: string;
+      readonly credential: string;
+      readonly label?: string;
+      readonly expiresAt: DateTime.Utc;
+    }>;
+  },
+) {
   const testApi = await installEnvironmentHttpTest({
-    descriptor: () => Effect.succeed(environment(input.commons === true)),
+    descriptor: () => Effect.succeed(environment(input)),
     ...(input.session ? { session: () => Effect.succeed(input.session!()) } : {}),
     ...(input.browserSession
       ? { browserSession: (payload) => input.browserSession!(payload.credential) }
@@ -391,6 +402,7 @@ describe("resolveInitialServerAuthGateState", () => {
         token: "one-time",
         url: "http://localhost/pair#token=one-time&shared=1",
         joined: false,
+        emailSignIn: false,
       },
     });
     expect(testApi.calls.browserSession).toEqual([]);
@@ -406,7 +418,11 @@ describe("resolveInitialServerAuthGateState", () => {
         removeItem: (key: string) => void stored.delete(key),
       });
     });
-    const visit = async (path: string, input: Parameters<typeof installAuthApi>[0] = {}) => {
+    const visit = async (
+      path: string,
+      input: Parameters<typeof installAuthApi>[0] & { readonly remembers?: string } = {},
+      origin = "http://localhost",
+    ) => {
       const { __resetServerAuthBootstrapForTests, resolveInitialServerAuthGateState } =
         await import("./environments/primary");
       await disposeHttpTest?.();
@@ -417,7 +433,8 @@ describe("resolveInitialServerAuthGateState", () => {
         browserSession: () => Effect.succeed(browserSession(["orchestration:read"])),
         ...input,
       });
-      installTestBrowser(`http://localhost${path}`);
+      const page = installTestBrowser(origin + path);
+      if (input.remembers) page.localStorage = { getItem: () => input.remembers! };
       return resolveInitialServerAuthGateState();
     };
 
@@ -433,7 +450,7 @@ describe("resolveInitialServerAuthGateState", () => {
         ...signIn,
         commons: { ...signIn.commons, destination },
       });
-      // Confirming an email comes back to the pairing page.
+      // Signing in comes back to the pairing page.
       expect(await visit("/pair")).toMatchObject({ commons: { destination } });
       const { takeSignInPath } = await import("./signInDestination");
       expect(takeSignInPath()).toBe(path);
@@ -445,6 +462,33 @@ describe("resolveInitialServerAuthGateState", () => {
       expect(state).toEqual({ status: "requires-auth", auth: LOOPBACK_AUTH });
       const { takeSignInPath } = await import("./signInDestination");
       expect(takeSignInPath()).toBe("/threads/env-1/thread-1");
+    });
+
+    it("is the open page itself in a commons with its own sign-in", async () => {
+      const { takeSignInPath } = await import("./signInDestination");
+      for (const path of ["/env-1/thread-1", "/settings/general", "/threads/env-1/thread-1"]) {
+        await visit(path, { ownSignIn: true });
+        expect(takeSignInPath()).toBe(path);
+      }
+    });
+
+    it("leads to the sign-in from every page where people can use their email", async () => {
+      const { takeSignInPath } = await import("./signInDestination");
+      const pairingForm = { status: "requires-auth", auth: LOOPBACK_AUTH };
+      for (const path of ["/", "/env-1/thread-1", "/settings/general"]) {
+        expect(await visit(path, { emailSignIn: true })).toMatchObject({
+          commons: { signedOut: true, ownSignIn: false },
+        });
+        expect(takeSignInPath()).toBe(path);
+        expect(await visit(path)).toEqual(pairingForm);
+        // There a browser can prove nothing, so only a code helps.
+        const plain = "http://192.168.1.2";
+        expect(await visit(path, { emailSignIn: true }, plain)).toEqual(pairingForm);
+      }
+      // Someone who was only ever invited to a thread is not one of its people.
+      const invited = JSON.stringify({ type: "invited", threadIds: ["thread-1"] });
+      const guest = { emailSignIn: true, remembers: invited };
+      expect(await visit("/", guest)).toEqual({ ...pairingForm, accessEnded: true });
     });
 
     it("gives way to an invitation, another page and a signed-in visit", async () => {
@@ -468,7 +512,8 @@ describe("resolveInitialServerAuthGateState", () => {
       "/threads/env-1/%2E%2E",
       "/threads/env-1/thread-1?prompt=hi",
       "/threads/env-1/thread-1#later",
-      "/settings",
+      "/settings/../threads",
+      "/\\evil.example",
     ])("is never a stored %s", async (value) => {
       const { holdSignInDestination, takeSignInPath } = await import("./signInDestination");
       holdSignInDestination({ kind: "environment", environmentId: EnvironmentId.make("env-1") });

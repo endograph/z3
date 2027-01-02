@@ -66,21 +66,18 @@ export type SharedGrantKey = typeof SharedGrantKey.Type;
 
 export const MEMBER_CHALLENGE_PATH = "/api/auth/member/challenge";
 export const MEMBER_ENROLL_PATH = "/api/auth/member/enroll";
-export const MemberChallengeRequest = Schema.Struct({
-  callback: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(256))),
-  device: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(64))),
-  dpopJkt: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(64))),
-});
-export type MemberChallengeRequest = typeof MemberChallengeRequest.Type;
 export const MemberChallenge = Schema.Struct({
   challengeToken: TrimmedNonEmptyString,
   environmentId: EnvironmentId,
   nonce: TrimmedNonEmptyString,
+  /**
+   * `key`: a recorded key lets its person in by itself, through `MEMBER_ENROLL_PATH`. `email`: people
+   * can sign in with their email, through `MEMBER_SIGN_IN_START_PATH`.
+   */
   methods: Schema.Array(Schema.Literals(["key", "email"])),
   keyAlgorithms: Schema.Array(MemberAlgorithm),
-  attesterUrl: Schema.optionalKey(TrimmedNonEmptyString),
-  /** Environment-signed request token for the email attester, binding origin, callback, nonce and DPoP key. */
-  attesterRequest: Schema.optionalKey(TrimmedNonEmptyString),
+  /** Signing in with an email is the only way in, as the descriptor's `ownSignIn` says too. */
+  ownSignIn: Schema.optionalKey(Schema.Boolean),
 });
 export type MemberChallenge = typeof MemberChallenge.Type;
 export const MemberKeyProof = Schema.Struct({
@@ -89,11 +86,11 @@ export const MemberKeyProof = Schema.Struct({
   signature: TrimmedNonEmptyString.check(Schema.isMaxLength(6300)),
 });
 export type MemberKeyProof = typeof MemberKeyProof.Type;
+/** Joins with a one-time link, a key, or both. Whoever needs an email signs in instead. */
 export const MemberEnrollRequest = Schema.Struct({
   challengeToken: TrimmedNonEmptyString.check(Schema.isMaxLength(1024)),
   inviteToken: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
   keyProof: Schema.optionalKey(MemberKeyProof),
-  emailJwt: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(10000))),
 });
 export type MemberEnrollRequest = typeof MemberEnrollRequest.Type;
 export const MemberEnrollResponse = Schema.Struct({
@@ -104,6 +101,68 @@ export const MemberEnrollResponse = Schema.Struct({
   threadId: Schema.optionalKey(ThreadId),
 });
 export type MemberEnrollResponse = typeof MemberEnrollResponse.Type;
+
+/**
+ * Starts a sign-in at the environment's OpenID Connect service, Z3's or one its owner chose. Needs a
+ * DPoP proof, and so does finishing it.
+ */
+export const MEMBER_SIGN_IN_START_PATH = "/api/auth/member/sign-in/start";
+/** Answers with a `MemberEnrollResponse`, whose credential only the same key redeems. */
+export const MEMBER_SIGN_IN_FINISH_PATH = "/api/auth/member/sign-in/finish";
+/** Where that service sends people back to: the redirect address to register there. */
+export const COMMONS_SIGN_IN_PATH = "/sign-in";
+export const MemberSignInStartRequest = Schema.Struct({
+  /**
+   * Where the browser goes in the end, with `code` or `error` and `state` in the fragment: an app's
+   * own `<scheme>://attest`, or `/pair` at one of the environment's own https addresses. Nothing else
+   * is accepted.
+   */
+  callback: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
+});
+export type MemberSignInStartRequest = typeof MemberSignInStartRequest.Type;
+export const MemberSignInStart = Schema.Struct({
+  url: TrimmedNonEmptyString.check(Schema.isMaxLength(8192)),
+  /**
+   * Comes back beside the code, and tells which attempt it belongs to. With them comes `key`, the
+   * thumbprint of the key that started it: an app must drop a return with any key but its own.
+   */
+  state: TrimmedNonEmptyString.check(Schema.isMaxLength(1024)),
+  /** What a key proof for this sign-in signs as its `nonce`. */
+  attempt: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+});
+export type MemberSignInStart = typeof MemberSignInStart.Type;
+export const MemberSignInFinishRequest = Schema.Struct({
+  code: TrimmedNonEmptyString.check(Schema.isMaxLength(4096)),
+  state: TrimmedNonEmptyString.check(Schema.isMaxLength(1024)),
+  /** The one-time link or thread invitation this person opened. It says who they are to become. */
+  inviteToken: MemberEnrollRequest.fields.inviteToken,
+  /** Needed by people with a required key. Signs as for enrolling, with `attempt` as the nonce. */
+  keyProof: MemberEnrollRequest.fields.keyProof,
+});
+export type MemberSignInFinishRequest = typeof MemberSignInFinishRequest.Type;
+export const MemberSignInRefusalReason = Schema.Literals([
+  /** The account is known, but nobody here was invited with its email. */
+  "not_invited",
+  /** They also need their key, and sent none or another. The link they opened still works. */
+  "key_required",
+  /** The one-time link or thread invitation has ended, was used or removed, or never existed. */
+  "link_invalid",
+  /** The link or key is for someone else than the account. The link still works for that person. */
+  "other_person",
+  "email_missing",
+  "email_unverified",
+  /** It took too long, was already used, or the service says that the sign-in is over. */
+  "expired",
+  /** The service did not answer, or not as it should. The server's log says what was wrong. */
+  "unavailable",
+  /** The return address is neither an app's nor an https address of the environment. */
+  "wrong_address",
+  "invalid",
+]);
+export type MemberSignInRefusalReason = typeof MemberSignInRefusalReason.Type;
+/** What both routes answer with status 403. */
+export const MemberSignInRefusal = Schema.Struct({ reason: MemberSignInRefusalReason });
+export type MemberSignInRefusal = typeof MemberSignInRefusal.Type;
 export const MemberFactorRequired = Schema.Struct({
   reason: Schema.Literal("additional_factor_required"),
   required: Schema.Literals(["email", "key"]),
@@ -257,8 +316,9 @@ export const MultiplayerEvent = ForwardCompatibleUnion(
       contacts: Schema.Array(ThreadInviteContact),
       /** Whether this session may let people in. */
       canShare: Schema.Boolean,
-      /** Whether the environment can check an email at all. */
+      /** Whether people can sign in with an email here. */
       canInvite: Schema.Boolean,
+      /** For the owner: all that is missing for that is an https address. */
       emailOriginMissing: Schema.optionalKey(Schema.Boolean),
     }),
     /** This session was invited to these threads and has nothing else here. */
