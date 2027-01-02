@@ -27,6 +27,7 @@
     "outside-reader": "The owner can authorize an outside app to list, search and read threads as itself, then disconnect it under People.",
     "branding": "Apply the Z3 name and artwork to a build and check the result in z3/brand.",
     "releases": "Build server and client bundles from a checked upstream release or a verified commit between releases.",
-    "mobile-releases": "Prepare, build and distribute iOS releases."
+    "mobile-releases": "Prepare, build and distribute iOS releases.",
+    "desktop-releases": "Install Z3 beside T3 Code, keep existing profiles and update from one release track even before sign-in. Versions are T3 Code's with a z3 suffix, and only a tagged release is published."
   }
 }
