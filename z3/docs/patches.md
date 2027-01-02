@@ -361,7 +361,7 @@ folder. Older builds ignore it, so going back needs nothing but signing in as be
 - **`.6820`:** upstream removed the `@t3tools/contracts` barrel, so imports name a
   module, and a contracts module we add needs its own line in
   `packages/contracts/package.json` `exports`.
-- **`.6885` and `.7157`:** their database migrations stop an older build from starting on the
+- **`.6885`, `.7157` and `.7171`:** their database migrations stop an older build from starting on the
   same database.
 
 ## iOS
