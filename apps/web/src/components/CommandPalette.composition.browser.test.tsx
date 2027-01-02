@@ -154,6 +154,13 @@ vi.mock("../state/environments", async (original) => ({
       ["remote", scopes.remoteProviders],
     ]),
 }));
+vi.mock("../state/multiplayer", async (original) => {
+  const { useEnvironments } = await import("../state/environments");
+  return {
+    ...(await original<typeof import("../state/multiplayer")>()),
+    useOwnEnvironments: useEnvironments,
+  };
+});
 vi.mock("../state/entities", async (original) => ({
   ...(await original<typeof import("../state/entities")>()),
   useProjects: () => scopes.projects,

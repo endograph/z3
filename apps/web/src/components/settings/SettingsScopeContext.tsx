@@ -8,7 +8,8 @@ import { useMessages } from "gt-react";
 import { createContext, type ReactNode, useContext } from "react";
 
 import { environmentCatalog } from "../../connection/catalog";
-import { type EnvironmentPresentation, useEnvironments } from "../../state/environments";
+import { type EnvironmentPresentation } from "../../state/environments";
+import { useOwnEnvironments } from "../../state/multiplayer";
 import { localEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import { getProjectFileQueryAtom, optimisticFileAtom } from "../files/projectFilesQueryState";
 import { useSettingsProjectGroups } from "./useSettingsProjectGroups";
@@ -68,7 +69,7 @@ function useMemberProjectFiles(scope: ReturnType<typeof resolveSettingsScope>) {
 function useResolvedSettingsScope(rawSearch: SettingsScopeSearch, singleEnvironment: boolean) {
   const groups = useSettingsProjectGroups();
   const catalogEntries = useAtomValue(environmentCatalog.catalogValueAtom).entries;
-  const { environments: orderedEnvironments } = useEnvironments();
+  const { environments: orderedEnvironments } = useOwnEnvironments();
   const environmentById = new Map(
     orderedEnvironments.map((environment) => [environment.environmentId, environment]),
   );

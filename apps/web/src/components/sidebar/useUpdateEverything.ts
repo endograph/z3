@@ -8,7 +8,7 @@ import * as Atom from "effect/reactivity/Atom";
 import { isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
 import { isElectron } from "~/env";
 import { useRunningAppVersion } from "~/state/desktopUpdate";
-import { useEnvironments } from "~/state/environments";
+import { useOwnEnvironments } from "~/state/multiplayer";
 import { environmentIdsKey } from "~/state/environmentAtomList";
 import { npmReleaseAtom } from "~/state/npmRelease";
 import { environmentUpdateStatesAtom, serverEnvironment } from "~/state/server";
@@ -48,7 +48,7 @@ const UPDATE_RESTART_DELAY_MS = 5_000;
 
 /** Servers this desktop app runs; they update with it. */
 export function isHostedByThisApp(
-  environment: ReturnType<typeof useEnvironments>["environments"][number],
+  environment: ReturnType<typeof useOwnEnvironments>["environments"][number],
 ) {
   return (
     isElectron &&
@@ -71,7 +71,7 @@ export function useUpdateEverything(
   channelSwitch?: ChannelSwitchRelease,
   lookUpNewest = false,
 ) {
-  const { environments } = useEnvironments();
+  const { environments } = useOwnEnvironments();
   const resolve = useMessages();
   const appVersion = useRunningAppVersion();
   const environmentIds = environmentIdsKey(environments.map(({ environmentId }) => environmentId));
