@@ -10,6 +10,7 @@ import {
 } from "@t3tools/client-runtime/relay";
 import * as Clock from "effect/Clock";
 import { translatableDetail } from "@t3tools/client-runtime/errors";
+import { hasFeature } from "@t3tools/shared/distribution";
 import { msg } from "gt-react-native";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -122,6 +123,8 @@ const layerCapabilities = Layer.effectContext(
         }),
       ),
       Context.add(ClientCapabilities.AnalyticsDevice, {
+        // This app has no usage data setting, so a build without it opts out for good.
+        ...(hasFeature("telemetry") ? {} : { enabled: () => false }),
         id: storage.loadOrCreateAnalyticsDeviceId.pipe(Effect.option),
       }),
       Context.add(

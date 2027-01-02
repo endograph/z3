@@ -1,3 +1,4 @@
+import { distribution, hasFeature } from "@t3tools/shared/distribution";
 import { HOSTED_APP_CHANNEL } from "~/branding";
 import { isElectron } from "~/env";
 import { isMacPlatform, isWindowsPlatform, normalizeSearchText } from "~/lib/utils";
@@ -2270,6 +2271,14 @@ export function filterAvailableSettingsSearchItems(
   );
 }
 
+/** Rows about T3 Code's own release tracks, phone apps and policies, which a fork does not show. */
+const STOCK_ONLY_SETTINGS: ReadonlySet<string> = new Set([
+  "update-track",
+  "mobile-app",
+  "agent-feedback",
+]);
+const TELEMETRY_SETTINGS: ReadonlySet<string> = new Set(["privacy-policy", "telemetry"]);
+
 /** The settings that exist on this platform and app channel. */
 export function settingsForThisPlatform(
   items: ReadonlyArray<SettingsSearchItem>,
@@ -2278,6 +2287,8 @@ export function settingsForThisPlatform(
   return items.filter(
     (item) =>
       (isElectron || item.desktopOnly !== true) &&
+      (distribution === null || !STOCK_ONLY_SETTINGS.has(item.id)) &&
+      (hasFeature("telemetry") || !TELEMETRY_SETTINGS.has(item.id)) &&
       (!item.releaseChannelOnly || isElectron || HOSTED_APP_CHANNEL !== null) &&
       (!item.macOnly || isMacPlatform(platform)) &&
       (!item.nonMacOnly || !isMacPlatform(platform)) &&

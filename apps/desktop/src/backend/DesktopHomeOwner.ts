@@ -148,11 +148,11 @@ const isYieldingSshServer = Effect.fn("DesktopHomeOwner.isYieldingSshServer")(fu
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const { baseDir, appVersion } = yield* DesktopEnvironment.DesktopEnvironment;
+  const { baseDir, serverVersion } = yield* DesktopEnvironment.DesktopEnvironment;
   if (
     owner.serviceManaged === true ||
     owner.serverVersion === undefined ||
-    compareSemverVersions(owner.serverVersion, appVersion) > 0
+    compareSemverVersions(owner.serverVersion, serverVersion) > 0
   ) {
     return false;
   }

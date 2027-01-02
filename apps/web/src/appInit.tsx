@@ -1,3 +1,4 @@
+import { hasFeature } from "@t3tools/shared/distribution";
 import {
   scopedThreadKey,
   scopeProjectRef,
@@ -353,7 +354,7 @@ export function startAppServices(): AppRouter {
   startDefaultThemeAdoption();
   startModelPreferencesMigration();
   startFollowingWorkspaceDefaults();
-  startGitHubStarPromptSync();
+  if (hasFeature("starPrompt")) startGitHubStarPromptSync();
   startAgentOpenedPreviews((host) => {
     if (router.state.status !== "idle" || isThreadPoppedOut(host)) return false;
     const mounted = readMountedThreadRef(router);
