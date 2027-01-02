@@ -14,9 +14,15 @@ import type {
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import type { ProviderUserInputAnswers } from "@t3tools/contracts/providerPolicy";
 import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
+import {
+  encodeThreadAvatarTag,
+  listThreadAvatarTags,
+  type ThreadAvatar,
+} from "@t3tools/contracts/threadAvatarTag";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { lucideAvatarSvg } from "@t3tools/shared/lucideAvatar";
 import { findProviderModel } from "@t3tools/shared/listedModels";
 import { findProviderOptionConflict, modelSelectionCommandType } from "@t3tools/shared/model";
 import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
@@ -35,6 +41,12 @@ import { firstLineTitle } from "../../firstLineTitle.ts";
 import { assertNotLinked } from "../../linkOrigin.ts";
 import * as CaptainClaims from "../../../peer/CaptainClaims.ts";
 import * as RemoteDelegation from "../../../peer/RemoteDelegation.ts";
+import * as ServerConfig from "../../../config.ts";
+import {
+  saveThreadAvatarFromFile,
+  saveThreadAvatarSvg,
+} from "../../../assets/ThreadAvatarStore.ts";
+import * as ProjectService from "../../../project/ProjectService.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import { withVisibleDel } from "../../../orchestration-v2/ContextHandoffDelivery.ts";
 import type * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -625,6 +637,106 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         return yield* threads
           .closeThread({ ...common, action: input.action, byOwnAgent })
           .pipe(Effect.mapError(dispatchFailure));
+      }
+      if (input.action === "set_avatar") {
+        const requestedAvatar = yield* required(input.avatar, "avatar");
+        // A lucide icon is stored as an SVG asset, so clients without lucide (mobile) show it.
+        // An unknown name keeps the plain lucide tag.
+        const lucideSvg =
+          requestedAvatar.kind === "lucide"
+            ? lucideAvatarSvg(requestedAvatar.name, requestedAvatar.color)
+            : null;
+        const rawAvatar =
+          lucideSvg === null ? requestedAvatar : { kind: "svg" as const, svg: lucideSvg };
+        let resolvedAvatar: ThreadAvatar;
+        if (rawAvatar.kind === "svg" || rawAvatar.kind === "file") {
+          const configOpt = yield* Effect.serviceOption(ServerConfig.ServerConfig);
+          if (Option.isNone(configOpt)) {
+            return yield* new OrchestratorMcpFailure({
+              code: "orchestration_error",
+              message: "Server storage is unavailable for image avatars.",
+            });
+          }
+          const stateDir = configOpt.value.stateDir;
+          let baseDir: string | null = projection.thread.worktreePath ?? null;
+          if (rawAvatar.kind === "file" && baseDir === null) {
+            const projectsOpt = yield* Effect.serviceOption(ProjectService.ProjectService);
+            if (Option.isSome(projectsOpt)) {
+              const projectOpt = yield* projectsOpt.value
+                .getById(projection.thread.projectId)
+                .pipe(Effect.orElseSucceed(() => Option.none()));
+              if (Option.isSome(projectOpt)) {
+                baseDir = projectOpt.value.workspaceRoot;
+              }
+            }
+          }
+          const assetId = yield* Effect.try({
+            try: () =>
+              rawAvatar.kind === "svg"
+                ? saveThreadAvatarSvg(stateDir, rawAvatar.svg)
+                : saveThreadAvatarFromFile(stateDir, rawAvatar.path, baseDir),
+            catch: (cause) =>
+              new OrchestratorMcpFailure({
+                code: "invalid_request",
+                message: cause instanceof Error ? cause.message : "Invalid avatar image.",
+              }),
+          });
+          resolvedAvatar = { kind: "asset", assetId };
+        } else {
+          resolvedAvatar = rawAvatar;
+        }
+        const nextTag = encodeThreadAvatarTag(resolvedAvatar);
+        if (nextTag === null) {
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "Invalid thread avatar.",
+          });
+        }
+        const existingTags = projection.thread.tags ?? [];
+        const staleTags = listThreadAvatarTags(existingTags).filter((tag) => tag !== nextTag);
+        let sequence = 0;
+        for (const tag of staleTags) {
+          const removed = yield* threads
+            .dispatch({
+              commandId: yield* newCommandId(),
+              threadId: projection.thread.id,
+              type: "thread.tag.set",
+              tag,
+              tagged: false,
+            })
+            .pipe(Effect.mapError(dispatchFailure));
+          sequence = removed.sequence;
+        }
+        if (!existingTags.includes(nextTag)) {
+          const added = yield* threads
+            .dispatch({
+              commandId: yield* newCommandId(),
+              threadId: projection.thread.id,
+              type: "thread.tag.set",
+              tag: nextTag,
+              tagged: true,
+            })
+            .pipe(Effect.mapError(dispatchFailure));
+          sequence = added.sequence;
+        }
+        return { sequence };
+      }
+      if (input.action === "clear_avatar") {
+        const staleTags = listThreadAvatarTags(projection.thread.tags);
+        let sequence = 0;
+        for (const tag of staleTags) {
+          const removed = yield* threads
+            .dispatch({
+              commandId: yield* newCommandId(),
+              threadId: projection.thread.id,
+              type: "thread.tag.set",
+              tag,
+              tagged: false,
+            })
+            .pipe(Effect.mapError(dispatchFailure));
+          sequence = removed.sequence;
+        }
+        return { sequence };
       }
       let command: OrchestrationV2Command;
       switch (input.action) {

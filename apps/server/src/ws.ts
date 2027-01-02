@@ -131,6 +131,7 @@ import {
 import type { TerminalMetadataStreamEvent } from "@t3tools/contracts/terminal";
 import { OrchestrationSearchThreadsError } from "@t3tools/contracts/threadSearch";
 import { WorkflowRequestError } from "@t3tools/contracts/workflow";
+import { SaveThreadAvatarError } from "@t3tools/contracts/threadAvatarTag";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- A synchronous digest inside the pure provider mapping.
 import * as NodeCrypto from "node:crypto";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
@@ -297,6 +298,11 @@ import { remoteSshDeviceHosts } from "./device/localSshDeviceHost.ts";
 import * as PreviewManager from "./preview/Manager.ts";
 import { issueAssetUrl } from "./assets/AssetAccess.ts";
 import {
+  saveThreadAvatarDataUrl,
+  saveThreadAvatarFromFile,
+  saveThreadAvatarSvg,
+} from "./assets/ThreadAvatarStore.ts";
+import {
   attachmentRelativePath,
   chatAttachmentStableKey,
   createDeterministicAttachmentId,
@@ -392,6 +398,7 @@ import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import { requestUrl } from "./requestUrl.ts";
 
 const CONFIG_DISCOVERY_TIMEOUT = Duration.seconds(5);
+const isSaveThreadAvatarError = Schema.is(SaveThreadAvatarError);
 const isProviderUploadFeedbackError = Schema.is(ProviderUploadFeedbackError);
 const isOrchestratorThreadAlreadyExistsError = Schema.is(
   Orchestrator.OrchestratorThreadAlreadyExistsError,
@@ -4867,6 +4874,7 @@ const layerWsRpc = (
                 input.resource._tag === "attachment" ||
                 input.resource._tag === "native-app-icon" ||
                 input.resource._tag === "environment-theme-background" ||
+                input.resource._tag === "thread-avatar" ||
                 input.resource._tag === "tool-output-image" ||
                 input.resource._tag === SOURCE_CONTROL_MEDIA_ASSET ||
                 // A network path is served only from the thread's project, looked up below.
@@ -4943,6 +4951,54 @@ const layerWsRpc = (
             }),
           [WS_METHODS.assetsPersistChatAttachments]: (input) =>
             persistChatAttachments(input).pipe(Effect.map((attachments) => ({ attachments }))),
+          [WS_METHODS.assetsSaveThreadAvatar]: Effect.fn("assets.saveThreadAvatar")(
+            function* (input) {
+              const path = yield* Path.Path;
+              const save = (
+                fn: () => import("@t3tools/contracts/threadAvatarTag").ThreadAvatarAssetId,
+              ) =>
+                Effect.try({
+                  try: fn,
+                  catch: (cause) =>
+                    isSaveThreadAvatarError(cause)
+                      ? cause
+                      : new SaveThreadAvatarError({
+                          message:
+                            cause instanceof Error
+                              ? cause.message
+                              : "Could not save thread avatar.",
+                        }),
+                });
+              if (input.kind === "svg") {
+                const assetId = yield* save(() => saveThreadAvatarSvg(config.stateDir, input.svg));
+                return { assetId };
+              }
+              if (input.kind === "dataUrl") {
+                const assetId = yield* save(() =>
+                  saveThreadAvatarDataUrl(config.stateDir, input.fileName, input.dataUrl),
+                );
+                return { assetId };
+              }
+              const { normalizeWorkspaceRoot } = yield* WorkspacePaths.WorkspacePaths;
+              const workspaceRoot = yield* normalizeWorkspaceRoot(input.cwd).pipe(
+                Effect.tapError(Effect.logDebug),
+                Effect.mapError(
+                  () => new SaveThreadAvatarError({ message: "Invalid project workspace root." }),
+                ),
+              );
+              const resolved = path.resolve(workspaceRoot, input.path);
+              const rel = path.relative(workspaceRoot, resolved);
+              if (rel.startsWith("..") || path.isAbsolute(rel)) {
+                return yield* new SaveThreadAvatarError({
+                  message: "Workspace avatar file must stay inside the project folder.",
+                });
+              }
+              const assetId = yield* save(() =>
+                saveThreadAvatarFromFile(config.stateDir, resolved, workspaceRoot),
+              );
+              return { assetId };
+            },
+          ),
           [WS_METHODS.subscribeVcsBranch]: (input) =>
             vcsStatusBroadcaster.streamBranchStatus(input),
           [WS_METHODS.vcsRefreshBranch]: (input) =>
