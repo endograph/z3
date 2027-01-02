@@ -21,6 +21,7 @@ import {
   PinIcon,
   PinOffIcon,
   RefreshCwIcon,
+  ServerIcon,
   ShipWheelIcon,
   SquareArrowDownLeftIcon,
   SquareArrowOutUpRightIcon,
@@ -56,6 +57,7 @@ const ICONS: Record<string, LucideIcon> = {
   pin: PinIcon,
   "pin-off": PinOffIcon,
   "refresh-cw": RefreshCwIcon,
+  server: ServerIcon,
   "ship-wheel": ShipWheelIcon,
   "square-arrow-down-left": SquareArrowDownLeftIcon,
   "square-arrow-out-up-right": SquareArrowOutUpRightIcon,
@@ -71,6 +73,7 @@ const SKIPPED: ReadonlySet<ThreadActionMenuId> = new Set([
 ]);
 
 const SEARCH_TERMS: Partial<Record<ThreadActionMenuId, ReadonlyArray<string>>> = {
+  "view-environment": ["environment", "commons", "all threads"],
   popout: ["popout", "pop out", "detach", "window", "new window", "main window"],
 };
 
