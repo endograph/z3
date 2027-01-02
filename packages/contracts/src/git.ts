@@ -235,6 +235,8 @@ const VcsStatusLocalShape = {
   sourceControlProvider: Schema.optional(SourceControlProviderInfo),
   hasPrimaryRemote: Schema.Boolean,
   hasOnlyOriginRemote: Schema.optional(Schema.Boolean),
+  /** Origin is the hub a commons keeps for Z3's git bridge, so a push reaches no forge. */
+  pushesToHub: Schema.optional(Schema.Boolean),
   isDefaultRef: Schema.Boolean,
   refName: Schema.NullOr(GitRefName),
   headSha: Schema.optional(TrimmedNonEmptyString),

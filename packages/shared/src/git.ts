@@ -520,6 +520,7 @@ function toLocalStatusPart(status: VcsStatusResult): VcsStatusLocalResult {
       : {}),
     hasPrimaryRemote: status.hasPrimaryRemote,
     ...(status.hasOnlyOriginRemote ? { hasOnlyOriginRemote: true } : {}),
+    ...(status.pushesToHub === undefined ? {} : { pushesToHub: status.pushesToHub }),
     isDefaultRef: status.isDefaultRef,
     refName: status.refName,
     ...(status.headSha ? { headSha: status.headSha } : {}),
