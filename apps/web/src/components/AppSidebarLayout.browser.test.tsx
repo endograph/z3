@@ -1,6 +1,5 @@
 import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
-import { use } from "react";
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -47,7 +46,7 @@ import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import { sidebarBotsThreadKey } from "../sidebarBots";
 import { readIsBotThreadKey } from "../sidebarBotsStore";
 import { AppSidebarLayout } from "./AppSidebarLayout";
-import { BotsDialogContext, SidebarStatusDialogs } from "./sidebar/StatusRailPopover";
+import { SidebarStatusDialogs } from "./sidebar/StatusRailPopover";
 import { SidebarBotsHeader } from "./sidebar/SidebarBotsHeader";
 
 it.each([true, false])("keeps Bots separate from Attention (collapsed: %s)", async (collapsed) => {
@@ -60,6 +59,7 @@ it.each([true, false])("keeps Bots separate from Attention (collapsed: %s)", asy
     }),
   );
   const onSelectThread = vi.fn();
+  const onToggle = vi.fn();
   await using screen = await render(
     <SidebarProvider
       style={{ "--sidebar-width": collapsed ? "224px" : "300px" } as React.CSSProperties}
@@ -75,7 +75,7 @@ it.each([true, false])("keeps Bots separate from Attention (collapsed: %s)", asy
               members={bots}
               visibleMembers={[]}
               projectByKey={new Map()}
-              onToggle={vi.fn()}
+              onToggle={onToggle}
               onSelectThread={onSelectThread}
               onMove={vi.fn()}
               onContextMenu={vi.fn()}
@@ -92,9 +92,11 @@ it.each([true, false])("keeps Bots separate from Attention (collapsed: %s)", asy
   expect(screen.getByTestId("sidebar-bots-header").element().clientHeight).toBe(40);
   await vi.waitFor(() => {
     const shown = faces.querySelectorAll('button[aria-label^="Open Agent"]').length;
-    const overflow = screen.getByTestId("sidebar-bots-facepile-overflow").element();
-    expect(overflow.textContent).toBe(`+${bots.length - shown}`);
-    expect(faces.clientWidth - (shown + 1) * 36 + 4).toBeLessThan(36);
+    const toggle = screen.getByTestId("sidebar-bots-toggle").element();
+    expect(toggle.textContent).toBe(collapsed ? `+${bots.length - shown}` : "");
+    const room = faces.clientWidth - toggle.clientWidth - shown * 36;
+    expect(room).toBeGreaterThanOrEqual(0);
+    expect(room).toBeLessThan(36);
   });
   expect(faces.scrollWidth).toBe(faces.clientWidth);
   await userEvent.click(screen.getByRole("button", { name: "Open Agent 0" }));
@@ -108,15 +110,8 @@ it.each([true, false])("keeps Bots separate from Attention (collapsed: %s)", asy
   };
   expectAtRightEdge();
   await userEvent.click(screen.getByTestId("sidebar-bots-toggle"));
+  expect(onToggle).toHaveBeenCalledOnce();
   expect(dialog()).toBeNull();
-  await userEvent.click(screen.getByTestId("sidebar-bots-facepile-overflow"));
-  await vi.waitFor(() => expect(dialog()?.textContent).toContain("No bots pinned"));
-  expect(dialog()?.querySelector('[role="tab"]')).toBeNull();
-  await userEvent.keyboard("{ArrowRight}{Tab}{Control>}/{/Control}");
-  expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
-  expect(dialog()?.textContent).toContain("No bots pinned");
-  await userEvent.keyboard("{Escape}");
-  await vi.waitFor(() => expect(dialog()).toBeNull());
   await userEvent.click(tide);
   await vi.waitFor(() => expect(dialog()?.textContent).toContain("No active threads"));
   expect(dialog()?.textContent).toContain("Attention");
@@ -131,7 +126,7 @@ it.each([true, false])("keeps Bots separate from Attention (collapsed: %s)", asy
   await vi.waitFor(() => expect(dialog()).toBeNull());
 });
 
-it("turns Tide off without the bots' dialog, and the other way round", async () => {
+it("turns Tide off, and keeps it with bots off", async () => {
   await page.viewport(1280, 800);
   using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
   const bot = makeThreadFixture({
@@ -140,28 +135,20 @@ it("turns Tide off without the bots' dialog, and the other way round", async () 
     source: { ...makeThreadFixture({}).source, tags: ["bot" as never] },
   });
   vi.mocked(useQuietThreadShells).mockReturnValue([bot]);
-  const OpenBots = () => {
-    const handle = use(BotsDialogContext);
-    return <button onClick={() => handle?.open(null)}>Open bots</button>;
-  };
   const renderDialogs = () =>
     render(
       <SidebarProvider>
-        <SidebarStatusDialogs>
-          <OpenBots />
-        </SidebarStatusDialogs>
+        <SidebarStatusDialogs>{null}</SidebarStatusDialogs>
       </SidebarProvider>,
     );
   const dialog = () => document.querySelector('[role="dialog"]');
   try {
     __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, tideEnabled: false });
     {
-      await using screen = await renderDialogs();
+      await using _screen = await renderDialogs();
       expect(document.querySelector('[data-testid="tide"]')).toBeNull();
       await userEvent.keyboard("{Control>}/{/Control}");
       expect(dialog()).toBeNull();
-      await userEvent.click(screen.getByRole("button", { name: "Open bots" }));
-      await vi.waitFor(() => expect(dialog()?.textContent).toContain("Garden bot"));
     }
     __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, botsEnabled: false });
     {

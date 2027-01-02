@@ -3,30 +3,25 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { layoutBotRow } from "@t3tools/client-runtime/state/bots";
+import { botsToggleWidth, layoutBotRow } from "@t3tools/client-runtime/state/bots";
 import { BOT_ROW_DOT } from "@t3tools/shared/statusSizing";
 import { CSS } from "@dnd-kit/utilities";
 import { useGT } from "gt-react";
 import { ChevronDownIcon, FolderIcon } from "lucide-react";
-import { memo, use, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { contextMenuSourceOf } from "../../contextMenuSource";
-import {
-  computeBotsFacepileSlotCapacity,
-  DEFAULT_BOTS_FACEPILE_SLOTS,
-  resolveBotStatusDot,
-} from "../../sidebarBots";
+import { resolveBotStatusDot } from "../../sidebarBots";
 import { useThreadAvatar } from "../../threadAvatars";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { ThreadAvatar } from "../ThreadAvatar";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useUiStateStore } from "../../uiStateStore";
 import { resolveThreadLastVisitedAt } from "../Sidebar.logic";
-import { DialogTrigger } from "../ui/dialog";
 import { BotSortContext, type MoveBot, useSortableBot } from "./SidebarBotSorting";
-import { BotsDialogContext, STATUS_DOT_CLASS } from "./StatusRailPopover";
+import { STATUS_DOT_CLASS } from "./StatusRailPopover";
 
 export const SidebarBotsHeader = memo(function SidebarBotsHeader(props: {
   collapsed: boolean;
@@ -43,14 +38,14 @@ export const SidebarBotsHeader = memo(function SidebarBotsHeader(props: {
   const { collapsed, members, visibleMembers, projectByKey } = props;
   const [arranging, setArranging] = useState(false);
   const rowRef = useRef<HTMLSpanElement | null>(null);
-  const [maxFacepileSlots, setMaxFacepileSlots] = useState(DEFAULT_BOTS_FACEPILE_SLOTS);
+  const [rowWidth, setRowWidth] = useState(256);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures header width via observeResize to fit facepile slots beside the toggle
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures header width via observeResize to fit the faces beside the toggle
   useEffect(() => {
     const row = rowRef.current;
     if (!row) return;
     const update = () => {
-      setMaxFacepileSlots(computeBotsFacepileSlotCapacity(row.clientWidth));
+      setRowWidth(row.clientWidth);
     };
     update();
     return observeResize(row, update);
@@ -61,18 +56,29 @@ export const SidebarBotsHeader = memo(function SidebarBotsHeader(props: {
     props.onContextMenu({ x: event.clientX, y: event.clientY }, contextMenuSourceOf(event));
   };
 
-  const botsHandle = use(BotsDialogContext);
-  const { visibleCount, overflowCount } = layoutBotRow(members.length, maxFacepileSlots);
-  const overflowLabel = gt`Show ${{ overflowCount }} more in Bots`;
+  const { visibleCount, overflowCount } = layoutBotRow(members.length, {
+    width: rowWidth,
+    faceSize: 32,
+    gap: 4,
+    toggleGap: 4,
+  });
   const toggle = (
     <button
       type="button"
       data-testid="sidebar-bots-toggle"
       aria-expanded={!collapsed}
-      aria-label={collapsed ? gt`Expand Bots` : gt`Collapse Bots`}
+      aria-label={
+        !collapsed
+          ? gt`Collapse Bots`
+          : overflowCount > 0
+            ? gt`Show ${{ overflowCount }} more bots`
+            : gt`Expand Bots`
+      }
       onClick={props.onToggle}
-      className="inline-flex h-full w-5 shrink-0 cursor-pointer items-center justify-center rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+      style={{ width: botsToggleWidth(overflowCount) }}
+      className="ml-auto inline-flex h-6 shrink-0 cursor-pointer items-center justify-center gap-0.5 rounded-full bg-foreground/6 tabular-nums hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
     >
+      {collapsed && overflowCount > 0 ? <span>+{overflowCount}</span> : null}
       <ChevronDownIcon
         aria-hidden
         className={cn("size-3 shrink-0 transition-transform", collapsed && "-rotate-90")}
@@ -108,7 +114,7 @@ export const SidebarBotsHeader = memo(function SidebarBotsHeader(props: {
           <span
             ref={rowRef}
             data-testid="sidebar-bots-facepile"
-            className="mr-[4px] flex min-w-0 flex-1 items-center gap-1"
+            className="flex min-w-0 flex-1 items-center gap-1"
           >
             {/* Dragging a face turns the row into a grid of every bot, floating over the list. The
               faces keep their elements and places, so the drag goes on undisturbed. */}
@@ -138,28 +144,8 @@ export const SidebarBotsHeader = memo(function SidebarBotsHeader(props: {
                 );
               })}
             </span>
-            {botsHandle && overflowCount > 0 && !arranging ? (
-              <SharedTooltipTrigger
-                label={overflowLabel}
-                render={
-                  <DialogTrigger
-                    handle={botsHandle}
-                    aria-label={overflowLabel}
-                    data-testid="sidebar-bots-facepile-overflow"
-                    render={
-                      <button
-                        type="button"
-                        className="flex size-[32px] shrink-0 cursor-pointer items-center justify-center rounded-[25%] tabular-nums hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
-                      />
-                    }
-                  >
-                    +{overflowCount}
-                  </DialogTrigger>
-                }
-              />
-            ) : null}
+            {toggle}
           </span>
-          {toggle}
         </div>
       </BotSortContext>
     </li>

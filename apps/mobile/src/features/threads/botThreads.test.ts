@@ -20,7 +20,6 @@ import {
   settleStatusOrbPosition,
   STATUS_ORB_SAFE_MARGIN,
   STATUS_ORB_SIZE,
-  visibleBotFaces,
 } from "./statusRailMorph";
 
 const ENV = EnvironmentId.make("env-1");
@@ -212,10 +211,6 @@ describe("mobile bots", () => {
 
   it("computes Bots header dimensions and free global status orb positioning", () => {
     expect(computePinnedBotsBarHeight(30)).toBe(50);
-    // Nine bots on a 402pt phone: seven faces and "+2". Without a count, all seven fit too.
-    expect(visibleBotFaces(9, 402, 34)).toBe(7);
-    expect(visibleBotFaces(7, 402, 34)).toBe(7);
-    expect(visibleBotFaces(20, 402, 34)).toBe(6);
     expect(computeStatusRailCurtainMetrics(844, 3).maxCurtainHeight).toBeGreaterThan(150);
 
     const bounds = resolveStatusOrbBounds({

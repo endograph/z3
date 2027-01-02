@@ -30,7 +30,6 @@ import {
   XIcon,
 } from "lucide-react";
 import {
-  createContext,
   type ReactNode,
   type DragEvent,
   useEffect,
@@ -52,11 +51,10 @@ import { useNativeTitlebarHeight } from "~/lib/windowControlsOverlay";
 import {
   resolveBotStatusDot,
   sidebarBotsThreadKey,
-  selectDesktopBotThreads,
   selectDesktopActivity,
   type BotStatusDot,
 } from "../../sidebarBots";
-import { useBotOrderKeyOf, useSidebarBots } from "../../sidebarBotsStore";
+import { useSidebarBots } from "../../sidebarBotsStore";
 import { usePromotingDraftThreadKeys } from "../../composerDraftStore";
 import { resolveThreadLastVisitedAt, useSnoozeWakeClock } from "../Sidebar.logic";
 import {
@@ -90,8 +88,6 @@ import { DIALOG_POPUP_CLASS } from "../ui/dialog-styles";
 import { Kbd } from "../ui/kbd";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SidebarProviderStack } from "./SidebarThreadRow";
-
-export const BotsDialogContext = createContext<DialogPrimitive.Handle<unknown> | null>(null);
 
 export const STATUS_DOT_CLASS: Readonly<Record<BotStatusDot, string>> = {
   input: "bg-violet-500 dark:bg-violet-400",
@@ -209,20 +205,12 @@ function resolveStatusBadge(
 }
 
 export function SidebarStatusDialogs({ children }: { children: ReactNode }) {
-  const [botsHandle] = useState(() => DialogPrimitive.createHandle());
   const tideEnabled = useClientSettings((settings) => settings.tideEnabled);
-  const botsEnabled = useClientSettings((settings) => settings.botsEnabled);
   return (
-    <BotsDialogContext value={botsHandle}>
+    <>
       {children}
-      {tideEnabled || botsEnabled ? (
-        <StatusDialogs
-          botsHandle={botsHandle}
-          tideEnabled={tideEnabled}
-          botsEnabled={botsEnabled}
-        />
-      ) : null}
-    </BotsDialogContext>
+      {tideEnabled ? <AttentionDialog /> : null}
+    </>
   );
 }
 
@@ -239,18 +227,8 @@ function acceptImageDrag(event: DragEvent) {
   return true;
 }
 
-const NO_THREADS: readonly EnvironmentThreadShell[] = [];
-
-/** Tide with the Attention dialog, and the dialog of all bots. Either can be off in Settings. */
-function StatusDialogs({
-  botsHandle,
-  tideEnabled,
-  botsEnabled,
-}: {
-  botsHandle: DialogPrimitive.Handle<unknown>;
-  tideEnabled: boolean;
-  botsEnabled: boolean;
-}) {
+/** Tide with the Attention dialog. */
+function AttentionDialog() {
   const gt = useGT();
   const allThreads = useMyThreads(useQuietThreadShells());
   const serverConfigs = useServerConfigEnvironmentIds();
@@ -272,21 +250,15 @@ function StatusDialogs({
   const wakeClock = useSnoozeWakeClock(threads);
   const minute = useNowMinute();
   const now = new Date(Math.max(wakeClock, Date.parse(`${minute}:00.000Z`))).toISOString();
-  const selection = { threads, serverConfigs, now, delegatedUnderParent };
   const {
     threads: activeThreads,
     groups,
     ticks,
     available,
-  } = selectDesktopActivity(tideEnabled ? selection : { ...selection, threads: NO_THREADS });
-  const orderKeyOf = useBotOrderKeyOf();
-  // Without bots there are no keys to match, so this is empty.
-  const botThreads = selectDesktopBotThreads({ ...selection, botThreadKeys, orderKeyOf });
+  } = selectDesktopActivity({ threads, serverConfigs, now, delegatedUnderParent });
   const [attentionHandle] = useState(() => DialogPrimitive.createHandle());
-  const [dialog, setDialog] = useState<"bots" | "attention" | null>(null);
+  const [attentionOpen, setAttentionOpen] = useState(false);
   const [latchedActiveKeys, setLatchedActiveKeys] = useState<readonly string[]>([]);
-  const attentionOpen = dialog === "attention";
-  const botsOpen = dialog === "bots";
   const latchedActiveRows: EnvironmentThreadShell[] = [];
   if (attentionOpen && latchedActiveKeys.length > 0) {
     const seen = new Set<string>();
@@ -312,16 +284,12 @@ function StatusDialogs({
 
   const handleAttentionChange = (nextOpen: boolean) => {
     setLatchedActiveKeys(nextOpen ? activeThreads.map(sidebarBotsThreadKey) : []);
-    setDialog(nextOpen ? "attention" : null);
+    setAttentionOpen(nextOpen);
   };
-  const handleBotsChange = (nextOpen: boolean) => setDialog(nextOpen ? "bots" : null);
-  const toggleAttention = useEffectEvent(() => {
-    if (!botsOpen) handleAttentionChange(!attentionOpen);
-  });
+  const toggleAttention = useEffectEvent(() => handleAttentionChange(!attentionOpen));
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- global Cmd+/ (Ctrl+/) shortcut toggling the Attention modal
   useEffect(() => {
-    if (!tideEnabled) return;
     const isMac = isMacPlatform(navigator.platform);
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
@@ -341,7 +309,7 @@ function StatusDialogs({
     return () => {
       window.removeEventListener("keydown", onKeyDown, true);
     };
-  }, [tideEnabled]);
+  }, []);
 
   const [imageHover, setImageHover] = useState(false);
   const hoverTide = (event: DragEvent) => {
@@ -353,14 +321,14 @@ function StatusDialogs({
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancel the drag dwell timer on exit or drag cancellation
   useEffect(() => {
-    if (!imageHover || !tideEnabled || dialog !== null) return;
+    if (!imageHover || attentionOpen) return;
     const timer = window.setTimeout(openAttention, 500);
     const unsubscribe = onDragEndInAnyWindow(() => setImageHover(false));
     return () => {
       window.clearTimeout(timer);
       unsubscribe();
     };
-  }, [imageHover, tideEnabled, dialog]);
+  }, [imageHover, attentionOpen]);
 
   const breakdown = [
     groups.input.length && gt`${{ count: groups.input.length }} need input`,
@@ -426,36 +394,21 @@ function StatusDialogs({
 
   return (
     <>
-      {tideEnabled ? tide : null}
-      {botsEnabled ? (
-        <Dialog handle={botsHandle} open={botsOpen} onOpenChange={handleBotsChange}>
-          <DialogPortal>
-            <StatusDialogBody
-              open={botsOpen}
-              rows={botThreads}
-              closeModal={() => handleBotsChange(false)}
-            />
-          </DialogPortal>
-        </Dialog>
-      ) : null}
-      {tideEnabled ? (
-        <Dialog handle={attentionHandle} open={attentionOpen} onOpenChange={handleAttentionChange}>
-          <DialogPortal>
-            <StatusDialogBody
-              open={attentionOpen}
-              rows={latchedActiveRows}
-              closeModal={() => handleAttentionChange(false)}
-              attention={{
-                shells: threads,
-                latchedActiveKeys,
-                botThreadKeys,
-                shortcutLabel,
-                running: groups.working.length > 0,
-              }}
-            />
-          </DialogPortal>
-        </Dialog>
-      ) : null}
+      {tide}
+      <Dialog handle={attentionHandle} open={attentionOpen} onOpenChange={handleAttentionChange}>
+        <DialogPortal>
+          <AttentionDialogBody
+            open={attentionOpen}
+            rows={latchedActiveRows}
+            closeModal={() => handleAttentionChange(false)}
+            shells={threads}
+            latchedActiveKeys={latchedActiveKeys}
+            botThreadKeys={botThreadKeys}
+            shortcutLabel={shortcutLabel}
+            running={groups.working.length > 0}
+          />
+        </DialogPortal>
+      </Dialog>
     </>
   );
 }
@@ -476,22 +429,24 @@ function ExpandedAgents({ thread, empty }: { thread: EnvironmentThreadShell; emp
   );
 }
 
-function StatusDialogBody({
+function AttentionDialogBody({
   open,
   rows: roots,
   closeModal,
-  attention,
+  shells,
+  latchedActiveKeys,
+  botThreadKeys,
+  shortcutLabel,
+  running,
 }: {
   open: boolean;
   rows: readonly EnvironmentThreadShell[];
   closeModal: () => void;
-  attention?: {
-    shells: readonly EnvironmentThreadShell[];
-    latchedActiveKeys: readonly string[];
-    botThreadKeys: ReadonlySet<string>;
-    shortcutLabel: string;
-    running: boolean;
-  };
+  shells: readonly EnvironmentThreadShell[];
+  latchedActiveKeys: readonly string[];
+  botThreadKeys: ReadonlySet<string>;
+  shortcutLabel: string;
+  running: boolean;
 }) {
   const gt = useGT();
   const router = useRouter();
@@ -520,9 +475,9 @@ function StatusDialogBody({
   const rowRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
-  const tree = attention && open ? attentionTree(roots, attention.shells, expanded) : null;
+  const tree = open ? attentionTree(roots, shells, expanded) : null;
   const rows = tree?.rows ?? roots;
-  const latchedKeySet = new Set(attention?.latchedActiveKeys);
+  const latchedKeySet = new Set(latchedActiveKeys);
   const clampedHighlight = rows.length === 0 ? -1 : Math.min(highlightedIndex, rows.length - 1);
 
   const isAnyVisibleLoading = rows.some((thread) => {
@@ -640,18 +595,18 @@ function StatusDialogBody({
             ref={modalBodyRef}
             tabIndex={-1}
             onKeyDown={handleModalKeyDown}
-            data-testid={attention ? "attention-dialog" : "bots-dialog"}
+            data-testid="attention-dialog"
             className="flex min-h-0 flex-1 flex-col outline-none"
           >
             <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/70 px-3.5 py-2.5">
               <div className="flex items-center gap-2">
-                {attention ? (
-                  <CircleDashedIcon
-                    aria-hidden
-                    className={cn("size-4 shrink-0", attention.running && "text-info-foreground")}
-                  />
-                ) : null}
-                <DialogTitle size="sm">{attention ? <T>Attention</T> : <T>Bots</T>}</DialogTitle>
+                <CircleDashedIcon
+                  aria-hidden
+                  className={cn("size-4 shrink-0", running && "text-info-foreground")}
+                />
+                <DialogTitle size="sm">
+                  <T>Attention</T>
+                </DialogTitle>
                 <span className="text-xs text-muted-foreground tabular-nums">{roots.length}</span>
               </div>
               <div className="flex items-center gap-1.5">
@@ -675,7 +630,7 @@ function StatusDialogBody({
                     }
                   />
                 ) : null}
-                {attention ? <Kbd aria-hidden>{attention.shortcutLabel}</Kbd> : null}
+                <Kbd aria-hidden>{shortcutLabel}</Kbd>
                 <button
                   type="button"
                   aria-label={gt`Close`}
@@ -690,7 +645,7 @@ function StatusDialogBody({
             <div className="min-h-0 flex-1 overflow-y-auto p-2">
               {rows.length === 0 ? (
                 <div className="px-4 py-10 text-center text-sm text-muted-foreground">
-                  {attention ? <T>No active threads</T> : <T>No bots pinned</T>}
+                  <T>No active threads</T>
                 </div>
               ) : (
                 <ul className="flex flex-col gap-1.5">
@@ -701,7 +656,7 @@ function StatusDialogBody({
                     const branch = tree?.branches.get(threadKey);
                     const isCurrentRoute = activeThreadKey === threadKey;
                     const isHighlighted = index === clampedHighlight;
-                    const isBot = attention?.botThreadKeys.has(threadKey);
+                    const isBot = botThreadKeys.has(threadKey);
                     const working = isThreadWorking(thread);
                     const dot = resolveBotStatusDot(thread);
                     const waiting = dot === "waiting";
@@ -755,7 +710,7 @@ function StatusDialogBody({
                         <div
                           onMouseEnter={() => setHighlightedIndex(index)}
                           onDragOver={(event) => {
-                            if (attention && acceptImageDrag(event)) setDropKey(threadKey);
+                            if (acceptImageDrag(event)) setDropKey(threadKey);
                           }}
                           onDragLeave={(event) => {
                             if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
@@ -763,7 +718,7 @@ function StatusDialogBody({
                             }
                           }}
                           onDrop={(event) => {
-                            if (!attention || !acceptImageDrag(event)) return;
+                            if (!acceptImageDrag(event)) return;
                             setDropKey(null);
                             const images = splitTransferredFiles(event.dataTransfer).files.filter(
                               (file) => file.type.startsWith("image/"),

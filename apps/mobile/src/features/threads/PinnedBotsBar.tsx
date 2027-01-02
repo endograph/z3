@@ -15,6 +15,7 @@ import {
   type EnvironmentProject,
 } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { botsToggleWidth, layoutBotRow } from "@t3tools/client-runtime/state/bots";
 import {
   botsAreaExtent,
   botsAreaOpensOnRelease,
@@ -95,7 +96,7 @@ import {
   BOTS_AREA_FOOT,
   BOTS_AREA_LEFT_PADDING,
   BOTS_AREA_RIGHT_PADDING,
-  botsToggleWidth,
+  BOTS_TOGGLE_GAP,
   computeBotsAreaClosedHeight,
   computeBotsAreaRowsTop,
   computeHeaderRowAvatarOffsetY,
@@ -103,7 +104,6 @@ import {
   computeStatusRailCurtainMetrics,
   HEADER_FROST_FEATHER,
   MODAL_ROW_MIN_HEIGHT,
-  visibleBotFaces,
 } from "./statusRailMorph";
 import {
   botRowHeight,
@@ -222,7 +222,12 @@ export function usePinnedBotsBarLayout(botCount: number, activeRowsHeight: numbe
   return {
     paneHeight,
     faceSize,
-    visibleCount: visibleBotFaces(botCount, paneWidth, faceSize),
+    ...layoutBotRow(botCount, {
+      width: paneWidth - BOTS_AREA_LEFT_PADDING - BOTS_AREA_RIGHT_PADDING,
+      faceSize,
+      gap: BAR_FACE_GAP,
+      toggleGap: BOTS_TOGGLE_GAP,
+    }),
     closedHeight: botCount > 0 ? computeBotsAreaClosedHeight(faceSize, activeRowsHeight) : 0,
     onLayout,
   };
@@ -888,6 +893,7 @@ interface PinnedBotsBarProps<Row> {
   readonly paneHeight: number;
   readonly faceSize: number;
   readonly visibleCount: number;
+  readonly overflowCount: number;
   readonly closedHeight: number;
   readonly pane?: "screen" | "sidebar";
   readonly projectByKey: ReadonlyMap<string, EnvironmentProject>;
@@ -907,6 +913,7 @@ export const PinnedBotsBar = memo(function PinnedBotsBar<Row extends { readonly 
     topInset,
     faceSize,
     visibleCount,
+    overflowCount,
     closedHeight,
     projectByKey,
     onSelectThread,
@@ -995,7 +1002,6 @@ export const PinnedBotsBar = memo(function PinnedBotsBar<Row extends { readonly 
   const surfaceHeight = hiddenHeight + topInset + closedHeight;
   const rowsHeight = extent + closedHeight - rowsTop - BOTS_AREA_FOOT;
 
-  const overflowCount = bots.length - visibleCount;
   const hitSlop = { top: 8, bottom: 8, left: BAR_FACE_GAP / 2, right: BAR_FACE_GAP / 2 };
   const dotBorderClass = pane === "sidebar" ? "border-drawer" : "border-screen";
   return (
