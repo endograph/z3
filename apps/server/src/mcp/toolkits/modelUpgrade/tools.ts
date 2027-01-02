@@ -19,7 +19,7 @@ const ThreadRow = Schema.Struct({ threadId: ThreadId, title: Schema.String });
 
 const ModelUpgradeTool = Tool.make("t3_model_upgrade", {
   description:
-    "Move the user's open threads, scheduled tasks and default models from older versions of a model to `model` (same family only), when they ask for that. Threads at work are left alone and returned as `waiting`: call again later. `cannotRun` lists providers that do not offer the model yet.",
+    "Move the user's open threads, scheduled tasks and default models from older versions of a model to `model` (same family only), when they ask for that. Threads at work are left alone and returned as `waiting`: tell the user, don't retry. `cannotRun` lists providers that do not offer the model yet.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     model: Schema.String,
