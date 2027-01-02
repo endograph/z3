@@ -41,6 +41,11 @@ across competing initializers.
   - **The hub hides behind a forge URL.** The checkout there keeps the forge URL and rewrites it with
     `insteadOf`, so agents and the Git menu must be told that `origin` is the hub.
 
+- **Personal tools travel the link backwards, and only as tool calls.** The personal environment holds
+  open a stream to a commons it linked, receives calls on it and posts results, so the commons needs no
+  address or credential for it. See [members of a commons](./04_environment-auth.md#members-of-a-commons)
+  for whose calls it accepts.
+
 ## Route traps
 
 - Hosted pairing keeps the secret in the fragment and strips it from history.

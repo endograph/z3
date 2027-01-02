@@ -20,6 +20,7 @@
     "workspaces": "Saved filters by person, project and environment, with a workspace menu on every client.",
     "environment-page": "Open an environment from a thread, see who is working there and inspect member profiles.",
     "github-commons": "Offer agents a skill for connecting a commons to repositories through a private GitHub App. Prefer a locally installed replacement.",
-    "git-bridge": "Move committed branches between a personal environment and a linked commons for review."
+    "git-bridge": "Move committed branches between a personal environment and a linked commons for review.",
+    "personal-mcp": "A hosted MCP server someone adds to a project on their own server also works in their threads for that project in a commons they linked. Their server keeps the sign-in and makes each call."
   }
 }
