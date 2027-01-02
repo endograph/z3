@@ -18,6 +18,7 @@ import * as Atom from "effect/reactivity/Atom";
 
 import { scopedThreadKey } from "../lib/scopedEntities";
 import { useProject, useQuietThreadShell } from "./entities";
+import { useIsInvited } from "./invitations";
 import { environmentThreadDetails } from "./threads";
 import {
   resolvePendingThreadCreation,
@@ -204,8 +205,10 @@ function useResolvedThreadSelection(params: ThreadSelectionRouteParams | undefin
     setPreviousCreation(resolvedCreation);
   }
   const selectedThreadCreation = creationUnchanged ? previousCreation : resolvedCreation;
+  const isInvited = useIsInvited(selectedThread?.environmentId ?? null);
+  // Someone invited to a thread has its messages only, and a made-up folder for its project.
   const selectedProjectRef: ScopedProjectRef | null =
-    selectedThread === null
+    selectedThread === null || isInvited
       ? null
       : {
           environmentId: selectedThread.environmentId,

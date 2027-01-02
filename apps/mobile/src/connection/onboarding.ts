@@ -8,6 +8,13 @@ import * as Effect from "effect/Effect";
 
 import { connectionAtomRuntime } from "./runtime";
 
+interface PairingInput {
+  readonly pairingUrl: string;
+  readonly expectedEnvironmentId?: EnvironmentId;
+  /** Environments an invitation to a thread must not replace the access to. */
+  readonly ownEnvironmentIds?: ReadonlyArray<EnvironmentId>;
+}
+
 const onboardingScheduler = createAtomCommandScheduler();
 
 export const connectPairingUrl = createRuntimeCommand(connectionAtomRuntime, {
@@ -16,13 +23,10 @@ export const connectPairingUrl = createRuntimeCommand(connectionAtomRuntime, {
   concurrency: {
     mode: "singleFlight",
     // The same link used for another machine needs its own expected-machine check.
-    key: (input: { readonly pairingUrl: string; readonly expectedEnvironmentId?: EnvironmentId }) =>
+    key: (input: PairingInput) =>
       JSON.stringify([input.pairingUrl, input.expectedEnvironmentId ?? null]),
   },
-  execute: (input: {
-    readonly pairingUrl: string;
-    readonly expectedEnvironmentId?: EnvironmentId;
-  }) =>
+  execute: (input: PairingInput) =>
     ConnectionOnboarding.ConnectionOnboarding.pipe(
       Effect.flatMap((onboarding) => onboarding.registerPairing(input)),
     ),

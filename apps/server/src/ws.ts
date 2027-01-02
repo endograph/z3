@@ -210,7 +210,9 @@ import * as WorkflowRuntime from "./workflows/WorkflowRuntime.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
 import * as FeedbackStore from "./feedback/FeedbackStore.ts";
 import * as Multiplayer from "./multiplayer/Multiplayer.ts";
+import * as InvitedRpc from "./multiplayer/invitedRpc.ts";
 import * as MultiplayerStore from "./multiplayer/MultiplayerStore.ts";
+import { isInvitedSession } from "./multiplayer/threadInvites.ts";
 import * as GuestShareService from "./guest/GuestShareService.ts";
 import {
   SHELL_EVENT_BATCH_SIZE,
@@ -2929,7 +2931,10 @@ export const layerServerConfigWsRpc = (options: {
                 serverConfig.environment.capabilities.serverUpdateStaging === true
                   ? SubscriptionRef.changes(refusedUpdatesRef)
                   : Stream.empty,
-                { discoveryDeltas: input.discoveryDeltas === true, newProjectDestination },
+                {
+                  discoveryDeltas: input.discoveryDeltas === true,
+                  newProjectDestination,
+                },
               );
               // A client that missed, or has other settings defaults, gets this server's digest
               // to send next time. Other first connects skip the hash.
@@ -5469,66 +5474,90 @@ export const layer = Layer.unwrap(
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
     const captainClaims = yield* CaptainClaims.CaptainClaims;
     const sql = yield* SqlClient.SqlClient;
-    return makeWsRoute((connection) =>
-      RpcServer.make(ServerWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
-        Effect.provide(
-          Layer.merge(
-            connection.middleware,
-            Layer.unwrap(
-              Effect.map(serverBrowser.profileReporter, (reportProfiles) =>
-                layerWsRpc(
-                  connection.session,
-                  connection.clientAnalyticsProps,
-                  serverBrowser,
-                  reportProfiles,
-                  connection.settingsClient,
-                  connection.directFileAttachments,
+    const multiplayer = yield* Multiplayer.Multiplayer;
+    return makeWsRoute(
+      Effect.fnUntraced(function* (connection) {
+        if (isInvitedSession(connection.session)) {
+          return yield* RpcServer.make(ServerWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
+            Effect.provide(
+              InvitedRpc.layer(
+                connection.session,
+                connection.middleware,
+                subscribeOrchestrationV2Thread,
+              ).pipe(
+                Layer.provide(Layer.succeed(SqlClient.SqlClient, sql)),
+                Layer.provide(Layer.succeed(Multiplayer.Multiplayer, multiplayer)),
+              ),
+            ),
+          );
+        }
+        return yield* RpcServer.make(ServerWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
+          Effect.provide(
+            Layer.merge(
+              connection.middleware,
+              Layer.unwrap(
+                Effect.map(serverBrowser.profileReporter, (reportProfiles) =>
+                  layerWsRpc(
+                    connection.session,
+                    connection.clientAnalyticsProps,
+                    serverBrowser,
+                    reportProfiles,
+                    connection.settingsClient,
+                    connection.directFileAttachments,
+                  ),
                 ),
-              ),
-            ).pipe(
-              // Handler-context reporters see only request defects, not server-wide defects.
-              Layer.provide(DefectReporter.layer),
-              Layer.provide(AcpRegistrySessions.layer),
-              Layer.provide(Layer.succeed(SqlClient.SqlClient, sql)),
-              // Installs outlive the connection that started them and lock across clients.
-              Layer.provide(
-                Layer.succeed(
-                  ProviderMaintenanceRunner.ProviderMaintenanceRunner,
-                  providerMaintenanceRunner,
+              ).pipe(
+                // Handler-context reporters see only request defects, not server-wide defects.
+                Layer.provide(DefectReporter.layer),
+                Layer.provide(AcpRegistrySessions.layer),
+                Layer.provide(Layer.succeed(SqlClient.SqlClient, sql)),
+                Layer.provide(Layer.succeed(Multiplayer.Multiplayer, multiplayer)),
+                // Installs outlive the connection that started them and lock across clients.
+                Layer.provide(
+                  Layer.succeed(
+                    ProviderMaintenanceRunner.ProviderMaintenanceRunner,
+                    providerMaintenanceRunner,
+                  ),
                 ),
-              ),
-              Layer.provide(Layer.succeed(NpmRelease.NpmRelease, npmRelease)),
-              Layer.provide(Layer.succeed(ServerSelfUpdate.ServerSelfUpdate, serverSelfUpdate)),
-              Layer.provide(Layer.succeed(ServerSelfUpdate.RefusedUpdates, refusedUpdates)),
-              // Share server-lifetime PR caches so WS mutations invalidate every client's HTTP diffs.
-              Layer.provide(Layer.succeed(PullRequestService.PullRequestService, pullRequests)),
-              Layer.provide(Layer.succeed(IssueService.IssueService, issues)),
-              Layer.provide(Layer.succeed(ThreadIssueService.ThreadIssueService, threadIssues)),
-              Layer.provide(
-                Layer.succeed(IssueTrackerConnections.IssueTrackerConnections, issueTrackers),
-              ),
-              Layer.provide(OtlpEndpointCheck.layer),
-              Layer.provide(
-                Layer.succeed(
-                  PullRequestReviewGuideService.PullRequestReviewGuideService,
-                  reviewGuides,
+                Layer.provide(Layer.succeed(NpmRelease.NpmRelease, npmRelease)),
+                Layer.provide(Layer.succeed(ServerSelfUpdate.ServerSelfUpdate, serverSelfUpdate)),
+                Layer.provide(Layer.succeed(ServerSelfUpdate.RefusedUpdates, refusedUpdates)),
+                // Share server-lifetime PR caches so WS mutations invalidate every client's HTTP diffs.
+                Layer.provide(Layer.succeed(PullRequestService.PullRequestService, pullRequests)),
+                Layer.provide(Layer.succeed(IssueService.IssueService, issues)),
+                Layer.provide(Layer.succeed(ThreadIssueService.ThreadIssueService, threadIssues)),
+                Layer.provide(
+                  Layer.succeed(IssueTrackerConnections.IssueTrackerConnections, issueTrackers),
                 ),
-              ),
-              Layer.provide(Layer.succeed(PeerLinks.PeerLinks, peerLinks)),
-              Layer.provide(Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests)),
-              Layer.provide(Layer.succeed(LinkedFollows.LinkedFollows, linkedFollows)),
-              Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),
-              Layer.provide(Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing)),
-              Layer.provide(Layer.succeed(ThreadHandoff.ThreadHandoff, threadHandoff)),
-              Layer.provide(Layer.succeed(CaptainClaims.CaptainClaims, captainClaims)),
-              Layer.provide(
-                SourceControlDiscovery.layer.pipe(
-                  Layer.provide(
-                    SourceControlProviderRegistry.layer.pipe(
-                      Layer.provide(SourceControlBuiltInDrivers.layer),
-                      Layer.provideMerge(GitVcsDriver.layer),
-                      Layer.provide(
-                        VcsDriverRegistry.layer.pipe(Layer.provide(VcsProjectConfig.layer)),
+                Layer.provide(OtlpEndpointCheck.layer),
+                Layer.provide(
+                  Layer.succeed(
+                    PullRequestReviewGuideService.PullRequestReviewGuideService,
+                    reviewGuides,
+                  ),
+                ),
+                Layer.provide(Layer.succeed(PeerLinks.PeerLinks, peerLinks)),
+                Layer.provide(Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests)),
+                Layer.provide(
+                  Layer.mergeAll(
+                    Layer.succeed(LinkedFollows.LinkedFollows, linkedFollows),
+                    Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay),
+                    Layer.succeed(CaptainClaims.CaptainClaims, captainClaims),
+                  ),
+                ),
+                Layer.provide(
+                  Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing),
+                ),
+                Layer.provide(Layer.succeed(ThreadHandoff.ThreadHandoff, threadHandoff)),
+                Layer.provide(
+                  SourceControlDiscovery.layer.pipe(
+                    Layer.provide(
+                      SourceControlProviderRegistry.layer.pipe(
+                        Layer.provide(SourceControlBuiltInDrivers.layer),
+                        Layer.provideMerge(GitVcsDriver.layer),
+                        Layer.provide(
+                          VcsDriverRegistry.layer.pipe(Layer.provide(VcsProjectConfig.layer)),
+                        ),
                       ),
                     ),
                   ),
@@ -5536,8 +5565,8 @@ export const layer = Layer.unwrap(
               ),
             ),
           ),
-        ),
-      ),
+        );
+      }),
     );
   }),
 ).pipe(Layer.provide(NpmRelease.layer));

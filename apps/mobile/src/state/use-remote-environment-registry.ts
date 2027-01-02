@@ -2,7 +2,7 @@ import * as Dialog from "../components/ui/Dialog";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
 import { Discovery } from "@t3tools/client-runtime/relay";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Cause from "effect/Cause";
 import { getMessages, useMessages, msg, type Msg, type M } from "gt-react-native";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -18,6 +18,7 @@ import { useWorkspaceConnectionState, useWorkspaceEnvironments } from "./workspa
 import type { SavedRemoteConnection } from "../lib/connection";
 import { appAtomRegistry } from "./atom-registry";
 import type { ConnectedEnvironmentSummary, EnvironmentRuntimeState } from "./remote-runtime-types";
+import { readOwnEnvironmentIds } from "./invitations";
 import { environmentSession } from "./session";
 import { environmentCatalog } from "../connection/catalog";
 import {
@@ -51,7 +52,13 @@ export function setPendingConnectionError(message: PendingConnectionError): void
 }
 
 export type PairingOutcome =
-  | { readonly ok: true; readonly error: null; readonly environmentId: EnvironmentId }
+  | {
+      readonly ok: true;
+      readonly error: null;
+      readonly environmentId: EnvironmentId;
+      /** The thread that an invitation was for. */
+      readonly threadId?: ThreadId;
+    }
   | {
       readonly ok: false;
       /** Shown beside the pairing form; null when the failure got its own dialog. */
@@ -68,7 +75,11 @@ export async function pairEnvironment(
   const result = await runAtomCommand(
     appAtomRegistry,
     connectPairingUrlCommand,
-    { pairingUrl, ...(expectedEnvironmentId === undefined ? {} : { expectedEnvironmentId }) },
+    {
+      pairingUrl,
+      ...(expectedEnvironmentId === undefined ? {} : { expectedEnvironmentId }),
+      ownEnvironmentIds: readOwnEnvironmentIds(),
+    },
     { reportFailure: false },
   );
   if (AsyncResult.isSuccess(result)) {

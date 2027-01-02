@@ -80,9 +80,10 @@ export function PeopleSettings({
   const gt = useGT();
   const m = useMessages();
   const people = useAtomValue(multiplayerEnvironment.peopleAtom(environmentId));
+  const access = useAtomValue(multiplayerEnvironment.accessAtom(environmentId));
   const localSource = useMemberLinkSource(environmentId);
   const localLink = useMemberLinkStanding(environmentId, people?.shared ? localSource : null);
-  const canInviteByEmail = people?.canInvite === true;
+  const canInviteByEmail = access?.canInvite === true;
   const run = useMultiplayerAction(environmentId);
   const [link, setLink] = useState<NewMemberLink | null>(null);
   const [inviteMode, setInviteMode] = useState<"email" | "link" | null>(null);
@@ -118,7 +119,7 @@ export function PeopleSettings({
           : undefined
       }
     >
-      {people?.emailOriginMissing && (
+      {access?.emailOriginMissing && (
         <p
           role="alert"
           className="text-xs text-destructive"

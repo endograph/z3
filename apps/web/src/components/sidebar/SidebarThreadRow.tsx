@@ -7,6 +7,7 @@ import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
 import { watchingLabel, threadByline } from "@t3tools/client-runtime/state/thread-watches";
 import {
   readCanOperateThread,
+  useIsInvited,
   useOtherPersonsThread,
   useCanOperateThread,
 } from "~/state/multiplayer";

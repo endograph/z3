@@ -19,6 +19,7 @@ import {
   serverUpdateFailureText,
   type ServerUpdateState,
 } from "./state/server.ts";
+import { ACCESS_ENDED } from "./state/threadAccess.ts";
 import { managedMachineUpdateDenial, supportsServerUpdate } from "./updateServers.ts";
 
 export type EnvironmentTone = "good" | "danger" | "warning" | "muted";
@@ -50,6 +51,8 @@ export function activeConnectionRoute(
 }
 
 interface EnvironmentStatusInput {
+  /** The owner took back every invitation here, which is no failure of the connection. */
+  readonly accessEnded?: boolean;
   readonly entry: Pick<ConnectionCatalogEntry, "enabled">;
   readonly connection: Pick<EnvironmentPresentation["connection"], "phase" | "error"> & {
     readonly awaitingApproval?: boolean | undefined;
@@ -60,7 +63,7 @@ const isThisDevice = (route: ConnectionRoute) => connectionRouteKind(route) === 
 
 /** An environment's one line in the list: how it is reached, or what is wrong. */
 export function environmentListLine(
-  { entry, connection }: EnvironmentStatusInput,
+  { entry, connection, accessEnded }: EnvironmentStatusInput,
   route: ConnectionRoute | null,
   resolve: M = mSource,
 ): EnvironmentStatusLine {
@@ -72,6 +75,7 @@ export function environmentListLine(
       tone: "muted",
     };
   }
+  if (entry.enabled && accessEnded === true) return { text: resolve(ACCESS_ENDED), tone: "muted" };
   const failed = entry.enabled && connection.error !== null && connection.awaitingApproval !== true;
   return {
     text: connectionListStatus(connection, entry.enabled, resolve),

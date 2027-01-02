@@ -15,7 +15,9 @@ export function environmentAvailability(
     lastFailure,
     stage,
   }: Pick<SupervisorConnectionState, "attempt" | "lastFailure" | "stage">,
+  accessEnded = false,
 ): EnvironmentAvailability {
+  if (accessEnded) return "ended";
   switch (phase) {
     case "connected":
       return shellStatus === "live" ? "online" : "syncing";

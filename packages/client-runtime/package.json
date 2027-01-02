@@ -290,6 +290,8 @@
     "./state/thread-search": "./src/state/threadSearch.ts",
     "./state/thread-alert-kinds": "./src/state/threadAlertKinds.ts",
     "./state/thread-visits": "./src/state/threadVisits.ts",
+    "./state/thread-access": "./src/state/threadAccess.ts",
+    "./state/thread-sharing": "./src/state/threadSharing.ts",
     "./state/member-links": "./src/state/memberLinks.ts",
     "./state/thread-watches": "./src/state/threadWatches.ts",
     "./state/triage-target": "./src/state/triageTarget.ts",

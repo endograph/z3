@@ -36,6 +36,7 @@ import type {
 import type { ThreadCheckpointSummary } from "@t3tools/client-runtime/state/thread-checkpoints";
 import * as Atom from "effect/reactivity/Atom";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { invitedEnvironmentsAtom } from "./multiplayer";
 import { environmentProjects } from "./projects";
 import { useEnvironmentQuery } from "./query";
 import { environmentPresentations } from "./presentation";
@@ -113,8 +114,17 @@ export function useEnvironmentThreadRefs(
   );
 }
 
+/** An invited person reads a thread of a project, and can start nothing there. */
+const usableProjectsAtom = Atom.make((get) => {
+  const projects = get(environmentProjects.projectsAtom);
+  const invited = get(invitedEnvironmentsAtom);
+  return invited.size === 0
+    ? projects
+    : projects.filter(({ environmentId }) => !invited.has(environmentId));
+}).pipe(Atom.withLabel("web-usable-projects"));
+
 export function useProjects(): ReadonlyArray<EnvironmentProject> {
-  return useAtomValue(environmentProjects.projectsAtom);
+  return useAtomValue(usableProjectsAtom);
 }
 
 /**
@@ -493,7 +503,7 @@ export function subscribeProject(
 }
 
 export function readProjects(): ReadonlyArray<EnvironmentProject> {
-  return appAtomRegistry.get(environmentProjects.projectsAtom);
+  return appAtomRegistry.get(usableProjectsAtom);
 }
 
 export function subscribeProjects(
