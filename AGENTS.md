@@ -3,11 +3,12 @@
 This public repository tracks T3 Code. Develop on `main` or feature branches
 off it. Land each feature or fix as one commit. End its message with
 `Z3-Feature: <name>` from `z3/features.json`. Add new features there in the same
-commit. Between rewrites, merge upstream releases in an isolated worktree.
-Only on the maintainer's explicit request, rewrite the stack onto upstream
-`main` following [the release guide](z3/docs/patches.md). Tag the old tip,
-fold fixes into their features, verify identical files and replace `main`
-with `--force-with-lease`. Keep the unrelated
+commit. Add commits to `main` day to day and push them normally. Until Z3 is
+stable and has a few users, fold fixes into their features and move the stack
+onto the new upstream release, but only right before a tagged release or as
+part of an upstream update, and with no other work open. Follow
+[the release guide](z3/docs/patches.md): tag the old tip, verify identical
+files and replace `main` with `--force-with-lease`. Keep the unrelated
 `archive/tools-main` history separate. Never push to upstream.
 
 Keep credentials, account and device IDs, machine names, addresses and private
@@ -19,16 +20,18 @@ Z3's UI texts go in `src/i18n/translations-z3`; never edit upstream's `translati
 Z3 tooling lives in `z3/`. Preserve the script entry points used by existing
 automation. After tool changes run `python3 -m unittest discover -s z3/scripts/tests`.
 The smoke test is part of the server cache key. Typecheck merges before building.
-Keep deployment tags immutable. Changing `main` does not deploy a release.
+Builds for named devices, servers or TestFlight get no tag or GitHub release. Only publish a
+[tagged release](z3/docs/desktop-release.md) when the maintainer asks for one. Never move or delete
+a release tag. Changing `main` does not deploy a release.
 
 For small visual changes, one screenshot from one app in one appearance is
 enough unless the owner or coordinating thread asks for more. For web-only
 changes, prefer a web screenshot at phone width. If a native build is still
 running, hand over finished work and send the screenshot afterwards.
 
-Z3's work on `apps/mobile-nitro` is paused (December 2026). Build phone features in
-`apps/mobile` only, without Nitro parity, builds or live checks. This overrides the
-upstream guidance below. Shared code must still pass Nitro's typecheck.
+Z3 ships no Nitro app. Keep `apps/mobile-nitro` at upstream except for the minimum
+needed to typecheck against shared code. Build phone features in `apps/mobile` only.
+Skip Nitro parity, builds and live checks. This overrides the upstream guidance below.
 
 The following upstream guidance applies to application work.
 

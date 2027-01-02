@@ -37,7 +37,12 @@
 # State: ~/.t3/z3/ holds the last native fingerprint and the last app.
 set -euo pipefail
 
-STATE="$HOME/.t3/z3"
+ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)/z3"
+config="$ROOT/brand/config.mjs"
+branding_dir="$(node "$config" directory)"
+export Z3_BRANDING_DIR="$branding_dir"
+brand="$(node "$config" state)"
+STATE="$HOME/.t3/$brand"
 TREE="$(cat "$STATE/tree" 2>/dev/null || true)"
 FORCE_NATIVE=0 FAST=0 INSTALL=1 BUILD=1 OTA=0
 while [ $# -gt 0 ]; do
@@ -56,10 +61,13 @@ done
 
 [ -n "$TREE" ] || { echo "z3-mobile-build: no tree; run z3-mobile-prepare.sh V" >&2; exit 1; }
 DD="$TREE/../$(basename "$TREE")-dd"
-ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)/z3"
 [ -f "$ROOT/.env" ] || { echo "z3-mobile-build: no $ROOT/.env; copy .env.example" >&2; exit 1; }
 # shellcheck disable=SC1091
 . "$ROOT/.env"
+if [ "$brand" != z3 ] || [ -z "${Z3_BUNDLE_ID:-}" ]; then Z3_BUNDLE_ID="$(node "$config" ios)"; fi
+product="$(node "$config" artifact)"
+display_name="$(node "$config" name)"
+digest="$(node "$config" digest)"
 : "${Z3_PHONE_UDID:?set in .env}" "${Z3_APPLE_TEAM_ID:?set in .env}" "${Z3_BUNDLE_ID:?set in .env}"
 PHONE_UDID="$Z3_PHONE_UDID"
 mkdir -p "$STATE"
@@ -82,8 +90,12 @@ t0=$(date +%s)
 elapsed() { echo "$(( $(date +%s) - t0 ))s"; }
 OTA_DIR="${Z3_OTA_DIR:-$HOME/dev/z3-ota}"
 OTA_URL="${Z3_OTA_URL:-}"
+if [ "$brand" != z3 ]; then
+  OTA_DIR="${OTA_DIR%/}/$brand"
+  if [ -n "$OTA_URL" ]; then OTA_URL="${OTA_URL%/}/$brand"; fi
+fi
 publish_ota() {
-  local app="$STATE/Z3.app" stage
+  local app="$STATE/$product.app" stage
   [ -n "$OTA_URL" ] || { echo "z3-mobile-build: set Z3_OTA_URL in .env to publish over the air" >&2; exit 1; }
   [ -d "$app" ] || { echo "no build at $app" >&2; exit 1; }
   local bundle_id version build
@@ -92,9 +104,9 @@ publish_ota() {
   build="$(date +%Y%m%d-%H%M%S)"
   stage="$(mktemp -d "$STATE/ota.XXXXXX")"
   mkdir -p "$stage/Payload" "$OTA_DIR"
-  cp -R "$app" "$stage/Payload/Z3.app"
-  (cd "$stage" && zip -qry Z3.ipa Payload)
-  mv "$stage/Z3.ipa" "$OTA_DIR/Z3.ipa" && rm -rf "$stage"
+  cp -R "$app" "$stage/Payload/$product.app"
+  (cd "$stage" && zip -qry "$product.ipa" Payload)
+  mv "$stage/$product.ipa" "$OTA_DIR/$product.ipa" && rm -rf "$stage"
   # The query string defeats iOS caching an older ipa or manifest by URL.
   cat > "$OTA_DIR/manifest.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -102,21 +114,21 @@ publish_ota() {
 <plist version="1.0"><dict><key>items</key><array><dict>
   <key>assets</key><array><dict>
     <key>kind</key><string>software-package</string>
-    <key>url</key><string>$OTA_URL/Z3.ipa?b=$build</string>
+    <key>url</key><string>$OTA_URL/$product.ipa?b=$build</string>
   </dict></array>
   <key>metadata</key><dict>
     <key>bundle-identifier</key><string>$bundle_id</string>
     <key>bundle-version</key><string>$version</string>
     <key>kind</key><string>software</string>
-    <key>title</key><string>Z3</string>
+    <key>title</key><string>$display_name</string>
   </dict>
 </dict></array></dict></plist>
 PLIST
   cat > "$OTA_DIR/index.html" <<HTML
 <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Install Z3</title>
+<title>Install $display_name</title>
 <body style="font:17px -apple-system,sans-serif;max-width:28em;margin:3em auto;padding:0 16px;text-align:center">
-<h1>Z3</h1><p>Build $build</p>
+<h1>$display_name</h1><p>Build $build</p>
 <p><a style="display:inline-block;padding:.8em 1.6em;border-radius:12px;background:#1f9d55;color:#fff;text-decoration:none;font-weight:600"
  href="itms-services://?action=download-manifest&amp;url=$OTA_URL/manifest.plist%3Fb%3D$build">Install</a></p>
 </body>
@@ -125,7 +137,7 @@ HTML
 }
 install_app() {
   if [ "$OTA" = 0 ] && xcrun devicectl list devices 2>/dev/null | grep "$PHONE_UDID" | grep -q "available"; then
-    xcrun devicectl device install app --device "$PHONE_UDID" "$STATE/Z3.app" | grep -E "bundleID|rror"
+    xcrun devicectl device install app --device "$PHONE_UDID" "$STATE/$product.app" | grep -E "bundleID|rror"
     echo "installed on the phone ($(elapsed))"
   else
     [ "$OTA" = 1 ] || echo "the phone isn't visible from this Mac; publishing an OTA install instead" >&2
@@ -141,21 +153,22 @@ node "$ROOT/brand/brand.mjs" mobile "$TREE" --commit
 cd "$TREE/apps/mobile"
 fp="$(npx @expo/fingerprint fingerprint:generate --platform ios 2>/dev/null \
   | python3 -c 'import json,sys; print(json.load(sys.stdin)["hash"])')"
+fp="$fp-$digest"
 last_fp="$(cat "$STATE/native-fingerprint" 2>/dev/null || true)"
 echo "fingerprint: $fp (last native build: ${last_fp:-none})"
 
-app_out="$STATE/Z3.app"
+app_out="$STATE/$product.app"
 
 if [ "$FORCE_NATIVE" = 0 ] && [ "$fp" = "$last_fp" ] && [ -d "$app_out" ]; then
   echo "path: JS only"
   work="$(mktemp -d "$STATE/js.XXXXXX")"
-  cp -R "$app_out" "$work/Z3.app"
+  cp -R "$app_out" "$work/$product.app"
   # The export only adds images. Ones the app no longer uses would stay.
-  rm -rf "$work/Z3.app/assets"
+  rm -rf "$work/$product.app/assets"
   bg npx expo export:embed --platform ios --dev false --bytecode \
     --entry-file index.ts \
-    --bundle-output "$work/Z3.app/main.jsbundle" \
-    --assets-dest "$work/Z3.app" > "$work/export.log" 2>&1 \
+    --bundle-output "$work/$product.app/main.jsbundle" \
+    --assets-dest "$work/$product.app" > "$work/export.log" 2>&1 \
     || { tail -20 "$work/export.log" >&2; exit 1; }
   # Same certificate (by hash, since a revoked one shares the name) and the
   # same entitlements as the last native build.
@@ -163,8 +176,8 @@ if [ "$FORCE_NATIVE" = 0 ] && [ "$fp" = "$last_fp" ] && [ -d "$app_out" ]; then
   ident="$(openssl x509 -inform DER -in "$work/codesign0" -noout -fingerprint -sha1 \
     | sed 's/.*=//; s/://g')"
   codesign -d --entitlements :- "$app_out" > "$work/ent.plist" 2>/dev/null
-  codesign -f -s "$ident" --entitlements "$work/ent.plist" "$work/Z3.app"
-  rm -rf "$app_out" && mv "$work/Z3.app" "$app_out" && rm -rf "$work"
+  codesign -f -s "$ident" --entitlements "$work/ent.plist" "$work/$product.app"
+  rm -rf "$app_out" && mv "$work/$product.app" "$app_out" && rm -rf "$work"
 else
   echo "path: native"
   bg npx expo prebuild --platform ios --no-install > "$STATE/prebuild.log" 2>&1 \

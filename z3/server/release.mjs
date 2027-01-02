@@ -6,12 +6,12 @@ import * as NodePath from "node:path";
 import {
   serverPlatforms,
   serverArchiveName,
-  serverVersionPattern,
+  releaseVersionPattern,
   serverManifestName,
   serverTreeDigest,
   verifyServerRelease,
 } from "../../packages/shared/src/serverRelease.ts";
-import { REPOSITORY } from "../brand/config.mjs";
+import { APP_ID, LINK_SCHEME, NAME, REPOSITORY, DIGEST, IS_DEFAULT } from "../brand/config.mjs";
 
 export async function archiveDigest(file) {
   const tmp = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "z3-tree-"));
@@ -36,6 +36,9 @@ export const installerName = "install-z3.sh";
 export function installer(release) {
   let script = NodeFS.readFileSync(new URL("./install.sh", import.meta.url), "utf8")
     .replace("@VERSION@", release.version)
+    .replaceAll("@NAME@", NAME)
+    .replaceAll("@PROFILE@", LINK_SCHEME)
+    .replace("@APP_ID@", APP_ID)
     .replace("@REPOSITORY@", REPOSITORY);
   for (const platform of serverPlatforms)
     script = script.replace("@" + platform + "@", release.archives[platform].sha256);
@@ -51,7 +54,7 @@ function pemSigner(keyFile) {
 }
 
 export async function signBuilds(folder, version, signer) {
-  if (!serverVersionPattern.test(version)) throw new Error("Invalid Z3 version");
+  if (!releaseVersionPattern.test(version)) throw new Error("Invalid Z3 version");
   const { publicKey, sign } = typeof signer === "string" ? pemSigner(signer) : signer;
   const release = { product: "z3-server", version, archives: {} };
   for (const platform of serverPlatforms) {
@@ -60,6 +63,7 @@ export async function signBuilds(folder, version, signer) {
     release.commit ??= receipt.commit;
     release.upstreamVersion ??= receipt.upstreamVersion;
     if (
+      receipt.branding !== (IS_DEFAULT ? undefined : DIGEST) ||
       receipt.platform !== platform ||
       receipt.commit !== release.commit ||
       receipt.upstreamVersion !== release.upstreamVersion ||

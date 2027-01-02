@@ -83,7 +83,7 @@ def upstream_release(version, commit):
 
     Read from history, so it holds after a merge and after a rebase, and nobody has to
     keep a record up to date."""
-    # Z3's own releases are tagged v2026.… and later.
+    # Z3's own releases are tagged v0.1.19-z3.… and, before that, v2026.….
     releases = ('refs/tags/v0.*', 'refs/tags/v[0-9]*-nightly.*')
     tag = f'refs/tags/v{version}^{{commit}}'
     if not (git_ok('rev-parse', '--verify', '-q', tag) and git_ok('merge-base', '--is-ancestor', tag, commit)):
@@ -92,7 +92,7 @@ def upstream_release(version, commit):
     release = git('rev-parse', tag)
     # Not `git describe`, which guesses by date. Two releases can share a commit.
     for name in git('for-each-ref', f'--merged={commit}', f'--contains={release}',
-                    '--sort=-creatordate', '--format=%(refname)', *releases).split():
+                    '--exclude=refs/tags/*-z3.*', '--sort=-creatordate', '--format=%(refname)', *releases).split():
         if git('rev-parse', f'{name}^{{commit}}') != release:
             raise RuntimeError(f'{commit[:11]} contains T3 Code {name.removeprefix("refs/tags/v")}, not {version}')
     if git_ok('rev-parse', '--verify', '-q', 'refs/remotes/upstream/main'):
@@ -222,14 +222,13 @@ def verified_archive(base, name, sums_name, destination):
 SERVER_RECIPE = 3
 CLIENT_RECIPE = 3
 # The name and artwork of every build (z3/brand), read from this checkout and not from the commit.
-BRAND = [*sorted((TOOLS / 'brand').glob('*.mjs')), ROOT / 'packages/client-runtime/src/z3Translations.ts',
-         ROOT / 'assets/foxnet/z3/z3-ios-1024.png',
-         *sorted((ROOT / 'assets/foxnet/z3').glob('favicon-*.png'))]
+BRAND = [*sorted((TOOLS / 'brand').glob('*.mjs')), ROOT / 'packages/client-runtime/src/z3Translations.ts']
 
 
 def input_key(commit, kind):
     recipe = SERVER_RECIPE if kind == 'server' else CLIENT_RECIPE
     digest = hashlib.sha256('\n'.join([f'recipe {recipe}', *build_inputs(commit, kind), '']).encode())
+    digest.update(subprocess.check_output(['node', TOOLS / 'brand/config.mjs', 'digest']))
     for path in [*BRAND, *([TOOLS / 'scripts/t3-mcp-smoke.py'] if kind == 'server' else [])]:
         digest.update(path.read_bytes())
     return digest.hexdigest()[:20]

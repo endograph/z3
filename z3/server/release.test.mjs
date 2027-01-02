@@ -17,7 +17,7 @@ import { archiveDigest, checkRelease, signBuilds } from "./release.mjs";
 NodeTest.test("only intact Z3 releases bootstrap a new home", async (t) => {
   const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "z3-bootstrap-"));
   t.after(() => NodeFS.rmSync(root, { recursive: true, force: true }));
-  const version = "2026.1229.1";
+  const version = "0.1.19-z3.20261229.1405";
   const { privateKey, publicKey } = NodeCrypto.generateKeyPairSync("ed25519");
   const key = publicKey.export({ format: "der", type: "spki" }).toString("base64");
   const pem = NodePath.join(root, "tmp.pem");
@@ -80,7 +80,9 @@ console.log([...(parsed.isAutomatic ? ["auto"] : []), ...parsed.origins].join(",
   const signed = await signBuilds(root, version, pem);
   const { script } = checkRelease(root, key, version, commit, upstreamVersion);
   const text = NodeFS.readFileSync(NodePath.join(root, "z3-server.json"), "utf8");
-  NodeAssert.strict.throws(() => verifyServerRelease(text.replace(version, "2026.1229.2"), key));
+  NodeAssert.strict.throws(() =>
+    verifyServerRelease(text.replace(version, "0.1.19-z3.20261229.1406"), key),
+  );
   NodeAssert.strict.throws(() => checkRelease(root, key, version, "b".repeat(40), upstreamVersion));
   NodeFS.writeFileSync(NodePath.join(content, "t3"), "changed");
   NodeAssert.strict.notEqual(await serverTreeDigest(content), signed.archives["linux-x64"].tree);
@@ -129,11 +131,16 @@ console.log([...(parsed.isAutomatic ? ["auto"] : []), ...parsed.origins].join(",
   NodeAssert.strict.notEqual(run(archive).status, 0);
   NodeAssert.strict.equal(NodeFS.existsSync(NodePath.join(root, ".z3/.z3-installing")), true);
   const pending = NodePath.join(root, ".z3/.z3-installing");
-  for (const request of ["2026.1229.2 --commons", "2026.1228.1 personal", "invalid"]) {
+  for (const request of [
+    "0.1.19-z3.20261229.1406 --commons",
+    "0.1.20-z3.20261228.1 --commons",
+    "0.1.19-z3.20261228.1 personal",
+    "invalid",
+  ]) {
     NodeFS.writeFileSync(pending, request);
     NodeAssert.strict.notEqual(run(archive).status, 0);
   }
-  NodeFS.writeFileSync(pending, "2026.1228.10 --commons");
+  NodeFS.writeFileSync(pending, "0.1.19-z3.20261229.905 --commons");
   const unit = NodePath.join(root, ".config/systemd/user/z3-server.service");
   NodeFS.mkdirSync(NodePath.dirname(unit), { recursive: true });
   NodeFS.writeFileSync(unit, "");
