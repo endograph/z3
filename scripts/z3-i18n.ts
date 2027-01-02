@@ -2,7 +2,7 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- a synchronous wrapper around one GT run.
 // `gt generate` for a fork: upstream's catalogs in src/i18n/translations are only read, and what Z3
 // adds, changes or no longer uses goes to src/i18n/translations-z3. Run it in an app's folder;
-// `--check` writes nothing and fails when there is something to do. See docs/internals/14_i18n.md.
+// `--check` writes nothing and fails when there is something to do. See docs/internals/z3.md#z3s-own-texts.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

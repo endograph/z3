@@ -24,14 +24,14 @@ For a link without a name, choose **Create anonymous link**. You can make severa
 
 In a commons, everyone there can read every thread, so the window lists them too. Only the owner can invite someone from outside. To give someone access to the whole commons, choose **Invite to commons** in that window.
 
-**Copy link** in the thread's menu is something else: a [plain link](./prompt-links.md#thread-and-environment-links) that opens the thread only for people who already have access.
+**Copy link** in the thread's menu is something else: a [plain link](./z3-threads.md#thread-and-environment-links) that opens the thread only for people who already have access.
 
 ## What they can see
 
 - **Visible**: Messages, files in the thread, agent replies, images, reasoning, plans, questions and command output, including everything from before you shared it. Only share threads you are comfortable showing.
 - **Not visible**: Your other threads, diffs, files, terminals and settings. They cannot send messages or answer questions and approvals.
 
-If your thread [follows](./thread-sidebar.md#follow-another-thread) others:
+If your thread [follows](./z3-threads.md#follow-another-thread) others:
 
 - While an anonymous link works, the thread's agent hears nothing new from them, and their news starts no work.
 - Someone invited by email does not change that, so your agent's replies may contain what it learned there.

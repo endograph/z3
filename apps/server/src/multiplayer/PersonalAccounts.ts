@@ -37,7 +37,7 @@ import * as MultiplayerStore from "./MultiplayerStore.ts";
 /**
  * The coding agents whose sign-in T3 Code can keep apart for people who share one computer
  * account, and the options they take over from the environment. Anything that names or holds an
- * account is left out, and so is every driver missing here: `docs/internals/04_environment-auth.md`.
+ * account is left out, and so is every driver missing here: `docs/internals/z3.md#members-of-a-commons`.
  */
 const SEPARATE_ACCOUNTS: ReadonlyMap<
   ProviderDriverKind,
@@ -158,7 +158,6 @@ export const layer = Layer.effect(
       return PersonalAccounts.of({ shared: undefined, remove });
     }
     // Every process this server starts inherits these.
-    // oxlint-disable-next-line effecttsgo/process-env-in-effect -- Config cannot remove one.
     for (const name of SIGN_IN_VARIABLES) delete process.env[name];
 
     const accounts = new Map<MemberId, Account>();
