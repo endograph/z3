@@ -127,7 +127,9 @@ import {
 } from "../../components/ProviderIcon";
 import { useNowAfter } from "../../lib/clock";
 import { cn } from "../../lib/cn";
+import { showLinkCopied } from "../../lib/copyFeedback";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
+import { writeCopyLink } from "../../state/copyLinks";
 import { copyThreadReference } from "../../lib/copyThreadReference";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
 import { flattenThemeColor, themeColorWithAlpha } from "../../lib/mobileTheme";
@@ -2200,7 +2202,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     ];
     const copyActions: MenuAction[] = [
       { id: "view-environment", title: gt`View environment`, image: "server.rack" },
-      { id: "copy-thread", title: gt`Copy thread`, image: "text.bubble" },
+      { id: "copy-thread", title: gt`Copy link`, image: "link" },
       { id: "copy-thread-id", title: gt`Copy thread ID`, image: "doc.on.doc" },
     ];
     const archiveAction = localized(LEGACY_MENU_ACTIONS[0]!);
@@ -2378,12 +2380,10 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         const target = threadChipCopyTarget(
           { environmentId: thread.environmentId, threadId: thread.id },
           thread.title,
-          undefined,
+          writeCopyLink,
           m,
         );
-        void copyThreadReference(target).then((didCopy) => {
-          if (!didCopy) Dialog.alert(target.failureTitle, gt`Try copying this thread again.`);
-        });
+        void copyThreadReference(target).then((didCopy) => showLinkCopied(didCopy, m));
       }
       if (nativeEvent.event === "copy-thread-id") {
         copyTextWithHaptic(thread.id, { target: "thread-id" });
@@ -2539,13 +2539,13 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         : id === "unpin"
           ? ([gt({ context: "verb, thread action" })`Unpin`, "pin.slash"] as const)
           : id === "copy-thread"
-            ? ([gt`Copy`, "text.bubble"] as const)
+            ? ([gt`Copy`, "link"] as const)
             : ([
                 gt({ context: "short swipe button to mark a thread unread" })`Unread`,
                 "envelope.badge",
               ] as const);
     const name =
-      id === "copy-thread" ? gt`Copy thread` : id === "mark-unread" ? gt`Mark unread` : label;
+      id === "copy-thread" ? gt`Copy link` : id === "mark-unread" ? gt`Mark unread` : label;
     return {
       label,
       icon,

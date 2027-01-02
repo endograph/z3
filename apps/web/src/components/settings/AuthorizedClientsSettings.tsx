@@ -477,7 +477,7 @@ export const PairingLinkListRow = memo(function PairingLinkListRow({
                 onClick={() => copyPairingValue(qrPairingUrl, copyKindForUrl(qrPairingUrl))}
               >
                 {isLinkCopied ? <CheckIcon aria-hidden /> : null}
-                {isLinkCopied ? gt`Copied` : gt`Copy link`}
+                {isLinkCopied ? gt`Copied` : gt`Copy pairing link`}
               </Button>
             </div>
             <Button size="xs" variant="ghost" onClick={handleCopyCode}>

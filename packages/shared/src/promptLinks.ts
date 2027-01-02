@@ -1,4 +1,10 @@
 import { DEFAULT_HOSTED_APP_URL } from "./connectAuth.ts";
+import {
+  destinationPath,
+  type LinkDestination,
+  parseDestinationPath,
+  parseLauncherLink,
+} from "./destinationLinks.ts";
 import { distribution } from "./distribution.ts";
 import { trimMessageText } from "./model.ts";
 import { parseUrl } from "./url.ts";
@@ -234,13 +240,23 @@ export function buildNewThreadLink(input: {
 const APP_SCHEME = /^(?:t3code(?:-[a-z]+)?|z3):$/;
 const THREAD_PATH = /^\/([^/]+)\/([^/]+)\/?$/;
 
+/** The app's own route. A thread's has no prefix. */
+export const destinationAppPath = (destination: LinkDestination): string =>
+  destinationPath(destination).replace(/^\/threads/, "");
+
 export function promptLinkAppPath(
   value: string,
   hostedAppUrl: string = DEFAULT_HOSTED_APP_URL,
 ): string | null {
   const url = parseUrl(value);
   if (!url) return null;
+  const launched = parseLauncherLink(value);
+  if (launched) return destinationAppPath(launched);
   if (APP_SCHEME.test(url.protocol)) {
+    if (url.host === "environments" && !url.search && !url.hash) {
+      const environment = parseDestinationPath(`/environments${url.pathname}`);
+      return environment && destinationAppPath(environment);
+    }
     if (url.host === "new" && (url.pathname === "" || url.pathname === "/")) {
       return `/new${url.search}`;
     }
@@ -263,6 +279,11 @@ export function promptLinkDeepLink(
   scheme = distribution?.linkScheme ?? "t3code",
 ): string {
   const url = new URL(appPath, "https://app.invalid");
-  const host = url.pathname === "/new" ? "new" : `threads${url.pathname}`;
+  const host =
+    url.pathname === "/new"
+      ? "new"
+      : url.pathname.startsWith("/environments/")
+        ? url.pathname.slice(1)
+        : `threads${url.pathname}`;
   return `${scheme}://${host}${url.search}`;
 }

@@ -1,4 +1,5 @@
 import type { ClientOs } from "@t3tools/contracts/baseSchemas";
+import { destinationDeepLink, type LinkDestination } from "@t3tools/shared/destinationLinks";
 import { buildPairingAppLink } from "@t3tools/shared/remote";
 
 import { browserClientOs } from "../../connection/clientMetadata";
@@ -26,6 +27,10 @@ export const readClientOs = (): ClientOs =>
 /** The app is built for iPhone, iPad and Mac only. Nothing else can open its links. */
 export const commonsAppLink = (pairingUrl: string, os: ClientOs): string | null =>
   os === "iOS" || os === "macOS" ? buildPairingAppLink(pairingUrl) : null;
+
+/** The same for a plain link, which the app opens where it is already connected. */
+export const destinationAppLink = (destination: LinkDestination, os: ClientOs): string | null =>
+  os === "iOS" || os === "macOS" ? destinationDeepLink(destination) : null;
 
 export const isHandheld = (os: ClientOs): boolean => os === "iOS" || os === "Android";
 

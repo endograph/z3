@@ -1,9 +1,11 @@
 {
   "added": {
+    "003b4cc94e623b8a": "In Z3 öffnen",
     "004b6f4f97833080": "Wo möchtest du es nutzen?",
     "0184b8b82ec4683c": "Budget ändern",
     "0213d86610afa81f": "Einladen per E-Mail ist auf diesem Rechner nicht eingerichtet.",
     "0271e7aecdd5ea03": "Solange ein anonymer Link funktioniert, erfährt der Agent dieses Threads nichts aus Threads, denen er folgt.",
+    "05060af81bcd02e2": "Einladungslink kopieren",
     "050d3f17bdc875ca": "Aufmerksamkeit",
     "0551c91a0fdf23ab": "Dieses Gerät ist als du beigetreten",
     "0602925a6375a22b": "Dort hat nicht genau ein Projekt dasselbe Repository. Wähle das passende aus.",
@@ -71,6 +73,7 @@
     "2e5d1571ba755c86": "Bilddateien des Projekts durchsuchen",
     "2fd9fe3e4df63de0": "Kein Thread passt dazu.",
     "2ff72af99545d42f": "Gruppe entfernen",
+    "31a015355ca74dc7": "Thread nicht verfügbar",
     "31de347952d3cb66": "Richte die Kamera deines Handys auf diesen Code.",
     "327681699b706e04": "Arbeitsbereiche",
     "3286ffc35335626e": "Zum Beispiel: vor Änderungen am Datenbankschema nachfragen.",
@@ -105,6 +108,7 @@
     "3e500f87a8d725dc": "Lege T3CODE_EMAIL_ORIGINS auf dem Server fest, um die E-Mail-Anmeldung zu aktivieren.",
     "3f939552d733068c": ["Erstelle anonyme Links, mit denen ein Browser einen Thread 24 Stunden lang lesen kann. Erfordert T3 Connect: Melde dich an und verknüpfe diesen Rechner unter", " ", { "t": "Link", "i": 1, "c": "Freigabe & Zugriff" }, ". Beim Ausschalten werden alle Gastlinks beendet."],
     "40ef220c81e3de7d": ["Diese App hat schon Zugriff auf ", ["environment"], ". Öffne den Thread dort."],
+    "41776c6754b8bfb6": "Beitrittslink kopieren",
     "4183be0dcc76a48e": "Der Code konnte nicht geprüft werden. Prüfe deine Verbindung und versuche es erneut.",
     "4228bada19232a1a": "Das Commons ist nicht erreichbar. Prüfe deine Verbindung oder öffne den Link in einem Browser.",
     "42e3a64474cc8308": "Anonymer Link",
@@ -153,6 +157,7 @@
     "592c7722f889db93": "Committen & zum Commons-Hub pushen",
     "59624d36c0e0dc65": "Token an Neuigkeiten",
     "599b90e5444cf345": [["count"], " erfordern Aufmerksamkeit"],
+    "5a015251376df514": "Er öffnet sich nur für Personen, die schon Zugriff haben.",
     "5b7a10450b9b39b8": "Keine Ergebnisse",
     "5bc262fa271c721b": "Zugriffsstufe",
     "5bf0541f9702a582": "Beobachtet",
@@ -185,6 +190,7 @@
     "6a015bbb383b03fd": "Jemanden einladen",
     "6a1d84efec511056": "Mit einem Agenten einrichten",
     "6ada044527389050": "Aktuelles Bild",
+    "6bc16c2986fda4d3": "Link kopiert",
     "6c58fd8979b0b578": "Bei Z3 anmelden",
     "6e627a62da34f2f3": "Verknüpfung lösen",
     "6f3d6d821b79d09a": "Das Avatar-Bild konnte nicht gespeichert werden.",
@@ -197,6 +203,7 @@
     "748a246551873b7a": "Wofür dieses Commons da ist, für wen es ist und was hierher gehört und was nicht. Alle hier können es lesen, und ihre Agenten entscheiden damit, wohin eine Arbeit gehört.",
     "75913bb522ff429f": "Außerdem Kommentare in Threads hinterlassen, unter eigenem Namen. Sie starten keine Arbeit. Der Agent eines Threads liest sie zusammen mit der nächsten Nachricht der Person.",
     "76db9f096c80c8c6": ["Meine anderen Geräte über ", ["source"], " hinzufügen"],
+    "7724d0866ba64d16": "Anonymen Link kopieren",
     "77385e5d125674ce": "Nicht erreichbar, wird erneut versucht",
     "773b463d2410c7a6": "Arbeitsbereiche und Projekte suchen",
     "77ae453d422f7a13": [["count", "plural", { "one": [["name"], " hinzugefügt."], "other": [["count"], " Personen hinzugefügt."] }]],
@@ -232,6 +239,7 @@
     "8830e6f1cc3ed2c5": ["Diese App öffnet Threads auf ", ["environment"], " bereits über eine andere Adresse. Suche den Thread unter „Mit dir geteilt“."],
     "896283bfa9152ce7": [["overflowCount"], " weitere Bots anzeigen"],
     "8963bd9fc250c0b3": "Zusätzlich einen einmaligen Einladungslink verlangen",
+    "89d5ea289dcd85af": "Kopplungslink kopieren",
     "89f94db793afd4ce": "Dein öffentlicher Schlüssel konnte nicht geladen werden.",
     "8a35f139ea5e82d5": "Z3 bleibt auf diesem Gerät geschlossen, bis du dich wieder anmeldest. Es wird nichts gelöscht.",
     "8ab9f87518a7c1c9": "ODER",
@@ -332,6 +340,7 @@
     "ba878172e7ecbb53": ["Passendes Projekt in ", ["commons"]],
     "ba97eec18a4ed452": "Bots einklappen",
     "bab1471ba331c4a6": ["Dem Commons unter ", ["origin"], " beitreten?"],
+    "bc0779d7c1b8ff08": "Er wurde gelöscht oder archiviert, oder du hast keinen Zugriff darauf.",
     "bca815befe0dbbd8": ["Das Budget ist bis ", { "i": 1, "v": "v" }, " aufgebraucht. Neuigkeiten warten bis dahin oder auf deine nächste Nachricht."],
     "bd285e910d8d3f7c": "Eingeschränkt",
     "be6bcf079c3166ec": "Browser verwenden",
@@ -375,6 +384,7 @@
     "d41dd2bf9255b62f": [["count", "plural", { "one": [["count"], " andere Person kann diesen Thread öffnen"], "other": [["count"], " andere Personen können diesen Thread öffnen"] }]],
     "d52d790b640f35be": "Wenn der Agent dieses Threads das nächste Mal arbeitet, liest er, was im gewählten Thread gefragt und geantwortet wurde.",
     "d60499a24b52148f": [["app"], " trennen?"],
+    "d738148289428e5e": "Melde dich an, um diesen Link zu öffnen. Er öffnet sich nur für Personen, die schon Zugriff haben.",
     "d84338c0a899ebbf": "Deine E-Mail-Adresse ist bestätigt",
     "d95855c349d15cb6": [["count", "plural", { "one": [["count"], " Thread"], "other": [["count"], " Threads"] }]],
     "d9f7db3eafd565f3": [["count", "plural", { "one": [["emails"], " ist schon hier und wurde ausgelassen."], "other": [["emails"], " sind schon hier und wurden ausgelassen."] }]],
@@ -383,6 +393,7 @@
     "dadd6702806a0dad": "Bot-Markierung entfernen",
     "dbe55b1fffc5332e": "Eingabetaste zum Öffnen",
     "dcf5da6041d4b9fc": "Diese Umgebung ist hier nicht vorhanden",
+    "de478f179d79cb65": "Gerätelink kopieren",
     "de69b3ff2c784a18": "Threads, denen gefolgt wird; einer wartet auf deine Zustimmung",
     "deb70ff4dd96d51b": "Statusübersichten aktualisieren (R)",
     "dec6597ee39042e1": ["Die Datei scheint kein gültiges ", ["element"], "-Markup zu enthalten."],
@@ -445,5 +456,5 @@
   "changed": {
     "924e0352121dc0b3": { "upstream": "Verknüpfung lösen", "z3": "Verknüpfung aufheben" }
   },
-  "removed": ["055d31a92a3431ab", "1b8e5125412bfefb", "22b64f4a5b05269d", "2a75a0477e58f02c", "356ec2ce33231586", "4412f47232ce48f8", "63f75ec36920cae5", "738d62a1279097dd", "790f22fda326432d", "7a2d510eac9e4587", "9690c2d52c75b8dc", "abd89e9eefedf11b", "afa99739f00a3690", "c3bfffbc4ec4132e", "c7ba48a2a49be332", "e5ff1b8fe8ba62ee", "ee6c5844f9bfa854", "f1057208d1899124", "f6c27c57a1184b52", "f6d06308dde2a062"]
+  "removed": ["055d31a92a3431ab", "1b8e5125412bfefb", "22b64f4a5b05269d", "2a75a0477e58f02c", "356ec2ce33231586", "4412f47232ce48f8", "5887433c45d03e78", "63f75ec36920cae5", "738d62a1279097dd", "790f22fda326432d", "7a2d510eac9e4587", "9690c2d52c75b8dc", "abd89e9eefedf11b", "afa99739f00a3690", "c3bfffbc4ec4132e", "c7ba48a2a49be332", "e5ff1b8fe8ba62ee", "ee6c5844f9bfa854", "f1057208d1899124", "f6c27c57a1184b52", "f6d06308dde2a062", "f8dd92a3549f906f"]
 }

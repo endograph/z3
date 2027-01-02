@@ -2,6 +2,7 @@ import { RegistryContext } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Cause from "effect/Cause";
+import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
@@ -17,7 +18,10 @@ import { MarkdownThreadLink } from "./MarkdownThreadLink";
 const HERE = scopeThreadRef(EnvironmentId.make("environment"), ThreadId.make("here"));
 const panel = () => selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, HERE);
 
-type TestCatalogEntry = { readonly target: { readonly label: string } };
+type TestCatalogEntry = {
+  readonly target: { readonly label: string };
+  readonly profile: Option.Option<never>;
+};
 type TestCatalogState = {
   readonly isReady: boolean;
   readonly entries: ReadonlyMap<EnvironmentId, TestCatalogEntry>;
@@ -28,7 +32,12 @@ type TestPeerLink = { readonly environmentId: EnvironmentId; readonly label: str
 const makeCatalogEntries = (
   entries: ReadonlyArray<readonly [string, string]>,
 ): ReadonlyMap<EnvironmentId, TestCatalogEntry> =>
-  new Map(entries.map(([id, label]) => [EnvironmentId.make(id), { target: { label } }]));
+  new Map(
+    entries.map(([id, label]) => [
+      EnvironmentId.make(id),
+      { target: { label }, profile: Option.none() },
+    ]),
+  );
 
 const makePhases = (
   entries: ReadonlyArray<readonly [string, TestConnectionPhase]>,
