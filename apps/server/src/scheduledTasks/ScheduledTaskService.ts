@@ -1676,6 +1676,12 @@ export const layer = Layer.effect(
         ) {
           return { task: active, threadId: null, dispatchFailed: false };
         }
+        if (!(yield* taskOwners.mayRun(active.id))) {
+          const reason = "The person this task belongs to no longer has access here.";
+          if (webhook !== undefined) return yield* new WebhookDeliverySkipped({ reason });
+          yield* rescheduleMissedRun(active, startedAt, "its person has no access", reason);
+          return { task: active, threadId: null, dispatchFailed: false };
+        }
         // A used one-time task is due again only to prepare its failed run's workspace once
         // more, never to launch or send: the run already holds the prompt. Decided from the
         // row as read, so losing the claim below (the thread's own Retry won) launches nothing.

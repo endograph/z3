@@ -42,6 +42,8 @@ import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime
 import {
   buildProviderInstanceOverridePatch,
   canManageProviderAccount,
+  maySignInToProvider,
+  providerReadOnlyNote,
   canWriteProviderOverride,
   classifyProviderEnvironmentAccess,
   deriveProviderInstanceRows,
@@ -719,7 +721,12 @@ export function EnvironmentProviderSettings({
         <T>Limited permissions</T>
       </AlertTitle>
       <AlertDescription>
-        {gt`This session can view ${{ environment: environmentLabel }}'s providers but can't change their settings.`}
+        {resolveNow(
+          providerReadOnlyNote(
+            environmentLabel,
+            serverProviders.some((provider) => maySignInToProvider(provider, false)),
+          ),
+        )}
       </AlertDescription>
     </Alert>
   ) : null;
@@ -1107,7 +1114,17 @@ function ProviderInstanceEntry({
     signInKey,
     keyRow,
   }) =>
-    driver === "antigravity" ? (
+    readOnly && liveProvider && maySignInToProvider(liveProvider, false) ? (
+      <ProviderAuthenticationSection
+        key={`${environmentId}:${instanceId}`}
+        environmentId={environmentId}
+        environmentLabel={environmentLabel}
+        instanceId={instanceId}
+        provider={liveProvider}
+        readOnly={false}
+        canInstall={false}
+      />
+    ) : driver === "antigravity" ? (
       <ProviderSetupSection {...setupProps} />
     ) : codexSetupMode === "managed" ? (
       <CodexSetupSection

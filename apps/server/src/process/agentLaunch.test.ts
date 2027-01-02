@@ -19,7 +19,9 @@ const layerTest = AgentLaunch.layer.pipe(
   Layer.provideMerge(NodeServices.layer),
 );
 const bob = { id: MemberId.make("bob"), name: 'Bob "$HOME" O\'Neil' };
-const SCRIPT = `echo "$L|$T3_PERSON|$T3_PERSON_NAME|$1|$2"; exit 3`;
+const FOLDERS = "${CLAUDE_CONFIG_DIR##*/accounts/} ${CODEX_HOME##*/accounts/}";
+const SCRIPT = `echo "$L|$T3_PERSON|$T3_PERSON_NAME|$1|$2|${FOLDERS}"; exit 3`;
+const BOBS_FOLDERS = "bob/claudeAgent bob/codex";
 
 const setUp = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
@@ -60,26 +62,26 @@ it.effect("starts work through the launcher, for a person, with its arguments un
     if ((yield* HostProcess.Platform) === "win32") return;
     const { install, start } = yield* setUp;
     const rest = 'two words|$HOME "';
-    expect(yield* start()).toMatchObject({ stdout: `|||${rest}`, code: 3, command: "sh" });
+    expect(yield* start()).toMatchObject({ stdout: `|||${rest}|`, code: 3, command: "sh" });
     expect((yield* start().pipe(runAs(bob))).stdout).toBe(
-      `|bob|${bob.name}|${rest}`,
+      `|bob|${bob.name}|${rest}|${BOBS_FOLDERS}`,
     );
 
     yield* install(0o755);
-    expect((yield* start()).stdout).toBe(`launched|||${rest}`);
+    expect((yield* start()).stdout).toBe(`launched|||${rest}|`);
     expect(yield* start().pipe(runAs(bob))).toMatchObject({
-      stdout: `launched|bob|${bob.name}|${rest}`,
+      stdout: `launched|bob|${bob.name}|${rest}|${BOBS_FOLDERS}`,
       code: 3,
     });
     // It names no thread, and still starts for the person whose copy of the provider it is.
     expect((yield* start("cursor-sdk").pipe(runAs(bob))).stdout).toBe(
-      `launched|bob|${bob.name}|${rest}`,
+      `launched|bob|${bob.name}|${rest}|${BOBS_FOLDERS}`,
     );
     expect((yield* start("acp", true).pipe(runAs(bob))).stdout).toBe(
-      `launched|bob|${bob.name}|${rest}`,
+      `launched|bob|${bob.name}|${rest}|${BOBS_FOLDERS}`,
     );
     // T3 Code's own checks do not go through it.
-    expect((yield* start("acp").pipe(runAs(bob))).stdout).toBe(`|||${rest}`);
+    expect((yield* start("acp").pipe(runAs(bob))).stdout).toBe(`|||${rest}|`);
   }).pipe(Effect.provide(layerTest)),
 );
 

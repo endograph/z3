@@ -64,6 +64,7 @@ export function ProviderAccount({
   title,
   always = false,
   signInKey = null,
+  canInstall = true,
 }: {
   readonly environment: Pick<SettingsTarget, "environmentId" | "label">;
   /** Replaces "Account", such as where several environments each have one. */
@@ -71,6 +72,8 @@ export function ProviderAccount({
   /** Kept without anything to say or do, where the page would otherwise be empty. */
   readonly always?: boolean;
   readonly signInKey?: ProviderSignInKeyRow | null;
+  /** False for someone who may only sign in here. */
+  readonly canInstall?: boolean;
   readonly provider: ServerProvider;
 }) {
   const m = useMessages();
@@ -80,7 +83,9 @@ export function ProviderAccount({
   const target = { environmentId, input: { instanceId } };
   const auth = useEnvironmentQuery(serverEnvironment.providerAuthState(target));
   const installation = useEnvironmentQuery(
-    providerNeedsInstall(provider) ? serverEnvironment.providerInstallState(target) : null,
+    canInstall && providerNeedsInstall(provider)
+      ? serverEnvironment.providerInstallState(target)
+      : null,
   );
   // While an install runs, so the environment's next look at the provider can be told from this one.
   const [checkedDuringInstall, setCheckedDuringInstall] = useState<string | null>(null);
@@ -88,14 +93,16 @@ export function ProviderAccount({
     minimumFractionDigits: 1,
     maximumFractionDigits: 1,
   });
-  const install = providerInstallStep(
-    provider,
-    installation.data,
-    environment.label,
-    checkedDuringInstall,
-    megabytes,
-    m,
-  );
+  const install = canInstall
+    ? providerInstallStep(
+        provider,
+        installation.data,
+        environment.label,
+        checkedDuringInstall,
+        megabytes,
+        m,
+      )
+    : null;
   if (install?.kind === "running" && checkedDuringInstall !== provider.checkedAt) {
     setCheckedDuringInstall(provider.checkedAt);
   }
@@ -231,7 +238,7 @@ export function ProviderAccount({
         ? gt`Signed out.`
         : install !== null && install.kind !== "offer" && !signedIn
           ? install.status
-          : providerAccountStatus(provider, state, { discovering: isDiscovering }, m);
+          : providerAccountStatus(provider, state, { discovering: isDiscovering, canInstall }, m);
   // A provider with several sign-in methods picks one from a menu on the same control.
   const methodActions: MenuAction[] = methods.map((method) => ({
     id: `method:${method.id}`,

@@ -36,8 +36,10 @@ import { providerClients } from "./providerClients.ts";
 import {
   deriveProviderInstanceRows,
   describeProviderInstance,
+  maySignInToProvider,
   type ProviderInstanceEnablement,
   type ProviderInstanceRow,
+  providerReadOnlyNote,
   readProviderConfigText,
   resolveProviderInstanceEnablement,
   selectedProjectIds,
@@ -639,7 +641,11 @@ export function providersReadOnlyNote(
 ): string | Msg | undefined {
   const locked = environments.filter(({ config, canManage }) => config !== null && !canManage);
   if (locked.length === 0) return undefined;
-  return locked.length === 1
-    ? msg`This session can view ${{ environment: locked[0]!.label }}'s providers but can't change their settings.`
+  const signIns = locked.filter(({ providers }) =>
+    providers.some((provider) => maySignInToProvider(provider, false)),
+  );
+  if (locked.length === 1) return providerReadOnlyNote(locked[0]!.label, signIns.length === 1);
+  return signIns.length > 0
+    ? msg`This session can view providers but can't change their settings on: ${{ environments: locked.map(({ label }) => label).join(", ") }}. You can sign in to your own accounts on: ${{ commons: signIns.map(({ label }) => label).join(", ") }}`
     : msg`This session can view providers but can't change their settings on: ${{ environments: locked.map(({ label }) => label).join(", ") }}`;
 }
