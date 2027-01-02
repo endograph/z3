@@ -376,7 +376,11 @@ export const layer = HttpApiBuilder.group(
           }
           const conversationOnly = args.query.view === "conversation";
           const deferTurns =
-            !conversationOnly && args.query.deferWork === "1" && args.query.deferTurns === "1";
+            !conversationOnly &&
+            args.query.deferWork === "1" &&
+            args.query.deferTurns === "1" &&
+            // See `subscribeThread` in `invitedRpc`.
+            invited === undefined;
           return yield* threadManagement
             .getThreadHistoryPage(
               args.params.threadId,
@@ -397,8 +401,18 @@ export const layer = HttpApiBuilder.group(
               args.query.throughStart === "1",
             )
             .pipe(
-              Effect.map((loaded) => {
-                const page = invited === undefined ? loaded : invited.reduce(loaded);
+              // After the page: whatever the captain did by then is left out.
+              Effect.flatMap(
+                Effect.fnUntraced(function* (loaded) {
+                  if (invited === undefined) return loaded;
+                  const { thread } = yield* threadManagement.getThreadRecords(
+                    args.params.threadId,
+                    [],
+                  );
+                  return invited.reduce(thread.captain, loaded);
+                }),
+              ),
+              Effect.map((page) => {
                 const compacted =
                   args.query.compactItemBodies === "1" ? compactHistoryPageForWire(page) : page;
                 const deduped =

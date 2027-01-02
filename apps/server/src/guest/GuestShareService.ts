@@ -26,6 +26,7 @@ import type {
   OrchestrationV2ThreadStreamItem,
   OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
+import { isMessageShownByCaptain } from "@t3tools/shared/captain";
 import { htmlRenderFromToolItem } from "@t3tools/shared/toolOutput";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -57,6 +58,12 @@ import {
 import * as ServerConfig from "../config.ts";
 import { CloudManagedEndpointRuntime } from "../cloud/ManagedEndpointRuntime.ts";
 import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
+import {
+  captainHistoryPage,
+  captainItem,
+  captainProjection,
+  makeCaptainStreamFilter,
+} from "../orchestration-v2/captainView.ts";
 import * as CommandOutputHub from "../orchestration-v2/CommandOutputHub.ts";
 import { GUEST_FAILURE } from "../orchestration-v2/GuestShareDecider.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
@@ -705,7 +712,10 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError(() => inactive));
     const snapshot = {
       ...stored,
-      projection: { ...stored.projection, thread: shownWith(own, stored.projection.thread) },
+      projection: captainProjection({
+        ...stored.projection,
+        thread: shownWith(own, stored.projection.thread),
+      }),
     };
     // The share can end between authorize and this read; the live tail starts after it.
     if (
@@ -725,6 +735,7 @@ const make = Effect.gen(function* () {
 
     const ended: GuestStreamEvent = { type: "ended" };
     const endsShare = endsShareFor(share.id);
+    const ofCaptain = makeCaptainStreamFilter(snapshot.projection.thread.captain);
     const liveThreadItems: Stream.Stream<OrchestrationV2ThreadStreamItem> = orchestrator
       .streamStoredEventsFrom({ threadId: thread.id, afterSequence: snapshot.snapshotSequence })
       .pipe(
@@ -732,6 +743,8 @@ const make = Effect.gen(function* () {
         Stream.map((item) => ({ ...item, event: eventShownWith(own, item.event) })),
         // Ending the source here flushes what the coalescer holds, so `ended` is not held back.
         Stream.takeUntil((item) => endsShare(item.event)),
+        Stream.map(ofCaptain),
+        Stream.filter((item) => item?.kind === "event"),
         coalesceThreadLiveStream,
         Stream.filter(
           (item): item is Extract<OrchestrationV2ThreadStreamItem, { readonly kind: "event" }> =>
@@ -870,7 +883,8 @@ const make = Effect.gen(function* () {
             Effect.map((page) => page.items[0]?.item ?? null),
             Effect.mapError(() => unavailable),
           ));
-    return item === null ? yield* unavailable : { thread, share, own, item };
+    const shown = item === null ? null : captainItem(thread.captain, item);
+    return shown === null ? yield* unavailable : { thread, share, own, item: shown };
   });
 
   const render = Effect.fn("GuestShareService.render")(function* (session: string, itemId: string) {
@@ -900,9 +914,15 @@ const make = Effect.gen(function* () {
     options?: { readonly compactItemBodies?: boolean },
   ) {
     const { thread, share } = yield* authorize(session, "session");
-    const page = yield* orchestrator
-      .getThreadHistoryPage(thread.id, cursor)
-      .pipe(Effect.mapError(() => unavailable));
+    const page = yield* orchestrator.getThreadHistoryPage(thread.id, cursor).pipe(
+      Effect.flatMap((loaded) =>
+        // After the page: whatever the captain did by then is left out.
+        Effect.map(orchestrator.getThreadRecords(thread.id, []), (current) =>
+          captainHistoryPage(current.thread.captain, loaded),
+        ),
+      ),
+      Effect.mapError(() => unavailable),
+    );
     rememberSent(
       share.id,
       page.items.map((row) => row.item),
@@ -959,9 +979,13 @@ const make = Effect.gen(function* () {
       (yield* orchestrator
         .getThreadRecords(thread.id, ["messages"], { messageAttachmentId: attachmentId })
         .pipe(
-          Effect.map(({ messages }) =>
+          Effect.map(({ thread: { captain }, messages }) =>
             messages
-              .flatMap((message) => message.attachments ?? [])
+              .flatMap((message) =>
+                captain == null || isMessageShownByCaptain(message, captain)
+                  ? (message.attachments ?? [])
+                  : [],
+              )
               .find((candidate) => candidate.id === attachmentId),
           ),
           Effect.mapError(() => unavailable),
@@ -972,7 +996,11 @@ const make = Effect.gen(function* () {
         : yield* orchestrator.getTimelinePage(thread.id, { attachmentId, limit: 1 }).pipe(
             Effect.map(({ items }) =>
               items
-                .flatMap(({ item }) => (item.type === "user_message" ? item.attachments : []))
+                .flatMap(({ item }) =>
+                  item.type === "user_message" && captainItem(thread.captain, item) !== null
+                    ? item.attachments
+                    : [],
+                )
                 .find((candidate) => candidate.id === attachmentId),
             ),
             Effect.mapError(() => unavailable),

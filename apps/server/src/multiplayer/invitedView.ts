@@ -14,6 +14,7 @@ import type {
 } from "@t3tools/contracts/orchestrationV2";
 
 import { guestTurnItem } from "../guest/GuestShareService.ts";
+import { captainHistoryPage, makeCaptainStreamFilter } from "../orchestration-v2/captainView.ts";
 
 /*
  * What someone invited to one thread is sent of it. The records that name other threads, folders,
@@ -94,6 +95,15 @@ export const invitedThreadShell = (
   ...standsAlone(thread.id),
   pendingBackgroundTasks: [],
   providerInstanceHistory: [],
+  // What the captain itself writes, asks and starts is not for them; see `captainView`.
+  ...(thread.captain == null
+    ? {}
+    : {
+        latestVisibleMessage: null,
+        pendingRuntimeRequest: null,
+        hasActionableProposedPlan: false,
+        runningSubagentCount: 0,
+      }),
 });
 
 /** The name, and a folder that says nothing but still tells projects apart. */
@@ -256,8 +266,7 @@ const invitedEvent = (event: OrchestrationV2DomainEvent): OrchestrationV2DomainE
   }
 };
 
-/** Null for an item that is left out. The client's cursor moves on with the next one. */
-export const invitedStreamItem = (
+const invitedStreamItem = (
   item: OrchestrationV2ThreadStreamItem,
 ): OrchestrationV2ThreadStreamItem | null => {
   if (item.kind === "snapshot") {
@@ -269,18 +278,34 @@ export const invitedStreamItem = (
   return event === null ? null : { ...item, event };
 };
 
+/**
+ * One for each stream, from its snapshot on. Null for an item that is left out. The client's
+ * cursor moves on with the next one.
+ */
+export const makeInvitedStreamFilter = () => {
+  const ofCaptain = makeCaptainStreamFilter();
+  return (item: OrchestrationV2ThreadStreamItem): OrchestrationV2ThreadStreamItem | null => {
+    const shown = ofCaptain(item);
+    return shown === null ? null : invitedStreamItem(shown);
+  };
+};
+
 export const invitedHistoryPage = (
-  page: OrchestrationV2ThreadHistoryPage,
-): OrchestrationV2ThreadHistoryPage => ({
-  ...pick(page, [
-    "snapshotSequence",
-    "nextCursor",
-    "hasMoreHistory",
-    "deferredTurn",
-    "detached",
-    "hasEarlierUserMessage",
-  ]),
-  items: invitedRows(page.items),
-  ...(page.subagents === undefined ? {} : { subagents: page.subagents.map(invitedSubagent) }),
-  ...(page.messages === undefined ? {} : { messages: page.messages.map(invitedMessage) }),
-});
+  captain: OrchestrationV2AppThread["captain"],
+  loaded: OrchestrationV2ThreadHistoryPage,
+): OrchestrationV2ThreadHistoryPage => {
+  const page = captainHistoryPage(captain, loaded);
+  return {
+    ...pick(page, [
+      "snapshotSequence",
+      "nextCursor",
+      "hasMoreHistory",
+      "deferredTurn",
+      "detached",
+      "hasEarlierUserMessage",
+    ]),
+    items: invitedRows(page.items),
+    ...(page.subagents === undefined ? {} : { subagents: page.subagents.map(invitedSubagent) }),
+    ...(page.messages === undefined ? {} : { messages: page.messages.map(invitedMessage) }),
+  };
+};
