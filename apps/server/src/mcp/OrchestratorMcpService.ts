@@ -21,7 +21,9 @@ import {
   type OrchestrationV2ForceStopThreadResult,
   type OrchestrationV2Run,
   type OrchestrationV2Subagent,
+  type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ThreadProjection,
+  type ThreadCaptain,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2ThreadLaunchWorkspaceStrategy,
   type OrchestrationV2TurnItem,
@@ -95,6 +97,7 @@ import {
   type ServerSettings as ServerSettingsValues,
 } from "@t3tools/contracts/settings";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
+import { isBeforeCaptain, isShownByCaptain } from "@t3tools/shared/captain";
 import {
   compatibleProviderOptionSelections,
   findProviderOptionConflict,
@@ -113,6 +116,7 @@ import { resolveModelFavoriteSlug } from "@t3tools/shared/serverSettings";
 import { bareThreadLinkHref, formatThreadLink } from "@t3tools/shared/threadLinks";
 import { threadPullRequestUpdatedAtMs } from "@t3tools/shared/threadPullRequests";
 import { fileChangeOperation } from "@t3tools/shared/toolActivity";
+import { sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
 import {
   normalizeThreadPullRequestKey,
   visibleThreadPullRequests,
@@ -1747,6 +1751,30 @@ function commandPage(
     ...(hasOutput && end > inputEnd
       ? { commandOutput: text.slice(Math.max(offset, inputEnd + 1), end) }
       : {}),
+  };
+}
+
+/** What a captain's chat shows of a row, with a message it sent as the reply that it is. */
+function saidByCaptain(
+  row: OrchestrationV2ProjectedTurnItem,
+  captain: ThreadCaptain,
+): OrchestrationV2ProjectedTurnItem | undefined {
+  const { item } = row;
+  if (!isShownByCaptain(item, captain)) return undefined;
+  if (item.type !== "dynamic_tool" || isBeforeCaptain(captain, item.startedAt ?? item.updatedAt)) {
+    return row;
+  }
+  const { toolName: _tool, input: _input, output: _output, ...base } = item;
+  return {
+    ...row,
+    item: {
+      ...base,
+      type: "assistant_message",
+      title: null,
+      messageId: MessageId.make(item.id),
+      text: sentMessageFromToolItem(item) ?? "",
+      streaming: false,
+    },
   };
 }
 
@@ -4752,7 +4780,16 @@ const make = Effect.gen(function* () {
       const limit = input.limit ?? DEFAULT_THREAD_READ_LIMIT;
       const maxChars = input.maxCharsPerItem ?? DEFAULT_THREAD_ITEM_MAX_CHARS;
       const newestFirst = input.beforePosition !== undefined || input.afterPosition === undefined;
-      const visible = yield* threadManagement
+      // A caller from outside, such as an environment that follows the thread, asks what was said
+      // there, and a captain says it with a tool. The user's own can still ask for its work.
+      const captain =
+        scope.thread === undefined &&
+        ((view === "messages" && input.itemId === undefined) ||
+          scope.client?.commonsApp !== undefined ||
+          scope.client?.onlyThreads !== undefined)
+          ? (target.thread.captain ?? undefined)
+          : undefined;
+      const loaded = yield* threadManagement
         .getTimelinePage(shell.id, {
           ...(input.afterPosition === undefined ? {} : { afterPosition: input.afterPosition }),
           ...(newestFirst
@@ -4760,9 +4797,14 @@ const make = Effect.gen(function* () {
             : {}),
           limit,
           view,
+          ...(captain === undefined ? {} : { shownByCaptain: captain }),
           ...(input.itemId === undefined ? {} : { itemId: input.itemId }),
         })
         .pipe(Effect.mapError(threadRecordFailure("timeline")));
+      const visible =
+        captain === undefined
+          ? loaded
+          : { ...loaded, items: loaded.items.flatMap((row) => saidByCaptain(row, captain) ?? []) };
       const { itemId } = input;
       const exactActivity = view === "activity" && itemId !== undefined;
       let timeline = visible;
@@ -4944,7 +4986,10 @@ const make = Effect.gen(function* () {
         thread,
         recentRuns,
         items,
-        nextPosition: visible.items.length > 0 ? (items.at(-1)?.position ?? null) : null,
+        nextPosition:
+          loaded.items.length > 0
+            ? ((items.at(-1) ?? loaded.items.at(-1))?.position ?? null)
+            : null,
         hasMore: timeline.hasMore || (!newestFirst && items.length < timeline.items.length),
         ...(earlierPosition === null ? {} : { earlierPosition }),
         ...(items.some((item) => item.textTruncated) ? { note: THREAD_READ_TRUNCATED_NOTE } : {}),

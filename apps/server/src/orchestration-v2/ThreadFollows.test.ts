@@ -13,6 +13,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { a, b, c, layerFollowing, setUpFollowing } from "../../testkit/followingThreads.ts";
 import { revokeThreadLink } from "../guest/threadLinks.ts";
 import { FOLLOW_TURN_STALE_NOTE, FOLLOW_TURN_TEXT } from "./followedUpdates.ts";
+import { HIDDEN, makeCaptainWriter } from "../../testkit/captainThread.ts";
 import * as ThreadFollows from "./ThreadFollows.ts";
 
 const budgetOf = (follows: ThreadFollows.ThreadFollows["Service"], threadId: ThreadId) =>
@@ -41,6 +42,37 @@ it.effect("a turn first reads what is new in a followed thread, once", () =>
     expect(told).toMatch(/<\/followed_threads id="[^"]+">\n\nGo on$/);
     expect(yield* turn(a, "And now?")).toBe("And now?");
     expect(yield* turn(b, "Untouched")).toBe("Untouched");
+  }).pipe(Effect.scoped, Effect.provide(layerFollowing)),
+);
+
+it.effect("of a captain a follower hears what it told its user, not what it wrote", () =>
+  Effect.gen(function* () {
+    const { follows, ask, answer, turn, wakes, wait, runsOf } = yield* setUpFollowing;
+    yield* follows.follow({ threadId: a, sourceThreadId: b }, { act: true });
+    yield* ask(b, "Who is on the login bug?");
+    yield* answer(b, "Nobody yet.");
+    yield* wait(1);
+    yield* makeCaptainWriter(b).promote;
+    expect(yield* turn(a, "Go on")).toContain("Nobody yet.");
+
+    yield* ask(b, "Start it then");
+    const captain = makeCaptainWriter(b, (yield* runsOf(b)).at(-1)!.id);
+    yield* captain.tell("first", "Looking into it.");
+    yield* captain.tell("second", "A thread works on it now.");
+    yield* wait(600);
+    expect(yield* wakes(a)).toEqual([]);
+    yield* answer(b, `${HIDDEN} thoughts on the worker`);
+    yield* wait(600);
+    expect(yield* wakes(a)).toHaveLength(1);
+    const told = yield* turn(a, "And now?");
+    expect(told).toMatch(/Start it then[^]*A thread works on it now\./);
+    expect(told).not.toMatch(/HIDDEN|Looking into it/);
+    expect(yield* turn(a, "Again")).toBe("Again");
+
+    // A turn in which it tells its user nothing is no news.
+    yield* ask(b, "Thanks");
+    yield* answer(b, `${HIDDEN} silent end`);
+    expect(yield* turn(a, "And?")).not.toContain(HIDDEN);
   }).pipe(Effect.scoped, Effect.provide(layerFollowing)),
 );
 

@@ -10,12 +10,14 @@ import {
   type ThreadFollowState,
   type ThreadFollowStatus,
 } from "@t3tools/contracts/threadFollows";
+import { MESSAGE_USER_TOOL_NAME, sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -34,6 +36,10 @@ const KEPT_TEXTS = 60;
 
 const ACCEPTED_TO_TELL =
   'Other people can write there, and the user accepted this follow only for news that waits for the next turn. Only the user can let it start turns, with the switch "Start work on news" in the follow menu of this thread in T3 Code.';
+
+const decodeCall = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.Unknown])),
+);
 
 const isoOf = (epochMs: number) => DateTime.formatIso(DateTime.makeUnsafe(epochMs));
 
@@ -448,12 +454,69 @@ const make = Effect.gen(function* () {
     }
   });
 
-  /** A message a follower is told about: a person's, or the last reply of a finished run. */
+  /**
+   * A message a follower is told about: a person's, or the last reply of a finished run. What a
+   * captain writes is not for its user, so `sentByCaptains` reads what it told them instead.
+   */
   const isUpdate = sql`((m.role = 'user' AND json_extract(m.payload_json, '$.createdBy') = 'user')
     OR (m.role = 'assistant' AND r.status IN ('completed', 'failed', 'interrupted')
+      AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_threads captain
+        WHERE captain.thread_id = m.thread_id
+          AND (m.created_at >= json_extract(captain.payload_json, '$.captain.promotedAt')
+            OR m.created_at < json_extract(captain.payload_json, '$.captainEndedAt')))
       AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_messages later
         WHERE later.run_id = m.run_id AND later.thread_id = m.thread_id AND later.role = 'assistant'
           AND (later.created_at, later.message_id) > (m.created_at, m.message_id))))`;
+
+  /** Spelled as the partial index's predicate, so only items that keep their output are read. */
+  const isSent = (item: string) => {
+    const column = (name: string) => sql.literal(`${item}.${name}`);
+    const toolName = sql`json_extract(${column("payload_json")}, '$.toolName')`;
+    return sql`${column("inline_work_output")} >= 0 AND ${column("inline_work_output")} = 1
+      AND ${column("type")} = 'dynamic_tool' AND ${column("status")} = 'completed'
+      AND (${toolName} LIKE ${`%${MESSAGE_USER_TOOL_NAME}%`} OR ${toolName} = 'execute')
+      AND ${column("payload_json")} LIKE '%sentMessage%'`;
+  };
+  /** The last thing each finished run of a followed captain told its user, and no follower of it heard. */
+  const sentByCaptains = (threadId: ThreadId) =>
+    sql<{
+      id: string;
+      source: string;
+      title: string;
+      run_id: string;
+      call: string;
+      act_since: string | null;
+      created_at: string;
+      completed_at: string;
+    }>`
+      SELECT i.turn_item_id AS id, i.thread_id AS source, i.run_id, f.act_since,
+        json_extract(t.payload_json, '$.title') AS title,
+        json_extract(i.payload_json, '$.toolName', '$.output') AS call,
+        i.updated_at AS created_at, r.completed_at
+      FROM thread_follows f
+      CROSS JOIN orchestration_v2_projection_threads t ON t.thread_id = f.source_thread_id
+      CROSS JOIN orchestration_v2_projection_turn_items i ON i.thread_id = t.thread_id
+      JOIN orchestration_v2_projection_runs r ON r.run_id = i.run_id
+      WHERE f.thread_id = ${threadId}
+        AND t.deleted_at IS NULL
+        AND (i.updated_at >= json_extract(t.payload_json, '$.captain.promotedAt')
+          OR i.updated_at < json_extract(t.payload_json, '$.captainEndedAt'))
+        AND r.status IN ('completed', 'failed', 'interrupted')
+        AND ${isSent("i")}
+        AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_turn_items later
+          WHERE later.run_id = i.run_id AND later.thread_id = i.thread_id AND ${isSent("later")}
+            AND (later.ordinal, later.turn_item_id) > (i.ordinal, i.turn_item_id))
+        AND NOT EXISTS (SELECT 1 FROM thread_follows_delivered d
+          WHERE d.thread_id = ${threadId} AND d.message_id = i.turn_item_id)
+      ORDER BY i.updated_at, i.turn_item_id`.pipe(
+      Effect.map((rows) =>
+        rows.flatMap(({ call, ...row }) => {
+          const [toolName, output] = decodeCall(call);
+          const text = sentMessageFromToolItem({ toolName, output });
+          return text === undefined ? [] : [{ ...row, text }];
+        }),
+      ),
+    );
 
   return ThreadFollows.of({
     all,
@@ -623,8 +686,9 @@ const make = Effect.gen(function* () {
             WHERE d.thread_id = ${threadId} AND d.message_id = m.message_id)
           AND ${isUpdate}
         ORDER BY m.created_at, m.message_id`;
+      const sent = yield* sentByCaptains(threadId);
       const people = new Map<string, string | null>();
-      for (const { thread_id } of here) {
+      for (const thread_id of [...here.map((row) => row.thread_id), ...sent.map((s) => s.source)]) {
         if (!people.has(thread_id)) {
           people.set(thread_id, yield* personOfThread(ThreadId.make(thread_id)));
         }
@@ -655,6 +719,17 @@ const make = Effect.gen(function* () {
         text: row.text,
         createdAt: row.created_at,
       }));
+      for (const row of sent) {
+        updates.push({
+          id: row.id,
+          threadId: ThreadId.make(row.source),
+          title: row.title,
+          role: "assistant",
+          person: people.get(row.source) ?? null,
+          text: row.text,
+          createdAt: row.created_at,
+        });
+      }
       for (const row of elsewhere) {
         updates.push({
           id: String(row.id),
@@ -668,7 +743,7 @@ const make = Effect.gen(function* () {
           createdAt: row.created_at,
         });
       }
-      return elsewhere.length === 0 || here.length === 0
+      return [here, sent, elsewhere].filter(({ length }) => length > 0).length < 2
         ? updates
         : updates.sort((left, right) =>
             left.createdAt < right.createdAt ? -1 : left.createdAt > right.createdAt ? 1 : 0,
@@ -810,7 +885,12 @@ const make = Effect.gen(function* () {
       const [woken] = yield* sql<{ through: string }>`
         SELECT through FROM thread_follow_woken WHERE thread_id = ${threadId}`;
       const through = woken?.through ?? "";
-      const here = yield* sql<{ source: string; at: string; run_id: string | null; role: string }>`
+      const messages = yield* sql<{
+        source: string;
+        at: string;
+        run_id: string | null;
+        role: string;
+      }>`
         SELECT f.source_thread_id AS source, m.role, m.run_id,
           CASE m.role WHEN 'user' THEN m.created_at ELSE r.completed_at END AS at
         FROM thread_follows f
@@ -825,6 +905,12 @@ const make = Effect.gen(function* () {
             WHERE d.thread_id = ${threadId} AND d.message_id = m.message_id)
           AND ${isUpdate}
         ORDER BY at DESC`;
+      const here = [...messages];
+      for (const { source, run_id, act_since, completed_at } of yield* sentByCaptains(threadId)) {
+        if (act_since === null || completed_at <= act_since || completed_at <= through) continue;
+        here.push({ source, at: completed_at, run_id, role: "assistant" });
+      }
+      here.sort((left, right) => (left.at < right.at ? 1 : left.at > right.at ? -1 : 0));
       const quiet = yield* followStartedRuns(
         sql,
         here.flatMap(({ role, run_id }) =>
