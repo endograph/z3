@@ -40,6 +40,7 @@ import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAda
 import * as CommandOutputHub from "../orchestration-v2/CommandOutputHub.ts";
 import * as EffectOutbox from "../orchestration-v2/EffectOutbox.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as MultiplayerStore from "../multiplayer/MultiplayerStore.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
@@ -119,6 +120,7 @@ const makeLayerGuest = () => {
     Layer.provide(FetchHttpClient.layer),
   );
   return GuestShareService.layer.pipe(
+    Layer.provide(MultiplayerStore.layer),
     Layer.provideMerge(CommandOutputHub.layer.pipe(Layer.provideMerge(layerOrchestration))),
     Layer.provide(ProviderRegistry.layerEmpty),
     Layer.provideMerge(ServerSettings.layerTest({ guestSharingEnabled: true })),

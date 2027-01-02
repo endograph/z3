@@ -7,6 +7,7 @@ import {
 import { ManagedRelay } from "@t3tools/client-runtime/relay";
 import { MemberChallenge, type MemberAlgorithm } from "@t3tools/contracts/multiplayer";
 import { memberAlgorithms, memberKeyId, signMemberChallenge } from "@t3tools/shared/memberIdentity";
+import { buildThreadInviteUrl, isThreadInviteToken } from "@t3tools/shared/remote";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -159,15 +160,31 @@ export async function browserEnroll(code: string, resume: ReturnType<typeof brow
     body: JSON.stringify({ credential: result.pairingCredential }),
   });
   if (!response.ok) throw new Error("Pairing failed");
+  if (result.threadId !== undefined && resume) {
+    window.location.replace(`/${resume.challenge.environmentId}/${result.threadId}`);
+    return;
+  }
   offerAnotherDevice();
   window.location.replace("/");
 }
+
+let finishing: Promise<void> | undefined;
+/** Goes on with the email this browser just confirmed. A confirmation counts once, so this runs once. */
+export const finishBrowserReturn = () =>
+  pendingReturn && (finishing ??= browserEnroll(pendingReturn.code, pendingReturn));
 
 export function forwardBrowserReturn() {
   if (window.location.pathname !== "/pair") return;
   pendingReturn = readBrowserReturn();
   if (pendingReturn) {
     sessionStorage.removeItem(RETURN_KEY);
+    window.history.replaceState(
+      null,
+      "",
+      isThreadInviteToken(pendingReturn.code)
+        ? buildThreadInviteUrl(window.location.origin, pendingReturn.code)
+        : "/pair?join=1",
+    );
     return;
   }
   const params = new URLSearchParams(window.location.hash.slice(1));

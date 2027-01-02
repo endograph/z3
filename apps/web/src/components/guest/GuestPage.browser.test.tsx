@@ -248,11 +248,11 @@ describe("GuestPage", () => {
       .element(screen.getByText("Stripe test key · Waiting for an answer in the original thread"))
       .toBeVisible();
     expect(socket).not.toHaveBeenCalled();
-    // The composer names the thread's model, as the owner's does, with nothing to pick.
-    await expect.element(screen.getByLabelText("Model: GPT-5.4")).toBeVisible();
+    await expect.element(screen.getByRole("textbox")).not.toBeInTheDocument();
   });
 
-  it("sends attached files with the message, as form data", async () => {
+  // oxlint-disable-next-line t3code/no-test-timeout-or-unreasoned-skip -- Z3 hides the composer that upstream keeps.
+  it.skip("sends attached files with the message, as form data", async () => {
     using _page = visit(`/guest?share=${SHARE_ID}`);
     using fetchSpy = vi
       .spyOn(window, "fetch")
@@ -285,7 +285,8 @@ describe("GuestPage", () => {
     await expect.element(screen.getByText("notes.txt")).not.toBeInTheDocument();
   });
 
-  it("keeps the same text retyped while the send is pending", async () => {
+  // oxlint-disable-next-line t3code/no-test-timeout-or-unreasoned-skip -- Z3 hides the composer that upstream keeps.
+  it.skip("keeps the same text retyped while the send is pending", async () => {
     using _page = visit(`/guest?share=${SHARE_ID}`);
     const post = Promise.withResolvers<Response>();
     using fetchSpy = vi

@@ -100,6 +100,8 @@ export const MemberEnrollResponse = Schema.Struct({
   pairingCredential: TrimmedNonEmptyString,
   memberId: MemberId,
   memberName: MemberName,
+  /** The thread an invitation to a single thread is for. */
+  threadId: Schema.optionalKey(ThreadId),
 });
 export type MemberEnrollResponse = typeof MemberEnrollResponse.Type;
 export const MemberFactorRequired = Schema.Struct({
@@ -154,8 +156,6 @@ const People = Schema.Struct({
   me: MemberId,
   /** Whether this session may add and remove people. */
   canManage: Schema.Boolean,
-  canInvite: Schema.optionalKey(Schema.Boolean),
-  emailOriginMissing: Schema.optionalKey(Schema.Boolean),
   members: Schema.Array(Member),
   /** What the owner asks of every agent here. Guidance, not a restriction. */
   instructions: EnvironmentInstructions.pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
@@ -190,6 +190,35 @@ export const ThreadWatchAction = Schema.Struct({
 });
 export type ThreadWatchAction = typeof ThreadWatchAction.Type;
 
+/**
+ * One way into a single thread for someone who is no member: a person who signs in with the email
+ * the owner gave, or a link that lets in the first browser to open it.
+ */
+export const ThreadAccessEntry = Schema.Struct({
+  /** What `thread.access.link` and `thread.access.remove` take. */
+  id: TrimmedNonEmptyString,
+  threadId: ThreadId,
+  threadTitle: Schema.String,
+  kind: Schema.Literals(["invited", "link"]),
+  /** The name the owner gave a person, or a link's label such as `anon1`. */
+  name: TrimmedNonEmptyString,
+  /** Only for the environment's owner. */
+  email: Schema.optionalKey(NormalizedEmail),
+  /** The member of this commons with the same email, so that nobody counts twice. */
+  memberId: Schema.optionalKey(MemberId),
+  /** What whoever opened a link typed as their name. Nobody checked it. */
+  unverifiedName: Schema.optionalKey(TrimmedNonEmptyString),
+  opened: Schema.Boolean,
+  createdAt: IsoDateTime,
+  /** Null for a person, who stays until removed. */
+  expiresAt: Schema.NullOr(IsoDateTime),
+});
+export type ThreadAccessEntry = typeof ThreadAccessEntry.Type;
+
+/** Someone the owner invited by email before, in either way. */
+export const ThreadInviteContact = Schema.Struct({ name: MemberName, email: NormalizedEmail });
+export type ThreadInviteContact = typeof ThreadInviteContact.Type;
+
 export const MultiplayerEvent = ForwardCompatibleUnion(
   [
     Schema.Struct({
@@ -206,11 +235,33 @@ export const MultiplayerEvent = ForwardCompatibleUnion(
     }),
     Schema.Struct({ type: Schema.Literal("people"), people: People }),
     Schema.Struct({ type: Schema.Literal("thread"), thread: MemberThread }),
+    /** The whole list, on subscribing and after every change. */
+    Schema.Struct({
+      type: Schema.Literal("access"),
+      entries: ForwardCompatibleArray(ThreadAccessEntry),
+      /** Empty for anyone but the owner. */
+      contacts: Schema.Array(ThreadInviteContact),
+      /** Whether this session may let people in. */
+      canShare: Schema.Boolean,
+      /** Whether the environment can check an email at all. */
+      canInvite: Schema.Boolean,
+      emailOriginMissing: Schema.optionalKey(Schema.Boolean),
+    }),
+    /** This session was invited to these threads and has nothing else here. */
+    Schema.Struct({ type: Schema.Literal("invited"), threadIds: Schema.Array(ThreadId) }),
   ],
   "type",
 );
 export type MultiplayerEvent = typeof MultiplayerEvent.Type;
 export type MultiplayerPeople = typeof People.Type;
+
+/** Actions that decide who else can open a thread. Only the owner may, as with guest links. */
+export const THREAD_ACCESS_ACTIONS = [
+  "thread.invite",
+  "thread.link.create",
+  "thread.access.link",
+  "thread.access.remove",
+] as const;
 
 export const MultiplayerAction = Schema.Union([
   ThreadWatchAction,
@@ -257,6 +308,21 @@ export const MultiplayerAction = Schema.Union([
    * other. One they already have there is opened instead.
    */
   Schema.Struct({ type: Schema.Literal("thread.join"), threadId: ThreadId }),
+  /**
+   * Lets the person with this email watch the thread, until removed. Answers with the `token` of
+   * their link, which works on each of their devices; asking again answers with the same one.
+   */
+  Schema.Struct({
+    type: Schema.Literal("thread.invite"),
+    threadId: ThreadId,
+    name: MemberName,
+    email: NormalizedEmail,
+  }),
+  /** One more link for a single browser. Answers with its `url`. */
+  Schema.Struct({ type: Schema.Literal("thread.link.create"), threadId: ThreadId }),
+  /** The link of an entry again: a person's `token`, or the `url` of a link nobody opened yet. */
+  Schema.Struct({ type: Schema.Literal("thread.access.link"), id: TrimmedNonEmptyString }),
+  Schema.Struct({ type: Schema.Literal("thread.access.remove"), id: TrimmedNonEmptyString }),
 ]);
 export type MultiplayerAction = typeof MultiplayerAction.Type;
 
@@ -265,6 +331,7 @@ export const MultiplayerActionResult = Schema.Struct({
   token: Schema.optional(TrimmedNonEmptyString),
   expiresAt: Schema.optional(IsoDateTime),
   threadId: Schema.optional(ThreadId),
+  url: Schema.optional(TrimmedNonEmptyString),
 });
 export type MultiplayerActionResult = typeof MultiplayerActionResult.Type;
 

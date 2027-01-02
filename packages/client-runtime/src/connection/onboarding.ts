@@ -6,7 +6,7 @@ import { detailFromError, translatableDetail } from "../errors/translatable.ts";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
 import type { DesktopSshEnvironmentTarget } from "@t3tools/contracts/ipc";
-import { resolveRemotePairingTarget } from "@t3tools/shared/remote";
+import { isThreadInviteToken, resolveRemotePairingTarget } from "@t3tools/shared/remote";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -233,10 +233,30 @@ const preparePairingRegistration = Effect.fn(
       ...(input.adoptPeer?.overConnect ? { pairedOver: "t3-connect" as const } : {}),
     }),
   };
+  const isInvite = isThreadInviteToken(target.credential);
+  if (isInvite && input.ownEnvironmentIds?.includes(descriptor.environmentId)) {
+    return yield* new ConnectionBlockedError({
+      reason: "configuration",
+      ...translatableDetail(
+        msg`This app already has access to ${{ environment: descriptor.label }}. Open the thread there.`,
+      ),
+    });
+  }
   // The registry checks again under its lease; this early check keeps a refused code unspent.
   if (input.expectedEnvironmentId === undefined) {
     const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
-    yield* registry.assertKnownAddress({ ...route, profile: Option.some(route.profile) });
+    yield* registry.assertKnownAddress({ ...route, profile: Option.some(route.profile) }).pipe(
+      Effect.mapError((error) =>
+        isInvite
+          ? new ConnectionBlockedError({
+              reason: "configuration",
+              ...translatableDetail(
+                msg`This app already opens threads on ${{ environment: descriptor.label }} at another address. Look for the thread under “Shared with you”.`,
+              ),
+            })
+          : error,
+      ),
+    );
   }
   const compatibilityError = orchestrationProtocolCompatibilityError(descriptor);
   // An outdated server is still saved so it can be updated from this client.
@@ -265,6 +285,7 @@ const preparePairingRegistration = Effect.fn(
       environmentId: descriptor.environmentId,
     }).pipe(Effect.mapError(refused));
     credential = result.pairingCredential;
+    threadId = result.threadId;
   }
   const dpopProof =
     descriptor.capabilities.accessTokenRenewal === true && Option.isSome(signer)
@@ -320,6 +341,7 @@ const registerPairingConnection = Effect.fn(
   const paired: PairedEnvironment = {
     ...(commons ? { commons } : {}),
     environmentId: registration.target.environmentId,
+    ...(threadId === undefined ? {} : { threadId }),
   };
   const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
   const knownAddressOnly = input.expectedEnvironmentId === undefined;

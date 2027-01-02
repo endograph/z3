@@ -142,6 +142,7 @@ export const threadFollows = createThreadFollowAtoms(connectionAtomRuntime, {
   isSupportedAtom: Atom.family((environmentId: EnvironmentId) =>
     Atom.make(
       (get) =>
+        get(multiplayerEnvironment.invitedThreadsAtom(environmentId)) === null &&
         get(serverEnvironment.configValueAtom(environmentId))?.environment.capabilities
           .threadFollows === true,
     ),

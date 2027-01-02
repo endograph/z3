@@ -15,6 +15,7 @@
     "member-accounts": "In a commons, each person's coding agent sign-ins and usage are their own.",
     "watch-threads": "Watch threads privately with read positions synced across devices.",
     "follow-threads": "Bring updates from another thread into a conversation, locally or across a link. Joining threads sets up passive follows in both directions.",
-    "own-environments": "Give settings, projects and other owner controls a shared selection of environments where the user has their own access."
+    "own-environments": "Give settings, projects and other owner controls a shared selection of environments where the user has their own access.",
+    "share-thread": "Share one thread by email or anonymous link."
   }
 }
