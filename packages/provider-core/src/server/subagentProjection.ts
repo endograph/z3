@@ -1,3 +1,4 @@
+import { planBotTagChanges } from "@t3tools/contracts/botThreads";
 import { graphemePrefix } from "@t3tools/shared/graphemes";
 
 import type {
@@ -64,6 +65,7 @@ export function makeSubagentChildThread(input: {
 }): OrchestrationV2AppThread {
   // The remote parent delegated the parent thread, and an agent launched it, not its subagents.
   // Nor does a subagent take part in its parent's move, join its group, or speak as its captain.
+  // A bot's subagents are not bots, or each would join the Bots row.
   const {
     delegatedFrom: _delegatedFrom,
     launchedFrom: _launchedFrom,
@@ -74,10 +76,13 @@ export function makeSubagentChildThread(input: {
     linkedThreads: _linkedThreads,
     captainEndedAt: _captainEndedAt,
     takenOver: _takenOver,
+    tags,
     ...inherited
   } = input.parentThread;
+  const botTags = new Set<string>(planBotTagChanges(tags, false).map((change) => change.tag));
   return {
     ...inherited,
+    ...(tags === undefined ? {} : { tags: tags.filter((tag) => !botTags.has(tag)) }),
     createdBy: input.createdBy,
     creationSource: input.creationSource,
     id: input.childThreadId,

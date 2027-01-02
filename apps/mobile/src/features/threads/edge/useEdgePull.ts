@@ -52,12 +52,14 @@ export interface EdgePull {
 export function useEdgePull(input: {
   /** How far the card travels from the edge to its open position. */
   readonly span: number;
+  /** Without bots a pull up stays on Attention. */
+  readonly bots: boolean;
   readonly progress: SharedValue<number>;
   readonly onStart: () => void;
   readonly onTarget: (target: EdgeTarget) => void;
   readonly onEnd: (open: boolean, target: EdgeTarget) => void;
 }): EdgePull {
-  const { span, progress, onStart, onTarget, onEnd } = input;
+  const { span, bots, progress, onStart, onTarget, onEnd } = input;
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const { top: topInset, bottom: bottomInset } = useSafeAreaInsets();
   const target = useSharedValue<EdgeTarget>("attention");
@@ -100,6 +102,7 @@ export function useEdgePull(input: {
         roomAbove: startY.get() - topInset,
         roomBelow: windowHeight - bottomInset - startY.get(),
         reach,
+        bots,
       };
     };
     const move = (dx: number, dy: number) => {
@@ -132,6 +135,7 @@ export function useEdgePull(input: {
     };
     return { page, guideOpacity, startY, begin, move, end, show };
   }, [
+    bots,
     bottomInset,
     guideOpacity,
     guideShown,

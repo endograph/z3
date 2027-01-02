@@ -1,3 +1,4 @@
+import { visibleMobileBots } from "@t3tools/client-runtime/state/thread-activity";
 import { workspaceRows, defaultFilter } from "@t3tools/client-runtime/state/thread-workspaces";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
@@ -10,12 +11,7 @@ import {
 } from "../../state/threadStatusSummaryModel";
 import { buildBotToggleMenuAction, isBotToggleMenuEvent } from "./bot-menu";
 import { partitionBotThreads, resolveBotStatusDot, selectActivityThreads } from "./botThreads";
-import {
-  computeBotFlightSlots,
-  computePinnedBotsBarHeight,
-  computeStatusRailCurtainMetrics,
-  pinnedBotsBarSlotCapacity,
-} from "./statusRailMorph";
+import { computePinnedBotsBarHeight, computeStatusRailCurtainMetrics } from "./statusRailMorph";
 
 const ENV = EnvironmentId.make("env-1");
 const ENV_OTHER = EnvironmentId.make("env-2");
@@ -169,35 +165,44 @@ describe("mobile bots", () => {
   });
 
   it("builds and recognizes the bot toggle menu action", () => {
-    const mark = buildBotToggleMenuAction(false, { mark: "Mark as bot", unmark: "Unmark as bot" });
+    const mark = buildBotToggleMenuAction(false, { mark: "Make bot", unmark: "Stop being bot" });
     const unmark = buildBotToggleMenuAction(true, {
-      mark: "Mark as bot",
-      unmark: "Unmark as bot",
+      mark: "Make bot",
+      unmark: "Stop being bot",
     });
-    expect(mark.title).toBe("Mark as bot");
-    expect(unmark.title).toBe("Unmark as bot");
+    expect(mark.title).toBe("Make bot");
+    expect(unmark.title).toBe("Stop being bot");
     expect(isBotToggleMenuEvent(mark.id!)).toBe(true);
     expect(isBotToggleMenuEvent("other")).toBe(false);
   });
 
-  it("computes Bots header flight slots", () => {
-    expect(computePinnedBotsBarHeight(30)).toBe(50);
-    expect(pinnedBotsBarSlotCapacity(390, 30)).toBe(8);
-    expect(computeStatusRailCurtainMetrics(844, 3).maxCurtainHeight).toBeGreaterThan(150);
+  it("keeps up to two active bots in saved order", () => {
+    const quiet = makeThread("quiet");
+    const active = ["first", "second", "third"].map((id) =>
+      makeThread(id, { hasPendingApprovals: true }),
+    );
+    const bots = [quiet, ...active];
+    expect(visibleMobileBots([quiet])).toEqual([]);
+    expect(visibleMobileBots(bots)).toEqual(active.slice(0, 2));
+  });
 
-    const slots = computeBotFlightSlots({
-      botCount: 4,
-      visibleCount: 3,
-      faceSize: 30,
-      topInset: 90,
-      scrollOffsetY: 0,
-      scrollViewportHeight: 300,
+  it("prioritizes requests and unread results over busy bots in the two previews", () => {
+    const busy = ["first", "second"].map((id) =>
+      makeThread(id, { runtime: { status: "running" } as EnvironmentThreadShell["runtime"] }),
+    );
+    const unread = makeThread("unread", {
+      latestRun: { status: "completed", completedAt: NOW } as EnvironmentThreadShell["latestRun"],
+      lastVisitedAt: "2026-12-06T10:00:00.000Z",
     });
-    expect(slots).toHaveLength(4);
-    expect(slots[0]?.fromX).toBe(16);
-    expect(slots[3]?.fromX).toBe(148);
-    expect(slots[0]?.isOverflow).toBe(false);
-    expect(slots[3]?.isOverflow).toBe(true);
+    const question = makeThread("question", { hasPendingUserInput: true });
+    const bots = [...busy, unread, question];
+    expect(visibleMobileBots(bots)).toEqual([question, unread]);
+    expect(visibleMobileBots([...busy, question])).toEqual([question, busy[0]]);
+  });
+
+  it("computes Bots header and curtain dimensions", () => {
+    expect(computePinnedBotsBarHeight(30)).toBe(50);
+    expect(computeStatusRailCurtainMetrics(844, 3).maxCurtainHeight).toBeGreaterThan(150);
 
     // Caps 3-row modal height at ~72% of window height for many rows.
     const capped = computeStatusRailCurtainMetrics(844, 12);

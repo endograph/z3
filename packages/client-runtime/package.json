@@ -260,6 +260,8 @@
     "./state/thread-activity": "./src/state/threadActivity.ts",
     "./state/edge-geometry": "./src/state/edgeGeometry.ts",
     "./state/bots": "./src/state/bots.ts",
+    "./state/bots-area": "./src/state/botsArea.ts",
+    "./state/bot-order": "./src/state/botOrder.ts",
     "./state/thread-sort": "./src/state/threadSort.ts",
     "./state/thread-inbox": "./src/state/threadInbox.ts",
     "./state/workspace": "./src/state/workspace.ts",

@@ -75,6 +75,7 @@ import { ThreadPullRequestsSheet } from "./features/threads/ThreadPullRequestsSh
 import { ShareCommonsSheet } from "./features/multiplayer/ShareCommonsSheet";
 import { ShareThreadSheet } from "./features/multiplayer/ShareThreadSheet";
 import { ThreadFollowsSheet } from "./features/multiplayer/ThreadFollowsSheet";
+import { AddBotSheet } from "./features/threads/AddBot";
 import { ThreadGroupEditSheet } from "./features/threads/ThreadGroupEditSheet";
 import { ThreadAgentsSheet } from "./features/threads/ThreadAgentsSheet";
 import { LinkedThreadSheet } from "./features/threads/LinkedThreadSheet";
@@ -1022,6 +1023,10 @@ const RootStackConfig = createWorkspaceStackNavigator({
     }),
     ThreadFollows: createNativeStackScreen({
       screen: ThreadFollowsSheet,
+      options: sheetRoute({ detent: 0.82, itemStyle: "editor" }),
+    }),
+    AddBot: createNativeStackScreen({
+      screen: AddBotSheet,
       options: sheetRoute({ detent: 0.82, itemStyle: "editor" }),
     }),
     ThreadGroupEdit: createNativeStackScreen({

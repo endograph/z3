@@ -66,6 +66,8 @@ export function EdgeStatusLayer(props: {
   /** The pull that drags the card out, shared with `EdgeDragArea`. */
   readonly pull: EdgePull;
   readonly target: EdgeTarget;
+  /** Whether a pull can go up to Bots. */
+  readonly bots: boolean;
   /** The card's height on each target. */
   readonly attentionHeight: number;
   readonly botsHeight: number;
@@ -332,7 +334,7 @@ export function EdgeStatusLayer(props: {
         />
       </Reanimated.View>
 
-      {open ? <EdgeTargetGuide pull={props.pull} target={props.target} /> : null}
+      {open ? <EdgeTargetGuide pull={props.pull} target={props.target} bots={props.bots} /> : null}
     </Reanimated.View>
   );
 }

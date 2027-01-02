@@ -1,10 +1,11 @@
 import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import "~/index.css";
 
-import { act, render, stubGlobal } from "../../test/render";
+import { act, fakeTimers, render, stubGlobal } from "../../test/render";
 import { makeThreadFixture } from "../test-fixtures";
 import {
   Sidebar,
@@ -41,8 +42,11 @@ vi.mock(import("../state/threadStatusSummary"), async (original) => ({
 }));
 import { useQuietThreadShells } from "../state/entities";
 import { requestThreadStatusSummaries } from "../state/threadStatusSummary";
+import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
+import { sidebarBotsThreadKey } from "../sidebarBots";
+import { readIsBotThreadKey } from "../sidebarBotsStore";
 import { AppSidebarLayout } from "./AppSidebarLayout";
-import { SidebarStatusDialogs, SidebarTide } from "./sidebar/StatusRailPopover";
+import { SidebarStatusDialogs } from "./sidebar/StatusRailPopover";
 import { SidebarBotsHeader } from "./sidebar/SidebarBotsHeader";
 
 it.each([true, false])("keeps Bots separate from Attention (collapsed: %s)", async (collapsed) => {
@@ -55,15 +59,14 @@ it.each([true, false])("keeps Bots separate from Attention (collapsed: %s)", asy
     }),
   );
   const onSelectThread = vi.fn();
+  const onToggle = vi.fn();
   await using screen = await render(
     <SidebarProvider
       style={{ "--sidebar-width": collapsed ? "224px" : "300px" } as React.CSSProperties}
     >
       <SidebarStatusDialogs>
         <Sidebar resizable={{ collapseOnResize: true }}>
-          <div data-testid="title-row" className="h-(--workspace-topbar-height) shrink-0" />
           <SidebarGroup>
-            <SidebarTide />
             <input className="h-8" type="search" aria-label="Search threads" />
           </SidebarGroup>
           <ul className="flex flex-col">
@@ -72,8 +75,9 @@ it.each([true, false])("keeps Bots separate from Attention (collapsed: %s)", asy
               members={bots}
               visibleMembers={[]}
               projectByKey={new Map()}
-              onToggle={vi.fn()}
+              onToggle={onToggle}
               onSelectThread={onSelectThread}
+              onMove={vi.fn()}
               onContextMenu={vi.fn()}
             />
           </ul>
@@ -88,32 +92,26 @@ it.each([true, false])("keeps Bots separate from Attention (collapsed: %s)", asy
   expect(screen.getByTestId("sidebar-bots-header").element().clientHeight).toBe(40);
   await vi.waitFor(() => {
     const shown = faces.querySelectorAll('button[aria-label^="Open Agent"]').length;
-    const overflow = screen.getByTestId("sidebar-bots-facepile-overflow").element();
-    expect(overflow.textContent).toBe(`+${bots.length - shown}`);
-    expect(faces.clientWidth - (shown + 1) * 36 + 4).toBeLessThan(36);
+    const toggle = screen.getByTestId("sidebar-bots-toggle").element();
+    expect(toggle.textContent).toBe(collapsed ? `+${bots.length - shown}` : "");
+    const room = faces.clientWidth - toggle.clientWidth - shown * 36;
+    expect(room).toBeGreaterThanOrEqual(0);
+    expect(room).toBeLessThan(36);
   });
   expect(faces.scrollWidth).toBe(faces.clientWidth);
   await userEvent.click(screen.getByRole("button", { name: "Open Agent 0" }));
   expect(onSelectThread).toHaveBeenCalledOnce();
-  const tide = screen.getByTestId("sidebar-tide");
+  const tide = screen.getByTestId("tide");
   const tick = () => tide.element().querySelector("span")!.getBoundingClientRect();
-  const search = screen.getByRole("searchbox").element().getBoundingClientRect();
-  expect(tick().width).toBe(8);
-  expect(tick().height).toBe(2);
-  expect((tick().left + tick().right) / 2).toBeCloseTo((search.left + search.right) / 2);
-  const middle = (box: DOMRect) => (box.top + box.bottom) / 2;
-  const titleRow = screen.getByTestId("title-row").element().getBoundingClientRect();
-  expect(middle(tick())).toBeCloseTo((middle(titleRow) + middle(search)) / 2);
+  const expectAtRightEdge = () => {
+    expect([tick().width, tick().height]).toEqual([2, 8]);
+    expect(tick().right).toBeGreaterThan(window.innerWidth - 12);
+    expect((tick().top + tick().bottom) / 2).toBeCloseTo(window.innerHeight / 2);
+  };
+  expectAtRightEdge();
   await userEvent.click(screen.getByTestId("sidebar-bots-toggle"));
+  expect(onToggle).toHaveBeenCalledOnce();
   expect(dialog()).toBeNull();
-  await userEvent.click(screen.getByTestId("sidebar-bots-facepile-overflow"));
-  await vi.waitFor(() => expect(dialog()?.textContent).toContain("No bots pinned"));
-  expect(dialog()?.querySelector('[role="tab"]')).toBeNull();
-  await userEvent.keyboard("{ArrowRight}{Tab}{Control>}/{/Control}");
-  expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
-  expect(dialog()?.textContent).toContain("No bots pinned");
-  await userEvent.keyboard("{Escape}");
-  await vi.waitFor(() => expect(dialog()).toBeNull());
   await userEvent.click(tide);
   await vi.waitFor(() => expect(dialog()?.textContent).toContain("No active threads"));
   expect(dialog()?.textContent).toContain("Attention");
@@ -121,14 +119,103 @@ it.each([true, false])("keeps Bots separate from Attention (collapsed: %s)", asy
   await userEvent.keyboard("{Control>}/{/Control}");
   await vi.waitFor(() => expect(dialog()).toBeNull());
   await userEvent.click(screen.getByRole("button", { name: "Toggle Sidebar" }));
-  expect(tide.element().getBoundingClientRect().left).toBeCloseTo(0);
-  expect(tick().left).toBeCloseTo(2);
-  expect(tick().height).toBe(8);
-  expect(tick().width).toBe(2);
+  expectAtRightEdge();
   await userEvent.click(tide);
   await vi.waitFor(() => expect(dialog()?.textContent).toContain("Attention"));
   await userEvent.keyboard("{Escape}");
   await vi.waitFor(() => expect(dialog()).toBeNull());
+});
+
+it("turns Tide off, and keeps it with bots off", async () => {
+  await page.viewport(1280, 800);
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+  const bot = makeThreadFixture({
+    id: ThreadId.make("bot"),
+    title: "Garden bot",
+    source: { ...makeThreadFixture({}).source, tags: ["bot" as never] },
+  });
+  vi.mocked(useQuietThreadShells).mockReturnValue([bot]);
+  const renderDialogs = () =>
+    render(
+      <SidebarProvider>
+        <SidebarStatusDialogs>{null}</SidebarStatusDialogs>
+      </SidebarProvider>,
+    );
+  const dialog = () => document.querySelector('[role="dialog"]');
+  try {
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, tideEnabled: false });
+    {
+      await using _screen = await renderDialogs();
+      expect(document.querySelector('[data-testid="tide"]')).toBeNull();
+      await userEvent.keyboard("{Control>}/{/Control}");
+      expect(dialog()).toBeNull();
+    }
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, botsEnabled: false });
+    {
+      await using screen = await renderDialogs();
+      expect(readIsBotThreadKey(sidebarBotsThreadKey(bot))).toBeUndefined();
+      await userEvent.click(screen.getByTestId("tide"));
+      await vi.waitFor(() => expect(dialog()?.textContent).toContain("Attention"));
+    }
+  } finally {
+    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+    vi.mocked(useQuietThreadShells).mockReturnValue([]);
+  }
+});
+
+it("opens Attention after an image hovers over Tide and drops into the chosen thread", async () => {
+  const thread = makeThreadFixture({ title: "Review screenshots" });
+  const shells = vi.mocked(useQuietThreadShells);
+  shells.mockReturnValue([
+    {
+      ...thread,
+      runtime: {
+        status: "running",
+        providerInstanceId: thread.providerInstanceId,
+        activeRunId: null,
+        providerName: null,
+        lastError: null,
+        updatedAt: thread.updatedAt,
+      },
+    },
+  ]);
+  const dataTransfer = new DataTransfer();
+  const image = new File(["png"], "shot.png", { type: "image/png" });
+  dataTransfer.items.add(image);
+  const drag = (element: Element, type: string) =>
+    act(() => {
+      element.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+    });
+  const target = { environmentId: thread.environmentId, threadId: thread.id };
+  const drops = useSidebarPendingFileDropStore.getState();
+  try {
+    await using screen = await render(<SidebarStatusDialogs>{null}</SidebarStatusDialogs>);
+    const tide = screen.getByTestId("tide").element();
+    {
+      using _timers = fakeTimers();
+      await drag(tide, "dragenter");
+      await act(() => vi.advanceTimersByTime(499));
+      await drag(tide, "dragleave");
+      await act(() => vi.advanceTimersByTime(500));
+      expect(document.querySelector('[data-testid="attention-dialog"]')).toBeNull();
+      await drag(tide, "dragenter");
+      await act(() => vi.advanceTimersByTime(499));
+      await drag(tide, "dragover");
+      expect(document.querySelector('[data-testid="attention-dialog"]')).toBeNull();
+      await act(() => vi.advanceTimersByTime(1));
+    }
+    const row = page.getByRole("button", { name: thread.title });
+    await expect.element(row).toBeVisible();
+    await drag(row.element(), "dragover");
+    await drag(row.element(), "drop");
+    await vi.waitFor(() =>
+      expect(useSidebarPendingFileDropStore.getState().pending).toHaveLength(1),
+    );
+    expect(drops.consumePendingFileDrop(target)).toEqual([image]);
+  } finally {
+    drops.clearPendingFileDropsForThread(target);
+    shells.mockReturnValue([]);
+  }
 });
 
 it("requests subagent summaries only while their Attention branch is open", async () => {
@@ -156,12 +243,10 @@ it("requests subagent summaries only while their Attention branch is open", asyn
   try {
     await using screen = await render(
       <SidebarProvider>
-        <SidebarStatusDialogs>
-          <SidebarTide />
-        </SidebarStatusDialogs>
+        <SidebarStatusDialogs>{null}</SidebarStatusDialogs>
       </SidebarProvider>,
     );
-    await userEvent.click(screen.getByTestId("sidebar-tide"));
+    await userEvent.click(screen.getByTestId("tide"));
     const summaryRows = () =>
       vi.mocked(requestThreadStatusSummaries).mock.lastCall?.[0].map((t) => t.id);
     await vi.waitFor(() => expect(summaryRows()).toEqual([parent.id]));

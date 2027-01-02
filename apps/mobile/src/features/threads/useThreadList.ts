@@ -23,6 +23,8 @@ import {
 } from "@t3tools/client-runtime/state/thread-list";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { SnoozeMenuSettings } from "@t3tools/client-runtime/state/thread-settled";
+import { useAtomValue } from "@effect/atom-react";
+import type * as Atom from "effect/reactivity/Atom";
 import { useLocale, useMessages } from "gt-react-native";
 import { useMemo, useState, useSyncExternalStore } from "react";
 
@@ -31,8 +33,17 @@ import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../../state/ol
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
 import { resolveThreadListSnoozePresetsByEnvironment } from "./threadList";
 import { computeThreadMoveAvailability } from "./threadOrder";
-import { botOrderTimeMs, sortBotThreads } from "@t3tools/client-runtime/state/bots";
-import { partitionBotThreads } from "./botThreads";
+import {
+  type BotOrderKeyOf,
+  botOrderTimeMs,
+  sortBotThreads,
+} from "@t3tools/client-runtime/state/bots";
+import {
+  applyBotsAreaOrder,
+  partitionBotThreads,
+  resolveBotsAreaOrder,
+  sameBotsAreaOrder,
+} from "./botThreads";
 
 /**
  * Screens' select handlers read the content-only key set; a fresh one per list rebuild gave
@@ -160,6 +171,20 @@ function observeInbox(
   return threadListInboxReturns.observe(threads);
 }
 
+/** The bots in the order of the area's rows, which holds still until the area has closed. */
+function useBotsAreaBots(
+  areaListInset: Atom.Atom<number>,
+  bots: ReadonlyArray<EnvironmentThreadShell>,
+) {
+  const latest = useMemo(() => resolveBotsAreaOrder(bots), [bots]);
+  const [order, setOrder] = useState(latest);
+  const changed = !sameBotsAreaOrder(order, latest);
+  // Selecting on `changed` keeps a pull from rendering the screen when no change waits for it.
+  const held = useAtomValue(areaListInset, (listInset) => changed && listInset > 0);
+  if (changed && !held) setOrder(latest);
+  return useMemo(() => applyBotsAreaOrder(bots, order), [bots, order]);
+}
+
 /**
  * Shelf callbacks prevent compiler caching across the whole derivation, so each stage keeps
  * its own memo boundary to preserve the list's identity during unrelated navigation renders.
@@ -167,6 +192,8 @@ function observeInbox(
 export function useThreadList(input: {
   readonly threads: LayoutInput["threads"];
   readonly botCandidates?: LayoutInput["threads"];
+  /** `BotsArea.listInset`, which is above 0 while the area is moving or open. */
+  readonly botsAreaInset: Atom.Atom<number>;
   readonly pendingTasks: ReadonlyArray<PendingNewTask>;
   readonly environmentId: EnvironmentId | null;
   readonly projectRefs: LayoutInput["projectRefs"];
@@ -182,6 +209,7 @@ export function useThreadList(input: {
   readonly settledLimit: number;
   readonly now: string;
   readonly pendingOrder: LayoutInput["pendingOrder"];
+  readonly botOrderKeyOf: BotOrderKeyOf;
   readonly shelfPreferencesLoaded: boolean;
   readonly toggledGroupKeys?: ReadonlySet<string>;
   readonly workingShelfEnabled: boolean;
@@ -233,8 +261,8 @@ export function useThreadList(input: {
   const unsortedBots = botPartition?.bots ?? EMPTY_BOT_THREADS;
   const botOrderMs = botOrderTimeMs(unsortedBots, Date.parse(input.now));
   const botThreads = useMemo(
-    () => sortBotThreads(unsortedBots, botOrderMs),
-    [unsortedBots, botOrderMs],
+    () => sortBotThreads(unsortedBots, botOrderMs, input.botOrderKeyOf),
+    [unsortedBots, botOrderMs, input.botOrderKeyOf],
   );
   const listThreads = botPartition?.nonBots ?? threads;
   // Section order does not depend on reorder permissions, so host readiness updates skip re-sorting.
@@ -454,10 +482,25 @@ export function useThreadList(input: {
     input.shelfPreferencesLoaded,
     messages,
   ]);
+  const areaBots = useBotsAreaBots(input.botsAreaInset, botThreads);
+  const botItems = useMemo(
+    () =>
+      buildThreadListRowItems({
+        items: [],
+        visibleBots: areaBots.bots,
+        pendingTasks: [],
+        queuedThreadKeys: input.queuedThreadKeys,
+        resolve: messages,
+      }),
+    [areaBots.bots, input.queuedThreadKeys, messages],
+  );
   return {
     layout,
     items,
     botThreads,
+    /** The rows of the bots area. The closed area shows the first `activeBotCount`. */
+    botItems,
+    activeBotCount: areaBots.activeCount,
     contentOnlyThreadKeys,
     olderSettledShelf,
     olderSettledFailed,

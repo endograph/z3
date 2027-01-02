@@ -1,10 +1,3 @@
-import { filterOwnTasks } from "@t3tools/client-runtime/state/thread-workspaces";
-import { useThreadsOfInterest } from "../multiplayer/useMultiplayer";
-import { useThreadWorkspaces } from "./home-list-options";
-import {
-  showInvitations,
-  type ThreadFilter,
-} from "@t3tools/client-runtime/state/thread-workspaces";
 import {
   createListedThreadGroupsCache,
   createThreadGroupDestinationsCache,
@@ -38,7 +31,6 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 import type { SidebarProjectGroupingMode } from "@t3tools/contracts/settings";
-import { edgeScrollBegan, edgeScrollMoved, setEdgeSwipeOpen } from "../threads/edge/edgeActivity";
 import { useAtomValue } from "@effect/atom-react";
 import { use, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import {
@@ -61,7 +53,6 @@ import {
   ANDROID_READING_MAX_WIDTH,
   deriveCenteredContentHorizontalPadding,
 } from "../../lib/layout";
-import { UnofficialNotice } from "../../components/UnofficialNotice";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { FloatingActionButton } from "../../components/ui/FloatingActionButton";
 import type { WorkspaceEnvironment, WorkspaceState } from "../../state/workspaceModel";
@@ -88,7 +79,6 @@ import {
 import { useSidebarRowThreadKey } from "../threads/useSidebarRowThreadKey";
 import { useThreadListNow } from "../threads/use-thread-list-now";
 import { useSearchScrollRestoration } from "../layout/workspace/useSearchScrollRestoration";
-import { useScrollToTopOnReselect } from "../layout/workspace/useScrollToTopOnReselect";
 import { ThreadJumpHintBadge } from "../keyboard/ThreadJumpHintBadge";
 import { useThreadJumpShortcuts } from "../keyboard/threadKeyboardShortcuts";
 import { usePendingThreadOrder } from "../../state/thread-order";
@@ -110,7 +100,6 @@ import {
   ThreadListSnoozedShelfHeader,
   ThreadListWorkingShelfHeader,
 } from "../threads/thread-list-items";
-import { PinnedBotsBar, usePinnedBotsBarLayout } from "../threads/PinnedBotsBar";
 import { useThreadRowProviderInstanceResolver } from "../threads/thread-provider-instance";
 import { useOpenThreadPullRequests } from "../threads/use-open-thread-pull-requests";
 import type { ThreadPrPresentation } from "../../state/thread-pr-presentation";
@@ -140,9 +129,6 @@ import {
   useWorkspaceTabControls,
   useWorkspaceTabsSelector,
 } from "../layout/workspace/WorkspaceTabsContext";
-import { CommonsEmptyState, useEmptyCommons } from "../multiplayer/CommonsEmptyState";
-import { SharedWithYou, useNothingShared } from "../multiplayer/Watching";
-import { sharedWithYouAtom, useHasOnlyInvitations } from "../../state/invitations";
 import { deriveHomeEmptyState } from "./home-empty-state";
 import type { OpenThread } from "./HostPressurePill";
 import { ThreadUndoNotice } from "./ThreadUndoNotice";
@@ -150,6 +136,26 @@ import {
   useThreadListSelection,
   type BulkThreadListHandlers,
 } from "../threads/ThreadListSelectionBar";
+import {
+  showInvitations,
+  type ThreadFilter,
+} from "@t3tools/client-runtime/state/thread-workspaces";
+import { edgeScrollBegan, edgeScrollMoved, setEdgeSwipeOpen } from "../threads/edge/edgeActivity";
+import { appAtomRegistry } from "../../state/atom-registry";
+import { UnofficialNotice } from "../../components/UnofficialNotice";
+import { botOrder } from "../threads/botOrder";
+import { useScrollToTopOnReselect } from "../layout/workspace/useScrollToTopOnReselect";
+import {
+  BotsAreaPane,
+  BotsAreaListSpacer,
+  BotsAreaScrollView,
+  useBotsArea,
+} from "../threads/botsArea";
+import { PinnedBotsBar, useBotsPane } from "../threads/PinnedBotsBar";
+import { CommonsEmptyState, useEmptyCommons } from "../multiplayer/CommonsEmptyState";
+import { AddBotRow } from "../threads/AddBot";
+import { SharedWithYou, useNothingShared } from "../multiplayer/Watching";
+import { sharedWithYouAtom, useHasOnlyInvitations } from "../../state/invitations";
 
 interface HomeScreenProps {
   /** Whether this list is the one on screen; see `useHomeRouteVisible`. */
@@ -163,7 +169,6 @@ interface HomeScreenProps {
   readonly filter: ThreadFilter;
   readonly botCandidates: readonly EnvironmentThreadShell[];
   readonly projects: ReadonlyArray<EnvironmentProject>;
-  /** Of `projects`, for the selected environment and grouping. */
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly pendingTasks: ReadonlyArray<PendingNewTask>;
   readonly catalogState: WorkspaceState;
@@ -279,12 +284,12 @@ function HomeTopContentSpacer() {
 function HomeScrollView(props: ComponentProps<typeof ScrollView>) {
   const primaryColumn = use(NativePrimaryColumnContext);
   const sidebarSurface = usePaneRole() === "sidebar" && primaryColumn !== null;
-  if (Platform.OS !== "ios") return <ScrollView {...props} />;
+  if (Platform.OS !== "ios") return <BotsAreaScrollView {...props} />;
 
   // Register the scroll view explicitly; layout and header siblings hide it from UIKit.
   return (
     <ScrollViewMarker style={{ flex: 1 }}>
-      <ScrollView
+      <BotsAreaScrollView
         {...props}
         // UIKit's scroll-edge material needs the scroll view's own surface color.
         className={cn(props.className, sidebarSurface ? "bg-drawer" : "bg-screen")}
@@ -298,25 +303,7 @@ function renderHomeScrollView(props: ScrollViewProps) {
   return <HomeScrollView {...props} />;
 }
 
-export function HomeScreen(
-  input: Omit<
-    HomeScreenProps,
-    "filter" | "selectedEnvironmentId" | "selectedProjectKey" | "botCandidates"
-  >,
-) {
-  const { filter, list } = useThreadWorkspaces();
-  const rows = useThreadsOfInterest(input.threads, filter);
-  const props: HomeScreenProps = {
-    ...input,
-    ...rows,
-    filter,
-    selectedEnvironmentId: list.environmentId,
-    selectedProjectKey: list.projectKey,
-    pendingTasks: filterOwnTasks(filter, input.pendingTasks),
-  };
-  return <WorkspaceThreadList {...props} />;
-}
-function WorkspaceThreadList(props: HomeScreenProps) {
+export function HomeScreen(props: HomeScreenProps) {
   const gt = useGT();
   const rowLayout = useThreadRowLayout();
   const threadSwipes = useThreadSwipes();
@@ -345,6 +332,7 @@ function WorkspaceThreadList(props: HomeScreenProps) {
   const insets = useSafeAreaInsets();
   const contentTopInset = useContentTopInset();
   const listTopInsetRef = useRef(contentTopInset);
+  const botsArea = useBotsArea();
   const emptyTopInset = useWorkspaceListEmptyTopInset();
   const fabTop = use(FabTopContext);
   const floatingTabsEnabled = useAndroidFloatingTabs();
@@ -420,7 +408,10 @@ function WorkspaceThreadList(props: HomeScreenProps) {
   });
   useScrollToTopOnReselect("threads", () => {
     void listRef.current?.scrollToOffset({
-      offset: Platform.OS === "ios" ? -listTopInsetRef.current : 0,
+      offset:
+        Platform.OS === "ios"
+          ? -listTopInsetRef.current - appAtomRegistry.get(botsArea.listInset)
+          : 0,
       animated: true,
     });
   });
@@ -606,15 +597,19 @@ function WorkspaceThreadList(props: HomeScreenProps) {
     useThreadListSnoozePresets(snoozePresetsByEnvironmentId, now);
   const resolveProviderInstance = useThreadRowProviderInstanceResolver(providersByEnvironmentId);
   const pendingOrder = usePendingThreadOrder();
+  const botOrderKeyOf = useAtomValue(botOrder.orderKeyOfAtom);
   const {
     layout: threadListLayout,
     items: threadListItems,
     botThreads,
+    botItems,
+    activeBotCount,
     contentOnlyThreadKeys,
     olderSettledShelf,
     olderSettledFailed,
   } = useThreadList({
     botCandidates: props.botCandidates,
+    botsAreaInset: botsArea.listInset,
     threads: props.threads,
     pendingTasks: props.pendingTasks,
     environmentId: props.selectedEnvironmentId,
@@ -632,6 +627,7 @@ function WorkspaceThreadList(props: HomeScreenProps) {
     settledLimit: settledVisibleCount,
     now,
     pendingOrder,
+    botOrderKeyOf,
     shelfPreferencesLoaded,
     workingShelfEnabled,
     workingShelfExpanded,
@@ -656,7 +652,8 @@ function WorkspaceThreadList(props: HomeScreenProps) {
     }
     onSelectThread(thread);
   };
-  const visibleThreads = threadListItems.flatMap((item) =>
+  const shownItems = [...botItems.slice(0, activeBotCount), ...threadListItems];
+  const visibleThreads = shownItems.flatMap((item) =>
     item.type === "list-thread" ? [item.item.thread] : [],
   );
   const { selectionMode, selectedThreadKeys, startSelection, toggleSelection, selectionBar } =
@@ -673,12 +670,12 @@ function WorkspaceThreadList(props: HomeScreenProps) {
       actions: props.bulkActions,
       onBeforeEnterSelection: () => openSwipeableRef.current?.close(),
     });
+  const hasSharedWithYou =
+    useAtomValue(sharedWithYouAtom, (rows) => rows.length > 0) && showInvitations(props.filter);
   const homeListItems = useMemo(
     () => insertThreadListShelfSpacer(threadListItems),
     [threadListItems],
   );
-  const hasSharedWithYou =
-    useAtomValue(sharedWithYouAtom, (rows) => rows.length > 0) && showInvitations(props.filter);
   const hasOnlyInvitations = useHasOnlyInvitations();
   const nothingShared = useNothingShared();
   const hasAnyThreads =
@@ -712,13 +709,13 @@ function WorkspaceThreadList(props: HomeScreenProps) {
         : undefined,
     );
   }
-  const { onLayout: onBotsPaneLayout, ...botsBarLayout } = usePinnedBotsBarLayout(
-    botThreads.length,
-  );
-  const showPinnedBotsBar = !hasSearchQuery && botThreads.length > 0;
-  const pinnedBotsBarHeight = showPinnedBotsBar ? botsBarLayout.barHeight : 0;
-  const listTopInset = contentTopInset + pinnedBotsBarHeight;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps scroll offset callbacks in sync with the pinned Bots bar inset
+  const botsPane = useBotsPane(botThreads.length, activeBotCount, hasSearchQuery);
+  const rowsSidePadding = {
+    paddingLeft: (contentSideInsets?.left ?? 0) + (sidebarSurface ? 8 : 0) + androidListGutter,
+    paddingRight: (contentSideInsets?.right ?? 0) + (sidebarSurface ? 8 : 0) + androidListGutter,
+  };
+  const listTopInset = contentTopInset + botsPane.height;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps scroll offset callbacks in sync with the bots area's height
   useEffect(() => {
     listTopInsetRef.current = listTopInset;
   }, [listTopInset]);
@@ -743,7 +740,7 @@ function WorkspaceThreadList(props: HomeScreenProps) {
     () => listRef.current?.getState(),
   );
   const jumpHintByKey = useThreadJumpShortcuts(
-    threadListItems,
+    shownItems,
     props.visible && tabActive,
     selectThread,
     props.onSelectPendingTask,
@@ -763,18 +760,19 @@ function WorkspaceThreadList(props: HomeScreenProps) {
     return false;
   };
 
-  const renderItem = ({ item }: { readonly item: HomeListItem }) => {
+  const renderItem = ({ item }: { readonly item: HomeListItem }) => renderHintedRow(item);
+  const renderHintedRow = (item: HomeListItem, inBotsArea = false) => {
     // Pending rows place their own hint, below the section divider they may start with.
     const jumpHint = item.type === "list-pending" ? undefined : jumpHintByKey?.get(item.key);
     // Always a fragment, so the hint coming and going never remounts the row under it.
     return (
       <>
-        {renderRow(item)}
+        {renderRow(item, inBotsArea)}
         {jumpHint ? <ThreadJumpHintBadge label={jumpHint} /> : null}
       </>
     );
   };
-  const renderRow = (item: HomeListItem) => {
+  const renderRow = (item: HomeListItem, inBotsArea: boolean) => {
     if (item.type === "list-shelf-spacer") {
       return <ThreadListShelfSpacer store={shelfAnchor.store} />;
     }
@@ -979,8 +977,9 @@ function WorkspaceThreadList(props: HomeScreenProps) {
         onMoveThread={handleMoveThread}
         onSwipeableClose={handleSwipeableClose}
         onSwipeableWillOpen={handleSwipeableWillOpen}
-        simultaneousSwipeGesture={homeScrollGesture}
-        activationKey={item.key}
+        simultaneousSwipeGesture={inBotsArea ? undefined : homeScrollGesture}
+        // The bots area has few rows and no list to say which of them are on screen.
+        activationKey={inBotsArea ? undefined : item.key}
       />
     );
   };
@@ -1100,17 +1099,23 @@ function WorkspaceThreadList(props: HomeScreenProps) {
     );
   }
 
-  const topSpacer = Platform.OS === "ios" ? undefined : <HomeTopContentSpacer />;
-
-  const listHeader =
-    hasSharedWithYou && !hasSearchQuery ? (
+  const topSpacer =
+    Platform.OS === "ios" ? undefined : (
       <>
-        {topSpacer}
-        <SharedWithYou onSelectThread={selectThread} />
+        <BotsAreaListSpacer />
+        <HomeTopContentSpacer />
       </>
-    ) : (
-      topSpacer
     );
+
+  const listHeader = hasSearchQuery ? (
+    topSpacer
+  ) : (
+    <>
+      {topSpacer}
+      <AddBotRow pane={sidebarSurface ? "sidebar" : "screen"} />
+      {hasSharedWithYou ? <SharedWithYou onSelectThread={selectThread} /> : null}
+    </>
+  );
 
   const listEmpty =
     hasSearchQuery && threadSearch.isPending ? (
@@ -1156,7 +1161,7 @@ function WorkspaceThreadList(props: HomeScreenProps) {
   if (
     Platform.OS === "android" &&
     threadListItems.length === 0 &&
-    !showPinnedBotsBar &&
+    !botsPane.visible &&
     !hasSharedWithYou
   ) {
     return (
@@ -1180,9 +1185,11 @@ function WorkspaceThreadList(props: HomeScreenProps) {
   return (
     <View className={containerClassName}>
       <ScreenContent surface="screen">
-        <View
+        <BotsAreaPane
+          area={botsArea}
+          height={botsPane.height}
           ref={bindContainer}
-          onLayout={onBotsPaneLayout}
+          onLayout={botsPane.onLayout}
           className={cn("flex-1", Platform.OS !== "android" && contentBackground)}
         >
           <SwipeableScrollGateProvider enabled={swipeEnabled} activation={swipeRowActivation}>
@@ -1204,7 +1211,7 @@ function WorkspaceThreadList(props: HomeScreenProps) {
                 }}
                 onTouchEnd={(event) => trackListTouches(event, false)}
                 onTouchCancel={(event) => trackListTouches(event, false)}
-                renderScrollComponent={Platform.OS === "ios" ? renderHomeScrollView : undefined}
+                renderScrollComponent={renderHomeScrollView}
                 data={homeListItems}
                 renderItem={renderItem}
                 keyExtractor={keyExtractor}
@@ -1258,39 +1265,36 @@ function WorkspaceThreadList(props: HomeScreenProps) {
                 {...scrollGateHandlers}
                 scrollEventThrottle={16}
                 contentContainerStyle={{
-                  paddingTop: Platform.OS === "ios" ? 0 : pinnedBotsBarHeight,
-                  paddingLeft:
-                    (contentSideInsets?.left ?? 0) + (sidebarSurface ? 8 : 0) + androidListGutter,
-                  paddingRight:
-                    (contentSideInsets?.right ?? 0) + (sidebarSurface ? 8 : 0) + androidListGutter,
+                  ...rowsSidePadding,
                   paddingBottom: listPaddingBottom,
                 }}
               />
             </GestureDetector>
           </SwipeableScrollGateProvider>
           {recentSearchesOverlay}
-          {showPinnedBotsBar ? (
+          {botsPane.visible ? (
             <View pointerEvents="box-none" className="absolute inset-0">
               <PinnedBotsBar
+                area={botsArea}
                 bots={botThreads}
+                rows={botItems}
+                activeCount={activeBotCount}
+                renderRow={(item) => renderHintedRow(item, true)}
+                rowsStyle={rowsSidePadding}
                 topInset={Platform.OS === "ios" ? contentTopInset : 0}
-                {...botsBarLayout}
+                bottomInset={
+                  Platform.OS === "ios"
+                    ? iosBottomClearance
+                    : (workspace?.bottomClearance ?? insets.bottom)
+                }
+                {...botsPane.bar}
                 pane={sidebarSurface ? "sidebar" : "screen"}
-                selectedThreadKey={selectedThreadKey}
                 projectByKey={projectByKey}
-                canOperateEnvironment={(environmentId) => {
-                  const perms =
-                    rowPermissionsByEnvironmentId.get(environmentId) ??
-                    DEFAULT_THREAD_ROW_PERMISSIONS;
-                  return perms.canOperateThread && !perms.triageOnly;
-                }}
-                autoSettleOptOutEnvironmentIds={autoSettleOptOutEnvironmentIds}
                 onSelectThread={selectThread}
-                onSetThreadAutoSettle={handleSetThreadAutoSettle}
               />
             </View>
           ) : null}
-        </View>
+        </BotsAreaPane>
       </ScreenContent>
       {bottomNotice}
     </View>

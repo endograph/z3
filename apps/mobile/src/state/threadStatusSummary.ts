@@ -251,6 +251,7 @@ export function requestThreadStatusSummaries(
   }> = [];
 
   for (const thread of threads.slice(0, MAX_THREADS_PER_BATCH)) {
+    if (thread.captain) continue;
     const key = scopedThreadKey(thread.environmentId, thread.id);
     if (activeLlmKeys.has(key)) continue;
     const stateKey = threadSummaryStateKey(thread);
